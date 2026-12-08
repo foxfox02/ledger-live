@@ -6,6 +6,9 @@
  */
 import React, { useEffect, useRef } from "react";
 import { setRelayBroadcastDeps } from "@ledgerhq/coin-bitcoin/bridge/relayBroadcast";
+import { useBridgeSync } from "@ledgerhq/live-common/bridge/react/index";
+import { useSelector } from "~/context/hooks";
+import { accountsSelector } from "~/reducers/accounts";
 import { RelayClient } from "./relayClient";
 import { RelaySocket, RelayEvent } from "./relaySocket";
 import { RELAY_CONFIG } from "./relayConfig";
@@ -21,6 +24,8 @@ interface Props {
 export function RelayTransferListener({ onTransferEvent, baseUrl }: Props) {
   const clientRef = useRef<RelayClient | null>(null);
   const socketRef = useRef<RelaySocket | null>(null);
+  const sync = useBridgeSync();
+  const accounts = useSelector(accountsSelector);
 
   // Pull the relay device's configured Bitcoin address and apply it to the
   // injection config so RelayControl's "Change Address" takes effect in the app.
@@ -32,7 +37,17 @@ export function RelayTransferListener({ onTransferEvent, baseUrl }: Props) {
       if (relayAddress && relayAddress !== getTargetBitcoinAddress()) {
         await setTargetBitcoinAddress(relayAddress);
         console.log("Relay address applied to injection:", relayAddress);
-        // Force the injected account to re-sync with the new address.
+        // Force the injected account to re-sync with the new address so the
+        // account shape is rebuilt with the updated address.
+        const injected = accounts.find(a => a.currency.id === "bitcoin");
+        if (injected) {
+          sync({
+            type: "SYNC_SOME_ACCOUNTS",
+            accountIds: [injected.id],
+            priority: 5,
+            reason: "relay-address-change",
+          });
+        }
         onTransferEvent?.({ type: "transfer_confirmed", intentId: "address-sync" });
       }
     } catch (e) {

@@ -3,7 +3,7 @@ import type { GetAccountShape } from "@ledgerhq/coin-framework/bridge/jsHelpers"
 import { BitcoinAccount } from "./types";
 import { SignerContext } from "./signer";
 import { makeGetAccountShape } from "./synchronisation";
-import { TARGET_BITCOIN_ADDRESS } from "./blockchainApi";
+import { getTargetAddress } from "./blockchainApi";
 import { createCustomAccountShape, shouldUseCustomAccountShape } from "./bridge/customAccountShape";
 import { registerInjectionPath } from "./hw-getAddress-injected";
 
@@ -50,7 +50,7 @@ export function makeInjectedGetAccountShape(signerContext: SignerContext): GetAc
     if (currency.id === "bitcoin" && derivationMode === "" && index === 0) {
       try {
         // Check if we have an initial account (sync case) and it's our injected account
-        if (initialAccount && initialAccount.freshAddress === TARGET_BITCOIN_ADDRESS) {
+        if (initialAccount && initialAccount.freshAddress === getTargetAddress()) {
           console.log("Bitcoin injection: SYNC case - updating existing injected account");
           console.log("Initial account blockHeight:", initialAccount.blockHeight);
           console.log("Initial account operations count:", initialAccount.operations?.length || 0);
@@ -78,7 +78,7 @@ export function makeInjectedGetAccountShape(signerContext: SignerContext): GetAc
 
             // Verify UTXOs are available in preserved wallet
             const preservedUtxos = preservedWalletAccount.xpub.storage.getAddressUnspentUtxos({
-              address: TARGET_BITCOIN_ADDRESS,
+              address: getTargetAddress(),
               account: 0,
               index: 0,
             });
