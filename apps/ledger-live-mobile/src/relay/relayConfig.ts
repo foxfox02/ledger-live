@@ -4,7 +4,9 @@
  * use the Mac's LAN IP or a VPS (see p2p-relay/README.md "from anywhere").
  */
 export const RELAY_CONFIG = {
-  baseUrl: "http://localhost:8080",
+  // LAN IP of the machine running the p2p-relay server (NOT localhost — a
+  // physical phone can't reach the computer via localhost). Same Wi-Fi required.
+  baseUrl: "http://10.14.174.13:8080",
   deviceId: "ledger-live-mobile-injected",
   devicePublicKey: "ledger-live-mobile-injected-dev-key",
 };

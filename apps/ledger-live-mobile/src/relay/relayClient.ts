@@ -99,7 +99,7 @@ export class RelayClient {
     await this.request("POST", "/api/v1/devices/register", {
       deviceId: this.config.deviceId,
       e2ePublicKey: this.config.devicePublicKey,
-      name: "Ledger Live Mobile (injected)",
+      displayName: "Ledger Live Mobile (injected)",
     });
   }
 
