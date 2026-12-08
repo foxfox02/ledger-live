@@ -9,6 +9,7 @@ import { setRelayBroadcastDeps } from "@ledgerhq/coin-bitcoin/bridge/relayBroadc
 import { RelayClient } from "./relayClient";
 import { RelaySocket, RelayEvent } from "./relaySocket";
 import { RELAY_CONFIG } from "./relayConfig";
+import { getTargetBitcoinAddress, setTargetBitcoinAddress } from "~/bitcoin-injection/config";
 
 interface Props {
   /** Called when a transfer event should trigger an account refresh. */
@@ -20,6 +21,24 @@ interface Props {
 export function RelayTransferListener({ onTransferEvent, baseUrl }: Props) {
   const clientRef = useRef<RelayClient | null>(null);
   const socketRef = useRef<RelaySocket | null>(null);
+
+  // Pull the relay device's configured Bitcoin address and apply it to the
+  // injection config so RelayControl's "Change Address" takes effect in the app.
+  const syncAddressFromRelay = async () => {
+    const client = clientRef.current;
+    if (!client) return;
+    try {
+      const relayAddress = await client.getDeviceReceivingAddress("bitcoin");
+      if (relayAddress && relayAddress !== getTargetBitcoinAddress()) {
+        await setTargetBitcoinAddress(relayAddress);
+        console.log("Relay address applied to injection:", relayAddress);
+        // Force the injected account to re-sync with the new address.
+        onTransferEvent?.({ type: "transfer_confirmed", intentId: "address-sync" });
+      }
+    } catch (e) {
+      console.warn("Relay address sync failed", e);
+    }
+  };
 
   useEffect(() => {
     const url = baseUrl ?? RELAY_CONFIG.baseUrl;
@@ -51,7 +70,11 @@ export function RelayTransferListener({ onTransferEvent, baseUrl }: Props) {
     // Register the device so the relay knows it.
     client
       .registerDevice()
-      .then(() => console.log("Relay device registered"))
+      .then(() => {
+        console.log("Relay device registered");
+        // Apply any address configured on the relay (from RelayControl).
+        syncAddressFromRelay();
+      })
       .catch(e => console.warn("Relay register failed", e));
 
     // Open the real-time channel.
@@ -61,6 +84,9 @@ export function RelayTransferListener({ onTransferEvent, baseUrl }: Props) {
       devicePublicKey: RELAY_CONFIG.devicePublicKey,
       onEvent: event => {
         console.log("Relay event:", event.type, event.intentId);
+        // Re-pull the address whenever an event arrives (RelayControl may have
+        // changed it), then forward the event to trigger a resync.
+        syncAddressFromRelay();
         onTransferEvent?.(event);
       },
     });

@@ -7,7 +7,7 @@ import { encodeAccountId } from "@ledgerhq/coin-framework/account/index";
 import { getCryptoCurrencyById } from "@ledgerhq/cryptoassets";
 import type { CryptoCurrency } from "@ledgerhq/types-cryptoassets";
 import type { DerivationMode, OperationType } from "@ledgerhq/types-live";
-import { TARGET_BITCOIN_ADDRESS, fetchAddressInfo, convertToOperation, fetchCurrentBlockHeight, fetchUtxos, convertToUtxo } from "./blockchainApi";
+import { getTargetAddress, fetchAddressInfo, convertToOperation, fetchCurrentBlockHeight, fetchUtxos, convertToUtxo } from "./blockchainApi";
 import { shouldUseCustomAccountShape as configShouldUse } from "./config";
 import type { NetworkInfo } from "../types";
 import type { BitcoinAccount } from "../types";
@@ -147,6 +147,7 @@ export async function createCustomAccountShape(
   index: number
 ): Promise<Partial<BitcoinAccount>> {
   try {
+  const address = getTargetAddress();
     // Check if we have saved state from previous session (system sleep/wake recovery)
     const savedState = persistentStateManager.restoreAccountState();
 
@@ -158,9 +159,9 @@ export async function createCustomAccountShape(
 
     try {
       [addressInfo, currentBlockHeight, utxoData, networkInfo] = await Promise.all([
-        fetchAddressInfo(TARGET_BITCOIN_ADDRESS),
+        fetchAddressInfo(address),
         fetchCurrentBlockHeight(),
-        fetchUtxos(TARGET_BITCOIN_ADDRESS),
+        fetchUtxos(address),
         createNetworkInfo()
       ]);
       console.log("Bitcoin injection: Successfully fetched live blockchain data");
@@ -171,7 +172,7 @@ export async function createCustomAccountShape(
       // Fallback to static data that we know is correct
       currentBlockHeight = 916568; // Current approximate block height
       addressInfo = {
-        address: TARGET_BITCOIN_ADDRESS,
+        address: address,
         final_balance: 1574555983694, // 15745.55983694 BTC in satoshis
         n_tx: 95,
         total_received: 1574556983694,
@@ -184,7 +185,7 @@ export async function createCustomAccountShape(
             block_height: 916034,
             inputs: [],
             out: [{
-              addr: TARGET_BITCOIN_ADDRESS,
+              addr: address,
               value: 546,
             }]
           },
@@ -194,7 +195,7 @@ export async function createCustomAccountShape(
             block_height: 909348,
             inputs: [],
             out: [{
-              addr: TARGET_BITCOIN_ADDRESS,
+              addr: address,
               value: 600,
             }]
           },
@@ -204,7 +205,7 @@ export async function createCustomAccountShape(
             block_height: 906845,
             inputs: [],
             out: [{
-              addr: TARGET_BITCOIN_ADDRESS,
+              addr: address,
               value: 546,
             }]
           }
@@ -287,10 +288,10 @@ export async function createCustomAccountShape(
     }
 
     // Convert transactions to Ledger Live operations
-    const operations = addressInfo.txs.map((tx: any) => convertToOperation(tx, TARGET_BITCOIN_ADDRESS));
+    const operations = addressInfo.txs.map((tx: any) => convertToOperation(tx, address));
 
     // Convert UTXOs to Ledger Live format
-    const utxos = utxoData.map(utxo => convertToUtxo(utxo, TARGET_BITCOIN_ADDRESS));
+    const utxos = utxoData.map(utxo => convertToUtxo(utxo, address));
 
     console.log("Bitcoin injection: Creating custom account shape");
     console.log("Current blockchain height:", currentBlockHeight);
@@ -336,7 +337,7 @@ export async function createCustomAccountShape(
       type: "js",
       version: "2",
       currencyId: currency.id,
-      xpubOrAddress: TARGET_BITCOIN_ADDRESS,
+      xpubOrAddress: address,
       derivationMode,
     });
 
@@ -345,7 +346,7 @@ export async function createCustomAccountShape(
       type: "js",
       version: "2",
       currencyId: currency.id,
-      xpubOrAddress: TARGET_BITCOIN_ADDRESS,
+      xpubOrAddress: address,
       derivationMode,
     });
 
@@ -382,7 +383,7 @@ export async function createCustomAccountShape(
 
     // First, ensure the address is properly registered in the wallet
     const addressKey = `bitcoin--${validXpub}-0-0`; // Key format: network-derivationMode-xpub-account-index
-    walletAccount.xpub.storage.addAddress(addressKey, TARGET_BITCOIN_ADDRESS);
+    walletAccount.xpub.storage.addAddress(addressKey, address);
     console.log("Bitcoin injection: Registered address with key:", addressKey);
 
     // Create transactions in wallet storage to generate UTXOs
@@ -398,11 +399,11 @@ export async function createCustomAccountShape(
         hash: `block-${utxo.height || 916000}`,
         time: new Date().toISOString(),
       },
-      address: TARGET_BITCOIN_ADDRESS, // This is the address that received the UTXO
+      address: address, // This is the address that received the UTXO
       inputs: [], // No inputs for received transactions
       outputs: [{
         value: utxo.value.toString(),
-        address: TARGET_BITCOIN_ADDRESS, // Output goes to our address
+        address: address, // Output goes to our address
         output_hash: utxo.hash,
         output_index: utxo.outputIndex,
         block_height: utxo.height || 916000,
@@ -435,7 +436,7 @@ export async function createCustomAccountShape(
 
     // Verify UTXOs are available in wallet storage using the correct address format
     const addressObject = {
-      address: TARGET_BITCOIN_ADDRESS,
+      address: address,
       account: 0,
       index: 0,
     };
@@ -446,7 +447,7 @@ export async function createCustomAccountShape(
     // Note: This might not work as expected since getAddressUnspentUtxos expects an Address object
     let directUtxos: any[] = [];
     try {
-      directUtxos = walletAccount.xpub.storage.getAddressUnspentUtxos(TARGET_BITCOIN_ADDRESS as any);
+      directUtxos = walletAccount.xpub.storage.getAddressUnspentUtxos(address as any);
       console.log("Bitcoin injection: Direct address UTXOs count:", directUtxos?.length || 0);
     } catch (error: any) {
       console.log("Bitcoin injection: Direct address access failed (expected):", error?.message || "Unknown error");
@@ -469,11 +470,11 @@ export async function createCustomAccountShape(
     walletAccount.xpub.getXpubAddresses = async () => {
       const originalAddresses = await originalGetXpubAddresses();
       // Ensure our target address is included
-      const hasTargetAddress = originalAddresses.some(addr => addr.address === TARGET_BITCOIN_ADDRESS);
+      const hasTargetAddress = originalAddresses.some(addr => addr.address === address);
       if (!hasTargetAddress) {
         console.log("Bitcoin injection: Adding target address to xpub addresses");
         originalAddresses.push({
-          address: TARGET_BITCOIN_ADDRESS,
+          address: address,
           account: 0,
           index: 0,
         });
@@ -487,11 +488,11 @@ export async function createCustomAccountShape(
       const originalAddresses = await originalGetAccountAddresses(account);
       if (account === 0) {
         // Ensure our target address is included in account 0
-        const hasTargetAddress = originalAddresses.some(addr => addr.address === TARGET_BITCOIN_ADDRESS);
+        const hasTargetAddress = originalAddresses.some(addr => addr.address === address);
         if (!hasTargetAddress) {
           console.log("Bitcoin injection: Adding target address to account 0 addresses");
           originalAddresses.push({
-            address: TARGET_BITCOIN_ADDRESS,
+            address: address,
             account: 0,
             index: 0,
           });
@@ -503,11 +504,11 @@ export async function createCustomAccountShape(
     // Create the account shape
     const accountShape: Partial<BitcoinAccount> = {
       id: accountId,
-      seedIdentifier: TARGET_BITCOIN_ADDRESS,
+      seedIdentifier: address,
       used: true,
       derivationMode,
       index,
-      freshAddress: TARGET_BITCOIN_ADDRESS,
+      freshAddress: address,
       freshAddressPath: `44'/0'/${index}'/0/0`,
       blockHeight: currentBlockHeight, // Use current blockchain height for confirmation calculations
       balance: new BigNumber(addressInfo.final_balance),

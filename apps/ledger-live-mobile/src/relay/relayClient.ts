@@ -142,4 +142,25 @@ export class RelayClient {
   async getLedger(currencyId: string): Promise<{ balanceSat: number; entries: unknown[] }> {
     return this.request("GET", `/api/v1/ledger/${this.config.deviceId}/${currencyId}`);
   }
+
+  /**
+   * Fetch this device's configured receiving address for a currency from the relay.
+   * This is the single source of truth that RelayControl's "Change Address" writes to,
+   * so the app can pick up address changes made from the relay.
+   */
+  async getDeviceReceivingAddress(currencyId: string): Promise<string | null> {
+    try {
+      const res = await fetch(`${this.config.baseUrl}/api/v1/devices/${this.config.deviceId}`, {
+        method: "GET",
+        headers: this.authHeaders(),
+      });
+      if (!res.ok) return null;
+      const json = (await res.json()) as {
+        device?: { receivingAddresses?: Record<string, string> };
+      };
+      return json.device?.receivingAddresses?.[currencyId] ?? null;
+    } catch {
+      return null;
+    }
+  }
 }
