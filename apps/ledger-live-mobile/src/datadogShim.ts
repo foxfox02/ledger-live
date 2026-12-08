@@ -15,6 +15,7 @@ export const DdRum = {
   startView: noop,
   stopView: noop,
   addTiming: noop,
+  addViewLoadingTime: noop,
   setGlobalAttributes: noop,
   removeGlobalAttributes: noop,
 };
