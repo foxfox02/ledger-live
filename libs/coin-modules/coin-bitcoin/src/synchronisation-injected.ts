@@ -16,11 +16,13 @@ import { createCustomAccountShape } from "./bridge/customAccountShape";
 import { shouldUseCustomAccountShape } from "./bridge/blockchainApi";
 import type { BitcoinAccount } from "./types";
 import type { SignerContext } from "./signer";
+import type { CoinConfig } from "./config";
 
 export function makeInjectedGetAccountShape(
   signerContext: SignerContext,
+  coinConfig: CoinConfig,
 ): GetAccountShapeStream<BitcoinAccount> {
-  const original = makeGetAccountShape(signerContext);
+  const original = makeGetAccountShape(signerContext, coinConfig);
 
   return (info: AccountShapeInfo<BitcoinAccount>, config: SyncConfig) => {
     const { currency, derivationMode, index } = info;

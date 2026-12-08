@@ -72,6 +72,26 @@ target 'ledgerlivemobile' do
         config.build_settings["LD"] = "clang"
         config.build_settings["CXX"] = "clang++"
         config.build_settings["LDPLUSPLUS"] = "clang++"
+        # Xcode 27 requires a minimum deployment target of 15.0; raise all pods.
+        config.build_settings["IPHONEOS_DEPLOYMENT_TARGET"] = "15.0"
+        # Datadog's Swift header references RCT types; ensure React headers resolve.
+        if target.name.include?("DatadogSDKReactNative")
+          config.build_settings["HEADER_SEARCH_PATHS"] = "$(inherited) $(PODS_ROOT)/Headers/Public/React-Core"
+        end
+      end
+    end
+
+    # Patch the Datadog Swift header to import React types (RCTPromiseResolveBlock
+    # etc.) which newer Xcode/RN versions no longer expose transitively.
+    datadog_header = File.join(
+      installer.sandbox.root, "..", "build", "DerivedData", "Build", "Products",
+      "Debug-iphonesimulator", "DatadogSDKReactNative", "DatadogSDKReactNative.framework",
+      "Headers", "DatadogSDKReactNative-Swift.h"
+    )
+    if File.exist?(datadog_header)
+      content = File.read(datadog_header)
+      unless content.include?("#import <React/RCTBridgeModule.h>")
+        File.write(datadog_header, "#import <React/RCTBridgeModule.h>\n" + content)
       end
     end
 

@@ -5,7 +5,7 @@
  * injection attacks, phishing attempts, and other security vulnerabilities.
  */
 
-import { DdRum, ErrorSource } from "@datadog/mobile-react-native";
+import { DdRum, ErrorSource } from "~/datadogShim";
 import { parseLedgerAssetPath, type LedgerAssetPath } from "@ledgerhq/asset-detail";
 import { validateUrl } from "@ledgerhq/live-common/wallet-api/validation/validateUrl";
 import { parseMarketListCategory } from "@ledgerhq/live-common/market/utils/category";

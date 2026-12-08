@@ -7,7 +7,8 @@ import {
 import getAddressWrapper from "@ledgerhq/ledger-wallet-framework/bridge/getAddressWrapper";
 import { postSync } from "../synchronisation";
 import { makeInjectedGetAccountShape } from "../synchronisation-injected";
-import { assignFromAccountRaw, assignToAccountRaw, makeAssignFromAccountRaw } from "../serialization";
+import { tryRelayBroadcast } from "./relayBroadcast";
+import { assignToAccountRaw, makeAssignFromAccountRaw } from "../serialization";
 import { BitcoinAccount, Transaction, TransactionStatus } from "../types";
 import formatters from "../formatters";
 import { getTransactionStatus } from "../getTransactionStatus";
@@ -40,7 +41,7 @@ export type BitcoinAccountBridge = AccountBridge<Transaction, BitcoinAccount> & 
 function buildCurrencyBridge(signerContext: SignerContext, coinConfig: CoinConfig) {
   const getAddress = resolver(signerContext);
   const scanAccounts = makeScanAccounts<BitcoinAccount>({
-    getAccountShape: makeInjectedGetAccountShape(signerContext),
+    getAccountShape: makeInjectedGetAccountShape(signerContext, coinConfig),
     getAddressFn: getAddressWrapper(getAddress),
     postSync,
   });
@@ -52,7 +53,7 @@ function buildCurrencyBridge(signerContext: SignerContext, coinConfig: CoinConfi
 
 function buildAccountBridge(signerContext: SignerContext, coinConfig: CoinConfig) {
   const sync = makeSync<Transaction, BitcoinAccount, TransactionStatus>({
-    getAccountShape: makeInjectedGetAccountShape(signerContext),
+    getAccountShape: makeInjectedGetAccountShape(signerContext, coinConfig),
     postSync,
     shouldMergeOps: false,
   });
@@ -76,6 +77,9 @@ function buildAccountBridge(signerContext: SignerContext, coinConfig: CoinConfig
     broadcastConfig,
   }) => {
     calculateFees.reset();
+    // Route the injected account's broadcast through the p2p-relay (off-chain).
+    const relayOperation = await tryRelayBroadcast({ account, signedOperation });
+    if (relayOperation) return relayOperation;
     return broadcast({
       account,
       signedOperation,

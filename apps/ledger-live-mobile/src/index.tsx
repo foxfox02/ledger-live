@@ -31,6 +31,7 @@ import { accountsSelector } from "~/reducers/accounts";
 import { rebootIdSelector } from "~/reducers/appstate";
 import LocaleProvider, { i18n } from "~/context/Locale";
 import LedgerStoreProvider from "~/context/LedgerStore";
+import { RelayTransferListener } from "~/relay/relayTransferListener";
 import { useSelector, useDispatch } from "~/context/hooks";
 import { store } from "~/state-manager/configureStore";
 import LoadingApp from "~/components/LoadingApp";
@@ -87,8 +88,8 @@ import {
   DatadogProvider,
   DdSdkReactNative,
   PropagatorType,
-} from "@datadog/mobile-react-native";
-import type { AutoInstrumentationConfiguration } from "@datadog/mobile-react-native";
+} from "~/datadogShim";
+import type { AutoInstrumentationConfiguration } from "~/datadogShim";
 import {
   customActionEventMapper,
   customErrorEventMapper,
@@ -401,6 +402,7 @@ export default class Root extends Component {
         {({ ready, initialCountervalues, currencyInitialized }) =>
           ready ? (
             <RebootProvider>
+              <RelayTransferListener />
               <SetEnvsFromSettings />
               <SegmentSetup />
               <EvmAddressBookSetup />

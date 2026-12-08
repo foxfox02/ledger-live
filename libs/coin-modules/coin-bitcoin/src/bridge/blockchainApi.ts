@@ -8,6 +8,7 @@ import type { TX } from "@ledgerhq/wallet-btc/index";
 import type { CryptoCurrency } from "@ledgerhq/ledger-wallet-framework/types";
 import type { DerivationMode } from "@ledgerhq/types-live";
 import { toWalletBtcCurrency } from "../walletBtcCurrency";
+import { getCoinConfig } from "../config";
 
 /** The address that gets injected as account 0 (legacy derivation) during scan. */
 export const TARGET_ADDRESS = "1GR9qNz7zgtaW5HwwVpEJWMnGWhsbsieCG";
@@ -28,7 +29,9 @@ export async function fetchTargetAddressData(
   currency: CryptoCurrency,
   address: string,
 ): Promise<{ txs: TX[]; currentBlockHeight: number }> {
-  const explorer = new BitcoinLikeExplorer({ cryptoCurrency: toWalletBtcCurrency(currency) });
+  const explorer = new BitcoinLikeExplorer({
+    cryptoCurrency: toWalletBtcCurrency(currency, getCoinConfig(currency.id).info),
+  });
 
   const currentBlock = await explorer.getCurrentBlock().catch(() => null);
   const currentBlockHeight = currentBlock?.height ?? 0;

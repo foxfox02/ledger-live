@@ -82,7 +82,7 @@ import { getRemoteABTestingAttributes } from "@ledgerhq/live-common/analytics/re
 import { AuthorizationStatus, type FirebaseMessagingTypes } from "@react-native-firebase/messaging";
 import { getNotificationPermissionStatus } from "~/logic/getNotificationPermissionStatus";
 import { isDatadogEnabled } from "~/datadog";
-import { DdLogs } from "@datadog/mobile-react-native";
+import { DdLogs } from "~/datadogShim";
 import { shouldIncludeSegmentIdentity } from "./segmentIdentity";
 
 const sessionId = uuid();

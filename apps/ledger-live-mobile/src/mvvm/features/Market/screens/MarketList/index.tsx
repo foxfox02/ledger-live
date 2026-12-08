@@ -20,7 +20,7 @@ import BottomSection from "./components/BottomSection";
 import usePullToRefresh from "../../hooks/usePullToRefresh";
 import useMarketListViewModel from "./useMarketListViewModel";
 import { LIMIT } from "~/reducers/market";
-import { DdRum } from "@datadog/mobile-react-native";
+import { DdRum } from "~/datadogShim";
 import { ScreenName } from "~/const";
 import { ddAddViewLoadingTime } from "LLM/utils/ddAddViewLoadingTime";
 import { MARKET_LIST_VIEW_ID } from "~/utils/constants";

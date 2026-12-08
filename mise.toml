@@ -26,6 +26,7 @@ hk = '1.40.0'
 pkl = '0.31.1'
 actionlint = 'v1.7.12'
 zizmor = 'v1.28.0'
+ruby = "3.3.7"
 
 
 # Mobile dev ecosystem, this is only done on macos and linux. 

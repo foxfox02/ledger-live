@@ -1,6 +1,6 @@
 import { Platform } from "react-native";
 import VersionNumber from "react-native-version-number";
-import { DdRum, ErrorSource } from "@datadog/mobile-react-native";
+import { DdRum, ErrorSource } from "~/datadogShim";
 import { getEnv } from "@shared/env";
 import {
   createFeatureFlagsMiddleware,

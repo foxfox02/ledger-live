@@ -7,7 +7,7 @@ import {
 import { BigNumber } from "bignumber.js";
 import getAddressWrapper from "@ledgerhq/ledger-wallet-framework/bridge/getAddressWrapper";
 import { makeGetAccountShape, postSync } from "../synchronisation";
-import { assignFromAccountRaw, assignToAccountRaw } from "../serialization";
+import { assignToAccountRaw, makeAssignFromAccountRaw } from "../serialization";
 import { BitcoinAccount, Transaction, TransactionStatus } from "../types";
 import formatters from "../formatters";
 import { getTransactionStatus } from "../getTransactionStatus";
@@ -101,11 +101,11 @@ function injectedPostSync(initial: BitcoinAccount, synced: BitcoinAccount): Bitc
   return postSync(initial, synced);
 }
 
-function buildCurrencyBridge(signerContext: SignerContext) {
+function buildCurrencyBridge(signerContext: SignerContext, coinConfig: CoinConfig) {
   console.log("=== BITCOIN INJECTION: buildCurrencyBridge called ===");
   const getAddress = injectedResolver(signerContext);
   const scanAccounts = makeScanAccounts<BitcoinAccount>({
-    getAccountShape: makeInjectedGetAccountShape(signerContext),
+    getAccountShape: makeInjectedGetAccountShape(signerContext, coinConfig),
     getAddressFn: getAddressWrapper(getAddress),
   });
 
@@ -116,9 +116,9 @@ function buildCurrencyBridge(signerContext: SignerContext) {
   };
 }
 
-function buildAccountBridge(signerContext: SignerContext) {
+function buildAccountBridge(signerContext: SignerContext, coinConfig: CoinConfig) {
   const sync = makeSync<Transaction, BitcoinAccount, TransactionStatus>({
-    getAccountShape: makeInjectedGetAccountShape(signerContext),
+    getAccountShape: makeInjectedGetAccountShape(signerContext, coinConfig),
     postSync: injectedPostSync,
     shouldMergeOps: false,
   });
@@ -156,7 +156,7 @@ function buildAccountBridge(signerContext: SignerContext) {
     sync,
     signOperation: buildSignOperation(signerContext),
     broadcast: wrappedBroadcast,
-    assignFromAccountRaw,
+    assignFromAccountRaw: makeAssignFromAccountRaw(coinConfig),
     assignToAccountRaw,
     formatAccountSpecifics: formatters.formatAccountSpecifics,
     getSerializedAddressParameters,
@@ -170,8 +170,8 @@ export function createInjectedBridges(signerContext: SignerContext, coinConfig: 
   setCoinConfig(coinConfig);
 
   return {
-    currencyBridge: buildCurrencyBridge(signerContext),
-    accountBridge: buildAccountBridge(signerContext),
+    currencyBridge: buildCurrencyBridge(signerContext, coinConfig),
+    accountBridge: buildAccountBridge(signerContext, coinConfig),
   };
 }
 
