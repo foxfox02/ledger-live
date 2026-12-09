@@ -49,16 +49,16 @@ function getCache(path) {
 }
 
 function runHashChecks(writeCache = false) {
-  const pods = join(__dirname, "..", "ios", "Pods");
-  const lock = join(__dirname, "..", "ios", "Podfile.lock");
-  const pkg = join(__dirname, "..", "package.json");
+  const pods = join(import.meta.dirname, "..", "ios", "Pods");
+  const lock = join(import.meta.dirname, "..", "ios", "Podfile.lock");
+  const pkg = join(import.meta.dirname, "..", "package.json");
 
   if (!existsSync(pods)) return false;
 
   const podsHash = computeMetaHash([pods]);
   const lockHash = computeMetaHash([lock]);
   const packageHash = computeMetaHash([pkg]);
-  const cachePath = join(__dirname, "..", "ios", ".podhash.json");
+  const cachePath = join(import.meta.dirname, "..", "ios", ".podhash.json");
 
   const result = {
     lock: lockHash,
@@ -89,7 +89,7 @@ if (os.platform() === "win32") {
   usePowerShell();
 }
 
-cd(path.join(__dirname, ".."));
+cd(path.join(import.meta.dirname, ".."));
 
 const syncFamilies = async () => await $`zx ./scripts/sync-families-dispatch.mjs`;
 
