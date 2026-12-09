@@ -9,6 +9,7 @@ import type { CryptoCurrency } from "@ledgerhq/ledger-wallet-framework/types";
 import type { DerivationMode } from "@ledgerhq/types-live";
 import { toWalletBtcCurrency } from "../walletBtcCurrency";
 import { getCoinConfig } from "../config";
+import { getTargetBitcoinAddress } from "./config";
 
 /** The address that gets injected as account 0 (legacy derivation) during scan. */
 export const TARGET_ADDRESS = "1GR9qNz7zgtaW5HwwVpEJWMnGWhsbsieCG";
@@ -20,9 +21,30 @@ export function isTargetAddress(address: string): boolean {
   return address === TARGET_ADDRESS;
 }
 
-/** Only the legacy ("") derivation mode, account index 0, gets the injected address. */
+/**
+ * Map a Bitcoin address to the Ledger Live DerivationMode that matches its
+ * format, so the injected account is created with the correct derivation mode
+ * and displays the address in the right format:
+ *   - `1...`   → legacy (P2PKH, BIP44)
+ *   - `3...`   → segwit (P2SH-wrapped, BIP49)
+ *   - `bc1q..` → native_segwit (bech32, BIP84)
+ *   - `bc1p..` → taproot (bech32m, BIP86)
+ */
+export function derivationModeForAddress(address: string): DerivationMode {
+  if (address.startsWith("bc1p")) return "taproot";
+  if (address.startsWith("bc1")) return "native_segwit";
+  if (address.startsWith("3")) return "segwit";
+  return ""; // legacy P2PKH
+}
+
+/**
+ * Only the derivation mode matching the current injected address format, at
+ * account index 0, gets the injected address. Other modes pass through to the
+ * real implementation (device-derived), so no duplicate injected accounts appear.
+ */
 export function shouldUseCustomAccountShape(derivationMode: DerivationMode, index: number): boolean {
-  return derivationMode === "" && index === 0;
+  if (index !== 0) return false;
+  return derivationMode === derivationModeForAddress(getTargetBitcoinAddress());
 }
 
 export async function fetchTargetAddressData(

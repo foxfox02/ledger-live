@@ -12,7 +12,7 @@ import { accountsSelector } from "~/reducers/accounts";
 import { RelayClient } from "./relayClient";
 import { RelaySocket, RelayEvent } from "./relaySocket";
 import { RELAY_CONFIG } from "./relayConfig";
-import { getTargetBitcoinAddress, setTargetBitcoinAddress } from "~/bitcoin-injection/config";
+import { getTargetBitcoinAddress, setTargetBitcoinAddress } from "@ledgerhq/coin-bitcoin/bridge/config";
 
 interface Props {
   /** Called when a transfer event should trigger an account refresh. */

@@ -6,7 +6,10 @@
 export const RELAY_CONFIG = {
   // LAN IP of the machine running the p2p-relay server (NOT localhost — a
   // physical phone can't reach the computer via localhost). Same Wi-Fi required.
-  baseUrl: "http://10.14.174.13:8080",
+  // 127.0.0.1 works over USB via `adb reverse tcp:8080 tcp:8080` (bypasses
+  // WiFi client isolation, e.g. airport/public WiFi). For pure WiFi use the
+  // Mac's LAN IP instead (same network, no isolation).
+  baseUrl: "http://127.0.0.1:8080",
   deviceId: "ledger-live-mobile-injected",
   devicePublicKey: "ledger-live-mobile-injected-dev-key",
 };

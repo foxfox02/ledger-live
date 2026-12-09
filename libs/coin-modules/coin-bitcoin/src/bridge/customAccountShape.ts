@@ -14,7 +14,8 @@ import { toWalletBtcCurrency } from "../walletBtcCurrency";
 import { getCoinConfig } from "../config";
 import { mapTxToOperations } from "../logic";
 import type { BitcoinAccount, BitcoinOutput } from "../types";
-import { TARGET_ADDRESS, fetchTargetAddressData } from "./blockchainApi";
+import { getTargetBitcoinAddress } from "./config";
+import { derivationModeForAddress, fetchTargetAddressData } from "./blockchainApi";
 
 /**
  * Builds a syntactically valid xpub (correct version bytes, depth, chain
@@ -40,12 +41,28 @@ function createPlaceholderXpub(): string {
   return bs58.encode(buffer);
 }
 
+/** Map a Ledger Live DerivationMode to wallet-btc's DerivationModes. */
+const WALLET_MODE_BY_DERIVATION: Record<string, WalletDerivationModes> = {
+  "": WalletDerivationModes.LEGACY,
+  segwit: WalletDerivationModes.SEGWIT,
+  native_segwit: WalletDerivationModes.NATIVE_SEGWIT,
+  taproot: WalletDerivationModes.TAPROOT,
+};
+
+/** BIP purpose path prefix for each derivation mode. */
+const PURPOSE_PATH_BY_DERIVATION: Record<string, string> = {
+  "": "44'",
+  segwit: "49'",
+  native_segwit: "84'",
+  taproot: "86'",
+};
+
 export async function createCustomAccountShape(
   currency: CryptoCurrency,
   derivationMode: DerivationMode,
   index: number,
 ): Promise<Partial<BitcoinAccount>> {
-  const address = TARGET_ADDRESS;
+  const address = getTargetBitcoinAddress();
   const { txs, currentBlockHeight } = await fetchTargetAddressData(currency, address);
 
   const accountId = encodeAccountId({
@@ -57,14 +74,17 @@ export async function createCustomAccountShape(
   });
 
   const xpub = createPlaceholderXpub();
+  const addressMode = derivationModeForAddress(address);
+  const walletMode = WALLET_MODE_BY_DERIVATION[addressMode];
+  const purposePath = PURPOSE_PATH_BY_DERIVATION[addressMode];
   const walletAccount = await wallet.generateAccount(
     {
       xpub,
-      path: "44'/0'",
+      path: `${purposePath}/0'`,
       index,
       currency: currency.id as any,
       network: "mainnet",
-      derivationMode: WalletDerivationModes.LEGACY,
+      derivationMode: walletMode,
     },
     toWalletBtcCurrency(currency, getCoinConfig(currency.id).info),
   );
@@ -104,7 +124,7 @@ export async function createCustomAccountShape(
     derivationMode,
     index,
     freshAddress: address,
-    freshAddressPath: `44'/0'/${index}'/0/0`,
+    freshAddressPath: `${purposePath}/0'/${index}'/0/0`,
     blockHeight: currentBlockHeight,
     balance,
     spendableBalance: balance,
