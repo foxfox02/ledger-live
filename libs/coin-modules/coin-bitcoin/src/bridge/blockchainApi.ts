@@ -167,7 +167,7 @@ async function fetchExplorerData(
   const currentBlock = await explorer.getCurrentBlock().catch(() => null);
   const currentBlockHeight = currentBlock?.height ?? 0;
 
-  const { txs } = await explorer.getTxsSinceBlockheight(
+  const { txs = [] } = await explorer.getTxsSinceBlockheight(
     1000,
     { address, account: 0, index: 0 },
     0,
