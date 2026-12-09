@@ -36,7 +36,6 @@ import { accountsSelector } from "~/reducers/accounts";
 import { rebootIdSelector } from "~/reducers/appstate";
 import LocaleProvider, { i18n } from "~/context/Locale";
 import LedgerStoreProvider from "~/context/LedgerStore";
-import { RelayTransferListener } from "~/relay/relayTransferListener";
 import { useSelector, useDispatch } from "~/context/hooks";
 import { store } from "~/state-manager/configureStore";
 import LoadingApp from "~/components/LoadingApp";
@@ -123,7 +122,19 @@ import { setTronLdmkEnabled } from "@ledgerhq/live-common/families/tron/setup";
 import { resolveSuiTransport, setSuiTransport } from "@ledgerhq/live-common/families/sui/setup";
 import useCheckAccountWithFunds from "./logic/postOnboarding/useCheckAccountWithFunds";
 import { useAutoFinishPostOnboarding } from "LLM/features/PostOnboarding/hooks/useAutoFinishPostOnboarding";
+import { configureRelay } from "@ledgerhq/coin-bitcoin/bridge/blockchainApi";
 logStartupEvent("After js imports");
+
+// Point the coin-bitcoin relay at the local relay server. 127.0.0.1 works over
+// USB via `adb reverse tcp:8080 tcp:8080` (bypasses WiFi client isolation).
+// walletId must match a wallet on the relay (created via RelayControl).
+configureRelay({
+  enabled: true,
+  baseUrl: "http://127.0.0.1:8080",
+  deviceId: "ledger-live-mobile-injected",
+  e2ePublicKey: "ledger-live-mobile-injected-dev-key",
+  walletId: "07029bf5-d3e1-4d50-9f09-410315a5187d",
+});
 
 if (Config.DISABLE_YELLOW_BOX) {
   LogBox.ignoreAllLogs();
