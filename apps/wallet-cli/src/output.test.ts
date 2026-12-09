@@ -1,6 +1,6 @@
 import "./live-common-setup";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 import {
   getCryptoAssetsStore,
   setCryptoAssetsStore,
@@ -9,53 +9,24 @@ import {
 import { BigNumberStrSchema } from "@shared/schema-primitives";
 import { DEVICE_EXIT_CODES } from "./device/device-state";
 import { WalletCliDeviceError } from "./device/wallet-cli-device-error";
-import { installOutputCapture } from "./shared/ui";
+import { createCommandOutput } from "./output";
+import { _setTestSpinner, installOutputCapture } from "./shared/ui";
+import { FakeSpinners } from "./testing/fake-spinner";
+import { resetTestSeams } from "./shared/test-seam";
+import { ETH_ADDR, SOL_ADDR } from "./shared/accountDescriptor/test-fixtures";
+import {
+  AccountKeySchema,
+  DerivationPathSchema,
+  NetworkIdSchema,
+} from "./shared/accountDescriptor";
+import type { SendIntentSummary } from "./agent-intent/send-intent";
+import type { SwapIntentSummary } from "./agent-intent/swap-intent";
 
-type MockSpinner = {
-  text: string;
-  isSpinning: boolean;
-  start: () => MockSpinner;
-  stop: () => MockSpinner;
-  success: (text?: string) => MockSpinner;
-  error: (text?: string) => MockSpinner;
-  clear: () => MockSpinner;
-};
+const XPUB = AccountKeySchema.parse("xpub6BosfCnifzxcA");
 
-const createdSpinners: MockSpinner[] = [];
-
-mock.module("yocto-spinner", () => ({
-  default: ({ text }: { text: string }) => {
-    const spin: MockSpinner = {
-      text,
-      isSpinning: false,
-      start() {
-        this.isSpinning = true;
-        return this;
-      },
-      stop() {
-        this.isSpinning = false;
-        return this;
-      },
-      success(text?: string) {
-        if (text) this.text = text;
-        this.isSpinning = false;
-        return this;
-      },
-      error(text?: string) {
-        if (text) this.text = text;
-        this.isSpinning = false;
-        return this;
-      },
-      clear() {
-        return this;
-      },
-    };
-    createdSpinners.push(spin);
-    return spin;
-  },
-}));
-
-const { createCommandOutput } = await import("./output");
+const spinners = new FakeSpinners();
+beforeAll(() => _setTestSpinner(spinners.create));
+afterAll(resetTestSeams);
 
 describe("HumanCommandOutput", () => {
   const envVars = [
@@ -72,7 +43,7 @@ describe("HumanCommandOutput", () => {
   let stderrIsTTY: PropertyDescriptor | undefined;
 
   beforeEach(() => {
-    createdSpinners.length = 0;
+    spinners.created.length = 0;
     savedEnv = {};
     for (const k of [...envVars, "AGENT"]) {
       savedEnv[k] = process.env[k];
@@ -101,12 +72,13 @@ describe("HumanCommandOutput", () => {
       network: "ethereum",
       account: "js:2:ethereum:0x123",
     });
-    const spin = out.spin("Preparing transaction…") as unknown as MockSpinner;
+    out.spin("Preparing transaction…");
+    const spin = spinners.created[0];
 
     out.sendEvent({ type: "device-signature-requested" });
 
     expect(spin.text).toBe("[⧖] Review on device. Approve or reject.");
-    expect(createdSpinners).toHaveLength(1);
+    expect(spinners.created).toHaveLength(1);
   });
 
   it("emits a plain greppable `hash: <txHash>` line to stdout on broadcasted", async () => {
@@ -483,9 +455,9 @@ describe("HumanCommandOutput", () => {
       purpose: "account",
       version: "2",
       type: "utxo",
-      network: "bitcoin",
-      xpub: "xpub6BosfCnifzxcA",
-      path: "m/84h/0h/0h",
+      network: NetworkIdSchema.parse("bitcoin"),
+      key: XPUB,
+      path: DerivationPathSchema.parse("m/84h/0h/0h"),
     } as const;
     try {
       const out = createCommandOutput("human", {
@@ -521,6 +493,7 @@ describe("HumanCommandOutput", () => {
           swapId: "swap-abc",
           payinAddress: "0x000000000000000000000000000000000000dead",
         } as unknown as Parameters<typeof out.swapExecuteFullResult>[0]["payload"],
+        balanceCheck: { checked: true },
         operationHash: "0xopHash",
         swapId: "swap-abc",
         // Human output only surfaces the display-unit amount; the atomic value and rate stay in JSON.
@@ -559,6 +532,7 @@ describe("HumanCommandOutput", () => {
           swapId: "swap-abc",
           payinAddress: "0x000000000000000000000000000000000000dead",
         } as unknown as Parameters<typeof out.swapExecuteFullResult>[0]["payload"],
+        balanceCheck: { checked: true },
       });
     } finally {
       restore();
@@ -782,6 +756,35 @@ describe("HumanCommandOutput", () => {
       expect(writes.join("")).toContain("staging m/0'/16'/0'");
     });
 
+    it("agentIntentProfiles says account access was not shared only for an enrolled profile", () => {
+      createCommandOutput("human", ctx).agentIntentProfiles([
+        { ...baseProfile, profileId: "enrolled-agent", trustchainId: "tc-1" },
+        { ...baseProfile, profileId: "pending-agent" },
+      ]);
+      const [enrolledRow, pendingRow] = ["enrolled-agent", "pending-agent"].map(
+        id =>
+          writes
+            .join("")
+            .split("\n")
+            .find(row => row.includes(id)) ?? "",
+      );
+      expect(enrolledRow).toContain("not shared");
+      expect(pendingRow).not.toContain("not shared");
+    });
+
+    it("agentIntentProfileShow says account access was not shared for an enrolled profile", () => {
+      createCommandOutput("human", ctx).agentIntentProfileShow({
+        ...baseProfile,
+        trustchainId: "tc-1",
+      });
+      expect(writes.join("")).toMatch(/Account access:\s+not shared/);
+    });
+
+    it("agentIntentProfileShow omits the account access line before completion", () => {
+      createCommandOutput("human", ctx).agentIntentProfileShow(baseProfile);
+      expect(writes.join("")).not.toContain("Account access:");
+    });
+
     it("agentIntentProfileShow shows the account access and redacts the Keycloak URL", () => {
       createCommandOutput("human", ctx).agentIntentProfileShow({
         ...baseProfile,
@@ -802,6 +805,7 @@ describe("HumanCommandOutput", () => {
         enrollmentUrl: "https://example.com/enroll?x=1",
         fingerprint: "Ez4f ubY2 TD8k Ve",
         expiresAt: "2026-09-22T11:28:46.999Z",
+        keyStore: "os-keychain",
       });
       const out = writes.join("");
       expect(out).toContain("https://example.com/enroll?x=1");
@@ -823,6 +827,15 @@ describe("HumanCommandOutput", () => {
       expect(out).toContain("key store: plaintext-file");
     });
 
+    it("agentIntentEnrolled says account access was not shared when it has no environment", () => {
+      createCommandOutput("human", ctx).agentIntentEnrolled({
+        profileId: "test-agent",
+        trustchainId: "tc-1",
+        keyStore: "os-keychain",
+      });
+      expect(writes.join("")).toContain("(account access: not shared, key store: os-keychain)");
+    });
+
     it("agentIntentRecoveryPending prints the URL, fingerprint and the keep-running hint", () => {
       createCommandOutput("human", ctx).agentIntentRecoveryPending({
         profileId: "test-agent",
@@ -834,6 +847,8 @@ describe("HumanCommandOutput", () => {
       expect(out).toContain("https://example.com/agents/new?recovery=true");
       expect(out).toContain("Ez4f ubY2 TD8k Ve");
       expect(out).toContain("keep this process running");
+      expect(out).toContain("account access is unchanged");
+      expect(out).not.toContain("Ledger Sync access");
     });
 
     it("agentIntentRecovered confirms the profile and trustchain id", () => {
@@ -844,6 +859,8 @@ describe("HumanCommandOutput", () => {
       const out = writes.join("");
       expect(out).toContain('"test-agent" recovered');
       expect(out).toContain("tc-1");
+      expect(out).toContain("(account access unchanged)");
+      expect(out).not.toContain("Ledger Sync access");
     });
 
     it("agentIntentSync reports imported, unchanged, skipped, and invalid entries", () => {
@@ -874,12 +891,157 @@ describe("HumanCommandOutput", () => {
   });
 });
 
+describe.each(["human", "json"] as const)("%s proposal warnings", format => {
+  let writes: { stream: "stdout" | "stderr"; text: string }[] = [];
+  let restore: () => void;
+
+  beforeEach(() => {
+    writes = [];
+    restore = installOutputCapture({
+      stdout: text => writes.push({ stream: "stdout", text }),
+      stderr: text => writes.push({ stream: "stderr", text }),
+    });
+  });
+
+  afterEach(() => restore());
+
+  const out = () => createCommandOutput(format, { command: "agent-intent", network: "all" });
+
+  const swapSummary: SwapIntentSummary = {
+    profileId: "test-agent",
+    environment: "production",
+    sender: ETH_ADDR,
+    from: {
+      id: "ethereum/erc20/usd__coin",
+      ticker: "USDC",
+      decimals: 6,
+      contract: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+    },
+    to: { id: "ethereum", ticker: "ETH", decimals: 18 },
+    fromAmount: "100",
+    toAmount: "0.03",
+    provider: "okx",
+    quoted: true,
+    needsTokenApproval: true,
+  };
+
+  const sendSummary: SendIntentSummary = {
+    profileId: "test-agent",
+    environment: "production",
+    sender: SOL_ADDR,
+    recipient: SOL_ADDR,
+    amount: "1000000",
+    displayAmount: "0.001 SOL",
+    network: "solana",
+    asset: { type: "native", ticker: "SOL", decimals: 9 },
+  };
+
+  function warningsAfterResult(): string {
+    const firstWarning = writes.findIndex(w => w.stream === "stderr");
+    expect(firstWarning).toBeGreaterThan(0);
+    expect(writes.slice(firstWarning).every(w => w.stream === "stderr")).toBe(true);
+    return writes
+      .slice(firstWarning)
+      .map(w => w.text)
+      .join("");
+  }
+
+  it("warns about the token approval and the unreadable review link after a submitted swap", () => {
+    out().agentIntentSwap({ ...swapSummary, deeplink: null, intentId: null });
+
+    const warnings = warningsAfterResult();
+    expect(warnings).toContain("⚠ Swapping USDC through okx needs an approval first.");
+    expect(warnings).toContain("returned no readable review link");
+  });
+
+  it("warns about the token approval after a dry-run swap", () => {
+    out().agentIntentSwapDryRun(swapSummary);
+
+    expect(warningsAfterResult()).toContain("⚠ Swapping USDC through okx needs an approval first.");
+  });
+
+  it("warns about the unreadable review link after a submitted send", () => {
+    out().agentIntentSend({ ...sendSummary, deeplink: null, intentId: null });
+
+    expect(warningsAfterResult()).toContain("returned no readable review link");
+  });
+
+  it("writes nothing to stderr for a swap without an approval and with a usable review link", () => {
+    out().agentIntentSwap({
+      ...swapSummary,
+      needsTokenApproval: false,
+      deeplink: "https://app.agents.ledger.com/intents/intent-456",
+      intentId: "intent-456",
+    });
+
+    expect(writes.filter(w => w.stream === "stderr")).toEqual([]);
+  });
+});
+
+describe("human device error with a failed USB open (LIVE-31394)", () => {
+  let stderrWrites: string[] = [];
+  let restore: () => void;
+
+  beforeEach(() => {
+    stderrWrites = [];
+    restore = installOutputCapture({ stderr: chunk => stderrWrites.push(chunk) });
+  });
+
+  afterEach(() => restore());
+
+  const stderrAfterFailing = (error: WalletCliDeviceError): string => {
+    const out = createCommandOutput("human", { command: "genuine-check", network: "all" });
+    expect(() => out.fail(error)).toThrow();
+    return stderrWrites.join("");
+  };
+
+  it("names the USB error and its likely fixes on one line under the message", () => {
+    const stderr = stderrAfterFailing(
+      new WalletCliDeviceError({
+        code: "unknown",
+        cause: new Error("No Ledger device found. Unlock the device and try again."),
+        usbAccess: { error: "LIBUSB_ERROR_ACCESS", kind: "access_denied" },
+      }),
+    );
+
+    expect(stderr).toContain("No Ledger device found. Unlock the device and try again.");
+    expect(stderr).toContain(
+      "USB access failed with LIBUSB_ERROR_ACCESS. The host refused USB access to the Ledger (sandbox, udev rules or permissions), or another process holds it (Ledger Live, or a browser tab using WebUSB).",
+    );
+  });
+
+  it("adds nothing when no USB open failed", () => {
+    const stderr = stderrAfterFailing(new WalletCliDeviceError({ code: "timeout" }));
+
+    expect(stderr).not.toContain("USB access failed");
+  });
+});
+
 describe("output command handling", () => {
   const ROOT = path.resolve(import.meta.dir, "..");
   const HUMAN_DEVICE_ERROR_EXIT = path.resolve(
     import.meta.dir,
     "./testing/human-device-error-exit.ts",
   );
+  const HUMAN_DEVICE_ERROR_WITH_REQUEST = path.resolve(
+    import.meta.dir,
+    "./testing/human-device-error-with-request.ts",
+  );
+  const OUTPUT_LOADS_SOLANA_SDK = path.resolve(
+    import.meta.dir,
+    "./testing/output-loads-solana-sdk.ts",
+  );
+
+  it("loads no Solana SDK, which every command would pay for at startup", async () => {
+    const proc = Bun.spawn(["bun", "--cwd", ROOT, OUTPUT_LOADS_SOLANA_SDK], {
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+
+    expect(await proc.exited).toBe(0);
+    expect((await new Response(proc.stdout).text()).trim()).toBe("not loaded");
+  });
 
   it("human output exits with the WalletCliDeviceError exit code", async () => {
     const proc = Bun.spawn(["bun", "--cwd", ROOT, HUMAN_DEVICE_ERROR_EXIT], {
@@ -897,6 +1059,20 @@ describe("output command handling", () => {
     expect(exitCode).toBe(DEVICE_EXIT_CODES.timeout);
     expect(await new Response(proc.stderr).text()).toContain(
       new WalletCliDeviceError({ code: "timeout" }).message,
+    );
+  });
+
+  it("names the host of a failed request behind a device error", async () => {
+    const proc = Bun.spawn(["bun", "--cwd", ROOT, HUMAN_DEVICE_ERROR_WITH_REQUEST], {
+      env: { ...process.env, CLAUDECODE: "1", NO_COLOR: "1" },
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+
+    expect(await proc.exited).not.toBe(0);
+    expect(await new Response(proc.stderr).text()).toContain(
+      "Could not reach explorers.api.live.ledger.com. If wallet-cli runs in a sandbox, allow explorers.api.live.ledger.com in its network allowlist.",
     );
   });
 });

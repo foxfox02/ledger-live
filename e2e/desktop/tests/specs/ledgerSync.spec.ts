@@ -18,6 +18,16 @@ import { TIMEOUT } from "@ledgerhq/live-e2e-shared/timeouts";
 
 const APP_INSTANCE_NAME = "LWD";
 
+// The device steps run in the side panel by default, and in the device intent dialog with the flag.
+const DEVICE_STEP_VARIANTS = [
+  { titleSuffix: "", onDie: false },
+  { titleSuffix: " - Device Intent", onDie: true },
+] as const;
+
+function ledgerSyncDieFlag(onDie: boolean) {
+  return { lwdLedgerSyncDie: { enabled: onDie } };
+}
+
 function setupSeed() {
   // Restore through process.env, not setEnv: startSpeculos reads process.env.SEED directly, so a
   // setEnv restore leaves the generated seed in place for whatever runs next in this worker.
@@ -36,10 +46,12 @@ function destroyTrustchainAfterAll() {
   test.afterAll(destroyTrustchain);
 }
 
-function preSeededTrustchain(seedCommands: CliCommand[] = []) {
+function preSeededTrustchain({
+  seedCommands = [],
+  onDie = false,
+}: { seedCommands?: CliCommand[]; onDie?: boolean } = {}) {
   return {
     teamOwner: Team.WALLET_XP,
-    userdata: "skip-onboarding-with-last-seen-device",
     speculosApp: AppInfos.LS,
     cliCommands: [
       ...initializeEmptyTrustchain(),
@@ -59,6 +71,7 @@ function preSeededTrustchain(seedCommands: CliCommand[] = []) {
         },
       },
       lldLedgerSyncEntryPoints: { enabled: true },
+      ...ledgerSyncDieFlag(onDie),
     },
   };
 }
@@ -115,22 +128,22 @@ test.describe("Ledger Sync - add account", () => {
   );
 });
 
-test.describe("Ledger Sync - rename account", () => {
+test.describe("Ledger Sync - rename account and delete backup", () => {
   setupSeed();
 
   destroyTrustchainAfterAll();
   const defaultAccountName = `${Currency.ETH.name} 1`;
   const renamedAccountName = `${Currency.ETH.name} LedgerSync 1`;
 
-  test.use(preSeededTrustchain([pushAccountsToTrustchain([ethAccount])]));
+  test.use(preSeededTrustchain({ seedCommands: [pushAccountsToTrustchain([ethAccount])] }));
 
   test(
-    "[WXP][Ledger Sync] Renaming Account (Online)",
+    "[WXP][Ledger Sync] Renaming Account (Online), then Delete backup",
     {
       tag: deviceTagsWithoutLNS(),
       annotation: {
         type: "TMS",
-        description: "B2CQA-2302",
+        description: "B2CQA-2302, B2CQA-2296",
       },
     },
     async ({ app }) => {
@@ -149,6 +162,19 @@ test.describe("Ledger Sync - rename account", () => {
       await app.layout.syncAccountsIfAvailable();
 
       await app.trustchain.expectAccountName(ethAccount.id, renamedAccountName);
+
+      await app.trustchain.expectToHoldAccount(ethAccount.id, ethAccount.currencyId);
+
+      await app.mainNavigation.openSettings();
+      await app.settings.openManageLedgerSync();
+      await app.ledgerSync.expectLedgerSyncManagementVisible();
+
+      await app.ledgerSync.destroyTrustchain();
+      await app.ledgerSync.expectBackupDeletion();
+      await app.drawer.closeDrawer();
+
+      await app.settings.expectLedgerSyncSettingsEntryPoint();
+      await app.trustchain.expectToBeDestroyed();
     },
   );
 });
@@ -160,7 +186,11 @@ test.describe("Ledger Sync - delete account", () => {
   const deletedAccountName = `${Currency.ETH.name} 1`;
   const remainingAccountName = `${Currency.ETH.name} 2`;
 
-  test.use(preSeededTrustchain([pushAccountsToTrustchain([ethAccount, secondEthAccount])]));
+  test.use(
+    preSeededTrustchain({
+      seedCommands: [pushAccountsToTrustchain([ethAccount, secondEthAccount])],
+    }),
+  );
 
   test(
     "[WXP][Ledger Sync] Deleting Account (Online)",
@@ -193,79 +223,54 @@ test.describe("Ledger Sync - delete account", () => {
   );
 });
 
-test.describe("Ledger Sync - delete instance", () => {
-  setupSeed();
+for (const { titleSuffix, onDie } of DEVICE_STEP_VARIANTS) {
+  test.describe(`Ledger Sync - delete instance${titleSuffix}`, () => {
+    setupSeed();
 
-  destroyTrustchainAfterAll();
+    destroyTrustchainAfterAll();
 
-  test.use(preSeededTrustchain([addTrustchainMember(APP_INSTANCE_NAME)]));
+    test.use(
+      preSeededTrustchain({ seedCommands: [addTrustchainMember(APP_INSTANCE_NAME)], onDie }),
+    );
 
-  test(
-    "[WXP][Ledger Sync] Delete instance",
-    {
-      tag: deviceTagsWithoutLNS(),
-      annotation: {
-        type: "TMS",
-        description: "B2CQA-2297",
+    test(
+      `[WXP][Ledger Sync] Delete instance${titleSuffix}`,
+      {
+        tag: deviceTagsWithoutLNS(),
+        annotation: {
+          type: "TMS",
+          description: "B2CQA-2297",
+        },
       },
-    },
-    async ({ app }) => {
-      await app.mainNavigation.openSettings();
-      await app.settings.openManageLedgerSync();
-      await app.ledgerSync.manageInstances();
-      await app.ledgerSync.expectCLIMemberVisible();
+      async ({ app }) => {
+        await app.mainNavigation.openSettings();
+        await app.settings.openManageLedgerSync();
+        await app.ledgerSync.manageInstances();
+        await app.ledgerSync.expectCLIMemberVisible();
 
-      await app.ledgerSync.removeCLIMember();
-      await app.speculos.removeMemberFromLedgerSync();
-      await app.ledgerSync.expectMemberRemoval();
-      await app.ledgerSync.expectCLIMemberRemoved();
-      await app.drawer.closeDrawer();
+        await app.ledgerSync.removeCLIMember();
+        if (onDie) {
+          await app.ledgerSync.expectDeviceIntentVisible();
+          await app.ledgerSync.expectRemoveInstanceDeviceStep();
+        }
+        await app.speculos.removeMemberFromLedgerSync();
+        if (onDie) await app.ledgerSync.expectDeviceIntentFinished();
+        await app.ledgerSync.expectMemberRemoval();
+        await app.ledgerSync.expectCLIMemberRemoved();
+        await app.drawer.closeDrawer();
 
-      await app.settings.openManageLedgerSync();
-      await app.ledgerSync.manageInstances();
-      await app.ledgerSync.expectCLIMemberRemoved();
-      await app.drawer.closeDrawer();
-    },
-  );
-});
-
-test.describe("Ledger Sync - delete backup", () => {
-  setupSeed();
-
-  destroyTrustchainAfterAll();
-
-  test.use(preSeededTrustchain([pushAccountsToTrustchain([ethAccount])]));
-
-  test(
-    "[WXP][Ledger Sync] Delete backup",
-    {
-      tag: deviceTagsWithoutLNS(),
-      annotation: {
-        type: "TMS",
-        description: "B2CQA-2296",
+        await app.settings.openManageLedgerSync();
+        await app.ledgerSync.manageInstances();
+        await app.ledgerSync.expectCLIMemberRemoved();
+        await app.drawer.closeDrawer();
       },
-    },
-    async ({ app }) => {
-      await app.trustchain.expectToHoldAccount(ethAccount.id, ethAccount.currencyId);
+    );
+  });
+}
 
-      await app.mainNavigation.openSettings();
-      await app.settings.openManageLedgerSync();
-      await app.ledgerSync.expectLedgerSyncManagementVisible();
-
-      await app.ledgerSync.destroyTrustchain();
-      await app.ledgerSync.expectBackupDeletion();
-      await app.drawer.closeDrawer();
-
-      await app.settings.expectLedgerSyncSettingsEntryPoint();
-      await app.trustchain.expectToBeDestroyed();
-    },
-  );
-});
-
-function unactivatedFeatureFlags() {
+function unactivatedFeatureFlags({ onDie = false }: { onDie?: boolean } = {}) {
   return {
     teamOwner: Team.WALLET_XP,
-    userdata: "skip-onboarding-with-last-seen-device",
     featureFlags: {
       lldWalletSync: {
         enabled: true,
@@ -290,40 +295,21 @@ function unactivatedFeatureFlags() {
         },
       },
       lwdLedgerSyncOptimisation: { enabled: true },
+      ...ledgerSyncDieFlag(onDie),
     },
   };
 }
 
-test.describe("Ledger Sync - entry point in settings", () => {
+test.describe("Ledger Sync - entry point and activation flow no backup activated", () => {
   test.use(unactivatedFeatureFlags());
 
   test(
-    "[WXP][Ledger Sync] A wallet sync entry point should exist in the settings",
+    "[WXP][Ledger Sync] Settings entry point opens the Activation Flow - No Backup Activated",
     {
       tag: [...deviceTagsWithoutLNS(), "@wallet-xp"],
       annotation: {
         type: "TMS",
-        description: "B2CQA-2292",
-      },
-    },
-    async ({ app }) => {
-      await app.mainNavigation.openSettings();
-      await app.settings.expectLedgerSyncSettingsRow();
-      await app.settings.expectLedgerSyncSettingsEntryPoint();
-    },
-  );
-});
-
-test.describe("Ledger Sync - activation flow no backup activated", () => {
-  test.use(unactivatedFeatureFlags());
-
-  test(
-    "[WXP][Ledger Sync] Activation Flow - No Backup Activated",
-    {
-      tag: [...deviceTagsWithoutLNS(), "@wallet-xp"],
-      annotation: {
-        type: "TMS",
-        description: "B2CQA-2293",
+        description: "B2CQA-2292, B2CQA-2293",
       },
     },
     async ({ app }) => {
@@ -336,14 +322,57 @@ test.describe("Ledger Sync - activation flow no backup activated", () => {
   );
 });
 
-test.describe("Ledger Sync - activation flow backup activated", () => {
+for (const { titleSuffix, onDie } of DEVICE_STEP_VARIANTS) {
+  test.describe(`Ledger Sync - activation flow backup activated${titleSuffix}`, () => {
+    setupSeed();
+    destroyTrustchainAfterAll();
+
+    test.use({ ...unactivatedFeatureFlags({ onDie }), speculosApp: AppInfos.LS });
+
+    test(
+      `[WXP][Ledger Sync] Activation Flow - Backup Activated${titleSuffix}`,
+      {
+        tag: [...deviceTagsWithoutLNS(), "@wallet-xp"],
+        annotation: {
+          type: "TMS",
+          description: "B2CQA-2294",
+        },
+      },
+      async ({ app }) => {
+        await app.mainNavigation.openSettings();
+        await app.settings.expectLedgerSyncSettingsRow();
+        await app.settings.expectLedgerSyncSettingsEntryPoint();
+        await app.settings.clickSyncLedgerSync();
+        await app.ledgerSync.expectActivationScreenVisible();
+
+        await app.ledgerSync.clickTurnOnLedgerSync();
+        await app.ledgerSync.clickConnectDevice();
+        if (onDie) {
+          await app.ledgerSync.expectDeviceIntentVisible();
+          await app.ledgerSync.expectActivationDeviceStep();
+        }
+        await app.speculos.activateLedgerSync();
+        if (onDie) await app.ledgerSync.expectDeviceIntentFinished();
+        await app.ledgerSync.expectActivationSuccess();
+
+        await app.drawer.closeDrawer();
+        await app.settings.openManageLedgerSync();
+        await app.ledgerSync.expectLedgerSyncManagementVisible();
+        await app.drawer.closeDrawer();
+      },
+    );
+  });
+}
+
+// Flag on only: the refusal and its Retry are device intent dialog screens.
+test.describe("Ledger Sync - activation flow refused on device then retried - Device Intent", () => {
   setupSeed();
   destroyTrustchainAfterAll();
 
-  test.use({ ...unactivatedFeatureFlags(), speculosApp: AppInfos.LS });
+  test.use({ ...unactivatedFeatureFlags({ onDie: true }), speculosApp: AppInfos.LS });
 
   test(
-    "[WXP][Ledger Sync] Activation Flow - Backup Activated",
+    "[WXP][Ledger Sync] Activation Flow - Refused on device, Retry, approved, Backup Activated - Device Intent",
     {
       tag: [...deviceTagsWithoutLNS(), "@wallet-xp"],
       annotation: {
@@ -353,14 +382,22 @@ test.describe("Ledger Sync - activation flow backup activated", () => {
     },
     async ({ app }) => {
       await app.mainNavigation.openSettings();
-      await app.settings.expectLedgerSyncSettingsRow();
       await app.settings.expectLedgerSyncSettingsEntryPoint();
       await app.settings.clickSyncLedgerSync();
       await app.ledgerSync.expectActivationScreenVisible();
 
       await app.ledgerSync.clickTurnOnLedgerSync();
       await app.ledgerSync.clickConnectDevice();
+      await app.ledgerSync.expectDeviceIntentVisible();
+      await app.ledgerSync.expectActivationDeviceStep();
+      await app.speculos.rejectLedgerSync();
+      await app.ledgerSync.expectActivationRejectedOnDevice();
+
+      // Retry replays the device step in the same dialog.
+      await app.ledgerSync.retryActivation();
+      await app.ledgerSync.expectActivationDeviceStep();
       await app.speculos.activateLedgerSync();
+      await app.ledgerSync.expectDeviceIntentFinished();
       await app.ledgerSync.expectActivationSuccess();
 
       await app.drawer.closeDrawer();

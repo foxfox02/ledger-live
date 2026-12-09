@@ -491,7 +491,7 @@ describe("filterValidSettings", () => {
       theme: "dark",
       language: "fr",
       locale: "fr-FR",
-      hideEmptyTokenAccounts: true,
+      hasSeenQ2WalletV4Tour: true,
       productTourCompleted: true,
     };
 
@@ -502,7 +502,7 @@ describe("filterValidSettings", () => {
     expect(filtered.theme).toBe("dark");
     expect(filtered.language).toBe("fr");
     expect(filtered.locale).toBe("fr-FR");
-    expect(filtered.hideEmptyTokenAccounts).toBe(true);
+    expect(filtered.hasSeenQ2WalletV4Tour).toBe(true);
   });
 
   it("should filter out unknown/obsolete fields like nftCollectionsStatusByNetwork", () => {
@@ -523,6 +523,12 @@ describe("filterValidSettings", () => {
 
   it("should handle empty object", () => {
     const filtered = filterValidSettings({});
+
+    expect(filtered).toEqual({});
+  });
+
+  it.each([null, undefined])("should return an empty object for %p", importedSettings => {
+    const filtered = filterValidSettings(importedSettings);
 
     expect(filtered).toEqual({});
   });
@@ -644,9 +650,20 @@ describe("SETTINGS_IMPORT action", () => {
     expect(newState.counterValue).toBe("CHF");
     expect(newState.language).toBe("de");
     expect(newState.locale).toBe("de-DE");
-    expect(newState.hideEmptyTokenAccounts).toBe(false);
+    expect(newState.hasSeenQ2WalletV4Tour).toBe(false);
     expect("oldField" in newState).toBe(false);
   });
+
+  it.each([null, undefined])(
+    "should import nothing when the payload is %p (fresh install)",
+    payload => {
+      const currentState: SettingsState = { ...SETTINGS_INITIAL_STATE, theme: "dark" };
+
+      const newState = reducer(currentState, importSettings(payload));
+
+      expect(newState).toEqual(currentState);
+    },
+  );
 
   it("should import productTourCompleted when present in payload", () => {
     const action = importSettings({ productTourCompleted: true });

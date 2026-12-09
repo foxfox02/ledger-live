@@ -6,7 +6,11 @@ import { postOnboardingSelector } from "@ledgerhq/live-common/postOnboarding/red
 import { actionTypePrefix as postOnboardingActionTypePrefix } from "@ledgerhq/live-common/postOnboarding/actions";
 import { isActionWithType } from "./utils";
 
-import { settingsStoreSelector, areSettingsLoaded } from "./../reducers/settings";
+import { areSettingsLoaded } from "./../reducers/settings";
+import {
+  composeSavedSettings,
+  savedSettingsChanged,
+} from "LLD/features/Settings/persistence/savedSettingsSections";
 import { State } from "../reducers";
 import { Account, AccountUserData } from "@ledgerhq/types-live";
 import {
@@ -33,14 +37,27 @@ import {
 } from "@features/flow-large-screen-upsell";
 import { knownDevicesStoreSelector } from "../reducers/knownDevices";
 import { exportIdentitiesForPersistence } from "@domain/entity-client-identity";
+import { predictionsSlice } from "@domain/entity-predictions";
 import { accountsPersistedStateChanged } from "@ledgerhq/live-common/account/index";
 import { isPayAction, persistPayCard } from "./payPersistence";
+import {
+  receiveVerifyHintPersistedSelector,
+  receiveVerifyHintSlice,
+} from "@features/flow-receive/state";
+import {
+  accountAnalyticsIntroductionPersistedSelector,
+  dismissAccountAnalyticsIntroduction,
+  overrideAccountAnalyticsIntroductionEligibility,
+  recordAccountAnalyticsIntroductionEligibility,
+  resetAccountAnalyticsIntroduction,
+} from "@features/flow-account-detail-analytics-notice/state";
 
 let DB_MIDDLEWARE_ENABLED = true;
 
 /** Used during hard reset (reset.ts): disable persist so we don't re-write app.json while clearing. */
 export const disable = (ms = 1000) => {
   DB_MIDDLEWARE_ENABLED = false;
+  saveCryptoAssetsCache.cancel();
   setTimeout(() => (DB_MIDDLEWARE_ENABLED = true), ms);
 };
 
@@ -73,6 +90,8 @@ const saveCryptoAssetsCache = throttle((state: State) => {
     console.warn("crypto assets cache write failed:", e);
   }
 }, 5000);
+
+export const flushCryptoAssetsCache = () => saveCryptoAssetsCache.flush();
 
 const DBMiddleware: Middleware<object, State> = store => next => action => {
   if (!isActionWithType(action)) {
@@ -109,8 +128,8 @@ const DBMiddleware: Middleware<object, State> = store => next => action => {
     }
     // Some MARKET_* actions (e.g. MARKET_ADD_STARRED_COINS) are handled by the
     // settings reducer, so settings persistence must also run on this branch.
-    if (areSettingsLoaded(newState) && oldState.settings !== newState.settings) {
-      setKey("app", "settings", settingsStoreSelector(newState));
+    if (areSettingsLoaded(newState) && savedSettingsChanged(oldState, newState)) {
+      setKey("app", "settings", composeSavedSettings(newState));
     }
 
     return res;
@@ -128,10 +147,28 @@ const DBMiddleware: Middleware<object, State> = store => next => action => {
     return res;
   }
 
+  if (action.type.startsWith(`${predictionsSlice.name}/`)) {
+    const oldState = store.getState();
+    const res = next(action);
+    const newState = store.getState();
+
+    if (oldState.predictions !== newState.predictions) {
+      setKey("app", "predictions", newState.predictions);
+    }
+
+    return res;
+  }
+
   if (action.type.startsWith(`${LARGE_SCREEN_UPSELL_MODAL}/`)) {
     const res = next(action);
     const state = store.getState();
     setKey("app", LARGE_SCREEN_UPSELL_MODAL, persistedLargeScreenUpsellModalSelector(state));
+    return res;
+  }
+
+  if (action.type.startsWith(`${receiveVerifyHintSlice.name}/`)) {
+    const res = next(action);
+    setKey("app", "receiveVerifyHint", receiveVerifyHintPersistedSelector(store.getState()));
     return res;
   }
 
@@ -152,19 +189,33 @@ const DBMiddleware: Middleware<object, State> = store => next => action => {
   const res = next(action);
   const newState = store.getState();
 
+  if (
+    (dismissAccountAnalyticsIntroduction.match(action) ||
+      resetAccountAnalyticsIntroduction.match(action) ||
+      recordAccountAnalyticsIntroductionEligibility.match(action) ||
+      overrideAccountAnalyticsIntroductionEligibility.match(action)) &&
+    oldState.accountAnalyticsIntroduction !== newState.accountAnalyticsIntroduction
+  ) {
+    setKey(
+      "app",
+      "accountAnalyticsIntroduction",
+      accountAnalyticsIntroductionPersistedSelector(newState),
+    );
+  }
+
   // NB Prevent write attempts when the app is locked.
   if (!oldState.application.isLocked || action.type === "APPLICATION_SET_DATA") {
-    if (areSettingsLoaded(newState) && oldState.settings !== newState.settings) {
-      setKey("app", "settings", settingsStoreSelector(newState));
+    if (areSettingsLoaded(newState) && savedSettingsChanged(oldState, newState)) {
+      setKey("app", "settings", composeSavedSettings(newState));
     }
-  }
 
-  if (oldState.wallet && walletStateExportShouldDiffer(oldState, newState)) {
-    setKey("app", "wallet", exportWalletState(newState));
-  }
+    if (oldState.wallet && walletStateExportShouldDiffer(oldState, newState)) {
+      setKey("app", "wallet", exportWalletState(newState));
+    }
 
-  if (accountsPersistedStateChanged(oldState.accounts, newState.accounts)) {
-    setKey("app", "accounts", accountsExportSelector(newState));
+    if (accountsPersistedStateChanged(oldState.accounts, newState.accounts)) {
+      setKey("app", "accounts", accountsExportSelector(newState));
+    }
   }
 
   if (oldState.identities !== newState.identities) {
@@ -190,9 +241,9 @@ const DBMiddleware: Middleware<object, State> = store => next => action => {
     });
   }
 
-  if (oldState.coinConfigOverrides.overrides !== newState.coinConfigOverrides.overrides) {
+  if (oldState.liveConfigOverrides.overrides !== newState.liveConfigOverrides.overrides) {
     setKey("app", "coinConfigOverrides", {
-      overrides: newState.coinConfigOverrides.overrides,
+      overrides: newState.liveConfigOverrides.overrides,
     });
   }
 

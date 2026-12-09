@@ -1,33 +1,35 @@
+import { DerivationPathSchema } from "@domain/entity-derivation-path";
+import { NetworkIdSchema } from "@domain/entity-network";
 import { InvalidAccountDescriptorError } from "./errors";
 import { ETH_ADDR, SOL_ADDR, XPUB } from "./test-fixtures";
-import { AccountDescriptorSchema, type AccountDescriptor } from "./schema";
+import { AccountDescriptorSchema, AccountKeySchema, type AccountDescriptor } from "./schema";
 import { parseAccountDescriptor, serializeAccountDescriptor } from "./serialization";
 
 const UTXO: AccountDescriptor = {
   purpose: "account",
   version: "2",
   type: "utxo",
-  network: "bitcoin",
-  xpub: XPUB,
-  path: "m/84h/0h/0h",
+  network: NetworkIdSchema.parse("bitcoin"),
+  key: AccountKeySchema.parse(XPUB),
+  path: DerivationPathSchema.parse("m/84h/0h/0h"),
 };
 
 const ETH: AccountDescriptor = {
   purpose: "account",
   version: "2",
   type: "address",
-  network: "ethereum",
-  address: ETH_ADDR,
-  path: "m/44h/60h/0h/0/0",
+  network: NetworkIdSchema.parse("ethereum"),
+  key: AccountKeySchema.parse(ETH_ADDR),
+  path: DerivationPathSchema.parse("m/44h/60h/0h/0/0"),
 };
 
 const SOL: AccountDescriptor = {
   purpose: "account",
   version: "2",
   type: "address",
-  network: "solana_devnet",
-  address: SOL_ADDR,
-  path: "m/44h/501h/0h/0h",
+  network: NetworkIdSchema.parse("solana_devnet"),
+  key: AccountKeySchema.parse(SOL_ADDR),
+  path: DerivationPathSchema.parse("m/44h/501h/0h/0h"),
 };
 
 describe("serializeAccountDescriptor", () => {
@@ -47,15 +49,25 @@ describe("parseAccountDescriptor", () => {
     expect(parseAccountDescriptor(serializeAccountDescriptor(descriptor))).toEqual(descriptor);
   });
 
+  it("round-trips a mock descriptor", () => {
+    const mock: AccountDescriptor = { ...ETH, purpose: "mock" };
+    expect(serializeAccountDescriptor(mock)).toBe(
+      `mock:2:address:ethereum:${ETH_ADDR}:m/44h/60h/0h/0/0`,
+    );
+    expect(parseAccountDescriptor(serializeAccountDescriptor(mock))).toEqual(mock);
+  });
+
   it.each([
     { descriptor: UTXO, path: "m/84'/0'/0'" },
     { descriptor: UTXO, path: "m/84H/0H/0H" },
     { descriptor: ETH, path: "m/44'/60'/0'/0/0" },
     { descriptor: ETH, path: "m/44H/60H/0H/0/0" },
   ])("reads the hardened marker of $descriptor.type $path as h", ({ descriptor, path }) => {
-    expect(parseAccountDescriptor(serializeAccountDescriptor({ ...descriptor, path }))).toEqual(
-      descriptor,
-    );
+    expect(
+      parseAccountDescriptor(
+        serializeAccountDescriptor(AccountDescriptorSchema.parse({ ...descriptor, path })),
+      ),
+    ).toEqual(descriptor);
   });
 
   it.each([

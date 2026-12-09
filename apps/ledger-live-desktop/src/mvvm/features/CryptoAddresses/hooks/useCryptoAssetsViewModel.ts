@@ -2,21 +2,24 @@ import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router";
 import { useCategorizedAssetsFromPortfolio } from "LLD/hooks/useCategorizedAssets";
-import { useAssetsData } from "@features/platform-aggregated-assets";
+import {
+  useAssetsData,
+  useMarketDayChangeByCurrencyId,
+} from "@features/platform-aggregated-assets";
+import { useMarketDayChange } from "LLD/hooks/useMarketDayChange";
 import { useSelector } from "LLD/hooks/redux";
 import {
   hasOnboardedDeviceSelector,
   counterValueCurrencySelector,
 } from "~/renderer/reducers/settings";
 import { useAccountStatus } from "LLD/hooks/useAccountStatus";
-import { useAllCurrencyTrends } from "LLD/components/AssetsTable/useAllCurrencyTrends";
+import { useAllCurrencyTrends, type AssetTableItem } from "@features/platform-assets-table";
 import { useOnDemandCurrenciesCountervalues } from "~/renderer/hooks/useOnDemandCountervalues";
 import { setTrackingSource, track } from "@shared/analytics";
 import { buildPlaceholderAssetItemsFromAssetsData } from "LLD/features/Assets/utils/buildPlaceholderAssetItemsFromAssetsData";
 import { parseAssetsPageCategory } from "LLD/features/Assets/utils/buildAssetsPagePath";
 import { padItems } from "LLD/features/Assets/utils/assetTableHelpers";
-import { dadaIdToMarketId } from "@ledgerhq/live-common/market/utils/index";
-import { useWalletFeaturesConfig } from "@features/platform-feature-flags";
+import { parseMarketRef, toMarketId } from "@domain/api-aggregated-assets";
 import {
   ASSETS_PAGE_CATEGORY_CRYPTOS,
   ASSETS_PAGE_CATEGORY_STABLECOINS,
@@ -26,7 +29,6 @@ import {
   EMPTY_STATE_STABLECOINS,
   type AssetsPageCategory,
 } from "LLD/features/Assets/constants";
-import type { AssetTableItem } from "LLD/components/AssetsTable/types";
 import type { CryptoAssetsViewModel } from "../types";
 import { ASSETS_TRACKING_PAGE_NAME } from "../constants";
 
@@ -43,7 +45,6 @@ const TRACKING_TYPE_BY_CATEGORY: Record<AssetsPageCategory, "crypto" | "stable" 
 };
 
 export default function useCryptoAssetsViewModel(): CryptoAssetsViewModel {
-  const { shouldDisplayAggregatedAssets } = useWalletFeaturesConfig("desktop");
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -113,7 +114,26 @@ export default function useCryptoAssetsViewModel(): CryptoAssetsViewModel {
   );
   useOnDemandCurrenciesCountervalues(nonPlaceholderCurrencies, counterValueCurrency);
 
-  const trends = useAllCurrencyTrends(items, "day");
+  const usesCryptoMarket = category !== ASSETS_PAGE_CATEGORY_STOCKS;
+  const stockCurrencyIds = useMemo(
+    () => (usesCryptoMarket ? [] : nonPlaceholderCurrencies.map(currency => currency.id)),
+    [usesCryptoMarket, nonPlaceholderCurrencies],
+  );
+  const { byLedgerId: cryptoMarketDayChange } = useMarketDayChange();
+  const stockMarketDayChange = useMarketDayChangeByCurrencyId({
+    currencyIds: stockCurrencyIds,
+    product: "lld",
+    version: __APP_VERSION__,
+    pollingInterval: ASSETS_PRICE_REFRESH_INTERVAL_MS,
+    skipPollingIfUnfocused: true,
+  });
+  const marketDayChange = usesCryptoMarket ? cryptoMarketDayChange : stockMarketDayChange;
+  const trends = useAllCurrencyTrends(
+    items,
+    "day",
+    marketDayChange,
+    usesCryptoMarket ? "market" : "flat-holding",
+  );
   const itemsWithTrend = useMemo(
     () => items.map(item => ({ ...item, trend: trends.get(item.currency.id) ?? null })),
     [items, trends],
@@ -145,13 +165,11 @@ export default function useCryptoAssetsViewModel(): CryptoAssetsViewModel {
       const rawId = item.marketId ?? item.currency.id;
       navigate(
         item.isPlaceholder
-          ? shouldDisplayAggregatedAssets
-            ? `/asset/${encodeURIComponent(dadaIdToMarketId(rawId))}`
-            : `/market/${encodeURIComponent(dadaIdToMarketId(rawId))}`
+          ? `/asset/${encodeURIComponent(toMarketId(parseMarketRef(rawId)))}`
           : `/asset/${item.currency.id}`,
       );
     },
-    [navigate, shouldDisplayAggregatedAssets],
+    [navigate],
   );
 
   return {

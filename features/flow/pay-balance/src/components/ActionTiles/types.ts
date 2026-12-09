@@ -1,14 +1,13 @@
+/** `pay` is only offered on web: the native view does not render it. */
 export type ActionTileId = "deposit" | "request" | "pay";
 
-/** Host-provided tile: copy is resolved inside the feature from the tile `id`. */
+/** Host-provided tile: copy is resolved by the platform view from the tile `id`. */
 export type ActionTileInput = Readonly<{
   id: ActionTileId;
-  onPress: () => void;
+  onOpenFlow: () => void;
+  /** @platform web */
   appearance?: "base" | "transparent";
 }>;
-
-/** A tile with its resolved copy, consumed by the views. */
-export type ActionTile = ActionTileInput & Readonly<{ label: string }>;
 
 export type ActionTilesProps = Readonly<{
   tiles: readonly ActionTileInput[];
@@ -16,5 +15,5 @@ export type ActionTilesProps = Readonly<{
 }>;
 
 export type ActionTilesViewProps = Readonly<{
-  tiles: readonly ActionTile[];
+  tiles: readonly ActionTileInput[];
 }>;

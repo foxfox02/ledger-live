@@ -130,7 +130,7 @@ const handleLog = async (log: ethers.Log, provider: ethers.JsonRpcProvider) => {
  *   Most ERC20 contracts implement `name()` / `symbol()` returning a string. But on chains
  *   where the "token" is an EVM-level precompile (e.g. Arc's USDC at 0x36…0000), the
  *   precompile only handles balance/transfer selectors — calls to `name()` / `symbol()`
- *   return `0x` (empty bytes) through anvil's fork. Decoding `0x` as a string would crash
+ *   return `0x` (empty bytes) through the node. Decoding `0x` as a string would crash
  *   with BUFFER_OVERRUN. Switching to a different ABI doesn't help because the underlying
  *   response is truly empty, not malformed.
  */
@@ -772,13 +772,10 @@ export const initMswHandlers = (currencyConfig: EvmConfigInfo) => {
 
       switch (id) {
         case "ethereum":
-        case "sonic":
         case "polygon":
         case "core":
         case "base":
         case "bsc":
-        case "robinhood":
-        case "robinhood_testnet":
           response.push({ id, type: "coin" });
       }
 
@@ -791,13 +788,10 @@ export const initMswHandlers = (currencyConfig: EvmConfigInfo) => {
 
       switch (id) {
         case "ethereum":
-        case "sonic":
         case "polygon":
         case "core":
         case "base":
         case "bsc":
-        case "robinhood":
-        case "robinhood_testnet":
           response.push({ id, token_list_hash: "hash" });
       }
 
@@ -832,26 +826,6 @@ export const initMswHandlers = (currencyConfig: EvmConfigInfo) => {
             {
               code: "USDC",
               name: "USDC",
-              magnitude: 6,
-            },
-          ],
-          delisted: false,
-          standard: "erc20",
-          decimals: 6,
-        });
-      } else if (
-        id === "sonic/erc20/bridged_usdc_sonic_labs_0x29219dd400f2bf60e5a23d13be72b486d4038894" ||
-        (contractAddress === "0x29219dd400f2Bf60E5a23d13Be72B486D4038894" && network === "sonic")
-      ) {
-        response.push({
-          id: "sonic/erc20/bridged_usdc_sonic_labs_0x29219dd400f2bf60e5a23d13be72b486d4038894",
-          contract_address: "0x29219dd400f2Bf60E5a23d13Be72B486D4038894",
-          ticker: "USDC.e",
-          name: "Bridged USDC (Sonic Labs)",
-          units: [
-            {
-              code: "USDC.e",
-              name: "USDC.e",
               magnitude: 6,
             },
           ],

@@ -1,4 +1,4 @@
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { CosmosValidatorsManager } from "@ledgerhq/coin-cosmos/CosmosValidatorsManager";
 import cryptoFactory from "@ledgerhq/coin-cosmos/chain/chain";
 import { asSafeCosmosPreloadData, setCosmosPreloadData } from "@ledgerhq/coin-cosmos/preloadedData";
@@ -52,7 +52,8 @@ const loadCoinConfig = () => {
 
 const receive = makeAccountBridgeReceive();
 
-const defaultGetFees = (a, t) => (t.fees || new BigNumber(0)).times(t.gas || new BigNumber(0));
+const defaultGetFees = (a: Account, t: Transaction) =>
+  (t.fees || new BigNumber(0)).times(t.gas || new BigNumber(0));
 
 const createTransaction = (): Transaction => ({
   family: "cosmos",
@@ -61,14 +62,17 @@ const createTransaction = (): Transaction => ({
   recipient: "",
   fees: null,
   gas: null,
-  memo: null,
-  validators: [],
-  sourceValidator: null,
+  memoType: null,
+  memoValue: null,
   networkInfo: null,
   useAllAmount: false,
 });
 
-const estimateMaxSpendable = ({ account, parentAccount, transaction }) => {
+const estimateMaxSpendable: AccountBridge<Transaction>["estimateMaxSpendable"] = ({
+  account,
+  parentAccount,
+  transaction,
+}) => {
   const mainAccount = getMainAccount(account, parentAccount);
   const estimatedFees = transaction
     ? defaultGetFees(mainAccount, transaction)

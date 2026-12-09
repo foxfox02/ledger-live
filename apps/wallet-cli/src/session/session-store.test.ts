@@ -12,78 +12,89 @@ import {
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { generateLabel, getSessionPath, Session, withSessionLock } from "./session-store";
-import type { AccountDescriptorV1 } from "../shared/accountDescriptor";
+import {
+  AccountKeySchema,
+  DerivationPathSchema,
+  NetworkIdSchema,
+  type AccountDescriptorV1,
+} from "../shared/accountDescriptor";
+import { pointStateHomeAt } from "../testing/state-home";
+
+const XPUB_A = AccountKeySchema.parse("xpub6BosfCnifzxcA");
+const XPUB_B = AccountKeySchema.parse("xpub6BosfCnifzxcB");
+const XPUB_C = AccountKeySchema.parse("xpub6BosfCnifzxcC");
+const ETH_ADDRESS = AccountKeySchema.parse("0x71C7656EC7ab88b098defB751B7401B5f6d8976F");
 
 const btcNative: AccountDescriptorV1 = {
   purpose: "account",
   version: "2",
   type: "utxo",
-  network: "bitcoin",
-  xpub: "xpub6BosfCnifzxcA",
-  path: "m/84h/0h/0h",
+  network: NetworkIdSchema.parse("bitcoin"),
+  key: XPUB_A,
+  path: DerivationPathSchema.parse("m/84h/0h/0h"),
 };
 
 const btcNative2: AccountDescriptorV1 = {
   purpose: "account",
   version: "2",
   type: "utxo",
-  network: "bitcoin",
-  xpub: "xpub6BosfCnifzxcB",
-  path: "m/84h/0h/1h",
+  network: NetworkIdSchema.parse("bitcoin"),
+  key: XPUB_B,
+  path: DerivationPathSchema.parse("m/84h/0h/1h"),
 };
 
 const btcLegacy: AccountDescriptorV1 = {
   purpose: "account",
   version: "2",
   type: "utxo",
-  network: "bitcoin",
-  xpub: "xpub6BosfCnifzxcC",
-  path: "m/44h/0h/0h",
+  network: NetworkIdSchema.parse("bitcoin"),
+  key: XPUB_C,
+  path: DerivationPathSchema.parse("m/44h/0h/0h"),
 };
 
 const btcSegwit: AccountDescriptorV1 = {
   purpose: "account",
   version: "2",
   type: "utxo",
-  network: "bitcoin",
-  xpub: "xpubSEGWIT",
-  path: "m/49h/0h/0h",
+  network: NetworkIdSchema.parse("bitcoin"),
+  key: AccountKeySchema.parse("xpubSEGWIT"),
+  path: DerivationPathSchema.parse("m/49h/0h/0h"),
 };
 
 const btcTaproot: AccountDescriptorV1 = {
   purpose: "account",
   version: "2",
   type: "utxo",
-  network: "bitcoin",
-  xpub: "xpubTAPROOT",
-  path: "m/86h/0h/0h",
+  network: NetworkIdSchema.parse("bitcoin"),
+  key: AccountKeySchema.parse("xpubTAPROOT"),
+  path: DerivationPathSchema.parse("m/86h/0h/0h"),
 };
 
 const btcTestnet: AccountDescriptorV1 = {
   purpose: "account",
   version: "2",
   type: "utxo",
-  network: "bitcoin_testnet",
-  xpub: "tpub1234",
-  path: "m/84h/1h/0h",
+  network: NetworkIdSchema.parse("bitcoin_testnet"),
+  key: AccountKeySchema.parse("tpub1234"),
+  path: DerivationPathSchema.parse("m/84h/1h/0h"),
 };
 
 const ethMain: AccountDescriptorV1 = {
   purpose: "account",
   version: "2",
   type: "address",
-  network: "ethereum",
-  address: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
-  path: "m/44h/60h/0h/0/0",
+  network: NetworkIdSchema.parse("ethereum"),
+  key: ETH_ADDRESS,
+  path: DerivationPathSchema.parse("m/44h/60h/0h/0/0"),
 };
 
 const ethGoerli: AccountDescriptorV1 = {
   purpose: "account",
   version: "2",
   type: "address",
-  network: "ethereum_goerli",
-  address: "0xabc",
-  path: "m/44h/60h/0h/0/0",
+  network: NetworkIdSchema.parse("ethereum_goerli"),
+  key: AccountKeySchema.parse("0xabc"),
+  path: DerivationPathSchema.parse("m/44h/60h/0h/0/0"),
 };
 
 // `02` + 64 hex chars, a structurally valid compressed secp256k1 public key (the SEC1 prefix a real
@@ -135,7 +146,14 @@ describe("generateLabel", () => {
 
   it("bitcoin_cash → bitcoin_cash-1 (no derivation segment)", () => {
     expect(
-      generateLabel({ ...btcNative, network: "bitcoin_cash", path: "m/44h/145h/0h" }, new Set()),
+      generateLabel(
+        {
+          ...btcNative,
+          network: NetworkIdSchema.parse("bitcoin_cash"),
+          path: DerivationPathSchema.parse("m/44h/145h/0h"),
+        },
+        new Set(),
+      ),
     ).toBe("bitcoin_cash-1");
   });
 
@@ -220,18 +238,17 @@ describe("YAML round-trip", () => {
 
 describe("ring-field resilience", () => {
   let tmpDir: string | undefined;
-  let savedEnv: string | undefined;
+  let restoreStateHome: (() => void) | undefined;
 
   afterEach(() => {
-    if (savedEnv === undefined) delete process.env.XDG_STATE_HOME;
-    else process.env.XDG_STATE_HOME = savedEnv;
+    restoreStateHome?.();
+    restoreStateHome = undefined;
     if (tmpDir) rmSync(tmpDir, { recursive: true, force: true });
   });
 
   function useTmpState(): void {
-    savedEnv = process.env.XDG_STATE_HOME;
     tmpDir = mkdtempSync(join(tmpdir(), "wallet-cli-ring-"));
-    process.env.XDG_STATE_HOME = tmpDir;
+    restoreStateHome = pointStateHomeAt(tmpDir);
     mkdirSync(dirname(getSessionPath()), { recursive: true });
   }
 
@@ -474,22 +491,42 @@ describe("ring-field resilience", () => {
           makeAgentIntentProfile({
             profileId: "cached",
             ledgerSyncVersion: 7,
-            ledgerSyncCliVersion: "2.9.0",
+            ledgerSyncSupport: "3f2a9c41d07be815",
           }),
           {
             ...makeAgentIntentProfile({ profileId: "corrupt" }),
             ledgerSyncVersion: "seven",
-            ledgerSyncCliVersion: 290,
+            ledgerSyncSupport: 290,
           },
         ],
       }),
     );
     const session = await Session.read();
     expect(session.getAgentIntentProfile("cached")?.ledgerSyncVersion).toBe(7);
-    expect(session.getAgentIntentProfile("cached")?.ledgerSyncCliVersion).toBe("2.9.0");
+    expect(session.getAgentIntentProfile("cached")?.ledgerSyncSupport).toBe("3f2a9c41d07be815");
     expect(session.getAgentIntentProfile("corrupt")).toBeDefined();
     expect(session.getAgentIntentProfile("corrupt")?.ledgerSyncVersion).toBeUndefined();
-    expect(session.getAgentIntentProfile("corrupt")?.ledgerSyncCliVersion).toBeUndefined();
+    expect(session.getAgentIntentProfile("corrupt")?.ledgerSyncSupport).toBeUndefined();
+  });
+
+  it("keeps the version an older wallet-cli cached, without any import support", async () => {
+    useTmpState();
+    writeFileSync(
+      getSessionPath(),
+      YAML.stringify({
+        accounts: [],
+        agentIntentProfiles: [
+          {
+            ...makeAgentIntentProfile({ profileId: "older" }),
+            ledgerSyncVersion: 7,
+            ledgerSyncCliVersion: "2.9.0",
+          },
+        ],
+      }),
+    );
+    const session = await Session.read();
+    expect(session.getAgentIntentProfile("older")?.ledgerSyncVersion).toBe(7);
+    expect(session.getAgentIntentProfile("older")?.ledgerSyncSupport).toBeUndefined();
   });
 
   it("write() carries a malformed agentIntentProfiles entry forward instead of erasing it", async () => {
@@ -618,20 +655,19 @@ describe("Session.agentIntentProfiles", () => {
   });
 });
 
-describe("Session.write() permissions", () => {
+describe.skipIf(process.platform === "win32")("Session.write() permissions", () => {
   let tmpDir: string | undefined;
-  let savedEnv: string | undefined;
+  let restoreStateHome: (() => void) | undefined;
 
   afterEach(() => {
-    if (savedEnv === undefined) delete process.env.XDG_STATE_HOME;
-    else process.env.XDG_STATE_HOME = savedEnv;
+    restoreStateHome?.();
+    restoreStateHome = undefined;
     if (tmpDir) rmSync(tmpDir, { recursive: true, force: true });
   });
 
   it("creates state dir 0700 and session file 0600", () => {
-    savedEnv = process.env.XDG_STATE_HOME;
     tmpDir = mkdtempSync(join(tmpdir(), "wallet-cli-perm-"));
-    process.env.XDG_STATE_HOME = tmpDir;
+    restoreStateHome = pointStateHomeAt(tmpDir);
 
     Session.from([]).write();
 
@@ -641,9 +677,8 @@ describe("Session.write() permissions", () => {
   });
 
   it("corrects too-permissive existing dir and file to 0700/0600", () => {
-    savedEnv = process.env.XDG_STATE_HOME;
     tmpDir = mkdtempSync(join(tmpdir(), "wallet-cli-perm-"));
-    process.env.XDG_STATE_HOME = tmpDir;
+    restoreStateHome = pointStateHomeAt(tmpDir);
 
     // Pre-create with permissive modes (simulating a prior installation)
     const stateDirectory = dirname(getSessionPath());
@@ -661,25 +696,20 @@ describe("Session.write() permissions", () => {
 
 describe("withSessionLock", () => {
   let tmpDir: string | undefined;
-  let savedEnv: string | undefined;
+  let restoreStateHome: (() => void) | undefined;
 
   afterEach(() => {
-    if (savedEnv === undefined) delete process.env.XDG_STATE_HOME;
-    else process.env.XDG_STATE_HOME = savedEnv;
+    restoreStateHome?.();
+    restoreStateHome = undefined;
     if (tmpDir) rmSync(tmpDir, { recursive: true, force: true });
   });
 
   it("creates the state directory itself on a machine that has never written a session", async () => {
-    savedEnv = process.env.XDG_STATE_HOME;
     // Deliberately NOT pre-created (unlike useTmpState() elsewhere in this file) — this is the
     // "fresh machine" precondition: nothing has ever written here, so the app's own directory
-    // under it doesn't exist yet either. NOTE: on win32, stateDir() resolves via LOCALAPPDATA, not
-    // XDG_STATE_HOME (a known, separately-tracked gap — see session-fixture.ts) — so on that
-    // platform this doesn't actually exercise the fresh-machine path, only the assertions below,
-    // against whatever LOCALAPPDATA already has. The real fresh-machine case is exercised in CI
-    // (Linux), where XDG_STATE_HOME is honored.
+    // under it doesn't exist yet either.
     tmpDir = mkdtempSync(join(tmpdir(), "wallet-cli-fresh-"));
-    process.env.XDG_STATE_HOME = tmpDir;
+    restoreStateHome = pointStateHomeAt(tmpDir);
 
     const result = await withSessionLock(() => "ran");
 
@@ -688,9 +718,8 @@ describe("withSessionLock", () => {
   });
 
   it("serializes two concurrent calls", async () => {
-    savedEnv = process.env.XDG_STATE_HOME;
     tmpDir = mkdtempSync(join(tmpdir(), "wallet-cli-fresh-"));
-    process.env.XDG_STATE_HOME = tmpDir;
+    restoreStateHome = pointStateHomeAt(tmpDir);
 
     const events: string[] = [];
     const first = withSessionLock(async () => {
@@ -704,5 +733,21 @@ describe("withSessionLock", () => {
 
     await Promise.all([first, second]);
     expect(events).toEqual(["first-start", "first-end", "second-start"]);
+  });
+});
+
+describe("getSessionPath", () => {
+  it("keeps session.yaml where existing installs have it", () => {
+    const stateHome = join(tmpdir(), "wallet-cli-layout-test");
+    const restoreStateHome = pointStateHomeAt(stateHome);
+    try {
+      const installedLayout =
+        process.platform === "win32"
+          ? join(stateHome, "ledger-wallet-cli", "State", "session.yaml")
+          : join(stateHome, "ledger-wallet-cli", "session.yaml");
+      expect(getSessionPath()).toBe(installedLayout);
+    } finally {
+      restoreStateHome();
+    }
   });
 });

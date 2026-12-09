@@ -1,6 +1,6 @@
 {
   "name": "@domain/api-ofac",
-  "version": "0.1.1",
+  "version": "0.2.2",
   "private": true,
   "description": "Domain API client for the OFAC geo-block check on the Countervalues Service: RTK Query endpoint returning blocked true or false",
   "main": "src/index.ts",
@@ -15,7 +15,6 @@
     "test": "jest",
     "test:watch": "jest --watch",
     "coverage": "jest --coverage",
-    "unimported": "pnpm knip --directory ../../.. -W domain/api/ofac",
     "format": "oxfmt src",
     "format:check": "oxfmt --check src",
     "lint": "oxlint ./src"
@@ -29,13 +28,13 @@
     "react-redux": ">=9.0.0"
   },
   "devDependencies": {
-    "@types/react": "catalog:",
     "@jest/globals": "catalog:",
     "@ledgerhq/test-quarantine": "workspace:*",
     "@swc/core": "catalog:",
     "@swc/jest": "catalog:",
     "@types/jest": "catalog:",
     "@types/node": "catalog:",
+    "@typescript/native": "catalog:",
     "jest": "catalog:",
     "msw": "catalog:",
     "oxfmt": "catalog:",

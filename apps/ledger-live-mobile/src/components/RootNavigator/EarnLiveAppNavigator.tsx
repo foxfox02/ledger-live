@@ -8,7 +8,7 @@ import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import React, { useEffect, useMemo, useRef } from "react";
 import { useSelector } from "~/context/hooks";
 import { useTheme } from "styled-components/native";
-import { NavigatorName, ScreenName } from "~/const";
+import { BASE_NAVIGATOR_ID, NavigatorName, ScreenName } from "~/const";
 import { getStackNavigatorConfig } from "~/navigation/navigatorConfig";
 import { flattenAccountsSelector } from "~/reducers/accounts";
 import { EarnScreen } from "~/screens/PTX/Earn";
@@ -63,7 +63,8 @@ export const Earn = (props: NavigationProps) => {
       return;
     }
 
-    // Reset params so that it will retrigger actions if a new deeplink is used
+    // Reset params once the action is handled, so it runs once per deeplink. Clearing it only on
+    // cleanup let a re-render of this effect (e.g. an account update after a stake) run it again.
     const clearDeepLink = () =>
       navigation.setParams({
         action: undefined,
@@ -76,16 +77,13 @@ export const Earn = (props: NavigationProps) => {
     function deeplinkRouting() {
       switch (paramAction) {
         case "deposit": {
-          navigation.navigate(NavigatorName.Base, {
-            screen: NavigatorName.Earn,
+          (navigation.getParent(BASE_NAVIGATOR_ID) ?? navigation).navigate(NavigatorName.Earn, {
+            screen: ScreenName.Earn,
             params: {
-              screen: ScreenName.Earn,
-              params: {
-                intent: "deposit",
-                cryptoAssetId: paramCryptoAssetId,
-                accountId: paramAccountId,
-                protocolId: paramProtocolId,
-              },
+              intent: "deposit",
+              cryptoAssetId: paramCryptoAssetId,
+              accountId: paramAccountId,
+              protocolId: paramProtocolId,
             },
           });
           break;
@@ -95,13 +93,10 @@ export const Earn = (props: NavigationProps) => {
           // The earn live app fires `ledgerlive://earn?action=simulate` and routes itself to the
           // simulator on load; intent="simulate" is handled by BaseNavigator (native header on the
           // live-app canvas) and EarnV2Webview (INTENT_FLOWS / return-to-tab).
-          navigation.navigate(NavigatorName.Base, {
-            screen: NavigatorName.Earn,
+          (navigation.getParent(BASE_NAVIGATOR_ID) ?? navigation).navigate(NavigatorName.Earn, {
+            screen: ScreenName.Earn,
             params: {
-              screen: ScreenName.Earn,
-              params: {
-                intent: "simulate",
-              },
+              intent: "simulate",
             },
           });
           break;
@@ -115,19 +110,18 @@ export const Earn = (props: NavigationProps) => {
           if (!walletId) {
             // eslint-disable-next-line no-console
             console.log("Wallet accountId required for 'stake-account' action.");
-            return;
+            break;
           }
 
           const accountId = getAccountIdFromWalletAccountId(walletId);
           const account = accounts.find(acc => acc.id === accountId);
-          if (account) {
-            const parent = isTokenAccount(account)
-              ? getParentAccount(account, accounts)
-              : undefined;
-            openStakingDrawerRef.current(account, parent);
-          } else {
+          if (!account) {
+            // Accounts are loaded before any screen renders, so a missing one does not exist.
             console.warn("no matching account found for given id.");
+            break;
           }
+          const parent = isTokenAccount(account) ? getParentAccount(account, accounts) : undefined;
+          openStakingDrawerRef.current(account, parent);
           break;
         }
         case "get-funds": {
@@ -169,8 +163,7 @@ export const Earn = (props: NavigationProps) => {
     }
 
     deeplinkRouting();
-
-    return () => clearDeepLink();
+    clearDeepLink();
   }, [
     paramAction,
     props.route.params,

@@ -1,6 +1,6 @@
 {
   "name": "@ledgerhq/coin-tester-kaspa",
-  "version": "1.1.0",
+  "version": "1.2.1",
   "private": true,
   "description": "Ledger Kaspa Coin Tester",
   "main": "src/scenarii.test.ts",
@@ -23,22 +23,16 @@
   },
   "license": "Apache-2.0",
   "scripts": {
-    "clean": "rimraf lib lib-es",
-    "build": "tsc --project tsconfig.build.json && tsc --project tsconfig.build.json -m esnext --moduleResolution bundler --outDir lib-es",
-    "prewatch": "pnpm build",
-    "watch": "tsc --watch --project tsconfig.build.json",
-    "watch:es": "tsc --watch --project tsconfig.build.json -m esnext --moduleResolution bundler --outDir lib-es",
     "lint": "oxlint src",
     "lint:fix": "oxfmt src && oxlint src --fix --quiet",
     "format": "oxfmt src",
     "format:check": "oxfmt src --check",
     "typecheck": "tsc --noEmit --customConditions node",
-    "start": "pnpm jest --runTestsByPath src/*.test.ts --runInBand",
-    "unimported": "pnpm knip --directory ../../.. -W libs/coin-tester-modules/coin-tester-kaspa"
+    "start": "pnpm jest --runTestsByPath src/*.test.ts --runInBand"
   },
   "dependencies": {
     "@shared/env": "workspace:*",
-    "@bitcoinerlab/secp256k1": "^1.1.1",
+    "@bitcoinerlab/secp256k1": "catalog:",
     "@ledgerhq/coin-kaspa": "workspace:^",
     "@ledgerhq/coin-tester": "workspace:^",
     "@ledgerhq/ledger-wallet-framework": "workspace:^",
@@ -49,7 +43,7 @@
     "@noble/hashes": "catalog:",
     "bignumber.js": "^9.1.2",
     "bip32": "^4.0.0",
-    "bip39": "^3.1.0",
+    "bip39": "catalog:",
     "docker-compose": "^1.1.0",
     "msw": "catalog:"
   },
@@ -59,10 +53,18 @@
     "@swc/jest": "catalog:",
     "@types/jest": "catalog:",
     "@types/node": "catalog:",
+    "@typescript/native": "catalog:",
     "jest": "catalog:",
     "oxfmt": "catalog:",
     "oxlint": "catalog:",
-    "rimraf": "^5",
+    "rimraf": "5.0.10",
     "typescript": "catalog:"
+  },
+  "nx": {
+    "targets": {
+      "build": {
+        "executor": "nx:noop"
+      }
+    }
   }
 }

@@ -2,7 +2,7 @@ import { useCallback, useMemo } from "react";
 import { MAX_ACCOUNT_NAME_LENGTH, validateNameEdition } from "@domain/entity-account-name";
 import type { AdvancedLogsContentProps } from "../AdvancedLogsContent/types";
 import { getAccountExplorerUrl } from "../../logic/getAccountExplorerUrl";
-import type { AccountSettingsAccount, AccountSettingsAdapter } from "./types.web";
+import type { AccountSettingsAccount, AccountSettingsAdapter } from "./types";
 
 export type AccountSettingsViewModel = Readonly<{
   accountName: string;
@@ -13,14 +13,23 @@ export type AccountSettingsViewModel = Readonly<{
   onConfirmName: (name: string) => void;
   onConfirmRemove: () => void;
   explorerUrl?: string;
+  onManageAssets?: () => void;
 }>;
 
 export function useAccountSettingsViewModel<TAccount extends AccountSettingsAccount>(
   account: TAccount,
   adapter: AccountSettingsAdapter<TAccount>,
   onClose: () => void,
+  onManageAssets?: () => void,
 ): AccountSettingsViewModel {
-  const { isNameEditDisabled, locale, getAccountName, getDerivationTag, renameAccount } = adapter;
+  const {
+    isNameEditDisabled,
+    locale,
+    getAccountName,
+    getDerivationTag,
+    renameAccount,
+    removeAccount,
+  } = adapter;
 
   const onConfirmName = useCallback(
     (name: string) => {
@@ -29,6 +38,20 @@ export function useAccountSettingsViewModel<TAccount extends AccountSettingsAcco
     },
     [account, renameAccount, onClose],
   );
+
+  const onConfirmRemove = useCallback(() => {
+    removeAccount(account);
+    onClose();
+  }, [account, removeAccount, onClose]);
+
+  const handleManageAssets = useMemo(() => {
+    if (!onManageAssets) return undefined;
+
+    return () => {
+      onClose();
+      onManageAssets();
+    };
+  }, [onClose, onManageAssets]);
 
   const advancedLogs = useMemo<AdvancedLogsContentProps>(
     () => ({
@@ -53,7 +76,8 @@ export function useAccountSettingsViewModel<TAccount extends AccountSettingsAcco
     isNameEditDisabled,
     advancedLogs,
     onConfirmName,
-    onConfirmRemove: onClose,
+    onConfirmRemove,
     explorerUrl: getAccountExplorerUrl(account),
+    onManageAssets: handleManageAssets,
   };
 }

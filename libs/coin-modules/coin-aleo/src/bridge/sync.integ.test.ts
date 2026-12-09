@@ -3,9 +3,8 @@ import { encodeAccountId } from "@ledgerhq/ledger-wallet-framework/account/accou
 import { getCryptoCurrencyById } from "@ledgerhq/ledger-wallet-framework/currencies";
 import { SYNC_TYPE_SHIELDED, SYNC_TYPE_TRANSPARENT } from "@ledgerhq/types-live";
 import type { SyncConfig } from "@ledgerhq/types-live";
-import { firstValueFrom, toArray } from "rxjs";
-import aleoConfig from "../config";
-import { getTestnetIntegConfig } from "../__tests__/fixtures/config.fixture";
+import { defer, first, firstValueFrom, repeat, toArray } from "rxjs";
+import aleoConfig, { aleoDefaults } from "../config";
 import {
   TEST_TOKEN_PROGRAM_ID,
   testnetAddress,
@@ -66,7 +65,7 @@ function makePrivateSyncArgs(provableApi: AleoResources["provableApi"] = null) {
 }
 
 beforeAll(() => {
-  aleoConfig.setCoinConfig(() => getTestnetIntegConfig());
+  aleoConfig.setCoinConfig(() => aleoDefaults.aleo_testnet);
   setupCalStore();
 });
 
@@ -193,11 +192,17 @@ describe("private-only sync — deep-frozen account migrating to private tokens"
   let frozenAccount: AleoAccount;
   let resyncs: Partial<AleoAccount>[];
 
+  // The private sync yields nothing while the live testnet scanner lags behind the chain tip
   beforeAll(async () => {
     const args = makePrivateSyncArgs();
-    tokensOffSync = await performPrivateSync(args);
+    tokensOffSync = await firstValueFrom(
+      defer(() => performPrivateSync(args)).pipe(
+        repeat({ count: 5, delay: 5_000 }),
+        first(result => Boolean(result), null),
+      ),
+    );
 
-    aleoConfig.setCoinConfig(() => ({ ...getTestnetIntegConfig(), enableTokens: true }));
+    aleoConfig.setCoinConfig(() => ({ ...aleoDefaults.aleo_testnet, enableTokens: true }));
     frozenAccount = deepFreezeLikeImmer({
       ...args.info.initialAccount,
       ...tokensOffSync,
@@ -206,12 +211,20 @@ describe("private-only sync — deep-frozen account migrating to private tokens"
       makeGetAccountShape()(makeShapeInfo(testnetAddress, frozenAccount), {
         paginationConfig: {},
         syncType: SYNC_TYPE_SHIELDED,
-      }).pipe(toArray()),
+      }).pipe(
+        toArray(),
+        repeat({ count: 5, delay: 5_000 }),
+        first(results => results.length > 0, []),
+      ),
     );
   });
 
   afterAll(() => {
-    aleoConfig.setCoinConfig(() => getTestnetIntegConfig());
+    aleoConfig.setCoinConfig(() => aleoDefaults.aleo_testnet);
+  });
+
+  it("re-syncs once the scanner has caught up", () => {
+    expect(resyncs).not.toEqual([]);
   });
 
   it("seeds the frozen account with a tokens-off private sync", () => {

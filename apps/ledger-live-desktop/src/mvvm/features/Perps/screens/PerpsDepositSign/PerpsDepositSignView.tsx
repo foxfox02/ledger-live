@@ -2,7 +2,8 @@ import React from "react";
 import { Title as DialogTitle } from "@radix-ui/react-dialog";
 import { useTranslation } from "react-i18next";
 import { DialogBody, DialogHeader } from "@ledgerhq/lumen-ui-react";
-import { DialogBackgroundToneProvider, InfoState } from "@shared/ui-info-state";
+import { InfoState } from "@shared/ui-info-state";
+import { DialogBackgroundToneProvider } from "@shared/ui-info-state/web";
 import DeviceAction from "~/renderer/components/DeviceAction";
 import { renderLoading } from "~/renderer/components/DeviceAction/rendering";
 import TranslatedError from "~/renderer/components/TranslatedError";
@@ -29,8 +30,20 @@ export function PerpsDepositSignView({
           <InfoState
             preset="error"
             size="hug"
-            title={<TranslatedError error={deviceStep.error} field="title" />}
-            description={<TranslatedError error={deviceStep.error} field="description" />}
+            title={
+              deviceStep.isGeneric ? (
+                t("perpsDepositSign.genericError.title")
+              ) : (
+                <TranslatedError error={deviceStep.error} field="title" />
+              )
+            }
+            description={
+              deviceStep.isGeneric ? (
+                t("perpsDepositSign.genericError.description")
+              ) : (
+                <TranslatedError error={deviceStep.error} field="description" />
+              )
+            }
             primaryCta={{
               label: t("common.retry"),
               onPress: retry,

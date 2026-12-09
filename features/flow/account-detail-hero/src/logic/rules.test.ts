@@ -60,18 +60,30 @@ describe("resolveEmptyState", () => {
 });
 
 describe("resolveAccountHeroAvailability", () => {
-  const support = { isCurrencySupported: true, isSendSupported: false, isReceiveSupported: true };
+  const transferSupport = {
+    isCurrencySupported: true,
+    isSendSupported: false,
+    isReceiveSupported: true,
+  };
+  const byAction = { buy: ["eth"], sell: [], swap: ["eth"], earn: [] };
 
   it("makes an action available when one asset of the account supports it", () => {
     expect(
-      resolveAccountHeroAvailability({ buy: ["eth"], sell: [], swap: ["eth"], earn: [] }, support),
+      resolveAccountHeroAvailability(byAction, { ...transferSupport, isSwapSupported: true }),
     ).toEqual({
-      ...support,
+      ...transferSupport,
       isBuyAvailable: true,
       isSellAvailable: false,
       isSwapAvailable: true,
       isEarnAvailable: false,
     });
+  });
+
+  it("hides swap when the account family does not support it, even if assets are swappable", () => {
+    expect(
+      resolveAccountHeroAvailability(byAction, { ...transferSupport, isSwapSupported: false })
+        .isSwapAvailable,
+    ).toBe(false);
   });
 });
 
@@ -87,6 +99,23 @@ describe("hasAccountActivity", () => {
     expect(hasAccountActivity({ ...empty, subAccounts: [{ ...empty, operations: [{}] }] })).toBe(
       true,
     );
+  });
+
+  it("counts a balance or an operation total that arrives before the operation list", () => {
+    const funded = { ...empty, balance: { isZero: () => false } };
+    expect(hasAccountActivity(funded)).toBe(true);
+    expect(hasAccountActivity({ ...empty, operationsCount: 2 })).toBe(true);
+    expect(hasAccountActivity({ ...empty, subAccounts: [funded] })).toBe(true);
+  });
+
+  it("ignores a zero balance and a zero operation total", () => {
+    expect(
+      hasAccountActivity({
+        ...empty,
+        operationsCount: 0,
+        balance: { isZero: () => true },
+      }),
+    ).toBe(false);
   });
 });
 

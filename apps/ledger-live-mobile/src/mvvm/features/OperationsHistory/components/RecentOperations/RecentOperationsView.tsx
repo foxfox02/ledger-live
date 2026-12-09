@@ -19,10 +19,12 @@ type Props = RecentOperationsViewModel &
 
 export function RecentOperationsView({
   operations,
+  pendingOperationIds,
   accountByAddress,
   lastSeenTs,
   findAccount,
   onHeaderPress,
+  operationTracking,
   hasData,
   title,
   testID,
@@ -54,8 +56,9 @@ export function RecentOperationsView({
             account={resolved.account}
             parentAccount={resolved.parentAccount}
             accountByAddress={accountByAddress}
-            isPending={op.blockHeight == null}
+            isPending={pendingOperationIds.has(op.id)}
             lastSeenTs={lastSeenTs}
+            trackingProps={operationTracking}
           />
         );
       })}

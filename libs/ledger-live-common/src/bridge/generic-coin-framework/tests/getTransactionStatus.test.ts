@@ -1,4 +1,13 @@
 import BigNumber from "bignumber.js";
+import { getCryptoCurrencyById } from "@domain/entity-currency-crypto";
+import { CosmosDelegateAllFundsWarning, ValAddressRequired } from "@ledgerhq/coin-cosmos/errors";
+import {
+  FeeNotLoaded,
+  InvalidAddressBecauseDestinationIsAlsoSource,
+} from "@ledgerhq/ledger-wallet-framework/errors";
+import { TokenNonTransferable } from "../../../errors";
+import cosmosBridge from "../../../families/cosmos/bridge/api";
+import nearBridge from "../../../families/near/bridge/api";
 import { genericGetTransactionStatus } from "../getTransactionStatus";
 import { getCoinModuleApi } from "../api";
 import { getBridgeApi } from "../bridge";
@@ -305,5 +314,310 @@ describe("genericGetTransactionStatus", () => {
 
       expect("sponsored" in readParameters()).toBe(false);
     });
+  });
+
+  describe("token sends", () => {
+    const tokenAccount = (id: string, categories: string[]) => ({ id, token: { categories } });
+    const accountWithTokens = {
+      ...account,
+      subAccounts: [
+        tokenAccount("pseth-account", ["non_transferable"]),
+        tokenAccount("usdt-account", ["stablecoins"]),
+      ],
+    };
+    const tokenSend = (subAccountId: string | undefined) =>
+      ({
+        amount: new BigNumber(100),
+        useAllAmount: false,
+        recipient: "0xRecipient",
+        family: "evm",
+        subAccountId,
+        fees: new BigNumber(0),
+      }) as any;
+    const feeErrors = { gasLimit: new FeeNotLoaded(), gasPrice: new FeeNotLoaded() };
+
+    it("replaces the fee errors of a non-transferable token send with TokenNonTransferable", async () => {
+      validateIntent.mockResolvedValue({ ...validateIntentResult, errors: feeErrors });
+      const getStatus = genericGetTransactionStatus("mainnet", "evm");
+
+      const result = await getStatus(accountWithTokens, tokenSend("pseth-account"));
+
+      expect(Object.keys(result.errors)).toEqual(["amount"]);
+      expect(result.errors.amount).toBeInstanceOf(TokenNonTransferable);
+    });
+
+    it("keeps what the recipient step reads for a non-transferable token", async () => {
+      const recipient = new Error("InvalidAddress");
+      const sender = new Error("InvalidSender");
+      const warnings = { recipient: new Error("RecipientIsNewAccount") };
+      validateIntent.mockResolvedValue({
+        ...validateIntentResult,
+        errors: { ...feeErrors, recipient, sender },
+        warnings,
+      });
+      const getStatus = genericGetTransactionStatus("mainnet", "evm");
+
+      const result = await getStatus(accountWithTokens, tokenSend("pseth-account"));
+
+      expect(result.errors).toEqual({
+        recipient,
+        sender,
+        amount: expect.any(TokenNonTransferable),
+      });
+      expect(result.warnings).toEqual(warnings);
+    });
+
+    it("resolves rather than rejects a non-transferable token send whose estimation failed", async () => {
+      validateIntent.mockResolvedValue({ ...validateIntentResult, errors: {} });
+      const getStatus = genericGetTransactionStatus("mainnet", "evm");
+
+      const result = await getStatus(accountWithTokens, {
+        ...tokenSend("pseth-account"),
+        feesEstimationFailed: true,
+      });
+
+      expect(result.errors.amount).toBeInstanceOf(TokenNonTransferable);
+    });
+
+    it.each([
+      ["a transferable token", "usdt-account"],
+      ["the native coin", undefined],
+    ])("passes the coin module's errors through for %s", async (_label, subAccountId) => {
+      validateIntent.mockResolvedValue({ ...validateIntentResult, errors: feeErrors });
+      const getStatus = genericGetTransactionStatus("mainnet", "evm");
+
+      const result = await getStatus(accountWithTokens, tokenSend(subAccountId));
+
+      expect(result.errors).toEqual(feeErrors);
+      expect(result.amount).toEqual(new BigNumber(validatedAmount.toString()));
+    });
+  });
+
+  describe("after a failed fee estimation", () => {
+    const failedTransaction = {
+      amount: new BigNumber(100),
+      useAllAmount: false,
+      recipient: "tz1Recipient",
+      family: "tezos",
+      fees: undefined,
+      feesEstimationFailed: true,
+    } as any;
+
+    it("resolves with the field error validateIntent names", async () => {
+      const notEnoughBalance = new Error("NotEnoughBalance");
+      validateIntent.mockResolvedValue({
+        ...validateIntentResult,
+        errors: { amount: notEnoughBalance },
+      });
+
+      const getStatus = genericGetTransactionStatus("mainnet", "tezos");
+      const result = await getStatus(account, failedTransaction);
+
+      expect(result.errors).toEqual({ amount: notEnoughBalance });
+    });
+
+    it("rejects with the estimation error when validateIntent names no other cause", async () => {
+      const networkError = new Error("NetworkDown");
+      validateIntent.mockResolvedValue({
+        ...validateIntentResult,
+        errors: { estimation: networkError },
+      });
+
+      const getStatus = genericGetTransactionStatus("mainnet", "tezos");
+
+      await expect(getStatus(account, failedTransaction)).rejects.toBe(networkError);
+    });
+
+    it("rejects with FeeNotLoaded when validateIntent is clean", async () => {
+      const getStatus = genericGetTransactionStatus("mainnet", "tezos");
+
+      await expect(getStatus(account, failedTransaction)).rejects.toThrow(FeeNotLoaded);
+    });
+
+    it("resolves a clean status for a transaction not prepared yet", async () => {
+      const getStatus = genericGetTransactionStatus("mainnet", "tezos");
+
+      const result = await getStatus(account, {
+        ...failedTransaction,
+        feesEstimationFailed: undefined,
+      });
+
+      expect(result.errors).toEqual({});
+    });
+  });
+
+  describe("cosmos", () => {
+    const cosmosAccount = {
+      ...account,
+      freshAddress: "cosmos1sender",
+      currency: getCryptoCurrencyById("cosmos"),
+    };
+    const draft = {
+      amount: new BigNumber(100),
+      useAllAmount: false,
+      recipient: "cosmos1recipient",
+      family: "cosmos",
+    };
+    const readIntent = () => validateIntent.mock.calls[0][1];
+
+    beforeEach(() => {
+      mockGetBridgeApi.mockResolvedValue({
+        computeIntentType: cosmosBridge(getCryptoCurrencyById("cosmos")).computeIntentType,
+      });
+    });
+
+    it("sends the memo to the coin module as a text memo", async () => {
+      await genericGetTransactionStatus("mainnet", "cosmos")(cosmosAccount, {
+        ...draft,
+        mode: "send",
+        memoType: "text",
+        memoValue: "invoice 42",
+      } as any);
+
+      expect(readIntent()).toMatchObject({
+        intentType: "transaction",
+        type: "send",
+        memo: { type: "string", kind: "text", value: "invoice 42" },
+      });
+    });
+
+    it("sends no memo when the transaction has none", async () => {
+      await genericGetTransactionStatus("mainnet", "cosmos")(cosmosAccount, {
+        ...draft,
+        mode: "send",
+      } as any);
+
+      expect(readIntent().memo).toEqual({ type: "none" });
+    });
+
+    it.each(["delegate", "undelegate", "claimReward", "compoundReward"])(
+      "validates %s as a staking intent carrying the validator",
+      async mode => {
+        await genericGetTransactionStatus("mainnet", "cosmos")(cosmosAccount, {
+          ...draft,
+          recipient: "",
+          mode,
+          valAddress: "cosmosvaloper1source",
+        } as any);
+
+        expect(readIntent()).toMatchObject({
+          intentType: "staking",
+          type: mode,
+          mode,
+          valAddress: "cosmosvaloper1source",
+        });
+      },
+    );
+
+    it("carries both validators of a redelegation to the coin module", async () => {
+      await genericGetTransactionStatus("mainnet", "cosmos")(cosmosAccount, {
+        ...draft,
+        recipient: "",
+        mode: "redelegate",
+        valAddress: "cosmosvaloper1source",
+        dstValAddress: "cosmosvaloper1destination",
+      } as any);
+
+      expect(readIntent()).toMatchObject({
+        intentType: "staking",
+        type: "redelegate",
+        mode: "redelegate",
+        valAddress: "cosmosvaloper1source",
+        dstValAddress: "cosmosvaloper1destination",
+      });
+    });
+
+    it("surfaces the coin module's staking validation errors under their field", async () => {
+      const sameValidator = new InvalidAddressBecauseDestinationIsAlsoSource();
+      const missingValidator = new ValAddressRequired();
+      validateIntent.mockResolvedValue({
+        ...validateIntentResult,
+        errors: { valAddress: missingValidator, dstValAddress: sameValidator },
+      });
+
+      const status = await genericGetTransactionStatus("mainnet", "cosmos")(cosmosAccount, {
+        ...draft,
+        recipient: "",
+        mode: "redelegate",
+      } as any);
+
+      expect(status.errors.valAddress).toBe(missingValidator);
+      expect(status.errors.dstValAddress).toBe(sameValidator);
+    });
+
+    it("surfaces the coin module's warnings, such as a delegate-all-funds notice", async () => {
+      const warning = new CosmosDelegateAllFundsWarning();
+      validateIntent.mockResolvedValue({ ...validateIntentResult, warnings: { amount: warning } });
+
+      const status = await genericGetTransactionStatus("mainnet", "cosmos")(cosmosAccount, {
+        ...draft,
+        recipient: "",
+        mode: "delegate",
+        useAllAmount: true,
+        valAddress: "cosmosvaloper1source",
+      } as any);
+
+      expect(status.warnings.amount).toBe(warning);
+    });
+
+    it("rejects a transaction mode the family does not support, rather than validating it as a send", async () => {
+      await expect(
+        genericGetTransactionStatus("mainnet", "cosmos")(cosmosAccount, {
+          ...draft,
+          mode: "swap",
+        } as any),
+      ).rejects.toThrow("Unsupported Cosmos transaction mode: swap");
+      expect(validateIntent).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("near", () => {
+    const nearAccount = {
+      ...account,
+      freshAddress: "sender.near",
+      currency: getCryptoCurrencyById("near"),
+    };
+    const readIntent = () => validateIntent.mock.calls[0][1];
+
+    beforeEach(() => {
+      mockGetBridgeApi.mockResolvedValue({ computeIntentType: nearBridge().computeIntentType });
+    });
+
+    it.each([
+      ["send", "send", "transaction"],
+      ["stake", "stake", "staking"],
+      ["unstake", "unstake", "staking"],
+      ["withdraw", "finalize_unstake", "staking"],
+    ])("sends a near %s to the coin module as intent type %s", async (mode, type, intentType) => {
+      await genericGetTransactionStatus("mainnet", "near")(nearAccount, {
+        mode,
+        recipient: "astro-stakers.poolv1.near",
+        amount: new BigNumber(100),
+        useAllAmount: false,
+        family: "near",
+      } as any);
+
+      expect(readIntent()).toMatchObject({
+        intentType,
+        type,
+        sender: "sender.near",
+        recipient: "astro-stakers.poolv1.near",
+      });
+    });
+
+    it.each(["stake", "unstake", "withdraw"])(
+      "sends no staking mode to the coin module for a near %s",
+      async mode => {
+        await genericGetTransactionStatus("mainnet", "near")(nearAccount, {
+          mode,
+          recipient: "astro-stakers.poolv1.near",
+          amount: new BigNumber(100),
+          useAllAmount: false,
+          family: "near",
+        } as any);
+
+        expect(readIntent().mode).toBeUndefined();
+      },
+    );
   });
 });

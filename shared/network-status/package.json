@@ -1,6 +1,6 @@
 {
   "name": "@shared/network-status",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "description": "Cross-platform network status: expo-network on mobile, navigator.onLine on web",
   "main": "src/index.ts",
@@ -19,7 +19,6 @@
     "test": "jest",
     "test:watch": "jest --watch",
     "coverage": "jest --coverage",
-    "unimported": "pnpm knip --directory ../.. -W shared/network-status",
     "lint": "oxlint ./src",
     "format": "oxfmt src",
     "format:check": "oxfmt --check src"
@@ -44,6 +43,7 @@
     "@types/jest": "catalog:",
     "@types/node": "catalog:",
     "@types/react": "catalog:",
+    "@typescript/native": "catalog:",
     "expo-network": "catalog:",
     "jest": "catalog:",
     "jest-environment-jsdom": "catalog:",

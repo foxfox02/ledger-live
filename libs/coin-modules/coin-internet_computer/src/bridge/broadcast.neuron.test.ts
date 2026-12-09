@@ -6,7 +6,9 @@ import {
   ICPNodeRefused,
   ICPStakeNotRefreshed,
 } from "../errors";
-import { broadcast } from "./broadcast";
+import { buildBroadcast } from "./broadcast";
+import { DEFAULT_BROADCAST_RETRIES, DEFAULT_BROADCAST_RETRY_DELAY_MS } from "../tuning";
+import { createMockContext, icpConfig } from "../fixtures/config";
 
 jest.mock("../network/api");
 jest.mock("../logic/crypto");
@@ -16,6 +18,10 @@ import * as api from "../network/api";
 import { derivePrincipalFromPubkey } from "../logic/crypto";
 import { toNeuronsData } from "../common-logic/neuron";
 
+const LOCAL_NODE = "http://127.0.0.1:4943";
+const POLL = { retries: DEFAULT_BROADCAST_RETRIES, retryDelayMs: DEFAULT_BROADCAST_RETRY_DELAY_MS };
+
+const broadcast = buildBroadcast(createMockContext({ ...icpConfig, gateway: { url: LOCAL_NODE } }));
 const account = { xpub: "04abcd" } as any;
 const signed = (rawData: any) => ({
   account,
@@ -44,11 +50,17 @@ describe("broadcast routing", () => {
     );
 
     expect(api.broadcastTxn).toHaveBeenCalledWith(
+      LOCAL_NODE,
       expect.anything(),
       MAINNET_LEDGER_CANISTER_ID,
       "call",
     );
-    expect(api.claimOrRefreshNeuronFromAccount).toHaveBeenCalledWith({ __principal: true }, 42n);
+    expect(api.claimOrRefreshNeuronFromAccount).toHaveBeenCalledWith(
+      LOCAL_NODE,
+      { __principal: true },
+      42n,
+      POLL,
+    );
     expect((op.extra as any).createdNeuronId).toBe("123");
   });
 
@@ -254,10 +266,12 @@ describe("broadcast routing", () => {
     );
 
     expect(api.readReplyFromCanister).toHaveBeenCalledWith(
+      LOCAL_NODE,
       expect.anything(),
       expect.anything(),
       MAINNET_GOVERNANCE_CANISTER_ID,
       "dd",
+      POLL,
     );
     expect(api.decodeManageNeuronReply).toHaveBeenCalled();
   });

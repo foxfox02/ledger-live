@@ -1,5 +1,17 @@
 # @ledgerhq/hw-app-solana
 
+## 7.13.0
+
+### Minor Changes
+
+- [#23846](https://github.com/LedgerHQ/ledger-live/pull/23846) [`29ae68a`](https://github.com/LedgerHQ/ledger-live/commit/29ae68a1ad2429a224106f355f35d1190c0f7359) Thanks [@gre-ledger](https://github.com/gre-ledger)! - fix: ship lib and lib-es in the npm tarballs again, which pnpm 11 dropped
+
+## 7.13.0-next.0
+
+### Minor Changes
+
+- [#23846](https://github.com/LedgerHQ/ledger-live/pull/23846) [`29ae68a`](https://github.com/LedgerHQ/ledger-live/commit/29ae68a1ad2429a224106f355f35d1190c0f7359) Thanks [@gre-ledger](https://github.com/gre-ledger)! - fix: ship lib and lib-es in the npm tarballs again, which pnpm 11 dropped
+
 ## 7.12.0
 
 ### Minor Changes
@@ -197,21 +209,5 @@
 - Updated dependencies [[`202cc42`](https://github.com/LedgerHQ/ledger-live/commit/202cc423b09662b5b25012b84124aecd4dc7245d)]:
   - @ledgerhq/errors@6.34.1-hotfix.0
   - @ledgerhq/hw-transport@6.35.2-hotfix.0
-
-## 7.10.1
-
-### Patch Changes
-
-- Updated dependencies [[`4cf9b8c`](https://github.com/LedgerHQ/ledger-live/commit/4cf9b8cde388aebfe04a894e9a35584856d1713d)]:
-  - @ledgerhq/errors@6.34.0
-  - @ledgerhq/hw-transport@6.35.1
-
-## 7.10.1-next.0
-
-### Patch Changes
-
-- Updated dependencies [[`4cf9b8c`](https://github.com/LedgerHQ/ledger-live/commit/4cf9b8cde388aebfe04a894e9a35584856d1713d)]:
-  - @ledgerhq/errors@6.34.0-next.0
-  - @ledgerhq/hw-transport@6.35.1-next.0
 
 <!-- changelog-pruned: older entries were removed to keep this file small. Full history is in `git log -p CHANGELOG.md` and in the GitHub release for each version. -->

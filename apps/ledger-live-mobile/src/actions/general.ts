@@ -1,5 +1,4 @@
 import { useMemo, useCallback, useEffect, useState } from "react";
-import { InteractionManager } from "react-native";
 import { useSelector, useDispatch } from "~/context/hooks";
 import {
   flattenSortAccounts,
@@ -8,7 +7,6 @@ import {
 import type { FlattenAccountsOptions } from "@ledgerhq/live-common/account/index";
 import type { TrackingPair } from "@domain/entity-market-countervalues";
 import { useCalculateCountervalueCallback as useCalculateCountervalueCallbackCommon } from "@features/platform-market-countervalues";
-import { useDistribution as useLegacyDistribution } from "@ledgerhq/live-common/portfolio/portfolioReact";
 import {
   useAssetDistribution,
   type DistributionOpts,
@@ -24,27 +22,20 @@ import { flushAll } from "../components/DBSave";
 import { walletSelector } from "~/reducers/wallet";
 import { trackingPairsSelector } from "~/reducers/countervalues";
 import { extraSessionTrackingPairsSelector } from "~/reducers/countervaluesExtraSessionTracking";
+import { runWhenIdle } from "~/logic/runWhenIdle";
 
 export function useDistribution(opts: DistributionOpts = {}): DistributionResult {
   const accounts = useSelector(accountsSelector);
   const to = useSelector(counterValueCurrencySelector);
-  const { groupBy, ...displayOpts } = opts;
-  const isAssetMode = groupBy === "asset";
-
-  const legacy = useLegacyDistribution({ accounts, to, skip: isAssetMode, ...displayOpts });
   const asset = useAssetDistribution({
     accounts,
     to,
     product: "llm",
     version: appVersion,
-    skip: !isAssetMode,
-    ...displayOpts,
+    ...opts,
   });
 
-  if (isAssetMode) {
-    return { ...asset.distribution, isLoading: asset.isLoading };
-  }
-  return { ...legacy, isLoading: false };
+  return { ...asset.distribution, isLoading: asset.isLoading };
 }
 export function useCalculateCountervalueCallback() {
   const to = useSelector(counterValueCurrencySelector);
@@ -83,16 +74,10 @@ export function useRefreshAccountsOrdering() {
     setIsRefreshing(true);
   }, []);
 }
-export function useRefreshAccountsOrderingAfterInteractions() {
+export function useRefreshAccountsOrderingWhenIdle() {
   const refreshAccountsOrdering = useRefreshAccountsOrdering();
 
-  return useCallback(() => {
-    const interactionTask = InteractionManager.runAfterInteractions(refreshAccountsOrdering);
-
-    return () => {
-      interactionTask.cancel();
-    };
-  }, [refreshAccountsOrdering]);
+  return useCallback(() => runWhenIdle(refreshAccountsOrdering), [refreshAccountsOrdering]);
 }
 export function useRefreshAccountsOrderingEffect({
   onMount = false,

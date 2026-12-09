@@ -3,7 +3,9 @@ import { Team } from "@ledgerhq/live-e2e-shared/enum/Team";
 import { Account } from "@ledgerhq/live-e2e-shared/enum/Account";
 import { Delegate } from "@ledgerhq/live-e2e-shared/models/Delegate";
 import { Currency } from "@ledgerhq/live-e2e-shared/enum/Currency";
-import { delegateTeamOwner } from "@ledgerhq/live-e2e-shared/data/delegateTeamOwner";
+import { coinTeamOwner } from "@ledgerhq/live-e2e-shared/data/coinTeamOwner";
+import { TestFolder } from "@ledgerhq/live-e2e-shared/enum/TestFolder";
+import { ownedBy } from "tests/utils/allureUtils";
 import {
   liveDataCommand,
   liveDataWithAddressCommand,
@@ -15,15 +17,21 @@ import {
 } from "@ledgerhq/live-e2e-shared/families/minaStakingState";
 import { buildTags } from "tests/utils/tagsUtils";
 import { skipSharedAccountOnSecondaryLeg } from "tests/utils/sharedAccountUtils";
+import { exclusiveLockFor } from "tests/utils/exclusiveLock";
 
-const suiAccount = new Delegate(Account.SUI_1, "1", "Ledger by P2P.ORG");
+const suiAccount = new Delegate({
+  account: Account.SUI_1,
+  amount: "1",
+  provider: "Ledger by P2P.ORG",
+});
+const suiLock = exclusiveLockFor({ broadcastAccounts: [suiAccount.account] });
 
-test.describe("Undelegate", () => {
+test.describe("Undelegate", { lock: suiLock.names }, () => {
   test.use({
     teamOwner: Team.EARN,
-    userdata: "skip-onboarding-with-last-seen-device",
     speculosApp: suiAccount.account.currency.speculosApp,
     cliCommands: [liveDataCommand(suiAccount.account)],
+    ...suiLock.fixtures,
   });
 
   test(
@@ -56,17 +64,22 @@ test.describe("Undelegate", () => {
   );
 });
 
+const minaPairLock = exclusiveLockFor({ broadcastAccounts: MINA_DELEGATION_PAIR });
+
 // Tests are skipped while waiting for LIVE-37757 to be done
-test.describe.skip("Undelegate - MINA", () => {
+const minaDetails = {
+  lock: minaPairLock.names,
+  ...ownedBy(coinTeamOwner(Currency.MINA.id), { folder: TestFolder.DELEGATE }),
+};
+test.describe.skip("Undelegate - MINA", minaDetails, () => {
   test.slow();
   skipSharedAccountOnSecondaryLeg("Mina undelegate");
 
   // Broadcasting is left to the nightly policy: this flow frees the delegated account of the pair,
   // which the delegate flow stakes back.
   test.use({
-    teamOwner: delegateTeamOwner(Currency.MINA.id),
-    userdata: "skip-onboarding-with-last-seen-device",
     speculosApp: Currency.MINA.speculosApp,
+    ...minaPairLock.fixtures,
     // Either account of the pair can be the delegated one, so both are seeded. Seeding also
     // resolves their address, which the picker reads back and the device renders when signing.
     cliCommands: MINA_DELEGATION_PAIR.map(account => liveDataWithAddressCommand(account)),
@@ -83,7 +96,12 @@ test.describe.skip("Undelegate - MINA", () => {
       // Undelegating is a delegation to the account itself, so the account's own address is the
       // target the device renders and the speculos helper asserts against.
       const { account, address } = await pickMinaAccountToUndelegate();
-      const delegation = new Delegate(account, "N/A", "N/A", address);
+      const delegation = new Delegate({
+        account,
+        amount: "N/A",
+        provider: "N/A",
+        validatorAddress: address,
+      });
 
       await app.mainNavigation.openTargetFromMainNavigation("accounts");
       await app.accounts.navigateToAccountByName(account.accountName);

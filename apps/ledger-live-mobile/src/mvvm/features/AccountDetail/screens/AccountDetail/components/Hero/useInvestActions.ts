@@ -1,4 +1,5 @@
-import { useCallback } from "react";
+import { useCallback, useEffect, useRef } from "react";
+import { useFocusEffect } from "@react-navigation/native";
 import type { Account } from "@ledgerhq/types-live";
 import { makeEmptyTokenAccount } from "@ledgerhq/ledger-wallet-framework/account/helpers";
 import type { CryptoOrTokenCurrency } from "@domain/entity-currency";
@@ -6,7 +7,9 @@ import { useOpenBuySell } from "LLM/features/Buy";
 import { useModularDrawerController } from "LLM/features/ModularDrawer";
 import { useOpenStakeDrawer } from "LLM/features/Stake";
 import { useOpenSwap } from "LLM/features/Swap";
-import type { useAccountAssetPicker } from "LLM/components/AccountAssetPickerSheet/useAccountAssetPicker";
+import { useSelector } from "~/context/hooks";
+import { modularDrawerSourceSelector } from "~/reducers/modularDrawer";
+import type { PickAccountAsset } from "LLM/hooks/usePickAccountAsset";
 import type { AssetActionId } from "@features/platform-quick-actions";
 import type { AccountAsset, AccountAssetsByAction } from "LLM/utils/accountAssets";
 import {
@@ -15,7 +18,7 @@ import {
   ACCOUNT_SCOPED_NETWORKS_CONFIGURATION,
 } from "./constants";
 
-export type PickAsset = ReturnType<typeof useAccountAssetPicker>["pickAsset"];
+export type PickAsset = PickAccountAsset;
 
 type NetworkAssetAction = "buy" | "swap";
 type HeldAssetAction = "sell" | "earn";
@@ -23,13 +26,42 @@ type HeldAssetAction = "sell" | "earn";
 const isHeldAssetAction = (id: AssetActionId): id is HeldAssetAction =>
   id === "sell" || id === "earn";
 
+function useClosePendingAccountCurrencyDrawerOnBlur(drawer: {
+  isOpen: boolean;
+  completionMode: ReturnType<typeof useModularDrawerController>["completionMode"];
+  closeDrawer: () => void;
+}) {
+  const source = useSelector(modularDrawerSourceSelector);
+  const pendingDrawer = useRef({ ...drawer, source });
+
+  useEffect(() => {
+    pendingDrawer.current = { ...drawer, source };
+  });
+
+  useFocusEffect(
+    useCallback(() => {
+      return () => {
+        const drawer = pendingDrawer.current;
+        if (
+          drawer.isOpen &&
+          drawer.completionMode === "currency" &&
+          drawer.source === ACCOUNT_DETAIL_PAGE
+        ) {
+          drawer.closeDrawer();
+        }
+      };
+    }, []),
+  );
+}
+
 export function useInvestActions(
   account: Account,
   assets: readonly AccountAsset[],
   byAction: AccountAssetsByAction,
   pickAsset: PickAsset,
 ): (id: AssetActionId) => void {
-  const { openDrawer } = useModularDrawerController();
+  const { openDrawer, isOpen, completionMode, closeDrawer } = useModularDrawerController();
+  useClosePendingAccountCurrencyDrawerOnBlur({ isOpen, completionMode, closeDrawer });
   const { openSwapForAccount } = useOpenSwap({
     currency: account.currency,
     sourceScreenName: ACCOUNT_DETAIL_PAGE,
@@ -70,7 +102,10 @@ export function useInvestActions(
   return useCallback(
     (id: AssetActionId) => {
       if (isHeldAssetAction(id)) {
-        pickAsset(byAction[id], asset => openForHeldAsset(id, asset));
+        pickAsset(byAction[id], asset => openForHeldAsset(id, asset), {
+          flow: id,
+          source: ACCOUNT_DETAIL_PAGE,
+        });
         return;
       }
       openDrawer({

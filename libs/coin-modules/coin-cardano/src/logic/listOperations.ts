@@ -9,12 +9,10 @@ import type { CardanoCoinConfig } from "../config";
 import { OperationType } from "@ledgerhq/types-live";
 import { log } from "@ledgerhq/logs";
 import network from "@ledgerhq/live-network/network";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { APITransaction, HashType, StakeDelegationCertificate } from "../api/api-types";
 import { fetchNetworkInfo } from "../api/getNetworkInfo";
-import { CARDANO_API_ENDPOINT, CARDANO_TESTNET_API_ENDPOINT } from "../constants";
 import {
-  isTestnet,
   getMemoFromTx,
   isHexString,
   decodeTokenName,
@@ -23,6 +21,7 @@ import {
   findStakeDeRegistration,
   findWithdrawal,
   getOperationType,
+  isFailedTransaction,
 } from "../logic";
 import { getNetworkParameters } from "../networks";
 import {
@@ -62,9 +61,10 @@ function buildTransactionInfo(
       time: safeDate(tx.timestamp),
     },
     fees: safeBigInt(tx.fees),
+    feesAsset: { type: "native" },
     feesPayer: senders.length === 1 ? senders[0] : undefined,
     date: safeDate(tx.timestamp),
-    failed: false, // Cardano API only returns successful transactions
+    failed: isFailedTransaction(tx),
   };
 }
 
@@ -369,11 +369,9 @@ async function fetchTransactionsByPaymentKey(
   limit: number;
   blockHeight: number;
 }> {
-  const endpoint = isTestnet(config) ? CARDANO_TESTNET_API_ENDPOINT : CARDANO_API_ENDPOINT;
-
   const res = await network({
     method: "POST",
-    url: `${endpoint}/v1/transaction`,
+    url: `${config.api.url}/v1/transaction`,
     data: {
       paymentKeys: [paymentKey],
       pageNo,

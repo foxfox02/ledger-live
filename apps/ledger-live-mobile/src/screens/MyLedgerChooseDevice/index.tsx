@@ -1,18 +1,15 @@
 import { track } from "@shared/analytics";
 import { TrackScreen } from "@shared/analytics-react";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useIsFocused, useNavigation, useRoute } from "@react-navigation/native";
 import { Device } from "@ledgerhq/live-common/hw/actions/types";
 import { Result } from "@ledgerhq/live-common/hw/actions/manager";
 import { Flex } from "@ledgerhq/native-ui";
 import { ScreenName } from "~/const";
 import SelectDevice2, { SetHeaderOptionsRequest } from "~/components/SelectDevice2";
+import { useUnifiedAddDevice } from "LLM/features/DeviceOnboarding/hooks/useUnifiedAddDevice";
 import DeviceActionModal from "~/components/DeviceActionModal";
-import {
-  BaseComposite,
-  ReactNavigationHeaderOptions,
-  StackNavigatorProps,
-} from "~/components/RootNavigator/types/helpers";
+import { BaseComposite, StackNavigatorProps } from "~/components/RootNavigator/types/helpers";
 
 import { MyLedgerNavigatorStackParamList } from "~/components/RootNavigator/types/MyLedgerNavigator";
 
@@ -30,20 +27,20 @@ type NavigationProps = BaseComposite<
 
 type Props = NavigationProps;
 
-// Defines here some of the header options for this screen to be able to reset back to them.
-export const headerOptions: ReactNavigationHeaderOptions = {
-  headerShown: false,
-};
-
 type ChooseDeviceProps = Props & {
   isFocused: boolean;
 };
 
+const DEVICE_LIST_EDGES = ["left", "right"] as const;
+const PAIRING_FLOW_EDGES = ["left", "right", "bottom"] as const;
+
 const ChooseDevice: React.FC<ChooseDeviceProps> = ({ isFocused }) => {
   const action = useManagerDeviceAction({ resolveOsUpdates: true });
   const [device, setDevice] = useState<Device | null>();
+  const [isPairingFlowShown, setIsPairingFlowShown] = useState(false);
 
   const navigation = useNavigation<NavigationProps["navigation"]>();
+  const onAddDevice = useUnifiedAddDevice();
   const { params } = useRoute<NavigationProps["route"]>();
 
   /**
@@ -66,7 +63,7 @@ const ChooseDevice: React.FC<ChooseDeviceProps> = ({ isFocused }) => {
   const onSelect = (result: Result) => {
     setDevice(undefined);
 
-    if (result && "result" in result) {
+    if (result?.result) {
       // FIXME: nullable stuff not taken into account here?
       // `result` overrides values from `params` (prop `device` for ex)
       // @ts-expect-error Result has nullable fields
@@ -78,8 +75,15 @@ const ChooseDevice: React.FC<ChooseDeviceProps> = ({ isFocused }) => {
     }
   };
 
+  // The modal stays closed while it holds the result of its last device action: clear it on hide.
+  const clearModalResultRef = useRef<(() => void) | undefined>(undefined);
+  const registerDeviceSelection = (clearResult: () => void) => {
+    clearModalResultRef.current = clearResult;
+  };
+
   const onModalHide = () => {
     setDevice(undefined);
+    clearModalResultRef.current?.();
   };
 
   const onError = (error: Error) => {
@@ -106,15 +110,23 @@ const ChooseDevice: React.FC<ChooseDeviceProps> = ({ isFocused }) => {
           headerRight: request.options.headerRight,
           title: "",
         });
+        setIsPairingFlowShown(true);
       } else {
         navigation.setOptions({ ...wallet40HeaderOptions, headerRight: () => null });
+        setIsPairingFlowShown(false);
       }
     },
     [navigation],
   );
 
   const Container = SafeAreaView;
-  const containerProps = useMemo(() => ({ isFlex: true, edges: ["left", "right"] as const }), []);
+  const containerProps = useMemo(
+    () => ({
+      isFlex: true,
+      edges: isPairingFlowShown ? PAIRING_FLOW_EDGES : DEVICE_LIST_EDGES,
+    }),
+    [isPairingFlowShown],
+  );
 
   if (!isFocused) return null;
 
@@ -126,6 +138,7 @@ const ChooseDevice: React.FC<ChooseDeviceProps> = ({ isFocused }) => {
           onSelect={onSelectDevice}
           stopBleScanning={!!device}
           requestToSetHeaderOptions={requestToSetHeaderOptions}
+          onAddDevice={onAddDevice}
           withMyLedgerTracking
         >
           <ContentCardsLocation
@@ -140,6 +153,7 @@ const ChooseDevice: React.FC<ChooseDeviceProps> = ({ isFocused }) => {
         device={device}
         onResult={onSelect}
         onModalHide={onModalHide}
+        registerDeviceSelection={registerDeviceSelection}
         action={action}
         request={null}
         onError={onError}

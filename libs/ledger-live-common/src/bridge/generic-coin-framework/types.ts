@@ -71,6 +71,7 @@ export type GasOptionsRaw = {
 export const GENERIC_TRANSACTION_MODE = [
   "send",
   "changeTrust",
+  "optOut",
   "tokenAssociate",
   "send-legacy",
   "send-eip1559",
@@ -123,6 +124,8 @@ export type GenericTransaction = TransactionCommon & {
   valId?: string;
   withdrawId?: string;
   dstValAddress?: string;
+  /** The pool of the account balance that funds the transaction, copied to the intent's `pool`. */
+  pool?: string;
   /**
    * Chain-specific transaction fields with no generic equivalent; the owning family maps them onto
    * the intent's `TxData` via `BridgeApi.buildIntentData` (ADR-047). `JsonSafe` is load-bearing: the
@@ -151,6 +154,13 @@ export type GenericTransaction = TransactionCommon & {
    * storing them here (see `feeParametersToJsonSafe`).
    */
   feeParameters?: JsonSafeRecord;
+  /**
+   * Set by `prepareTransaction` when `estimateFees` rejected for a family that opted into
+   * `BridgeApi.validatesRefusedEstimation`, and cleared by the next successful estimation. It tells
+   * "estimation failed" apart from "not prepared yet": both leave `fees` unset. Derived, so absent
+   * from `GenericTransactionRaw`.
+   */
+  feesEstimationFailed?: boolean;
 };
 
 export type GenericTransactionRaw = TransactionCommonRaw & {

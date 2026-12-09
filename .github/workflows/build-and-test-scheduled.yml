@@ -2,9 +2,19 @@ name: "[All Platforms] - Build and Test - Scheduled"
 
 on:
   schedule:
-    # Hourly, 09:00-18:00 Paris on weekdays (08:00-17:00 once CET resumes - cron is UTC only).
-    - cron: "0 7-16 * * 1-5"
+    # Every other hour, 09:00-17:00 Paris on weekdays (08:00-16:00 once CET resumes - cron is UTC only).
+    - cron: "0 7-16/2 * * 1-5"
   workflow_dispatch:
+    inputs:
+      feature_flags:
+        description: "Choose a feature flag set for the mobile E2E run"
+        required: false
+        type: choice
+        options:
+          - defaults
+          - account-detail
+          - new-receive
+        default: defaults
 
 concurrency:
   group: ${{ github.workflow }}
@@ -32,6 +42,8 @@ jobs:
       CARD_BAANX_HOSTED_UI: ${{ secrets.CARD_BAANX_HOSTED_UI }}
       CARD_OAUTH_REDIRECT_URI: ${{ secrets.CARD_OAUTH_REDIRECT_URI }}
       NX_KEY: ${{ secrets.NX_KEY }}
+    with:
+      include-macos: true
 
   test-desktop:
     name: "Desktop E2E & Mock Tests"
@@ -113,6 +125,7 @@ jobs:
       SEED_QAA_B2C: ${{ secrets.SEED_QAA_B2C }}
       SPECULINHO_URL: ${{ secrets.SPECULINHO_URL }}
     with:
+      feature_flags: ${{ inputs.feature_flags || 'defaults' }}
       speculos_device: nanoX
       smoke_tests: true
       ci_smoke: true

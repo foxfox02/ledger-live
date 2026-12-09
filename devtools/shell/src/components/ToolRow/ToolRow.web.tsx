@@ -5,56 +5,36 @@ import {
   ListItemLeading,
   ListItemTitle,
   ListItemTrailing,
-  Tag,
 } from "@ledgerhq/lumen-ui-react";
-import type { MouseEventHandler, ReactNode } from "react";
+import { ChevronRight } from "@ledgerhq/lumen-ui-react/symbols";
+import type { ReactNode } from "react";
+import type { ToolKind } from "@devtools/registry";
+import { KindTag } from "../ToolTags/ToolTags";
 
 type ToolRowProps = Readonly<{
   title: string;
   description?: string;
-  owner?: string;
-  trailing?: ReactNode;
-  onClick?: MouseEventHandler<HTMLDivElement>;
-  isActive?: boolean;
-  // Currently unused by ToolRowItem (the only consumer). Kept because the
-  // underlying ListItem supports a disabled state and future callers may need it.
-  disabled?: boolean;
+  kind?: ToolKind;
+  hint?: ReactNode;
+  onClick?: () => void;
 }>;
 
-export function ToolRow({
-  title,
-  description,
-  owner,
-  trailing,
-  onClick,
-  isActive,
-  disabled,
-}: ToolRowProps) {
+export function ToolRow({ title, description, kind, hint, onClick }: ToolRowProps) {
   return (
-    <div className="relative">
-      <ListItem
-        density="compact"
-        onClick={disabled ? undefined : onClick}
-        aria-current={isActive ? "page" : undefined}
-        aria-disabled={disabled}
-        className={`rounded-md ${isActive ? "bg-active/10" : ""} ${disabled ? "opacity-50 pointer-events-none" : ""}`}
-      >
-        {isActive && (
-          <ListItemLeading className="absolute left-2 top-2 bottom-2" aria-hidden="true">
-            <div className="w-[2px] rounded-sm bg-active h-1/2" />
-          </ListItemLeading>
-        )}
+    <ListItem onClick={onClick} className="h-auto min-h-64 py-12">
+      <ListItemLeading>
         <ListItemContent>
           <ListItemTitle>{title}</ListItemTitle>
           {description && <ListItemDescription>{description}</ListItemDescription>}
         </ListItemContent>
-        {(owner || trailing) && (
-          <ListItemTrailing>
-            {owner && <Tag label={owner} appearance="gray" size="sm" />}
-            {trailing}
-          </ListItemTrailing>
-        )}
-      </ListItem>
-    </div>
+      </ListItemLeading>
+      <ListItemTrailing>
+        <div className="flex items-center gap-8">
+          {kind && <KindTag kind={kind} />}
+          {hint}
+          <ChevronRight size={20} className="text-muted" />
+        </div>
+      </ListItemTrailing>
+    </ListItem>
   );
 }

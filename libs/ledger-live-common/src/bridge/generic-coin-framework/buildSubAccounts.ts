@@ -10,7 +10,7 @@ import { encodeOperationId } from "@ledgerhq/ledger-wallet-framework/operation";
 import { AssetInfo, Balance } from "@ledgerhq/coin-module-framework/api/types";
 import type { FamilyAccountShape } from "@ledgerhq/ledger-wallet-framework/api/types";
 import { mergeOps } from "../jsHelpers";
-import { cleanedOperation } from "./utils";
+import { cleanedOperation, withDistinctOperationIds } from "./utils";
 import { OperationCommon } from "./types";
 
 function buildTokenAccount({
@@ -33,17 +33,19 @@ function buildTokenAccount({
     new BigNumber(assetBalance.locked?.toString() || "0"),
   );
 
-  const tokenOperations = operations.map(op =>
-    cleanedOperation({
-      ...op,
-      id: encodeOperationId(id, op.hash, op.extra?.ledgerOpType),
-      accountId: id,
-      type: op.extra?.ledgerOpType,
-      contract: token.contractAddress,
-      value: op.extra?.assetAmount ? new BigNumber(op.extra?.assetAmount) : op.value,
-      senders: op.extra?.assetSenders ?? op.senders,
-      recipients: op.extra?.assetRecipients ?? op.recipients,
-    }),
+  const tokenOperations = withDistinctOperationIds(
+    operations.map(op =>
+      cleanedOperation({
+        ...op,
+        id: encodeOperationId(id, op.hash, op.extra?.ledgerOpType),
+        accountId: id,
+        type: op.extra?.ledgerOpType,
+        contract: token.contractAddress,
+        value: op.extra?.assetAmount ? new BigNumber(op.extra?.assetAmount) : op.value,
+        senders: op.extra?.assetSenders ?? op.senders,
+        recipients: op.extra?.assetRecipients ?? op.recipients,
+      }),
+    ),
   );
 
   return {
@@ -65,19 +67,24 @@ function buildTokenAccount({
   };
 }
 
+function assetReferenceKey(reference: string, exactAssetMatch?: boolean): string {
+  return exactAssetMatch ? reference : reference.toLowerCase();
+}
+
 /**
- * Groups `operations` once by (lowercased `assetReference`, `assetOwner`) so that each token's
- * matching operations can be looked up instead of refiltering the whole list. Only operations
- * whose `extra.assetReference` is a string are indexed here: the existing predicate lowercases
- * only when *both* sides are strings, so an op whose reference isn't a string can never match a
- * string-typed balance reference (and vice versa) — see `nonStringReferenceOperations` below,
- * which keeps those out of the index and lets them be matched by the original predicate.
+ * Groups `operations` once by (`assetReferenceKey`, `assetOwner`) so that each token's
+ * matching operations can be looked up instead of refiltering the whole list. Only string
+ * references are indexed: a non-string one can never match a string balance reference (see
+ * `nonStringReferenceOperations`).
  */
-function indexOperationsByAssetReference(operations: OperationCommon[]): {
-  byLowercasedReference: Map<string, Map<unknown, OperationCommon[]>>;
+function indexOperationsByAssetReference(
+  operations: OperationCommon[],
+  exactAssetMatch?: boolean,
+): {
+  byReferenceKey: Map<string, Map<unknown, OperationCommon[]>>;
   nonStringReferenceOperations: OperationCommon[];
 } {
-  const byLowercasedReference = new Map<string, Map<unknown, OperationCommon[]>>();
+  const byReferenceKey = new Map<string, Map<unknown, OperationCommon[]>>();
   const nonStringReferenceOperations: OperationCommon[] = [];
 
   for (const op of operations) {
@@ -87,11 +94,11 @@ function indexOperationsByAssetReference(operations: OperationCommon[]): {
       continue;
     }
 
-    const lowered = assetReference.toLowerCase();
-    let byOwner = byLowercasedReference.get(lowered);
+    const key = assetReferenceKey(assetReference, exactAssetMatch);
+    let byOwner = byReferenceKey.get(key);
     if (!byOwner) {
       byOwner = new Map();
-      byLowercasedReference.set(lowered, byOwner);
+      byReferenceKey.set(key, byOwner);
     }
 
     const owner = op.extra.assetOwner;
@@ -103,7 +110,7 @@ function indexOperationsByAssetReference(operations: OperationCommon[]): {
     }
   }
 
-  return { byLowercasedReference, nonStringReferenceOperations };
+  return { byReferenceKey, nonStringReferenceOperations };
 }
 
 export async function buildSubAccounts({
@@ -113,6 +120,7 @@ export async function buildSubAccounts({
   operations,
   getTokenFromAsset,
   familyShapes,
+  exactAssetMatch,
 }: {
   accountId: string;
   allTokenAssetsBalances: Balance[];
@@ -120,6 +128,7 @@ export async function buildSubAccounts({
   operations: OperationCommon[];
   getTokenFromAsset?: (asset: AssetInfo) => Promise<TokenCurrency | undefined>;
   familyShapes?: Record<string, FamilyAccountShape>;
+  exactAssetMatch?: boolean;
 }): Promise<TokenAccount[]> {
   const { blacklistedTokenIds = [] } = syncConfig;
   const tokenAccounts: TokenAccount[] = [];
@@ -135,29 +144,35 @@ export async function buildSubAccounts({
     })),
   );
 
-  const { byLowercasedReference, nonStringReferenceOperations } =
-    indexOperationsByAssetReference(operations);
+  const { byReferenceKey, nonStringReferenceOperations } = indexOperationsByAssetReference(
+    operations,
+    exactAssetMatch,
+  );
 
   for (const { balance, token } of tokenBalances) {
     // NOTE: for future tokens, will need to check over currencyName/standard(erc20,trc10,trc20, etc)/id
     if (token && !blacklistedTokenIds.includes(token.id)) {
-      const assetReference = balance.asset?.["assetReference"];
-      const assetOwner = balance.asset?.["assetOwner"];
-      // assetReference compared case-insensitively: a chain's own listOperations output and
-      // its balance/getAssetFromToken derivation aren't guaranteed to agree on reference casing
-      // (observed on Stacks -- one path lowercases a composite contract-address string, the
-      // other returns it verbatim), so an exact-string match here would silently drop an
-      // operation from its subAccount.
+      const asset = balance.asset;
+      const assetReference = "assetReference" in asset ? asset.assetReference : undefined;
+      const assetOwner = "assetOwner" in asset ? asset.assetOwner : undefined;
+      // assetReference compared case-insensitively unless `exactAssetMatch`: a chain's own
+      // listOperations output and its balance/getAssetFromToken derivation aren't guaranteed to
+      // agree on reference casing (observed on Stacks -- one path lowercases a composite
+      // contract-address string, the other returns it verbatim), so an exact-string match here
+      // would silently drop an operation from its subAccount.
       const matchingOperations =
         typeof assetReference === "string"
-          ? (byLowercasedReference.get(assetReference.toLowerCase())?.get(assetOwner) ?? [])
+          ? (byReferenceKey
+              .get(assetReferenceKey(assetReference, exactAssetMatch))
+              ?.get(assetOwner) ?? [])
           : nonStringReferenceOperations.filter(
               op =>
                 op.extra.assetReference === assetReference && op.extra.assetOwner === assetOwner,
             );
 
       tokenAccounts.push({
-        ...familyShapes?.[token.contractAddress],
+        // By `id` first: one contract address can have several tokens (an XRPL issuer)
+        ...(familyShapes?.[token.id] ?? familyShapes?.[token.contractAddress]),
         ...buildTokenAccount({
           id: encodeTokenAccountId(accountId, token),
           parentAccountId: accountId,

@@ -1,13 +1,14 @@
-import { beforeEach, describe, expect, it, mock } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, mock } from "bun:test";
 import { Observable } from "rxjs";
 import type { GetGenuineCheckFromDeviceIdResult } from "@ledgerhq/live-common/hw/getGenuineCheckFromDeviceId";
 import { runCli } from "../testing/cli-runner";
+import { _setTestGenuineCheck } from "./genuine-check";
+import { resetTestSeams } from "../shared/test-seam";
 
 let genuineCheckImpl: () => Observable<GetGenuineCheckFromDeviceIdResult>;
 
-mock.module("@ledgerhq/live-common/hw/getGenuineCheckFromDeviceId", () => ({
-  getGenuineCheckFromDeviceId: () => genuineCheckImpl(),
-}));
+beforeAll(() => _setTestGenuineCheck(() => genuineCheckImpl()));
+afterAll(resetTestSeams);
 
 const MOCK_DMK_ENV = {
   WALLET_CLI_MOCK_DMK: "1",
@@ -173,6 +174,7 @@ describe("genuine-check command on Speculos", () => {
       ok: false,
       error: {
         command: "genuine-check",
+        code: "GenuineCheckOnSpeculosError",
         message:
           "genuine-check needs a physical Ledger: Speculos has no attestation keys. " +
           "Unset SPECULOS_API_PORT to check a USB device.",

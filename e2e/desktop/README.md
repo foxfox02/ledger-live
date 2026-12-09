@@ -42,6 +42,7 @@ Set these environment variables before you run tests and change the values as pe
 export MOCK=0
 export SPECULOS_IMAGE_TAG=ghcr.io/ledgerhq/speculos:latest
 export SPECULOS_DEVICE=nanoSP       # Options: nanoSP | nanoX | nanoS | stax | flex | nanoGen5
+export SPECULOS_APP_PROVIDER=1      # Optional: 4 runs pre-release apps, falling back to 1 for apps it doesn't publish
 ```
 
 Consider adding these exports to your profile so they persist.
@@ -51,9 +52,8 @@ Consider adding these exports to your profile so they persist.
 Before running tests, build the app and dependencies:
 
 ```bash
-pnpm i --filter="ledger-live-desktop..."  --filter="live-cli..." --filter="ledger-live" --filter="@ledgerhq/dummy-*-app..." --filter="ledger-live-desktop-e2e-tests" --unsafe-perm
+pnpm i --filter="ledger-live-desktop..."  --filter="live-cli..." --filter="ledger-live" --filter="ledger-live-desktop-e2e-tests" --unsafe-perm
 pnpm build:lld:deps
-pnpm build:cli
 pnpm desktop build:testing
 ```
 
@@ -97,15 +97,6 @@ Tests run on a local Docker Speculos by default. To run them on remote Speculos 
 To watch the device screen during a local run, on Docker or Speculinho, set `SPECULOS_SCREEN`: see
 [Watch the device](../../libs/live-e2e-shared/SPECULINHO.md#watch-the-device).
 
-## Pay tab
-
-Pay tab specs need `BAANX_TEST_CLIENT_KEY`, `BAANX_TEST_USER_EMAIL`, `BAANX_TEST_USER_PASSWORD`, and `BAANX_TEST_USER_TOTP_SECRET` environment variables. See [@ledgerhq/baanx-test-client](../tooling/baanx-test-client/README.md).
-
-A spec that needs an injected Card session must live under `tests/specs/paytab/`. The card-session reporter
-mints once before workers when a selected spec path contains `/paytab/`. `--grep` is already applied,
-so a smoke run that does not select that spec does not log in. The fixture injects the session when
-the spec path contains `/paytab/`. A Pay tab spec anywhere else launches signed out.
-
 ## Feature Flags
 
 ### E2E_FEATURE_FLAGS_JSON
@@ -125,6 +116,10 @@ export E2E_DESKTOP_FEATURE_FLAGS="some-preset"
 Or use the "Choose a feature flag set" options dropdown on the GitHub workflow.
 
 See the `ffPresetMap` in `tests/utils/featureFlagUtils.ts` for available presets.
+
+## Typecheck
+
+Run `pnpm nx typecheck ledger-live-desktop-e2e-tests` to typecheck building workspace libraries first. `pnpm typecheck` in this directory checks the built `lib/` and reports false errors when `libs/live-e2e-shared/src` is newer than that build.
 
 ## Soft assertions
 

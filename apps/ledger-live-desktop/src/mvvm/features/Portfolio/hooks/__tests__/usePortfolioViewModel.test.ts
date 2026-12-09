@@ -1,3 +1,4 @@
+import { settingsAssetManagementInitialState } from "@domain/entity-settings-asset-management";
 import { renderHook, withFlagOverrides } from "tests/testSetup";
 import { genAccount } from "@ledgerhq/ledger-wallet-framework/mocks/account";
 import { getCryptoCurrencyById } from "@domain/entity-currency-crypto";
@@ -48,8 +49,11 @@ describe("usePortfolioViewModel", () => {
         accounts,
         settings: {
           ...wallet40AndExchangeSettings,
-          filterTokenOperationsZeroAmount: true,
           showClearCacheBanner: true,
+        },
+        settingsAssetManagement: {
+          ...settingsAssetManagementInitialState,
+          filterTokenOperationsZeroAmount: true,
         },
         ...wallet40AndExchangeFeatureFlags,
       },
@@ -76,7 +80,6 @@ describe("usePortfolioViewModel", () => {
       initialState: {
         settings: INITIAL_STATE,
         ...withFlagOverrides({
-          lwdWallet40: { enabled: true, params: { assetSection: true } },
           entryPointsServices: { enabled: true },
           ptxBorrowLiveApp: { enabled: true },
         }),
@@ -93,7 +96,6 @@ describe("usePortfolioViewModel", () => {
       initialState: {
         settings: INITIAL_STATE,
         ...withFlagOverrides({
-          lwdWallet40: { enabled: true, params: { assetSection: true } },
           entryPointsServices: { enabled: false },
           ptxBorrowLiveApp: { enabled: true },
         }),
@@ -103,35 +105,5 @@ describe("usePortfolioViewModel", () => {
     expect(result.current.shouldDisplayServicesEntryPoints).toBe(false);
     expect(result.current.shouldDisplayPerpsEntryPoint).toBe(true);
     expect(result.current.shouldDisplayBorrowSection).toBe(true);
-  });
-
-  it("should keep the perps and borrow entry points when the asset section is hidden", () => {
-    const { result } = renderHook(usePortfolioViewModel, {
-      initialState: {
-        settings: INITIAL_STATE,
-        ...withFlagOverrides({
-          lwdWallet40: { enabled: true, params: { assetSection: false } },
-          entryPointsServices: { enabled: true },
-          ptxBorrowLiveApp: { enabled: true },
-        }),
-      },
-    });
-
-    expect(result.current.shouldDisplayServicesEntryPoints).toBe(false);
-    expect(result.current.shouldDisplayPerpsEntryPoint).toBe(true);
-    expect(result.current.shouldDisplayBorrowSection).toBe(true);
-  });
-
-  it("should expose clear cache banner visibility when enabled in settings", () => {
-    const { result } = renderHook(() => usePortfolioViewModel(), {
-      initialState: {
-        settings: {
-          ...INITIAL_STATE,
-          showClearCacheBanner: true,
-        },
-      },
-    });
-
-    expect(result.current.isClearCacheBannerVisible).toBe(true);
   });
 });

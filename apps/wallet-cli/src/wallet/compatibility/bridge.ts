@@ -7,7 +7,6 @@ import { getCryptoCurrencyById } from "@domain/entity-currency-crypto";
 import { formatCurrencyUnit } from "@ledgerhq/live-common/currencies/index";
 import { getAccountBridge, getCurrencyBridge } from "@ledgerhq/live-common/bridge/index";
 import { decodeAccountId } from "@ledgerhq/ledger-wallet-framework/account/index";
-import { getPendingNativeSpent } from "@ledgerhq/live-common/bridge/generic-coin-framework/utils";
 import { makeBridgeCacheSystem } from "@ledgerhq/live-common/bridge/cache";
 import { descriptorToAccount } from "@ledgerhq/live-wallet/accounts";
 import type {
@@ -18,21 +17,29 @@ import type {
   TransactionCommon,
 } from "@ledgerhq/types-live";
 import type { DeviceModelId } from "@ledgerhq/types-devices";
-import solanaCoinConfig from "@ledgerhq/coin-solana/config";
 import { listSolanaStakingPositions, solanaActivationState } from "@ledgerhq/coin-solana/logic";
-import { getChainAPI as getSolanaChainAPI } from "@ledgerhq/coin-solana/network/index";
-import { getStakeAccountMinimumBalanceForRentExemption } from "@ledgerhq/coin-solana/network/chain/web3";
 import type { SolanaAccount } from "@ledgerhq/coin-solana/types";
-import { endpointByCurrencyId } from "@ledgerhq/coin-solana/utils";
+import {
+  computeSolanaStakeAmounts,
+  readSolanaStakeLimitInputs,
+} from "@ledgerhq/live-common/families/solana/stakeLimits";
 import {
   createStakeAccountTransaction,
   delegateTransaction,
   setTransactionMemo,
   undelegateTransaction,
 } from "@ledgerhq/live-common/families/solana/transactions";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { BigNumberStrSchema, DateTimeIsoSchema } from "@shared/schema-primitives";
-import type { AccountDescriptor, Balance, Operation, SendEvent } from "../models";
+import type { Unit } from "@domain/entity-currency-unit";
+import { tokenUnit, toAccountBalances } from "../models";
+import type {
+  AccountBalances,
+  AccountDescriptor,
+  HeldToken,
+  Operation,
+  SendEvent,
+} from "../models";
 import type { EarnSolanaStake, SolanaStakeLimits } from "../earn/types";
 import { isStakeAmountError, SolanaStakeAmountError } from "../earn/errors";
 import type { TransactionIntent } from "../intents";
@@ -63,13 +70,6 @@ export function buildSolanaTransactionPatch(
   }
 }
 
-/**
- * `maxSpendable` is the generic bridge's send-max for a new stake account: spendable balance minus
- * pending debits, network fee and unstake reserve. coin-solana's validateIntent also requires the
- * stake account rent on top of an explicit amount, so the largest amount it accepts is that minus
- * the rent. Subtracting the rent here relies on `genericEstimateMaxSpendable` (#21839) leaving it in;
- * coin-solana's legacy estimateMaxSpendable took it off, but Solana no longer goes through it.
- */
 export function toSolanaStakeLimits(values: {
   minimumDelegation: BigNumber;
   rent: BigNumber;
@@ -77,12 +77,8 @@ export function toSolanaStakeLimits(values: {
   pendingDebits: BigNumber;
   maxSpendable: BigNumber;
 }): SolanaStakeLimits {
-  const { minimumDelegation, rent, spendableBalance, pendingDebits, maxSpendable } = values;
-  const maxStakeable = BigNumber.max(maxSpendable.minus(rent), 0);
-  const feeReserve = BigNumber.max(
-    spendableBalance.minus(pendingDebits).minus(rent).minus(maxStakeable),
-    0,
-  );
+  const { minimumDelegation, rent, spendableBalance, pendingDebits } = values;
+  const { maxStakeable, feeReserve } = computeSolanaStakeAmounts(values);
   return {
     minimumDelegation: BigNumberStrSchema.parse(minimumDelegation.toFixed()),
     rent: BigNumberStrSchema.parse(rent.toFixed()),
@@ -154,23 +150,24 @@ export class BridgeAdapter {
     });
   }
 
-  async getBalances(descriptor: AccountDescriptor): Promise<Balance[]> {
+  async getBalances(descriptor: AccountDescriptor): Promise<AccountBalances> {
     const account = await this.sync(descriptor);
-    const balances: Balance[] = [
+    const heldTokens: HeldToken[] = [];
+    for (const sub of account.subAccounts ?? []) {
+      if (sub.type !== "TokenAccount") continue;
+      heldTokens.push({
+        token: sub.token,
+        balance: BigNumberStrSchema.parse(sub.balance.toFixed()),
+      });
+    }
+    return toAccountBalances(
       {
+        kind: "native",
         assetId: account.currency.id,
         balance: BigNumberStrSchema.parse(account.balance.toFixed()),
       },
-    ];
-    for (const sub of account.subAccounts ?? []) {
-      if (sub.type === "TokenAccount") {
-        balances.push({
-          assetId: sub.token.id,
-          balance: BigNumberStrSchema.parse(sub.balance.toFixed()),
-        });
-      }
-    }
-    return balances;
+      heldTokens,
+    );
   }
 
   async getOperations(descriptor: AccountDescriptor): Promise<Operation[]> {
@@ -180,7 +177,7 @@ export class BridgeAdapter {
       ops.push(this.mapOperation(op, account.currency.id));
       // internalOperations: internal ETH transfers from contract calls — not exposed via subAccounts
       for (const internal of op.internalOperations ?? []) {
-        ops.push(this.mapOperation(internal, account.currency.id, op.id));
+        ops.push(this.mapOperation(internal, account.currency.id, { parentId: op.id }));
       }
       // subOperations: ERC-20 transfer events within this tx — already covered by the subAccounts
       // loop below (full token history), so we skip them here to avoid duplicates.
@@ -188,7 +185,8 @@ export class BridgeAdapter {
     for (const sub of account.subAccounts ?? []) {
       if (sub.type === "TokenAccount") {
         const tokenId = sub.token.id;
-        for (const op of sub.operations) ops.push(this.mapOperation(op, tokenId));
+        const unit = tokenUnit(sub.token);
+        for (const op of sub.operations) ops.push(this.mapOperation(op, tokenId, { unit }));
       }
     }
     // ISO 8601 strings from toISOString() are UTC and lexicographically ordered — string compare is safe.
@@ -377,22 +375,7 @@ export class BridgeAdapter {
     bridge: AccountBridge<TransactionCommon>,
     tx: TransactionCommon,
   ): Promise<SolanaStakeLimits> {
-    const currencyId = account.currency.id;
-    const api = getSolanaChainAPI({
-      endpoint: endpointByCurrencyId(solanaCoinConfig.getCoinConfig(currencyId), currencyId),
-    });
-    const [minimumDelegation, rent, maxSpendable] = await Promise.all([
-      api.getStakeMinimumDelegation(),
-      getStakeAccountMinimumBalanceForRentExemption(api),
-      bridge.estimateMaxSpendable({ account, transaction: tx }),
-    ]);
-    return toSolanaStakeLimits({
-      minimumDelegation: new BigNumber(minimumDelegation),
-      rent: new BigNumber(rent),
-      spendableBalance: account.spendableBalance,
-      pendingDebits: getPendingNativeSpent(account.pendingOperations ?? []),
-      maxSpendable,
-    });
+    return toSolanaStakeLimits(await readSolanaStakeLimitInputs(account, bridge, tx));
   }
 
   private async sync(descriptor: AccountDescriptor): Promise<Account> {
@@ -429,7 +412,7 @@ export class BridgeAdapter {
   private mapOperation(
     op: Account["operations"][number],
     assetId: string,
-    parentId?: string,
+    { parentId, unit }: { parentId?: string; unit?: Unit } = {},
   ): Operation {
     return {
       id: op.id,
@@ -442,6 +425,7 @@ export class BridgeAdapter {
       blockHeight: op.blockHeight ?? null,
       accountId: op.accountId,
       assetId,
+      ...(unit === undefined ? {} : { unit }),
       date: DateTimeIsoSchema.parse(op.date.toISOString()),
       ...(parentId === undefined ? {} : { parentId }),
     };

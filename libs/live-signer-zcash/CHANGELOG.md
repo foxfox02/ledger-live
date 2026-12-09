@@ -1,5 +1,49 @@
 # @ledgerhq/live-signer-zcash
 
+## 0.14.0
+
+### Minor Changes
+
+- [#25673](https://github.com/LedgerHQ/ledger-live/pull/25673) [`bdbf0de`](https://github.com/LedgerHQ/ledger-live/commit/bdbf0decf78d271088d4edcbe95d496357953c4a) Thanks [@OlivierFreyssinet](https://github.com/OlivierFreyssinet)! - Bump context-module 2.11.0, the Ethereum signer kit 1.19.0 and the Zcash signer kit 0.11.0, and send the Ledger Wallet sign reports through the v2 sign reporter
+
+- [#25925](https://github.com/LedgerHQ/ledger-live/pull/25925) [`b74273c`](https://github.com/LedgerHQ/ledger-live/commit/b74273cb7fedc00d46d89e44f278fb604ec34592) Thanks [@cted-ledger](https://github.com/cted-ledger)! - Declare transfers to another account of the same seed to the Zcash app from the new send flow
+
+- [#25949](https://github.com/LedgerHQ/ledger-live/pull/25949) [`fd71464`](https://github.com/LedgerHQ/ledger-live/commit/fd71464a4a0eb2340f42386f65c5209a97996cd7) Thanks [@KVNLS](https://github.com/KVNLS)! - Make coin-zcash own its signer types so it no longer depends on the private live-signer-zcash, which is now source-only
+
+## 0.14.0-next.0
+
+### Minor Changes
+
+- [#25673](https://github.com/LedgerHQ/ledger-live/pull/25673) [`bdbf0de`](https://github.com/LedgerHQ/ledger-live/commit/bdbf0decf78d271088d4edcbe95d496357953c4a) Thanks [@OlivierFreyssinet](https://github.com/OlivierFreyssinet)! - Bump context-module 2.11.0, the Ethereum signer kit 1.19.0 and the Zcash signer kit 0.11.0, and send the Ledger Wallet sign reports through the v2 sign reporter
+
+- [#25925](https://github.com/LedgerHQ/ledger-live/pull/25925) [`b74273c`](https://github.com/LedgerHQ/ledger-live/commit/b74273cb7fedc00d46d89e44f278fb604ec34592) Thanks [@cted-ledger](https://github.com/cted-ledger)! - Declare transfers to another account of the same seed to the Zcash app from the new send flow
+
+- [#25949](https://github.com/LedgerHQ/ledger-live/pull/25949) [`fd71464`](https://github.com/LedgerHQ/ledger-live/commit/fd71464a4a0eb2340f42386f65c5209a97996cd7) Thanks [@KVNLS](https://github.com/KVNLS)! - Make coin-zcash own its signer types so it no longer depends on the private live-signer-zcash, which is now source-only
+
+## 0.13.0
+
+### Minor Changes
+
+- [#24116](https://github.com/LedgerHQ/ledger-live/pull/24116) [`ed22b28`](https://github.com/LedgerHQ/ledger-live/commit/ed22b28719c1beff10352eb33901035a02b8555c) Thanks [@cted-ledger](https://github.com/cted-ledger)! - Pass the receivers of the unified address the user entered to the Zcash signer, and report a device refusal of them as UserAddressRefusedOnDevice
+
+## 0.13.0-next.0
+
+### Minor Changes
+
+- [#24116](https://github.com/LedgerHQ/ledger-live/pull/24116) [`ed22b28`](https://github.com/LedgerHQ/ledger-live/commit/ed22b28719c1beff10352eb33901035a02b8555c) Thanks [@cted-ledger](https://github.com/cted-ledger)! - Pass the receivers of the unified address the user entered to the Zcash signer, and report a device refusal of them as UserAddressRefusedOnDevice
+
+## 0.12.0
+
+### Minor Changes
+
+- [#23670](https://github.com/LedgerHQ/ledger-live/pull/23670) [`9d96483`](https://github.com/LedgerHQ/ledger-live/commit/9d96483342e32c626abd69143b3cd24a075254bf) Thanks [@cted-ledger](https://github.com/cted-ledger)! - bump @ledgerhq/device-signer-kit-zcash to 0.9.0, which signs mainnet transparent transactions under the nu7 branch id from the nu7 mainnet activation height
+
+## 0.12.0-next.0
+
+### Minor Changes
+
+- [#23670](https://github.com/LedgerHQ/ledger-live/pull/23670) [`9d96483`](https://github.com/LedgerHQ/ledger-live/commit/9d96483342e32c626abd69143b3cd24a075254bf) Thanks [@cted-ledger](https://github.com/cted-ledger)! - bump @ledgerhq/device-signer-kit-zcash to 0.9.0, which signs mainnet transparent transactions under the nu7 branch id from the nu7 mainnet activation height
+
 ## 0.11.0
 
 ### Minor Changes
@@ -146,42 +190,4 @@
 
 - [#19219](https://github.com/LedgerHQ/ledger-live/pull/19219) [`7094236`](https://github.com/LedgerHQ/ledger-live/commit/7094236545524bae7f501bbee1ee606ece868a14) Thanks [@semeano](https://github.com/semeano)! - Zcash: add PCZT support on LW signer
 
-## 0.4.0
-
-### Minor Changes
-
-- [#18616](https://github.com/LedgerHQ/ledger-live/pull/18616) [`1c1e25d`](https://github.com/LedgerHQ/ledger-live/commit/1c1e25d866e8ad9bf8d29c4bd102ebd5fd02c2b3) Thanks [@may01](https://github.com/may01)! - Route transparent Zcash signing through the DMK signer. `DmkSignerZcash` now implements `createPaymentTransaction`, mapping the Bitcoin signer's `CreateTransaction` onto `@ledgerhq/device-signer-kit-zcash`'s `signTransaction(LegacyCreateTransactionArg)` and returning the broadcast-ready signed-tx hex (the device's `0x` prefix is stripped). The Zcash chain adapter wires this method into its `createSigner` augmentation, so transparent transactions are signed via the Device Management Kit instead of `hw-app-btc`, leaving other UTXO chains and the broadcast path unchanged.
-
-## 0.4.0-next.0
-
-### Minor Changes
-
-- [#18616](https://github.com/LedgerHQ/ledger-live/pull/18616) [`1c1e25d`](https://github.com/LedgerHQ/ledger-live/commit/1c1e25d866e8ad9bf8d29c4bd102ebd5fd02c2b3) Thanks [@may01](https://github.com/may01)! - Route transparent Zcash signing through the DMK signer. `DmkSignerZcash` now implements `createPaymentTransaction`, mapping the Bitcoin signer's `CreateTransaction` onto `@ledgerhq/device-signer-kit-zcash`'s `signTransaction(LegacyCreateTransactionArg)` and returning the broadcast-ready signed-tx hex (the device's `0x` prefix is stripped). The Zcash chain adapter wires this method into its `createSigner` augmentation, so transparent transactions are signed via the Device Management Kit instead of `hw-app-btc`, leaving other UTXO chains and the broadcast path unchanged.
-
-## 0.3.0
-
-### Minor Changes
-
-- [#18627](https://github.com/LedgerHQ/ledger-live/pull/18627) [`7fcf623`](https://github.com/LedgerHQ/ledger-live/commit/7fcf62387e642e10b23503a786e230b11d051cb6) Thanks [@OlivierFreyssinet](https://github.com/OlivierFreyssinet)! - Bump Device Management Kit to 1.7.1
-
-## 0.3.0-next.0
-
-### Minor Changes
-
-- [#18627](https://github.com/LedgerHQ/ledger-live/pull/18627) [`7fcf623`](https://github.com/LedgerHQ/ledger-live/commit/7fcf62387e642e10b23503a786e230b11d051cb6) Thanks [@OlivierFreyssinet](https://github.com/OlivierFreyssinet)! - Bump Device Management Kit to 1.7.1
-
-## 0.2.0
-
-### Minor Changes
-
-- [#17563](https://github.com/LedgerHQ/ledger-live/pull/17563) [`b2ee27c`](https://github.com/LedgerHQ/ledger-live/commit/b2ee27c2e1a508a6da44701d1881484f4f806e22) Thanks [@semeano](https://github.com/semeano)! - Add support to get full viewing key for Zcash
-
-- [#17450](https://github.com/LedgerHQ/ledger-live/pull/17450) [`40f9d3b`](https://github.com/LedgerHQ/ledger-live/commit/40f9d3b64cd697865b761412147e6c181fdd4a63) Thanks [@semeano](https://github.com/semeano)! - Add live-signer-zcash; getAddress implementation for Zcash chain adapter
-
-## 0.2.0-next.0
-
-### Minor Changes
-
-- [#17563](https://github.com/LedgerHQ/ledger-live/pull/17563) [`b2ee27c`](https://github.com/LedgerHQ/ledger-live/commit/b2ee27c2e1a508a6da44701d1881484f4f806e22) Thanks [@semeano](https://github.com/semeano)! - Add support to get full viewing key for Zcash
-
-- [#17450](https://github.com/LedgerHQ/ledger-live/pull/17450) [`40f9d3b`](https://github.com/LedgerHQ/ledger-live/commit/40f9d3b64cd697865b761412147e6c181fdd4a63) Thanks [@semeano](https://github.com/semeano)! - Add live-signer-zcash; getAddress implementation for Zcash chain adapter
+<!-- changelog-pruned: older entries were removed to keep this file small. Full history is in `git log -p CHANGELOG.md` and in the GitHub release for each version. -->

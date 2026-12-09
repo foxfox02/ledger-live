@@ -1,4 +1,5 @@
 import { getCryptoCurrencyById } from "@ledgerhq/ledger-wallet-framework/currencies";
+import { NetworkIdSchema } from "@domain/entity-network";
 import { genAccount } from "../../mock/account";
 import { fromLegacyAccount } from "../../account/accountDescriptor";
 import { isFullSyncSupported } from "./supports";
@@ -13,6 +14,8 @@ describe("isFullSyncSupported", () => {
   });
 
   it("does not support a network no crypto currency matches", () => {
-    expect(isFullSyncSupported({ ...descriptor, network: "nope" })).toBe(false);
+    expect(isFullSyncSupported({ ...descriptor, network: NetworkIdSchema.parse("nope") })).toBe(
+      false,
+    );
   });
 });

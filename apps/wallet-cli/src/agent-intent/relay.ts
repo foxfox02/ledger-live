@@ -14,22 +14,33 @@ const DURATION_RE = /^([1-9]\d*)([smhd])$/;
 const DURATION_UNITS_MS = { s: 1_000, m: 60_000, h: 3_600_000, d: 86_400_000 } as const;
 const MAX_DURATION_MS = 30 * DURATION_UNITS_MS.d;
 
+export function relayProxyFromEnv(
+  environment: NodeJS.ProcessEnv = process.env,
+): string | undefined {
+  return (
+    environment.HTTPS_PROXY ||
+    environment.https_proxy ||
+    environment.HTTP_PROXY ||
+    environment.http_proxy
+  );
+}
+
 function isDurationUnit(value: string): value is keyof typeof DURATION_UNITS_MS {
   return value in DURATION_UNITS_MS;
 }
 
-/** Parses `--expires-in` (e.g. 45s, 30m, 2h, 1d) into milliseconds. Rejects `0` (an already-expired
- * link) and anything past 30 days (an unreasonable validity window, and large enough values overflow
- * `Date`/`toISOString()` with a cryptic `RangeError`). */
-export function parseDurationMs(value: string): number {
+/** Parses a duration flag such as `--expires-in` (e.g. 45s, 30m, 2h, 1d) into milliseconds. Rejects
+ * `0` (an already-expired link) and anything past 30 days (an unreasonable validity window, and
+ * large enough values overflow `Date`/`toISOString()` with a cryptic `RangeError`). */
+export function parseDurationMs(value: string, flagName = "expires-in"): number {
   const match = DURATION_RE.exec(value);
   const unit = match?.[2];
   if (!match || !unit || !isDurationUnit(unit)) {
-    throw new Error(`--expires-in "${value}" is invalid; use e.g. 45s, 30m, 2h, or 1d.`);
+    throw new Error(`--${flagName} "${value}" is invalid; use e.g. 45s, 30m, 2h, or 1d.`);
   }
   const ms = Number(match[1]) * DURATION_UNITS_MS[unit];
   if (ms > MAX_DURATION_MS) {
-    throw new Error(`--expires-in "${value}" is too long; the maximum is 30d.`);
+    throw new Error(`--${flagName} "${value}" is too long; the maximum is 30d.`);
   }
   return ms;
 }
@@ -72,6 +83,12 @@ export function createRelayHost(
   return createAgentEnrollmentChannelHost({
     environment,
     relayBaseUrl: AGENT_INTENT_TRUSTCHAIN_URLS[environment],
+    webSocketFactory: url => {
+      const proxy = relayProxyFromEnv();
+      type BunWebSocketConstructor = new (url: string, options?: Bun.WebSocketOptions) => WebSocket;
+      const BunWebSocket = WebSocket as BunWebSocketConstructor;
+      return proxy ? new BunWebSocket(url, { proxy }) : new BunWebSocket(url);
+    },
     timeouts: { candidateTimeoutMs: expiresInMs, completionTimeoutMs: expiresInMs },
   });
 }

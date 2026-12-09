@@ -3,6 +3,7 @@ import {
   createAccountDataRouter,
   type AccountDataRouter,
   type AccountDataRouterOptions,
+  type AddAccountDataSourceOptions,
 } from "./router";
 import type { AccountDataSource } from "./source";
 
@@ -10,7 +11,14 @@ import type { AccountDataSource } from "./source";
 export type AccountDataRuntime = {
   router: AccountDataRouter;
   inflight: Map<string, Promise<void>>;
+  /** Strictly increasing per store: of two reads, the one started last has the higher revision, whatever the clock does. */
+  nextRevision: () => number;
 };
+
+function revisionCounter(): () => number {
+  let last = 0;
+  return () => ++last;
+}
 
 /** This package's slice of the thunk `extraArgument`. */
 export type AccountDataExtra = { accountData: AccountDataRuntime };
@@ -21,7 +29,11 @@ export function accountDataExtra(
   options?: AccountDataRouterOptions,
 ): AccountDataExtra {
   return {
-    accountData: { router: createAccountDataRouter(sources, options), inflight: new Map() },
+    accountData: {
+      router: createAccountDataRouter(sources, options),
+      inflight: new Map(),
+      nextRevision: revisionCounter(),
+    },
   };
 }
 
@@ -44,6 +56,6 @@ export function getAccountDataRuntime(extra: unknown): AccountDataRuntime {
 
 /** Adds a source to the store's router at runtime (see `AccountDataRouter.addSource`); returns its remover. */
 export const addAccountDataSource =
-  (source: AccountDataSource) =>
+  (source: AccountDataSource, options?: AddAccountDataSourceOptions) =>
   (_dispatch: unknown, _getState: unknown, extra: unknown): (() => void) =>
-    getAccountDataRuntime(extra).router.addSource(source);
+    getAccountDataRuntime(extra).router.addSource(source, options);

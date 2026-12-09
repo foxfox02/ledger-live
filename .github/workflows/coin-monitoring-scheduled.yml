@@ -4,16 +4,16 @@ permissions:
   contents: read
 on:
   schedule:
-    - cron: "0 15 * * *" # every working day at 3pm
+    - cron: "0 15 * * *" # every day at 3pm
 
 jobs:
   run-monitoring:
-    runs-on: [ledger-live-4xlarge]
+    runs-on: ledger-wallet-4cpu-aws-public-cached
     permissions:
       id-token: write
       contents: read
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Setup the toolchain
         uses: LedgerHQ/ledger-live/tools/actions/composites/setup-caches@develop
         with:

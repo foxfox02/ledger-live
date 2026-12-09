@@ -1,6 +1,6 @@
 import { getCryptoCurrencyById } from "@domain/entity-currency-crypto";
 import type { CurrencyConfig } from "@ledgerhq/coin-module-framework/config";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { getDescriptor, getSendDescriptor } from "./descriptor/registry";
 import { resolveFeeUnitLabel, sendFeatures } from "./descriptor/send/features";
 import { applyMemoToTransaction } from "./descriptor/send/memo";
@@ -634,9 +634,9 @@ describe("sendFeatures", () => {
         expect(result).toEqual({ transferId: "12345", memoType: "transferId", memoValue: "12345" });
       });
 
-      it("should apply memo/memoType/memoValue for cosmos", () => {
+      it("should apply memoType/memoValue for cosmos", () => {
         const result = applyMemoToTransaction("cosmos", "test memo");
-        expect(result).toEqual({ memo: "test memo", memoType: "text", memoValue: "test memo" });
+        expect(result).toEqual({ memoType: "text", memoValue: "test memo" });
       });
 
       it("should apply the generic memo fields for hedera", () => {

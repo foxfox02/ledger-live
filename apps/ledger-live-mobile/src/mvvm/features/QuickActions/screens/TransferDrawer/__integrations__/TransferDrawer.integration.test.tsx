@@ -1,4 +1,4 @@
-import { track } from "@shared/analytics";
+import { track, trackPage } from "@shared/analytics";
 import React from "react";
 import { act, render, renderHook, screen, within, withFlagOverrides } from "@tests/test-renderer";
 import { getCryptoCurrencyById } from "@domain/entity-currency-crypto";
@@ -13,12 +13,13 @@ import {
   overrideStateWithFunds,
 } from "LLM/features/QuickActions/__integrations__/shared";
 import { State } from "~/reducers/types";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import type { Account, TokenAccount } from "@ledgerhq/types-live";
 import type { CryptoOrTokenCurrency } from "@domain/entity-currency";
 import type { TransferDrawerScope } from "~/reducers/transferDrawer";
 import type { useOpenReceiveDrawer } from "LLM/features/Receive";
 import type { useOpenSendFlow } from "LLM/features/Send/hooks/useOpenSendFlow";
+import { isTransferDisabled } from "LLM/utils/familyAccountSlots";
 
 const mockNavigate = jest.fn();
 const mockHandleOpenReceiveDrawer = jest.fn();
@@ -42,6 +43,11 @@ jest.mock("@ledgerhq/live-common/bridge/useAccountBridge", () => ({
   ),
 }));
 
+jest.mock("LLM/utils/familyAccountSlots", () => ({
+  ...jest.requireActual("LLM/utils/familyAccountSlots"),
+  isTransferDisabled: jest.fn(() => false),
+}));
+
 jest.mock("@react-navigation/native", () => ({
   ...jest.requireActual("@react-navigation/native"),
   useNavigation: () => ({ navigate: mockNavigate }),
@@ -61,6 +67,7 @@ jest.mock("LLM/features/Noah/useNoahEntryPoint", () => ({
 }));
 
 const SOURCE_SCREEN = "Portfolio";
+const BALANCE_FEATURES = { balance: true, market_trend: false, apy: false, filter: false };
 
 const overrideWithOpenDrawer =
   (scope: TransferDrawerScope = { type: "wallet" }) =>
@@ -307,6 +314,8 @@ describe("TransferDrawer Navigation", () => {
       button: "receive",
       buttonLocation: "quick_action_transfer",
       page: SOURCE_SCREEN,
+      flow: "receive",
+      source: SOURCE_SCREEN,
     });
   });
 
@@ -373,7 +382,7 @@ describe("TransferDrawer account scope", () => {
     findAction(result, "send").onPress();
 
     expect(mockOpenSendFlowForAccount).toHaveBeenCalledWith(account, undefined);
-    expect(result.current.assetPicker.isOpen).toBe(false);
+    expect(result.current.assetPicker.open).toBe(false);
     expect(mockHandleOpenSendFlow).not.toHaveBeenCalled();
     expect(mockNavigate).not.toHaveBeenCalled();
   });
@@ -383,8 +392,8 @@ describe("TransferDrawer account scope", () => {
 
     act(() => findAction(result, "send").onPress());
 
-    expect(result.current.assetPicker.isOpen).toBe(true);
-    expect(result.current.assetPicker.assets.map(({ currency }) => currency.id)).toEqual([
+    expect(result.current.assetPicker.open).toBe(true);
+    expect(result.current.assetPicker.rows.map(row => row.id)).toEqual([
       ethAccount.currency.id,
       usdcToken.id,
     ]);
@@ -397,21 +406,44 @@ describe("TransferDrawer account scope", () => {
 
     act(() => findAction(result, "send").onPress());
 
-    expect(result.current.assetPicker.isOpen).toBe(true);
-    expect(result.current.assetPicker.assets.map(({ currency }) => currency.id)).toEqual([
+    expect(result.current.assetPicker.open).toBe(true);
+    expect(result.current.assetPicker.rows.map(row => row.id)).toEqual([
       account.currency.id,
       usdcToken.id,
     ]);
     expect(mockOpenSendFlowForAccount).not.toHaveBeenCalled();
 
-    const [, usdcAsset] = result.current.assetPicker.assets;
-    act(() => result.current.assetPicker.onSelect(usdcAsset));
+    act(() => result.current.assetPicker.onSelect(usdcToken.id));
 
-    expect(result.current.assetPicker.isOpen).toBe(false);
+    expect(result.current.assetPicker.open).toBe(false);
     expect(mockOpenSendFlowForAccount).toHaveBeenCalledWith(
       expect.objectContaining({ id: usdcAccount.id }),
       expect.objectContaining({ id: account.id }),
     );
+  });
+
+  it("tracks the send asset picker like the modular asset drawer", () => {
+    const { result } = renderForAccount(withUsdc(1, 5));
+
+    act(() => findAction(result, "send").onPress());
+
+    expect(trackPage).toHaveBeenCalledWith(
+      {
+        category: "Asset Selection",
+        props: { flow: "send", source: SOURCE_SCREEN, asset_component_features: BALANCE_FEATURES },
+      },
+      { updateRoutes: false },
+    );
+
+    act(() => result.current.assetPicker.onSelect(usdcToken.id));
+
+    expect(track).toHaveBeenCalledWith("asset_clicked", {
+      flow: "send",
+      source: SOURCE_SCREEN,
+      asset_component_features: BALANCE_FEATURES,
+      asset: usdcToken.name,
+      page: "Asset Selection",
+    });
   });
 
   it("enables send when only a token has a spendable balance", () => {
@@ -446,7 +478,7 @@ describe("TransferDrawer account scope", () => {
     act(() => findAction(result, "send").onPress());
     act(() => result.current.assetPicker.onClose());
 
-    expect(result.current.assetPicker.isOpen).toBe(false);
+    expect(result.current.assetPicker.open).toBe(false);
     expect(mockOpenSendFlowForAccount).not.toHaveBeenCalled();
   });
 
@@ -468,6 +500,32 @@ describe("TransferDrawer account scope", () => {
       expect(findAction(result, "receive").disabled).toBe(true);
       findAction(result, "receive").onPress();
       expect(mockOpenReceiveForAccount).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("token its family blocks from sending", () => {
+    beforeEach(() => {
+      jest.mocked(isTransferDisabled).mockImplementation(account => account.id === usdcAccount.id);
+    });
+
+    afterEach(() => {
+      jest.mocked(isTransferDisabled).mockImplementation(() => false);
+    });
+
+    it("is left out of the send choice", () => {
+      const account = withUsdc(1, 5);
+      const { result } = renderForAccount(account);
+
+      act(() => findAction(result, "send").onPress());
+
+      expect(result.current.assetPicker.open).toBe(false);
+      expect(mockOpenSendFlowForAccount).toHaveBeenCalledWith(account, undefined);
+    });
+
+    it("disables send when the account's only funds are in the blocked token", () => {
+      const { result } = renderForAccount(withUsdc(0, 5));
+
+      expect(findAction(result, "send").disabled).toBe(true);
     });
   });
 

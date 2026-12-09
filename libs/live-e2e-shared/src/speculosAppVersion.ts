@@ -8,9 +8,19 @@ import * as path from "path";
 
 const liveCommonVersion = "34.64.0"; // live-common version isn't really necessary here, so we can hardcode it
 const nanoAppProviderId = 1;
+const defaultManagerApiBase = "https://manager.api.live.ledger.com/api";
 const BASELINE_CATALOG_APP = "Bitcoin";
 
-type CatalogApp = { versionDisplayName: string; version: string };
+export type CatalogApp = { versionDisplayName: string; version: string; provider?: number };
+
+/**
+ * Provider whose app builds take precedence over provider 1, e.g. 4 for pre-release apps.
+ * Firmware and apps it does not publish still come from provider 1.
+ */
+export function getNanoAppProvider(): number {
+  const provider = Number.parseInt(process.env.SPECULOS_APP_PROVIDER ?? "", 10);
+  return Number.isNaN(provider) ? nanoAppProviderId : provider;
+}
 
 export function getSpeculosModel(): DeviceModelId {
   const speculosDevice = process.env.SPECULOS_DEVICE;
@@ -40,7 +50,7 @@ export function isTouchDevice(): boolean {
 }
 
 function getDeviceTargetId(device: DeviceModelId): number {
-  const modelToTargetIdMap = {
+  const modelToTargetIdMap: Record<string, number> = {
     [DeviceModelId.nanoS]: CryptoWallet.LNS.targetId,
     [DeviceModelId.nanoX]: CryptoWallet.LNX.targetId,
     [DeviceModelId.nanoSP]: CryptoWallet.LNSP.targetId,
@@ -51,11 +61,16 @@ function getDeviceTargetId(device: DeviceModelId): number {
   return modelToTargetIdMap[device];
 }
 
+type NanoAppCatalogOptions = {
+  device: DeviceModelId;
+  deviceFirmware: string;
+  provider?: number;
+};
+
 export async function getNanoAppCatalog(
-  device: DeviceModelId,
-  deviceFirmware: string,
-  provider = nanoAppProviderId,
+  options: NanoAppCatalogOptions,
 ): Promise<ApplicationV2Entity[]> {
+  const { device, deviceFirmware, provider = nanoAppProviderId } = options;
   const repository = new HttpManagerApiRepository(getEnv("MANAGER_API_BASE"), liveCommonVersion);
   const targetId = getDeviceTargetId(device);
   return await repository.catalogForDevice({
@@ -78,7 +93,65 @@ export async function getDeviceFirmwareVersion(device: DeviceModelId): Promise<s
   if (cached) return cached;
 
   const repository = new HttpManagerApiRepository(getEnv("MANAGER_API_BASE"), liveCommonVersion);
+  const { firmwares } = await newestProviderFirmwares(repository, device);
 
+  // Highest id is not always bootable. A new OS can land on provider 1 before its app
+  // catalog does (Nano S Plus 1.7.0 shipped with only Solana), and this runs from desktop
+  // global setup, so every Speculos test would otherwise start on that catalog.
+  const firmware = await latestFirmwareWithBaselineApp(device, firmwares);
+
+  firmwareVersionCache.set(device, firmware);
+  process.env.SPECULOS_FIRMWARE_VERSION = firmware;
+
+  return firmware;
+}
+
+/** The newest provider OS, so one the Manager API offers no update from, whatever its app catalog. */
+export async function getLatestFirmwareVersion(device: DeviceModelId): Promise<string> {
+  const repository = new HttpManagerApiRepository(
+    process.env.MANAGER_API_BASE ?? defaultManagerApiBase,
+    liveCommonVersion,
+  );
+  const { firmwares } = await newestProviderFirmwares(repository, device);
+  return firmwares[0].version;
+}
+
+/**
+ * The newest provider OS the Manager API still offers an update from, so n-1 once the latest
+ * is published. Each version is looked up by name, as Ledger Wallet looks up the connected
+ * device, so a device booted on it is offered that update.
+ */
+export async function getPreviousFirmwareVersion(
+  device: DeviceModelId,
+  userId: string,
+): Promise<string> {
+  const repository = new HttpManagerApiRepository(getEnv("MANAGER_API_BASE"), liveCommonVersion);
+  const { deviceVersionId, firmwares } = await newestProviderFirmwares(repository, device);
+
+  for (const { version } of firmwares) {
+    const current = await repository.getCurrentFirmware({
+      version,
+      deviceId: deviceVersionId,
+      providerId: nanoAppProviderId,
+    });
+    const update = await repository.fetchLatestFirmware({
+      current_se_firmware_final_version: current.id,
+      device_version: deviceVersionId,
+      providerId: nanoAppProviderId,
+      userId,
+    });
+    if (update) return version;
+  }
+
+  throw new Error(
+    `No provider ${nanoAppProviderId} firmware for ${device} is offered an OS update`,
+  );
+}
+
+async function newestProviderFirmwares(
+  repository: HttpManagerApiRepository,
+  device: DeviceModelId,
+) {
   const deviceVersion = await repository.getDeviceVersion({
     targetId: getDeviceTargetId(device),
     providerId: nanoAppProviderId,
@@ -102,25 +175,18 @@ export async function getDeviceFirmwareVersion(device: DeviceModelId): Promise<s
     );
   }
 
-  // Highest id is not always bootable. A new OS can land on provider 1 before its app
-  // catalog does (Nano S Plus 1.7.0 shipped with only Solana), and this runs from desktop
-  // global setup, so every Speculos test would otherwise start on that catalog.
-  const firmware = await latestFirmwareWithBaselineApp(device, providerFirmwares);
-
-  firmwareVersionCache.set(device, firmware);
-  process.env.SPECULOS_FIRMWARE_VERSION = firmware;
-
-  return firmware;
+  return {
+    deviceVersionId: deviceVersion.id,
+    firmwares: providerFirmwares.sort((left, right) => right.id - left.id),
+  };
 }
 
 async function latestFirmwareWithBaselineApp(
   device: DeviceModelId,
-  firmwares: readonly { id: number; version: string }[],
+  newestFirst: readonly { id: number; version: string }[],
 ): Promise<string> {
-  const newestFirst = [...firmwares].sort((left, right) => right.id - left.id);
-
   for (const firmware of newestFirst) {
-    const catalog = await getNanoAppCatalog(device, firmware.version);
+    const catalog = await getNanoAppCatalog({ device, deviceFirmware: firmware.version });
     const publishesBaseline = catalog.some(app => app.versionDisplayName === BASELINE_CATALOG_APP);
     if (publishesBaseline) return firmware.version;
 
@@ -132,6 +198,26 @@ async function latestFirmwareWithBaselineApp(
   throw new Error(
     `No provider ${nanoAppProviderId} firmware for ${device} publishes a ${BASELINE_CATALOG_APP} app`,
   );
+}
+
+/** The provider 1 catalog, with every app {@link getNanoAppProvider} publishes swapped for its build. */
+async function getProviderAppCatalog(
+  device: DeviceModelId,
+  firmware: string,
+): Promise<(ApplicationV2Entity & { provider: number })[]> {
+  const baseline = await getNanoAppCatalog({ device, deviceFirmware: firmware });
+  const byName = new Map(
+    baseline.map(app => [app.versionDisplayName, { ...app, provider: nanoAppProviderId }]),
+  );
+
+  const provider = getNanoAppProvider();
+  if (provider !== nanoAppProviderId) {
+    for (const app of await getNanoAppCatalog({ device, deviceFirmware: firmware, provider })) {
+      byName.set(app.versionDisplayName, { ...app, provider });
+    }
+  }
+
+  return [...byName.values()];
 }
 
 export async function createNanoAppJsonFile(nanoAppFilePath: string): Promise<void> {
@@ -146,7 +232,7 @@ export async function createNanoAppJsonFile(nanoAppFilePath: string): Promise<vo
 
     const device = getSpeculosModel();
     const firmware = await getDeviceFirmwareVersion(device);
-    const appCatalog = await getNanoAppCatalog(device, firmware);
+    const appCatalog = await getProviderAppCatalog(device, firmware);
 
     const tmpPath = `${jsonFilePath}.${process.pid}.tmp`;
     fs.writeFileSync(tmpPath, JSON.stringify(appCatalog, null, 2), "utf8");
@@ -164,9 +250,9 @@ export async function createNanoAppJsonFile(nanoAppFilePath: string): Promise<vo
   }
 }
 
-export async function getNanoAppCatalogVersionMap(
+export async function getNanoAppCatalogMap(
   nanoAppFilePath: string,
-): Promise<Map<string, string>> {
+): Promise<Map<string, CatalogApp>> {
   const jsonFilePath = path.resolve(process.cwd(), nanoAppFilePath);
 
   try {
@@ -180,7 +266,7 @@ export async function getNanoAppCatalogVersionMap(
     const raw = fs.readFileSync(jsonFilePath, "utf8");
     const catalog: CatalogApp[] = JSON.parse(raw);
 
-    return new Map(catalog.map(entry => [entry.versionDisplayName, entry.version]));
+    return new Map(catalog.map(entry => [entry.versionDisplayName, entry]));
   } catch (error) {
     console.error("Unable to get app versions from catalog:", error);
   }
@@ -193,8 +279,8 @@ export async function getAppVersionFromCatalog(
   nanoAppFilePath: string,
 ): Promise<string | undefined> {
   try {
-    const catalogVersions = await getNanoAppCatalogVersionMap(nanoAppFilePath);
-    return catalogVersions.get(currency) ?? "";
+    const catalog = await getNanoAppCatalogMap(nanoAppFilePath);
+    return catalog.get(currency)?.version ?? "";
   } catch (error) {
     console.error(`Unable to get app version for ${currency} from catalog:`, error);
   }

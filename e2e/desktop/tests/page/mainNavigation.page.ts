@@ -5,14 +5,14 @@ import { Layout } from "tests/component/layout.component";
 import { step } from "tests/misc/reporters/step";
 import { AppPage } from "tests/page/abstractClasses";
 import { MyWalletPage } from "tests/page/myWallet.page";
-import { isAssetSectionEnabled } from "tests/utils/featureFlagUtils";
-
+import { sendDeepLink } from "tests/utils/deeplink";
+import { matchesAppPath } from "tests/utils/urlUtils";
 type NavigationTarget = {
   readonly expectedPath?: RegExp;
   readonly selector: Locator;
 };
 
-type SidebarTargetName = "home" | "accounts" | "swap" | "earn" | "discover" | "card" | "pay";
+type SidebarTargetName = "home" | "accounts" | "swap" | "earn" | "discover" | "card";
 
 export type TargetName = SidebarTargetName | "refer a friend";
 
@@ -34,32 +34,18 @@ export class MainNavigationPage extends AppPage {
     name: "discover",
   });
   private readonly cardSideBarButton = this.sidebarNavigation.getByRole("button", { name: "card" });
-  // With `lwdPayTab` on, the sidebar swaps the Card entry for this one. The two are mutually
-  // exclusive, so a spec that enables the flag must target "pay", not "card".
-  private readonly paySideBarButton = this.sidebarNavigation.getByRole("button", {
-    name: "pay",
-  });
 
   private async expectPath(expectedPath: RegExp) {
-    await expect(this.page).toHaveURL(url => {
-      const hashPath = url.hash.replace(/^#/, "");
-      const currentPath = hashPath.startsWith("/") ? hashPath : `${url.pathname}${url.search}`;
-      return expectedPath.test(currentPath);
-    });
+    await expect(this.page).toHaveURL(matchesAppPath(expectedPath));
   }
 
-  private async getSidebarTargets(): Promise<
-    Readonly<Record<SidebarTargetName, NavigationTarget>>
-  > {
+  private getSidebarTargets(): Readonly<Record<SidebarTargetName, NavigationTarget>> {
     return {
       home: {
         selector: this.homeSideBarButton,
       },
       accounts: {
-        // Asset Section ON routes to /cryptos; OFF redirects to the legacy /accounts page.
-        expectedPath: (await isAssetSectionEnabled(this.page))
-          ? /^\/cryptos(?:\/|$|\?)/
-          : /^\/accounts(?:\/|$|\?)/,
+        expectedPath: /^\/cryptos(?:\/|$|\?)/,
         selector: this.accountsSideBarButton,
       },
       swap: {
@@ -78,10 +64,6 @@ export class MainNavigationPage extends AppPage {
         expectedPath: /^\/card-new-wallet(?:\/|$|\?)/,
         selector: this.cardSideBarButton,
       },
-      pay: {
-        expectedPath: /^\/paytab(?:\/|$|\?)/,
-        selector: this.paySideBarButton,
-      },
     };
   }
   @step("Open $0 from main navigation")
@@ -92,15 +74,22 @@ export class MainNavigationPage extends AppPage {
       return;
     }
 
-    const { selector } = (await this.getSidebarTargets())[target];
+    const { selector } = this.getSidebarTargets()[target];
     await expect(selector).toBeEnabled();
     await selector.click();
   }
 
+  @step("Open deeplink: $0")
+  async openDeeplink(url: string) {
+    await sendDeepLink(this.page, url);
+  }
+
   @step("Expect $0 to be disabled in main navigation")
   async expectTargetDisabled(target: SidebarTargetName) {
-    const { selector } = (await this.getSidebarTargets())[target];
-    await expect(selector).toBeDisabled();
+    const { selector } = this.getSidebarTargets()[target];
+    await this.softExpect(async soft => {
+      await soft(selector).toBeDisabled();
+    });
   }
 
   @step("Validate $0 target from main navigation is selected and redirect to the expected path")
@@ -110,7 +99,7 @@ export class MainNavigationPage extends AppPage {
       return;
     }
 
-    const targetConfig = (await this.getSidebarTargets())[target];
+    const targetConfig = this.getSidebarTargets()[target];
     await expect(targetConfig.selector).toHaveAttribute("aria-current", "page");
 
     if (targetConfig.expectedPath) {

@@ -1,4 +1,4 @@
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import type { Account, AccountLike } from "@ledgerhq/types-live";
 import { TRANSACTION_TYPE } from "../constants";
 import type { AleoUnspentRecord, Transaction as AleoTransaction } from "../types";
@@ -75,7 +75,7 @@ function getOptions({ account }: { account: AccountLike }): readonly BalanceType
   return [
     {
       id: PUBLIC,
-      translationKey: "balanceType.aleoPublic",
+      translationKey: "balanceType.transparent",
       balance: balances.transparentBalance,
       hasPendingBalance: false,
       icon: "check",
@@ -83,7 +83,7 @@ function getOptions({ account }: { account: AccountLike }): readonly BalanceType
     },
     {
       id: PRIVATE,
-      translationKey: "balanceType.aleoPrivate",
+      translationKey: "balanceType.shielded",
       balance: balances.privateBalance,
       hasPendingBalance: false,
       icon: "lock",

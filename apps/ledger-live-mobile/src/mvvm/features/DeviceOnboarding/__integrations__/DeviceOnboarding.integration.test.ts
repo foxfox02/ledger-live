@@ -8,19 +8,20 @@ import { activeDeviceSessionSubject } from "@ledgerhq/live-dmk-shared";
 import { DeviceModelId as LedgerDeviceModelId } from "@ledgerhq/types-devices";
 import { act, renderHook, waitFor, withFlagOverrides } from "@tests/test-renderer";
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
-import { useDeviceOnboarding } from "../hooks/useDeviceOnboarding";
-import { createScriptedTestDevice } from "../testing/scriptedTestDevice";
-import { createTestDevice, knownStax } from "../testing/testDevice";
-import { useLeaveOnboarding } from "../hooks/useLeaveOnboarding";
+import { useDeviceOnboardingToolSession } from "LLM/features/DevTools/DeviceOnboarding/useDeviceOnboardingTool";
+import { createScriptedTestDevice } from "LLM/features/DeviceOnboarding/testing/scriptedTestDevice";
+import { createTestDevice, knownStax } from "LLM/features/DeviceOnboarding/testing/testDevice";
+import { useLeaveOnboarding } from "LLM/features/DeviceOnboarding/hooks/useLeaveOnboarding";
 
 const leaveOnboarding = jest.fn();
 
-jest.mock("../hooks/useLeaveOnboarding", () => ({
+jest.mock("LLM/features/DeviceOnboarding/hooks/useLeaveOnboarding", () => ({
   useLeaveOnboarding: jest.fn(() => leaveOnboarding),
 }));
 
-jest.mock("../hooks/useFirmwareUpdateHandover", () => ({
-  useFirmwareUpdateHandover: jest.fn(() => ({ close: jest.fn() })),
+jest.mock("LLM/features/DeviceOnboarding/hooks/useFirmwareUpdateHandoverAdapter", () => ({
+  ...jest.requireActual("LLM/features/DeviceOnboarding/hooks/useFirmwareUpdateHandoverAdapter"),
+  useFirmwareUpdateHandoverAdapter: jest.fn(() => ({ close: jest.fn() })),
 }));
 
 const leaveHook = jest.mocked(useLeaveOnboarding);
@@ -39,7 +40,7 @@ describe("useDeviceOnboarding", () => {
   it("saves each event on the state it led to", async () => {
     const device = createTestDevice();
     const { result } = renderHook(() =>
-      useDeviceOnboarding({ dmk: device.dmk, knownDevices: [knownStax], offerSync: false }),
+      useOnboardingWithTool({ dmk: device.dmk, knownDevices: [knownStax], offerSync: false }),
     );
 
     await connectStax(result, device);
@@ -59,7 +60,7 @@ describe("useDeviceOnboarding", () => {
   it("keeps the newest 200 log rows, so a long run does not grow without end", async () => {
     const device = createTestDevice();
     const { result } = renderHook(() =>
-      useDeviceOnboarding({ dmk: device.dmk, knownDevices: [knownStax], offerSync: false }),
+      useOnboardingWithTool({ dmk: device.dmk, knownDevices: [knownStax], offerSync: false }),
     );
 
     await connectStax(result, device);
@@ -78,7 +79,7 @@ describe("useDeviceOnboarding", () => {
   it("hides the device when Bluetooth disconnects, so Connect can be used again", async () => {
     const device = createTestDevice();
     const { result } = renderHook(() =>
-      useDeviceOnboarding({ dmk: device.dmk, knownDevices: [knownStax], offerSync: false }),
+      useOnboardingWithTool({ dmk: device.dmk, knownDevices: [knownStax], offerSync: false }),
     );
 
     await connectStax(result, device);
@@ -94,7 +95,7 @@ describe("useDeviceOnboarding", () => {
   it("hides the device when the machine reports a lost connection", async () => {
     const device = createTestDevice();
     const { result } = renderHook(() =>
-      useDeviceOnboarding({ dmk: device.dmk, knownDevices: [knownStax], offerSync: false }),
+      useOnboardingWithTool({ dmk: device.dmk, knownDevices: [knownStax], offerSync: false }),
     );
 
     await connectStax(result, device);
@@ -110,7 +111,7 @@ describe("useDeviceOnboarding", () => {
   it("passes the last connection's device when the id changes on reconnect", async () => {
     const device = createTestDevice();
     const { result } = renderHook(() =>
-      useDeviceOnboarding({ dmk: device.dmk, knownDevices: [knownStax], offerSync: false }),
+      useOnboardingWithTool({ dmk: device.dmk, knownDevices: [knownStax], offerSync: false }),
     );
 
     await connectStax(result, device);
@@ -123,6 +124,7 @@ describe("useDeviceOnboarding", () => {
     expect(leaveOnboarding).toHaveBeenCalledWith(
       "userQuit",
       expect.objectContaining({ sessionId: "session-2", isOnboarded: false }),
+      null,
     );
     expect(leaveHook).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -138,7 +140,7 @@ describe("useDeviceOnboarding", () => {
   it("watches the new session before SESSION_READY is offered", async () => {
     const device = createTestDevice();
     const { result } = renderHook(() =>
-      useDeviceOnboarding({ dmk: device.dmk, knownDevices: [knownStax], offerSync: false }),
+      useOnboardingWithTool({ dmk: device.dmk, knownDevices: [knownStax], offerSync: false }),
     );
 
     await connectStax(result, device);
@@ -156,7 +158,7 @@ describe("useDeviceOnboarding", () => {
   it("polls the new session when it is already locked on reconnect", async () => {
     const device = createTestDevice();
     const { result } = renderHook(() =>
-      useDeviceOnboarding({ dmk: device.dmk, knownDevices: [knownStax], offerSync: false }),
+      useOnboardingWithTool({ dmk: device.dmk, knownDevices: [knownStax], offerSync: false }),
     );
 
     await connectStax(result, device);
@@ -174,7 +176,7 @@ describe("useDeviceOnboarding", () => {
     const onLeave = jest.fn();
     const device = createTestDevice();
     const { result } = renderHook(() =>
-      useDeviceOnboarding({
+      useOnboardingWithTool({
         dmk: device.dmk,
         knownDevices: [knownStax],
         offerSync: false,
@@ -192,7 +194,7 @@ describe("useDeviceOnboarding", () => {
       modelId: DeviceModelId.STAX,
     });
     expect(leaveOnboarding.mock.calls).toEqual([
-      ["userQuit", expect.objectContaining({ sessionId: device.sessionId })],
+      ["userQuit", expect.objectContaining({ sessionId: device.sessionId }), null],
     ]);
     expect(leaveHook).toHaveBeenLastCalledWith({
       navigateOnExit: true,
@@ -209,7 +211,7 @@ describe("useDeviceOnboarding", () => {
   it("tells the machine the host can set up an unseeded device when that flag is on", async () => {
     const device = createTestDevice();
     const { result } = renderHook(
-      () => useDeviceOnboarding({ dmk: device.dmk, knownDevices: [knownStax], offerSync: false }),
+      () => useOnboardingWithTool({ dmk: device.dmk, knownDevices: [knownStax], offerSync: false }),
       {
         overrideInitialState: withFlagOverrides({
           deviceOnboarding: { enabled: true, params: { connectUnseededDevice: true } },
@@ -220,27 +222,45 @@ describe("useDeviceOnboarding", () => {
     await connectStax(result, device);
 
     expect(result.current.machineContext).toEqual(
-      expect.objectContaining({ hostsSeedSetup: true }),
+      expect.objectContaining({ connectUnseededDevice: true }),
     );
   });
 
   it("leaves seed setup to legacy when the unseeded flag is off", async () => {
     const device = createTestDevice();
     const { result } = renderHook(() =>
-      useDeviceOnboarding({ dmk: device.dmk, knownDevices: [knownStax], offerSync: false }),
+      useOnboardingWithTool({ dmk: device.dmk, knownDevices: [knownStax], offerSync: false }),
     );
 
     await connectStax(result, device);
 
     expect(result.current.machineContext).toEqual(
-      expect.objectContaining({ hostsSeedSetup: false }),
+      expect.objectContaining({ connectUnseededDevice: false }),
+    );
+  });
+
+  it("reads the unseeded param's default when a saved flag predates it", async () => {
+    const device = createTestDevice();
+    const { result } = renderHook(
+      () => useOnboardingWithTool({ dmk: device.dmk, knownDevices: [knownStax], offerSync: false }),
+      {
+        overrideInitialState: withFlagOverrides({
+          deviceOnboarding: { enabled: true, params: {} },
+        }),
+      },
+    );
+
+    await connectStax(result, device);
+
+    expect(result.current.machineContext).toEqual(
+      expect.objectContaining({ connectUnseededDevice: false }),
     );
   });
 
   it("keeps the screen awake from connect until reset", async () => {
     const device = createTestDevice();
     const { result } = renderHook(() =>
-      useDeviceOnboarding({ dmk: device.dmk, knownDevices: [knownStax], offerSync: false }),
+      useOnboardingWithTool({ dmk: device.dmk, knownDevices: [knownStax], offerSync: false }),
     );
     expect(activateKeepAwakeAsync).not.toHaveBeenCalled();
 
@@ -255,7 +275,7 @@ describe("useDeviceOnboarding", () => {
     const closedSessionIds = closedSessions();
     const device = createTestDevice();
     const { result, unmount } = renderHook(() =>
-      useDeviceOnboarding({ dmk: device.dmk, knownDevices: [knownStax], offerSync: false }),
+      useOnboardingWithTool({ dmk: device.dmk, knownDevices: [knownStax], offerSync: false }),
     );
 
     await connectStax(result, device);
@@ -272,7 +292,7 @@ describe("useDeviceOnboarding", () => {
     const closedSessionIds = closedSessions();
     const device = createTestDevice();
     const { result } = renderHook(() =>
-      useDeviceOnboarding({ dmk: device.dmk, knownDevices: [knownStax], offerSync: false }),
+      useOnboardingWithTool({ dmk: device.dmk, knownDevices: [knownStax], offerSync: false }),
     );
 
     await connectStax(result, device);
@@ -289,7 +309,7 @@ describe("useDeviceOnboarding", () => {
   it("clears the old exit when a new run starts", async () => {
     const device = createTestDevice();
     const { result } = renderHook(() =>
-      useDeviceOnboarding({ dmk: device.dmk, knownDevices: [knownStax], offerSync: false }),
+      useOnboardingWithTool({ dmk: device.dmk, knownDevices: [knownStax], offerSync: false }),
     );
 
     await connectStax(result, device);
@@ -312,14 +332,14 @@ function closedSessions() {
 }
 
 function canSend(
-  result: { current: ReturnType<typeof useDeviceOnboarding> },
+  result: { current: ReturnType<typeof useOnboardingWithTool> },
   type: string,
 ): boolean {
   return result.current.sendableEvents.some(({ event }) => event.type === type);
 }
 
 async function connectStax(
-  result: { current: ReturnType<typeof useDeviceOnboarding> },
+  result: { current: ReturnType<typeof useOnboardingWithTool> },
   device: ReturnType<typeof createTestDevice>,
 ) {
   device.show();
@@ -330,7 +350,7 @@ async function connectStax(
   });
 }
 
-async function quit(result: { current: ReturnType<typeof useDeviceOnboarding> }) {
+async function quit(result: { current: ReturnType<typeof useOnboardingWithTool> }) {
   act(() => result.current.send({ type: "QUIT" }));
   await waitFor(() => expect(result.current.status).toBe("exited"));
 }
@@ -475,16 +495,16 @@ describe("scripted device onboarding", () => {
         isOnboarded: true,
       }),
     );
-    await waitFor(() => expect(result.current.status).toBe("exited"));
-    expect(result.current.exit?.reason).toBe("completed");
+    await waitFor(() => expect(result.current.exit?.reason).toBe("completed"));
+    expect(result.current.status).toBe("running");
   });
 });
 
-type ScriptedHook = { current: ReturnType<typeof useDeviceOnboarding> };
+type ScriptedHook = { current: ReturnType<typeof useOnboardingWithTool> };
 
 function renderScripted(device: ReturnType<typeof createScriptedTestDevice>) {
   return renderHook(
-    () => useDeviceOnboarding({ dmk: device.dmk, knownDevices: [knownStax], offerSync: false }),
+    () => useOnboardingWithTool({ dmk: device.dmk, knownDevices: [knownStax], offerSync: false }),
     {
       overrideInitialState: withFlagOverrides({
         deviceOnboarding: { enabled: true, params: { connectUnseededDevice: true } },
@@ -546,5 +566,12 @@ async function finishSetup(
       isOnboarded: true,
     }),
   );
-  await waitFor(() => expect(result.current.status).toBe("exited"));
+  await waitFor(() => expect(result.current.exit?.reason).toBe("completed"));
+  expect(result.current.status).toBe("running");
+}
+
+/** The product session with the devtool's view of it, which owns the log and the next states. */
+function useOnboardingWithTool(input: Parameters<typeof useDeviceOnboardingToolSession>[0]) {
+  const { session, toolState } = useDeviceOnboardingToolSession(input);
+  return { ...session, ...toolState };
 }

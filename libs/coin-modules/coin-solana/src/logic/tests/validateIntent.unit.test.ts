@@ -13,7 +13,8 @@ import {
   RecipientRequired,
 } from "@ledgerhq/ledger-wallet-framework/errors";
 import {
-  NotEnoughGas,
+  SolanaNotEnoughSolForRecipientTokenAccount,
+  SolanaNotEnoughSolForTokenTransfer,
   SolanaAccountNotFunded,
   SolanaMemoIsTooLong,
   SolanaMintAccountNotAllowed,
@@ -35,7 +36,6 @@ import {
   SolanaTokenRecipientIsSenderATA,
 } from "../../errors";
 import { MAX_MEMO_LENGTH } from "../validateMemo";
-import { formatAPIValue } from "../../common";
 import type { ChainAPI } from "../../network";
 import {
   getMaybeMintAccount,
@@ -43,6 +43,7 @@ import {
   getMaybeTokenMint,
   getMaybeVoteAccount,
 } from "../../network/chain/web3";
+import { formatAPIValue } from "../../common";
 import { validateIntent as validateIntentRaw } from "../validateIntent";
 import type { SolanaCoinConfig } from "../../config";
 
@@ -123,6 +124,7 @@ function makeStakeBalances(
 const CONFIG: SolanaCoinConfig = {
   token2022Enabled: false,
   legacyOCMSMaxVersion: "1.0.0",
+  rpcUrl: "https://solana.test.invalid",
   status: { type: "active" },
   name: "Solana",
   unit: { name: "SOL", code: "SOL", magnitude: 9 },
@@ -157,7 +159,7 @@ function makeIntent(overrides?: Partial<TransactionIntent>): TransactionIntent {
     sender: SENDER,
     recipient: RECIPIENT,
     amount: 1_000_000_000n,
-    asset: { type: "native", name: "Solana" },
+    asset: { type: "native" },
     ...overrides,
   };
 }
@@ -317,14 +319,13 @@ describe("validateIntent", () => {
       expect(result.errors.recipient).toBeInstanceOf(SolanaMintAccountNotAllowed);
     });
 
-    it("names Solana in an invalid delegate error regardless of the asset name", async () => {
+    it("names Solana in an invalid delegate error for a token asset", async () => {
       const result = await validateIntent(
         makeApproveIntent({
           recipient: "not-a-valid-address!!!",
           asset: {
             type: "spl-token",
             assetReference: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
-            name: "USDC",
           },
         }),
         makeBalances(),
@@ -379,7 +380,7 @@ describe("validateIntent", () => {
           recipient: RECIPIENT,
           valAddress: RECIPIENT,
           amount: 1_000_000_000n,
-          asset: { type: "native", name: "Solana" },
+          asset: { type: "native" },
           ...overrides,
         };
       }
@@ -390,6 +391,23 @@ describe("validateIntent", () => {
         expect(result.errors).toEqual({});
         expect(result.amount).toBe(1_000_000_000n);
         expect(result.totalSpent).toBe(1_000_000_000n + 5000n + BigInt(STAKE_ACC_RENT_EXEMPT));
+      });
+
+      it("reports the stake account rent apart from the network fee when funds fall short", async () => {
+        const required = 1_000_000_000n + 5000n + 10000n + BigInt(STAKE_ACC_RENT_EXEMPT);
+        const result = await validateIntent(
+          makeStakeIntent(),
+          [{ value: required - 1n + 890_880n, asset: { type: "native" }, locked: 890_880n }],
+          { value: 5000n },
+        );
+
+        expect(result.errors.amount).toBeInstanceOf(NotEnoughBalance);
+        expect(result.errors.amount).toMatchObject({
+          fee: "5000",
+          deposit: String(STAKE_ACC_RENT_EXEMPT),
+          locked: "890880",
+          missing: "1",
+        });
       });
 
       it("leaves the rent inside the amount when sending all", async () => {
@@ -450,7 +468,7 @@ describe("validateIntent", () => {
         const result = await validateIntent(
           makeStakeIntent({
             recipient: "not-valid!!!",
-            asset: { type: "native", name: "Not Solana" },
+            asset: { type: "native" },
           }),
           makeBalances(),
           { value: 5000n },
@@ -651,7 +669,7 @@ describe("validateIntent", () => {
           recipient: RECIPIENT,
           valAddress: RECIPIENT,
           amount: 0n,
-          asset: { type: "native", name: "Solana" },
+          asset: { type: "native" },
           memo: { type: "string", kind: "text", value: RECIPIENT },
           ...overrides,
         } as StakingTransactionIntent;
@@ -693,7 +711,7 @@ describe("validateIntent", () => {
           recipient: RECIPIENT,
           valAddress: "",
           amount: 0n,
-          asset: { type: "native", name: "Solana" },
+          asset: { type: "native" },
           ...overrides,
         };
       }
@@ -761,7 +779,7 @@ describe("validateIntent", () => {
           recipient: VOTE_ACC,
           valAddress: VOTE_ACC,
           amount: 0n,
-          asset: { type: "native", name: "Solana" },
+          asset: { type: "native" },
           memo: { type: "string", kind: "text", value: RECIPIENT },
           ...overrides,
         }) as StakingTransactionIntent;
@@ -775,7 +793,7 @@ describe("validateIntent", () => {
           recipient: RECIPIENT,
           valAddress: "",
           amount: 0n,
-          asset: { type: "native", name: "Solana" },
+          asset: { type: "native" },
         }) as StakingTransactionIntent;
 
       const withdrawIntent = () =>
@@ -894,7 +912,7 @@ describe("validateIntent", () => {
           sender: SENDER,
           recipient: RECIPIENT,
           amount: 2_000_000_000n,
-          asset: { type: "native", name: "Solana" },
+          asset: { type: "native" },
           ...overrides,
         };
       }
@@ -958,7 +976,7 @@ describe("validateIntent", () => {
 
     function makeTokenIntent(overrides?: Partial<TransactionIntent>): TransactionIntent {
       return makeIntent({
-        asset: { type: "spl-token", assetReference: USDC_MINT, name: "USDC" },
+        asset: { type: "spl-token", assetReference: USDC_MINT },
         ...overrides,
       });
     }
@@ -1267,7 +1285,7 @@ describe("validateIntent", () => {
         mockedGetMaybeTokenMint.mockReset();
       });
 
-      it("packs NotEnoughGas when spendable cannot cover the fee the estimation reported", async () => {
+      it("packs the recipient token account error when spendable cannot cover the fee the estimation reported", async () => {
         mockedGetMaybeTokenMint.mockResolvedValueOnce(
           makeMint("spl-token-2022", ["transferFeeConfig"]),
         );
@@ -1276,19 +1294,69 @@ describe("validateIntent", () => {
         const result = await validateIntent(
           makeTokenIntent({ amount: 1n }),
           balancesWithNative(2_935_160n),
-          { value: TOKEN_2022_ATA_RENT_WITH_TRANSFER_FEE + FEE },
+          {
+            value: TOKEN_2022_ATA_RENT_WITH_TRANSFER_FEE + FEE,
+            parameters: { tokenAccountDeposit: TOKEN_2022_ATA_RENT_WITH_TRANSFER_FEE },
+          },
           api,
         );
 
-        expect(result.errors.gasPrice).toBeInstanceOf(NotEnoughGas);
+        expect(result.errors.gasPrice).toBeInstanceOf(SolanaNotEnoughSolForRecipientTokenAccount);
         expect(result.errors.gasPrice as Error & Record<string, unknown>).toMatchObject({
+          fee: "5000",
+          deposit: "2157600",
+          locked: "890880",
+          missing: "118320",
+          recipientHasNoTokenAccount: true,
           fees: formatAPIValue(TOKEN_2022_ATA_RENT_WITH_TRANSFER_FEE + FEE),
           ticker: "SOL",
           cryptoName: "Solana",
         });
       });
 
-      it("does not pack NotEnoughGas when spendable covers that fee", async () => {
+      it("reports fee, deposit, locked reserve and shortfall apart for the PROD-12596 account", async () => {
+        mockedGetMaybeTokenMint.mockResolvedValueOnce(makeMint("spl-token"));
+        const api = makeFakeApi({ ataExists: false, rentByDataLength: {} });
+
+        const result = await validateIntent(
+          makeTokenIntent({ amount: 1n }),
+          balancesWithNative(2_690_000n),
+          { value: CLASSIC_ATA_RENT + FEE, parameters: { tokenAccountDeposit: CLASSIC_ATA_RENT } },
+          api,
+        );
+
+        expect(result.errors.gasPrice).toBeInstanceOf(SolanaNotEnoughSolForRecipientTokenAccount);
+        expect(result.errors.gasPrice as Error & Record<string, unknown>).toMatchObject({
+          fee: "5000",
+          deposit: "2039280",
+          locked: "890880",
+          missing: "245160",
+          recipientHasNoTokenAccount: true,
+          networkFee: "0.000005",
+          accountDeposit: "0.00203928",
+          lockedReserve: "0.00089088",
+          missingAmount: "0.00024516",
+        });
+      });
+
+      it("reads a deposit the bridge stored as a JSON-safe string", async () => {
+        mockedGetMaybeTokenMint.mockResolvedValueOnce(makeMint("spl-token"));
+        const api = makeFakeApi({ ataExists: false, rentByDataLength: {} });
+
+        const result = await validateIntent(
+          makeTokenIntent({ amount: 1n }),
+          balancesWithNative(2_690_000n),
+          {
+            value: CLASSIC_ATA_RENT + FEE,
+            parameters: { tokenAccountDeposit: CLASSIC_ATA_RENT.toString() },
+          },
+          api,
+        );
+
+        expect(result.errors.gasPrice).toMatchObject({ fee: "5000", deposit: "2039280" });
+      });
+
+      it("does not pack an insufficient SOL error when spendable covers that fee", async () => {
         mockedGetMaybeTokenMint.mockResolvedValueOnce(
           makeMint("spl-token-2022", ["transferFeeConfig"]),
         );
@@ -1304,9 +1372,12 @@ describe("validateIntent", () => {
         expect(result.errors.gasPrice).toBeUndefined();
       });
 
-      it("packs NotEnoughGas when a classic SPL ATA has to be created and funds fall one short", async () => {
+      it("packs the recipient token account error when a classic SPL ATA has to be created and funds fall one short", async () => {
         mockedGetMaybeTokenMint.mockResolvedValueOnce(makeMint("spl-token"));
-        const api = makeFakeApi({ ataExists: false, rentByDataLength: {} });
+        const api = makeFakeApi({
+          ataExists: false,
+          rentByDataLength: { 165: Number(CLASSIC_ATA_RENT) },
+        });
 
         const result = await validateIntent(
           makeTokenIntent({ amount: 1n }),
@@ -1315,7 +1386,85 @@ describe("validateIntent", () => {
           api,
         );
 
-        expect(result.errors.gasPrice).toBeInstanceOf(NotEnoughGas);
+        expect(result.errors.gasPrice).toBeInstanceOf(SolanaNotEnoughSolForRecipientTokenAccount);
+      });
+
+      it("resolves the token account deposit from the mint when the estimation does not report it", async () => {
+        mockedGetMaybeTokenMint.mockResolvedValueOnce(makeMint("spl-token"));
+        const api = makeFakeApi({
+          ataExists: false,
+          rentByDataLength: { 165: Number(CLASSIC_ATA_RENT) },
+        });
+
+        const result = await validateIntent(
+          makeTokenIntent({ amount: 1n }),
+          balancesWithNative(2_690_000n),
+          { value: CLASSIC_ATA_RENT + FEE },
+          api,
+        );
+
+        expect(result.errors.gasPrice).toMatchObject({
+          fee: "5000",
+          deposit: "2039280",
+          networkFee: "0.000005",
+          accountDeposit: "0.00203928",
+        });
+      });
+
+      it.each([
+        { case: "empty", nativeValue: 0n, missing: "895880" },
+        { case: "below the rent-exempt minimum", nativeValue: 100_000n, missing: "795880" },
+      ])(
+        "asks for the rent-exempt reserve plus the fee when the SOL account is $case",
+        async ({ nativeValue, missing }) => {
+          mockedGetMaybeTokenMint.mockResolvedValueOnce(makeMint("spl-token"));
+          const api = makeFakeApi({ ataExists: true, rentByDataLength: { 0: 890_880 } });
+
+          const result = await validateIntent(
+            makeTokenIntent({ amount: 1n }),
+            balancesWithNative(nativeValue, nativeValue),
+            { value: FEE },
+            api,
+          );
+
+          expect(result.errors.gasPrice).toBeInstanceOf(SolanaNotEnoughSolForTokenTransfer);
+          expect(result.errors.gasPrice).toMatchObject({ locked: "890880", missing });
+        },
+      );
+
+      it("adds the unstake reserve of an active stake when the SOL account is below its reserve", async () => {
+        mockedGetMaybeTokenMint.mockResolvedValueOnce(makeMint("spl-token"));
+        const api = makeFakeApi({ ataExists: true, rentByDataLength: { 0: 890_880 } });
+        const activeStake = {
+          value: 2_000_000n,
+          asset: { type: "native" },
+          locked: 2_000_000n,
+          stake: { state: "active" },
+        } as Balance;
+
+        const result = await validateIntent(
+          makeTokenIntent({ amount: 1n }),
+          [...balancesWithNative(0n, 0n), activeStake],
+          { value: FEE },
+          api,
+        );
+
+        expect(result.errors.gasPrice).toMatchObject({ locked: "900880", missing: "905880" });
+      });
+
+      it("still returns the not-enough-SOL error when the rent RPC lookups fail", async () => {
+        mockedGetMaybeTokenMint.mockResolvedValueOnce(makeMint("spl-token"));
+        const api = makeFakeApi({ ataExists: false, rentByDataLength: {} });
+        (api.getMinimumBalanceForRentExemption as jest.Mock).mockRejectedValue(new Error("429"));
+
+        const result = await validateIntent(
+          makeTokenIntent({ amount: 1n }),
+          balancesWithNative(0n, 0n),
+          { value: FEE },
+          api,
+        );
+
+        expect(result.errors.gasPrice).toBeInstanceOf(SolanaNotEnoughSolForRecipientTokenAccount);
       });
 
       it("does not require ATA rent when the recipient's ATA already exists", async () => {
@@ -1336,11 +1485,11 @@ describe("validateIntent", () => {
         expect(api.getMinimumBalanceForRentExemption).not.toHaveBeenCalled();
       });
 
-      it("packs NotEnoughGas when spendable is zero, regardless of fee value", async () => {
+      it("packs the token transfer error when spendable is zero and the recipient token account exists", async () => {
         mockedGetMaybeTokenMint.mockResolvedValueOnce(makeMint("spl-token"));
         const api = makeFakeApi({
           ataExists: true,
-          rentByDataLength: {},
+          rentByDataLength: { 0: 890_880 },
         });
 
         const result = await validateIntent(
@@ -1350,7 +1499,11 @@ describe("validateIntent", () => {
           api,
         );
 
-        expect(result.errors.gasPrice).toBeInstanceOf(NotEnoughGas);
+        expect(result.errors.gasPrice).toBeInstanceOf(SolanaNotEnoughSolForTokenTransfer);
+        expect(result.errors.gasPrice).toMatchObject({
+          deposit: "0",
+          recipientHasNoTokenAccount: false,
+        });
       });
 
       it("skips the native coverage check when recipient address is invalid", async () => {
@@ -1392,7 +1545,7 @@ describe("validateIntent", () => {
           sender: SENDER,
           recipient: RECIPIENT,
           amount: 0n,
-          asset: { type: "native", name: "Solana" },
+          asset: { type: "native" },
         } as IntentArg,
         makeStakeBalances(),
         { value: 5000n },
@@ -1409,7 +1562,7 @@ describe("validateIntent", () => {
           sender: SENDER,
           recipient: RECIPIENT,
           amount: 100_000_000n,
-          asset: { type: "native", name: "Solana" },
+          asset: { type: "native" },
         } as IntentArg,
         makeStakeBalances({
           details: {
@@ -1436,7 +1589,7 @@ describe("validateIntent", () => {
           sender: SENDER,
           recipient: RECIPIENT,
           amount: 100_000_000n,
-          asset: { type: "native", name: "Solana" },
+          asset: { type: "native" },
         } as IntentArg,
         balances,
         { value: 5000n },
@@ -1452,7 +1605,7 @@ describe("validateIntent", () => {
       makeIntent({
         type,
         recipient,
-        asset: { type: "spl-token", name: "USDC", assetReference: SENDER },
+        asset: { type: "spl-token", assetReference: SENDER },
       } as never) as IntentArg;
 
     it("refuses to open a token account that already exists", async () => {
@@ -1464,6 +1617,41 @@ describe("validateIntent", () => {
       });
 
       expect(result.errors.amount).toBeInstanceOf(SolanaTokenAccountNotAllowed);
+    });
+
+    describe("token account rent on token.createATA", () => {
+      const ATA_RENT = 2_039_280n;
+
+      beforeEach(() => {
+        mockedGetMaybeTokenMint.mockResolvedValue(splMint());
+        mockedGetMaybeTokenAccount.mockResolvedValue(undefined as never);
+      });
+
+      it("spends the rent along with the network fee", async () => {
+        const result = await validateIntent(authorityIntent("token.createATA"), makeBalances(), {
+          value: 5000n + ATA_RENT,
+          parameters: { tokenAccountDeposit: ATA_RENT },
+        });
+
+        expect(result.errors).toEqual({});
+        expect(result.totalSpent).toBe(5000n + ATA_RENT);
+      });
+
+      it("blocks when the fee alone fits but the rent does not, reporting each apart", async () => {
+        const result = await validateIntent(
+          authorityIntent("token.createATA"),
+          [{ value: 2_000_000n + 890_880n, asset: { type: "native" }, locked: 890_880n }],
+          { value: 5000n + ATA_RENT, parameters: { tokenAccountDeposit: ATA_RENT } },
+        );
+
+        expect(result.errors.fee).toBeInstanceOf(NotEnoughBalance);
+        expect(result.errors.fee).toMatchObject({
+          fee: "5000",
+          deposit: "2039280",
+          locked: "890880",
+          missing: "44280",
+        });
+      });
     });
 
     it("refuses to revoke against a token account that does not exist", async () => {
@@ -1519,7 +1707,7 @@ describe("validateIntent", () => {
           recipient: RECIPIENT,
           amount: 0n,
           useAllAmount: true,
-          asset: { type: "native", name: "Solana" },
+          asset: { type: "native" },
         } as IntentArg,
         [{ value: 3_000_000_000n, asset: { type: "native" }, locked: 3_000_000_000n }],
         { value: 5000n },
@@ -1536,7 +1724,7 @@ describe("validateIntent", () => {
           sender: SENDER,
           recipient: RECIPIENT,
           amount: 0n,
-          asset: { type: "native", name: "Solana" },
+          asset: { type: "native" },
         } as IntentArg,
         makeStakeBalances({}, 1_000_000_000n).map(b =>
           b.stake ? b : { ...b, locked: 1_000_000_000n },
@@ -1551,7 +1739,7 @@ describe("validateIntent", () => {
       const result = await validateIntent(
         makeIntent({
           type: "token.revoke",
-          asset: { type: "spl-token", name: "USDC", assetReference: RECIPIENT } as never,
+          asset: { type: "spl-token", assetReference: RECIPIENT } as never,
         }) as IntentArg,
         [{ value: 3_000_000_000n, asset: { type: "native" }, locked: 3_000_000_000n }],
         { value: 5000n },
@@ -1570,7 +1758,7 @@ describe("validateIntent", () => {
       const result = await validateIntent(
         makeIntent({
           type: "token.revoke",
-          asset: { type: "spl-token", name: "USDC", assetReference: RECIPIENT } as never,
+          asset: { type: "spl-token", assetReference: RECIPIENT } as never,
         }) as IntentArg,
         makeBalances(),
         { value: 5000n },
@@ -1597,7 +1785,7 @@ describe("validateIntent", () => {
 
       const result = await validateIntent(
         makeIntent({
-          asset: { type: "spl-token", name: "USDC", assetReference: SENDER } as never,
+          asset: { type: "spl-token", assetReference: SENDER } as never,
         }) as IntentArg,
         [...makeBalances(), { value: 100n, asset: { type: "spl-token" } as never }],
         { value: 5000n },
@@ -1608,7 +1796,7 @@ describe("validateIntent", () => {
     });
 
     it("counts a Token-2022 transfer fee against the token balance", async () => {
-      const asset = { type: "spl-token-2022", name: "TSLAx", assetReference: RECIPIENT } as never;
+      const asset = { type: "spl-token-2022", assetReference: RECIPIENT } as never;
       const balances: Balance[] = [...makeBalances(), { value: 100n, asset }];
 
       const result = await validateIntent(

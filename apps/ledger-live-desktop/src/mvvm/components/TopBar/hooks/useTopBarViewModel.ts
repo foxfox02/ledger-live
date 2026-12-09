@@ -1,16 +1,16 @@
 import { useLocation } from "react-router";
-import { useWalletFeaturesConfig } from "@features/platform-feature-flags";
+import { useSelector } from "LLD/hooks/redux";
+import { shouldShowNightlyLayer } from "LLD/components/NightlyLayer/utils/shouldShowNightlyLayer";
+import { hideNightlyLayerSelector } from "~/renderer/reducers/settings";
 import { TopBarSlot } from "../types";
 import { useActivityIndicator } from "./useActivityIndicator";
 import { useDiscreetMode } from "./useDiscreetMode";
 import { useExperimentalFeatures } from "./useExperimentalFeatures";
-import { useFeatureFlags } from "./useFeatureFlags";
+import { useDevTools } from "./useDevTools";
 import { useMockServerTransport } from "./useMockServerTransport";
 import { useInformationCenter } from "./useInformationCenter";
 
 const useTopBarViewModel = () => {
-  const { shouldDisplayAggregatedAssets, shouldDisplayAssetDiscoverability } =
-    useWalletFeaturesConfig("desktop");
   const { isOpen: isInformationCenterOpen, onRequestClose: onInformationCenterClose } =
     useInformationCenter();
   const { handleDiscreet, discreetIcon, tooltip: discreetTooltip } = useDiscreetMode();
@@ -29,11 +29,11 @@ const useTopBarViewModel = () => {
     tooltip: experimentalTooltip,
   } = useExperimentalFeatures();
   const {
-    isVisible: isFeatureFlagsVisible,
-    handleFeatureFlags,
-    icon: featureFlagsIcon,
-    tooltip: featureFlagsTooltip,
-  } = useFeatureFlags();
+    isVisible: isDevToolsVisible,
+    handleDevTools,
+    icon: devToolsIcon,
+    tooltip: devToolsTooltip,
+  } = useDevTools();
   const {
     isVisible: isMockServerVisible,
     handleMockServer,
@@ -43,11 +43,15 @@ const useTopBarViewModel = () => {
     className: mockServerClassName,
   } = useMockServerTransport();
 
+  const hideNightlyLayer = useSelector(hideNightlyLayerSelector);
+  const areDeveloperShortcutsHidden =
+    hideNightlyLayer && shouldShowNightlyLayer(__PRERELEASE__, __CHANNEL__);
+
   const location = useLocation();
   const inManager = location.pathname === "/manager";
 
   const topBarSlots: TopBarSlot[] = [
-    ...(isExperimentalVisible
+    ...(isExperimentalVisible && !areDeveloperShortcutsHidden
       ? [
           {
             type: "action" as const,
@@ -62,16 +66,16 @@ const useTopBarViewModel = () => {
           },
         ]
       : []),
-    ...(isFeatureFlagsVisible
+    ...(isDevToolsVisible && !areDeveloperShortcutsHidden
       ? [
           {
             type: "action" as const,
             action: {
-              label: "feature flags",
-              tooltip: featureFlagsTooltip,
-              icon: featureFlagsIcon,
+              label: "devtools",
+              tooltip: devToolsTooltip,
+              icon: devToolsIcon,
               isInteractive: true,
-              onClick: handleFeatureFlags,
+              onClick: handleDevTools,
               appearance: "accent" as const,
             },
           },
@@ -129,8 +133,6 @@ const useTopBarViewModel = () => {
     inManager,
     isInformationCenterOpen,
     onInformationCenterClose,
-    shouldDisplayAggregatedAssets,
-    shouldDisplayAssetDiscoverability,
   };
 };
 

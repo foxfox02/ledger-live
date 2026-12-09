@@ -12,6 +12,7 @@ const resources = {
         title: "Account settings",
         menu: {
           changeName: "Change name",
+          manageAssets: "Manage assets",
           viewAdvancedLogs: "View advanced logs",
           viewExplorer: "View in explorer",
           removeAccount: "Remove account from portfolio",
@@ -35,7 +36,7 @@ const resources = {
           title: "Remove account?",
           description:
             "The assets linked to this account will no longer be visible in your portfolio. Your assets on the blockchain remain unaffected.",
-          confirm: "Yes, remove.",
+          confirm: "Yes, remove",
           cancel: "Keep",
         },
       },

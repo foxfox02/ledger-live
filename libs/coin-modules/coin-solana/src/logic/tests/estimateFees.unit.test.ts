@@ -2,8 +2,15 @@ import type {
   StakingTransactionIntent,
   TransactionIntent,
 } from "@ledgerhq/coin-module-framework/api/index";
+import {
+  PublicKey,
+  SystemProgram,
+  TransactionMessage,
+  VersionedTransaction,
+} from "@solana/web3.js";
 import type { ChainAPI } from "../../network";
-import { estimateFees, estimateTxFee } from "../estimateFees";
+import { estimateFees, estimateTxFee, unstakeReserve } from "../estimateFees";
+import { TEST_CONFIG } from "../../test/coinConfig";
 
 jest.mock("../craftTransaction", () => {
   const actual = jest.requireActual("../craftTransaction");
@@ -89,7 +96,7 @@ describe("estimateFees", () => {
     const api = createMockApi([5000]);
     setupBuildMock();
 
-    const result = await estimateFees(api, {
+    const result = await estimateFees(api, TEST_CONFIG, {
       intentType: "transaction",
       type: "send",
       sender: TEST_ADDRESS,
@@ -101,11 +108,51 @@ describe("estimateFees", () => {
     expect(result).toEqual({ value: 5000n });
   });
 
+  it.each([
+    ["prices the memo, whose compute units the priority fee charges", "invoice-42", "invoice-42"],
+    ["leaves out an oversized memo, which validateIntent reports", "x".repeat(501), undefined],
+  ])("%s", async (_name, value, priced) => {
+    const api = createMockApi([5000]);
+    setupBuildMock();
+
+    await estimateFees(api, TEST_CONFIG, {
+      intentType: "transaction",
+      type: "send",
+      sender: TEST_ADDRESS,
+      recipient: TEST_RECIPIENT,
+      amount: 1000000n,
+      asset: { type: "native" },
+      memo: { type: "string", kind: "text", value },
+    });
+
+    const tx = buildVersionedTransaction.mock.calls[0][1];
+    expect(tx.model.commandDescriptor.command.memo).toBe(priced);
+  });
+
+  it("prices the memo of a token transfer too", async () => {
+    const api = createMockApi([5000]);
+    setupBuildMock();
+
+    await estimateFees(api, TEST_CONFIG, {
+      intentType: "transaction",
+      type: "send",
+      sender: TEST_ADDRESS,
+      recipient: TEST_RECIPIENT,
+      amount: 1000000n,
+      asset: { type: "spl-token", assetReference: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" },
+      memo: { type: "string", kind: "text", value: "invoice-42" },
+    } as TransactionIntent);
+
+    const tx = buildVersionedTransaction.mock.calls[0][1];
+    expect(tx.model.kind).toBe("token.transfer");
+    expect(tx.model.commandDescriptor.command.memo).toBe("invoice-42");
+  });
+
   it("should map token intent to token.transfer kind", async () => {
     const api = createMockApi([5000]);
     setupBuildMock();
 
-    await estimateFees(api, {
+    await estimateFees(api, TEST_CONFIG, {
       intentType: "transaction",
       type: "send",
       sender: TEST_ADDRESS,
@@ -123,7 +170,7 @@ describe("estimateFees", () => {
     (api.getAccountInfo as jest.Mock).mockResolvedValue(mintAccountInfo("spl-token"));
     setupBuildMock();
 
-    await estimateFees(api, {
+    await estimateFees(api, TEST_CONFIG, {
       intentType: "transaction",
       type: "send",
       sender: TEST_ADDRESS,
@@ -143,7 +190,7 @@ describe("estimateFees", () => {
     (api.getAccountInfo as jest.Mock).mockResolvedValue(mintAccountInfo("spl-token-2022"));
     setupBuildMock();
 
-    await estimateFees(api, {
+    await estimateFees(api, TEST_CONFIG, {
       intentType: "transaction",
       type: "send",
       sender: TEST_ADDRESS,
@@ -164,7 +211,7 @@ describe("estimateFees", () => {
       (api.getAccountInfo as jest.Mock).mockResolvedValue(mintAccountInfo("spl-token-2022"));
       setupBuildMock();
 
-      await estimateFees(api, {
+      await estimateFees(api, TEST_CONFIG, {
         intentType: "transaction",
         type,
         sender: TEST_ADDRESS,
@@ -197,7 +244,7 @@ describe("estimateFees", () => {
     (api.getEpochInfo as jest.Mock).mockResolvedValue({ epoch: 10 });
     setupBuildMock();
 
-    const result = await estimateFees(api, {
+    const result = await estimateFees(api, TEST_CONFIG, {
       intentType: "transaction",
       type: "send",
       sender: TEST_ADDRESS,
@@ -216,7 +263,7 @@ describe("estimateFees", () => {
     const api = createMockApi([7000]);
     setupBuildMock();
 
-    const result = await estimateFees(api, {
+    const result = await estimateFees(api, TEST_CONFIG, {
       intentType: "transaction",
       type: "send",
       sender: TEST_ADDRESS,
@@ -234,7 +281,7 @@ describe("estimateFees", () => {
     const api = createMockApi([7000]);
     setupBuildMock();
 
-    await estimateFees(api, {
+    await estimateFees(api, TEST_CONFIG, {
       intentType: "transaction",
       type: "send",
       sender: TEST_ADDRESS,
@@ -248,13 +295,45 @@ describe("estimateFees", () => {
     expect(message.recentBlockhash).toBe("newBlockhash");
   });
 
+  it("prices a transaction another signer still signs on the partner's blockhash", async () => {
+    const api = createMockApi([7000]);
+    const partnerBlockhash = "BNrsuybC7PXC2KLaUB9XK9LLqcP3odbiUX13PmumJMas";
+    const coSigned = new VersionedTransaction(
+      new TransactionMessage({
+        payerKey: new PublicKey(TEST_RECIPIENT),
+        recentBlockhash: partnerBlockhash,
+        instructions: [
+          SystemProgram.transfer({
+            fromPubkey: new PublicKey(TEST_ADDRESS),
+            toPubkey: new PublicKey(TEST_RECIPIENT),
+            lamports: 1,
+          }),
+        ],
+      }).compileToV0Message(),
+    );
+
+    await estimateFees(api, TEST_CONFIG, {
+      intentType: "transaction",
+      type: "send",
+      sender: TEST_ADDRESS,
+      recipient: "",
+      amount: 0n,
+      asset: { type: "native" },
+      data: { type: "buffer", value: Buffer.from(coSigned.serialize()) },
+    } as unknown as TransactionIntent);
+
+    const [message] = (api.getFeeForMessage as jest.Mock).mock.calls[0];
+    expect(message.recentBlockhash).toBe(partnerBlockhash);
+    expect(api.getLatestBlockhash).not.toHaveBeenCalled();
+  });
+
   it("adds the recipient's ATA rent when the transfer has to create it", async () => {
     const api = createMockApi([5000]);
     (api.getAccountInfo as jest.Mock).mockResolvedValue(mintAccountInfo("spl-token"));
     (api.getMinimumBalanceForRentExemption as jest.Mock).mockResolvedValue(2_039_280);
     setupBuildMock();
 
-    const result = await estimateFees(api, {
+    const result = await estimateFees(api, TEST_CONFIG, {
       intentType: "transaction",
       type: "send",
       sender: TEST_ADDRESS,
@@ -264,15 +343,16 @@ describe("estimateFees", () => {
     } as TransactionIntent);
 
     expect(result.value).toBe(5000n + 2_039_280n);
+    expect(result.parameters?.tokenAccountDeposit).toBe(2_039_280n);
   });
 
-  it("charges the rent of the token account it opens", async () => {
+  it("charges the rent of the token account it opens and reports it apart", async () => {
     const api = createMockApi([5000]);
     (api.getAccountInfo as jest.Mock).mockResolvedValue(mintAccountInfo("spl-token"));
     (api.getMinimumBalanceForRentExemption as jest.Mock).mockResolvedValue(2_039_280);
     setupBuildMock();
 
-    const result = await estimateFees(api, {
+    const result = await estimateFees(api, TEST_CONFIG, {
       intentType: "transaction",
       type: "token.createATA",
       sender: TEST_ADDRESS,
@@ -286,6 +366,7 @@ describe("estimateFees", () => {
     } as unknown as TransactionIntent);
 
     expect(result.value).toBe(5000n + 2_039_280n);
+    expect(result.parameters?.tokenAccountDeposit).toBe(2_039_280n);
     expect((api.getAccountInfo as jest.Mock).mock.calls).toHaveLength(1);
   });
 
@@ -294,7 +375,7 @@ describe("estimateFees", () => {
     (api.getAccountInfo as jest.Mock).mockResolvedValue(mintAccountInfo("spl-token"));
     setupBuildMock();
 
-    const result = await estimateFees(api, {
+    const result = await estimateFees(api, TEST_CONFIG, {
       intentType: "transaction",
       type: "send",
       sender: TEST_ADDRESS,
@@ -341,7 +422,7 @@ describe("estimateFees", () => {
         userInputType: "sol",
       });
 
-      expect(await estimateFees(mockedApi(), splSend)).toEqual({
+      expect(await estimateFees(mockedApi(), TEST_CONFIG, splSend)).toEqual({
         value: 5000n,
         parameters: { recipientTokenAccount: "recipient-ata", userInputType: "sol" },
       });
@@ -351,13 +432,13 @@ describe("estimateFees", () => {
       const { SolanaTokenAccountHoldsAnotherToken } = jest.requireActual("../../errors");
       resolveRecipientDescriptor.mockRejectedValueOnce(new SolanaTokenAccountHoldsAnotherToken());
 
-      expect(await estimateFees(mockedApi(), splSend)).toEqual({ value: 5000n });
+      expect(await estimateFees(mockedApi(), TEST_CONFIG, splSend)).toEqual({ value: 5000n });
     });
 
     it("lets any other failure surface", async () => {
       resolveRecipientDescriptor.mockRejectedValueOnce(new Error("network down"));
 
-      await expect(estimateFees(mockedApi(), splSend)).rejects.toThrow("network down");
+      await expect(estimateFees(mockedApi(), TEST_CONFIG, splSend)).rejects.toThrow("network down");
     });
   });
 
@@ -367,7 +448,7 @@ describe("estimateFees", () => {
     (api.getMinimumBalanceForRentExemption as jest.Mock).mockResolvedValue(2_039_280);
     setupBuildMock();
 
-    const result = await estimateFees(api, {
+    const result = await estimateFees(api, TEST_CONFIG, {
       intentType: "transaction",
       type: "token.approve",
       sender: TEST_ADDRESS,
@@ -398,7 +479,7 @@ describe("estimateFees", () => {
     );
     setupBuildMock();
 
-    await estimateFees(api, {
+    await estimateFees(api, TEST_CONFIG, {
       intentType: "transaction",
       type: "send",
       sender: TEST_ADDRESS,
@@ -416,7 +497,7 @@ describe("estimateFees", () => {
 
     const api = createMockApi([5000]);
     await expect(
-      estimateFees(api, {
+      estimateFees(api, TEST_CONFIG, {
         intentType: "transaction",
         type: "send",
         sender: TEST_ADDRESS,
@@ -429,7 +510,7 @@ describe("estimateFees", () => {
 
   it("should estimate fees for staking intent types", async () => {
     const api = createMockApi([5000]);
-    const result = await estimateFees(api, {
+    const result = await estimateFees(api, TEST_CONFIG, {
       intentType: "staking",
       type: "stake.createAccount",
       mode: "delegate",
@@ -447,7 +528,7 @@ describe("estimateFees", () => {
     (api.getMinimumBalanceForRentExemption as jest.Mock).mockResolvedValue(2_282_880);
     setupBuildMock();
 
-    const result = await estimateFees(api, {
+    const result = await estimateFees(api, TEST_CONFIG, {
       intentType: "staking",
       type: "stake.createAccount",
       mode: "delegate",
@@ -467,7 +548,7 @@ describe("estimateFees", () => {
     const api = createMockApi([5000]);
     setupBuildMock();
 
-    const result = await estimateFees(api, {
+    const result = await estimateFees(api, TEST_CONFIG, {
       intentType: "staking",
       type: "stake.split",
       sender: TEST_ADDRESS,
@@ -482,7 +563,7 @@ describe("estimateFees", () => {
   it("resolves the stake account a split opens", async () => {
     const api = createMockApi([5000]);
 
-    const result = await estimateFees(api, {
+    const result = await estimateFees(api, TEST_CONFIG, {
       intentType: "staking",
       type: "stake.split",
       sender: TEST_ADDRESS,
@@ -502,7 +583,7 @@ describe("estimateFees", () => {
       const api = createMockApi([5000]);
       setupBuildMock();
 
-      await estimateFees(api, {
+      await estimateFees(api, TEST_CONFIG, {
         intentType: "transaction",
         type,
         sender: TEST_ADDRESS,
@@ -525,7 +606,7 @@ describe("estimateTxFee", () => {
     const api = createMockApi([5000]);
     setupBuildMock();
 
-    const fee = await estimateTxFee(api, TEST_ADDRESS, "transfer");
+    const fee = await estimateTxFee(api, TEST_CONFIG, TEST_ADDRESS, "transfer");
 
     expect(fee).toBe(5000);
     expect(api.getFeeForMessage).toHaveBeenCalledTimes(1);
@@ -536,7 +617,7 @@ describe("estimateTxFee", () => {
     const api = createMockApi([null, 7000]);
     const onChainTx = setupBuildMock();
 
-    const feePromise = estimateTxFee(api, TEST_ADDRESS, "transfer");
+    const feePromise = estimateTxFee(api, TEST_CONFIG, TEST_ADDRESS, "transfer");
     await jest.advanceTimersByTimeAsync(6000);
     const fee = await feePromise;
 
@@ -551,7 +632,7 @@ describe("estimateTxFee", () => {
     const api = createMockApi([null, null]);
     setupBuildMock();
 
-    const feePromise = estimateTxFee(api, TEST_ADDRESS, "transfer");
+    const feePromise = estimateTxFee(api, TEST_CONFIG, TEST_ADDRESS, "transfer");
     await jest.advanceTimersByTimeAsync(6000);
     const fee = await feePromise;
 
@@ -574,7 +655,7 @@ describe("estimateTxFee", () => {
     const api = createMockApi([5000]);
     setupBuildMock();
 
-    const fee = await estimateTxFee(api, TEST_ADDRESS, kind);
+    const fee = await estimateTxFee(api, TEST_CONFIG, TEST_ADDRESS, kind);
 
     expect(fee).toBe(5000);
     const tx = buildVersionedTransaction.mock.calls[0][1];
@@ -585,7 +666,9 @@ describe("estimateTxFee", () => {
     setupBuildMock();
     const api = createMockApi([5000]);
 
-    await expect(estimateTxFee(api, TEST_ADDRESS, "raw")).rejects.toThrow("not implemented");
+    await expect(estimateTxFee(api, TEST_CONFIG, TEST_ADDRESS, "raw")).rejects.toThrow(
+      "not implemented",
+    );
   });
 
   it("should timeout after 5 retries when blockhash never changes", async () => {
@@ -599,7 +682,9 @@ describe("estimateTxFee", () => {
     } as unknown as ChainAPI;
     setupBuildMock("oldBlockhash");
 
-    const feePromise = estimateTxFee(api, TEST_ADDRESS, "transfer").catch((e: Error) => e);
+    const feePromise = estimateTxFee(api, TEST_CONFIG, TEST_ADDRESS, "transfer").catch(
+      (e: Error) => e,
+    );
     await jest.advanceTimersByTimeAsync(30_000);
     const result = await feePromise;
 
@@ -623,7 +708,7 @@ describe("estimateTxFee", () => {
     } as unknown as ChainAPI;
     setupBuildMock("oldBlockhash");
 
-    const feePromise = estimateTxFee(api, TEST_ADDRESS, "transfer");
+    const feePromise = estimateTxFee(api, TEST_CONFIG, TEST_ADDRESS, "transfer");
     for (let i = 0; i < 3; i++) {
       await jest.advanceTimersByTimeAsync(6000);
     }
@@ -640,9 +725,124 @@ describe("estimateTxFee", () => {
     const mockOnChainTx = { message: mockMessage };
     buildVersionedTransaction.mockResolvedValue([mockOnChainTx, {}, jest.fn()]);
 
-    await expect(estimateTxFee(api, TEST_ADDRESS, "transfer")).rejects.toThrow(
+    await expect(estimateTxFee(api, TEST_CONFIG, TEST_ADDRESS, "transfer")).rejects.toThrow(
       "expected recentBlockhash",
     );
     jest.useRealTimers();
+  });
+});
+
+describe("estimateFees of a stake creation, when the network gives no fee", () => {
+  const CONFIG_WITHOUT_RETRY_DELAY = { ...TEST_CONFIG, fees: { blockhashRetryDelayMs: 0 } };
+  const RENT = 2_282_880;
+  const DEFAULT_FEE = 5000;
+  const NETWORK_FEE = 7000;
+  type FeeAnswersByMessageKind = Partial<Record<string, Array<number | null | Error>>>;
+
+  function apiAnswering(answers: FeeAnswersByMessageKind): ChainAPI {
+    const asked: Record<string, number> = {};
+    return {
+      getFeeForMessage: jest.fn().mockImplementation((message: { kind: string }) => {
+        const sequence = answers[message.kind] ?? [NETWORK_FEE];
+        const attempt = asked[message.kind] ?? 0;
+        asked[message.kind] = attempt + 1;
+        const answer = sequence[Math.min(attempt, sequence.length - 1)];
+        return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);
+      }),
+      getLatestBlockhash: jest.fn().mockResolvedValue({
+        blockhash: "newBlockhash",
+        lastValidBlockHeight: 100,
+      }),
+      getMinimumBalanceForRentExemption: jest.fn().mockResolvedValue(RENT),
+    } as unknown as ChainAPI;
+  }
+
+  function estimateCreation(api: ChainAPI) {
+    return estimateFees(api, CONFIG_WITHOUT_RETRY_DELAY, {
+      intentType: "staking",
+      type: "stake.createAccount",
+      mode: "delegate",
+      sender: TEST_ADDRESS,
+      recipient: TEST_RECIPIENT,
+      valAddress: TEST_RECIPIENT,
+      amount: 0n,
+      useAllAmount: true,
+      asset: { type: "native" },
+    } as StakingTransactionIntent);
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    buildVersionedTransaction.mockImplementation(
+      async (_address: string, tx: { model: { kind: string } }) => [
+        { message: { recentBlockhash: "oldBlockhash", kind: tx.model.kind } },
+        {},
+        jest.fn(),
+      ],
+    );
+  });
+
+  it("reports no default when the network gave every fee", async () => {
+    const result = await estimateCreation(apiAnswering({}));
+
+    expect(result.value).toBe(BigInt(NETWORK_FEE));
+    expect(result.parameters?.reserve).toBe(BigInt(3 * NETWORK_FEE));
+    expect(result.parameters).not.toHaveProperty("defaultFeeUsed");
+  });
+
+  it("reports no default when the retry on a new blockhash gave the fees", async () => {
+    const result = await estimateCreation(
+      apiAnswering({
+        "stake.createAccount": [null, NETWORK_FEE],
+        "stake.undelegate": [null, NETWORK_FEE],
+        "stake.withdraw": [null, NETWORK_FEE],
+      }),
+    );
+
+    expect(result.parameters?.reserve).toBe(BigInt(3 * NETWORK_FEE));
+    expect(result.parameters).not.toHaveProperty("defaultFeeUsed");
+  });
+
+  it.each(["stake.createAccount", "stake.undelegate", "stake.withdraw"])(
+    "reports the default, and prices it in, when the network gives no fee for %s even on the retry",
+    async kind => {
+      const twoNetworkFeesAndOneDefault = BigInt(2 * NETWORK_FEE + DEFAULT_FEE);
+      const result = await estimateCreation(apiAnswering({ [kind]: [null] }));
+
+      expect(result.parameters?.defaultFeeUsed).toBe(true);
+      expect(result.value).toBe(BigInt(kind === "stake.createAccount" ? DEFAULT_FEE : NETWORK_FEE));
+      expect(result.parameters?.reserve).toBe(twoNetworkFeesAndOneDefault);
+    },
+  );
+
+  it("leaves a failed pricing of the unstake to its zero reserve, which is not a default fee", async () => {
+    const result = await estimateCreation(
+      apiAnswering({ "stake.withdraw": [new Error("RPC unavailable")] }),
+    );
+
+    expect(result.parameters?.reserve).toBe(BigInt(NETWORK_FEE));
+    expect(result.parameters).not.toHaveProperty("defaultFeeUsed");
+  });
+
+  describe("unstakeReserve, which the validation reads on its own", () => {
+    it("is the fee of the undelegation and of the withdrawal", async () => {
+      await expect(
+        unstakeReserve(apiAnswering({}), CONFIG_WITHOUT_RETRY_DELAY, TEST_ADDRESS),
+      ).resolves.toBe(BigInt(2 * NETWORK_FEE));
+    });
+
+    it("still counts the default fee for a transaction that the network did not price", async () => {
+      const api = apiAnswering({ "stake.withdraw": [null] });
+
+      await expect(unstakeReserve(api, CONFIG_WITHOUT_RETRY_DELAY, TEST_ADDRESS)).resolves.toBe(
+        BigInt(NETWORK_FEE + DEFAULT_FEE),
+      );
+    });
+
+    it("is zero when the pricing fails", async () => {
+      const api = apiAnswering({ "stake.undelegate": [new Error("RPC unavailable")] });
+
+      await expect(unstakeReserve(api, CONFIG_WITHOUT_RETRY_DELAY, TEST_ADDRESS)).resolves.toBe(0n);
+    });
   });
 });

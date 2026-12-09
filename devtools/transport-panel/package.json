@@ -1,6 +1,6 @@
 {
   "name": "@devtools/transport-panel",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
   "description": "Ledger Live DevTools — transport status panel",
   "main": "src/index.web.ts",
@@ -25,8 +25,7 @@
     "coverage": "pnpm run coverage:web && pnpm run coverage:native && bash -c 'cat coverage/lcov.native.info >> coverage/lcov.info' --",
     "coverage:web": "jest --config jest.config.js --coverage",
     "coverage:native": "jest --config jest.native.config.js --coverage",
-    "lint": "oxlint src",
-    "unimported": "pnpm knip --directory ../.. -c devtools/transport-panel/knip.web.config.mjs -W devtools/transport-panel --tsConfig tsconfig.web.json && pnpm knip --directory ../.. -c devtools/transport-panel/knip.native.config.mjs -W devtools/transport-panel --tsConfig tsconfig.native.json"
+    "lint": "oxlint src"
   },
   "dependencies": {
     "@devtools/transport": "workspace:*"
@@ -59,22 +58,19 @@
     "react-native-worklets": "catalog:",
     "babel-jest": "catalog:",
     "@react-native/babel-preset": "catalog:",
-    "@babel/plugin-transform-export-namespace-from": "7.27.1",
     "jest-sonar": "0.2.16",
     "@ledgerhq/lumen-ui-react": "catalog:",
     "@ledgerhq/lumen-ui-rnative": "catalog:",
     "react-native-vision-camera": "4.7.3",
     "@ledgerhq/lumen-design-core": "catalog:",
-    "@ledgerhq/lumen-utils-shared": "catalog:",
     "@radix-ui/react-dialog": "catalog:",
     "@radix-ui/react-slot": "catalog:",
     "@radix-ui/react-tooltip": "catalog:",
-    "@radix-ui/react-checkbox": "catalog:",
-    "@radix-ui/react-switch": "catalog:",
     "@tanstack/react-table": "catalog:",
     "class-variance-authority": "catalog:",
-    "clsx": "catalog:",
-    "tailwind-merge": "catalog:"
+    "@typescript/native": "catalog:",
+    "oxlint": "catalog:",
+    "oxfmt": "catalog:"
   },
   "peerDependencies": {
     "react": ">=19",
@@ -83,8 +79,6 @@
     "@ledgerhq/lumen-ui-react": "catalog:",
     "@radix-ui/react-dialog": "catalog:",
     "@radix-ui/react-tooltip": "catalog:",
-    "class-variance-authority": "catalog:",
-    "clsx": "catalog:",
-    "tailwind-merge": "catalog:"
+    "class-variance-authority": "catalog:"
   }
 }

@@ -1,4 +1,4 @@
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 
 export type TronOperationMode =
   | "send"
@@ -25,6 +25,8 @@ export type NetworkInfo = {
 export type EnergyProviderInfo = {
   id: string;
   name: string;
+  /** The provider's terms, which the user accepts by signing the rent payment. */
+  termsUrl: string;
 };
 export type TrongridTxType =
   | "TransferContract"
@@ -60,6 +62,8 @@ export type TrongridTxInfo = {
   feesPayer?: string;
   /** Decoded UTF-8 memo carried in the transaction's `raw_data.data`, when present. */
   memo?: string;
+  senders?: string[];
+  recipients?: string[];
 };
 
 export type TrongridExtraTxInfo = {

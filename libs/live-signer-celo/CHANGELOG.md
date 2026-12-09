@@ -1,5 +1,131 @@
 # @ledgerhq/live-signer-celo
 
+## 1.2.18
+
+### Patch Changes
+
+- Updated dependencies [[`2073c81`](https://github.com/LedgerHQ/ledger-live/commit/2073c81c5d18082d7b677a7ed13e115ace5784cb), [`5582f6c`](https://github.com/LedgerHQ/ledger-live/commit/5582f6c15e08b77b539eef0ac6ed065fadfa5f9c), [`14846e5`](https://github.com/LedgerHQ/ledger-live/commit/14846e5fb90ccefefafcc5b8e289e69fdfa88518)]:
+  - @ledgerhq/coin-celo@5.0.0
+  - @ledgerhq/hw-app-eth@7.14.2
+  - @ledgerhq/hw-app-celo@7.3.6
+
+## 1.2.18-next.0
+
+### Patch Changes
+
+- Updated dependencies [[`2073c81`](https://github.com/LedgerHQ/ledger-live/commit/2073c81c5d18082d7b677a7ed13e115ace5784cb), [`5582f6c`](https://github.com/LedgerHQ/ledger-live/commit/5582f6c15e08b77b539eef0ac6ed065fadfa5f9c), [`14846e5`](https://github.com/LedgerHQ/ledger-live/commit/14846e5fb90ccefefafcc5b8e289e69fdfa88518)]:
+  - @ledgerhq/coin-celo@5.0.0-next.0
+  - @ledgerhq/hw-app-eth@7.14.2-next.0
+  - @ledgerhq/hw-app-celo@7.3.6-next.0
+
+## 1.2.17
+
+### Patch Changes
+
+- Updated dependencies [[`e6192a1`](https://github.com/LedgerHQ/ledger-live/commit/e6192a1f22ba6226a1ec6aeee31c02412ed4c911)]:
+  - @ledgerhq/coin-celo@4.3.0
+  - @ledgerhq/hw-app-eth@7.14.1
+  - @ledgerhq/hw-app-celo@7.3.5
+
+## 1.2.17-next.0
+
+### Patch Changes
+
+- Updated dependencies [[`e6192a1`](https://github.com/LedgerHQ/ledger-live/commit/e6192a1f22ba6226a1ec6aeee31c02412ed4c911)]:
+  - @ledgerhq/coin-celo@4.3.0-next.0
+  - @ledgerhq/hw-app-eth@7.14.1-next.0
+  - @ledgerhq/hw-app-celo@7.3.5-next.0
+
+## 1.2.16
+
+### Patch Changes
+
+- Updated dependencies [[`347dbb6`](https://github.com/LedgerHQ/ledger-live/commit/347dbb6c160a61827cfe69b7568426399ee56ae0), [`c735b30`](https://github.com/LedgerHQ/ledger-live/commit/c735b30ed5742f4c4f6b83111ceb0090bb4ef2f3), [`114ab5f`](https://github.com/LedgerHQ/ledger-live/commit/114ab5f12a49550b01305bd131db441c472b230c), [`915ff18`](https://github.com/LedgerHQ/ledger-live/commit/915ff18f05bdd1b267d98a3e3793330e2d99cab1), [`e516034`](https://github.com/LedgerHQ/ledger-live/commit/e5160345b50c0dc9e7c490da72d641c631d2ef7f)]:
+  - @ledgerhq/hw-app-eth@7.14.0
+  - @ledgerhq/coin-celo@4.2.0
+  - @ledgerhq/hw-app-celo@7.3.4
+
+## 1.2.16-next.0
+
+### Patch Changes
+
+- Updated dependencies [[`347dbb6`](https://github.com/LedgerHQ/ledger-live/commit/347dbb6c160a61827cfe69b7568426399ee56ae0), [`c735b30`](https://github.com/LedgerHQ/ledger-live/commit/c735b30ed5742f4c4f6b83111ceb0090bb4ef2f3), [`114ab5f`](https://github.com/LedgerHQ/ledger-live/commit/114ab5f12a49550b01305bd131db441c472b230c), [`915ff18`](https://github.com/LedgerHQ/ledger-live/commit/915ff18f05bdd1b267d98a3e3793330e2d99cab1), [`e516034`](https://github.com/LedgerHQ/ledger-live/commit/e5160345b50c0dc9e7c490da72d641c631d2ef7f)]:
+  - @ledgerhq/hw-app-eth@7.14.0-next.0
+  - @ledgerhq/coin-celo@4.2.0-next.0
+  - @ledgerhq/hw-app-celo@7.3.4-next.0
+
+## 1.2.15
+
+### Patch Changes
+
+- Updated dependencies [[`49de732`](https://github.com/LedgerHQ/ledger-live/commit/49de7327915d876c4a98826d561705171c41d2d2)]:
+  - @ledgerhq/coin-celo@4.1.0
+  - @ledgerhq/hw-app-eth@7.13.1
+  - @ledgerhq/hw-app-celo@7.3.3
+
+## 1.2.15-next.0
+
+### Patch Changes
+
+- Updated dependencies [[`49de732`](https://github.com/LedgerHQ/ledger-live/commit/49de7327915d876c4a98826d561705171c41d2d2)]:
+  - @ledgerhq/coin-celo@4.1.0-next.0
+  - @ledgerhq/hw-app-eth@7.13.1-next.0
+  - @ledgerhq/hw-app-celo@7.3.3-next.0
+
+## 1.2.14
+
+### Patch Changes
+
+- Updated dependencies [[`6ab5a87`](https://github.com/LedgerHQ/ledger-live/commit/6ab5a87d796726b2fc38b34862209abf82521f72), [`e67063f`](https://github.com/LedgerHQ/ledger-live/commit/e67063fc1fdb96c419c42a452433870b588f201e)]:
+  - @ledgerhq/coin-celo@4.0.0
+  - @ledgerhq/hw-app-eth@7.13.0
+  - @ledgerhq/hw-app-celo@7.3.2
+
+## 1.2.14-next.0
+
+### Patch Changes
+
+- Updated dependencies [[`6ab5a87`](https://github.com/LedgerHQ/ledger-live/commit/6ab5a87d796726b2fc38b34862209abf82521f72), [`e67063f`](https://github.com/LedgerHQ/ledger-live/commit/e67063fc1fdb96c419c42a452433870b588f201e)]:
+  - @ledgerhq/coin-celo@4.0.0-next.0
+  - @ledgerhq/hw-app-eth@7.13.0-next.0
+  - @ledgerhq/hw-app-celo@7.3.2-next.0
+
+## 1.2.13
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @ledgerhq/coin-celo@3.7.1
+  - @ledgerhq/hw-app-eth@7.12.1
+  - @ledgerhq/hw-app-celo@7.3.1
+
+## 1.2.13-next.0
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @ledgerhq/coin-celo@3.7.1-next.0
+  - @ledgerhq/hw-app-eth@7.12.1-next.0
+  - @ledgerhq/hw-app-celo@7.3.1-next.0
+
+## 1.2.12
+
+### Patch Changes
+
+- Updated dependencies [[`29ae68a`](https://github.com/LedgerHQ/ledger-live/commit/29ae68a1ad2429a224106f355f35d1190c0f7359), [`a389665`](https://github.com/LedgerHQ/ledger-live/commit/a389665d6256a750f539ec54516f667cca1fb011), [`750d4bf`](https://github.com/LedgerHQ/ledger-live/commit/750d4bf2f8c70aa114e98222e25770a9a2cdfa70)]:
+  - @ledgerhq/coin-celo@3.7.0
+  - @ledgerhq/hw-app-celo@7.3.0
+  - @ledgerhq/hw-app-eth@7.12.0
+
+## 1.2.12-next.0
+
+### Patch Changes
+
+- Updated dependencies [[`29ae68a`](https://github.com/LedgerHQ/ledger-live/commit/29ae68a1ad2429a224106f355f35d1190c0f7359), [`a389665`](https://github.com/LedgerHQ/ledger-live/commit/a389665d6256a750f539ec54516f667cca1fb011), [`750d4bf`](https://github.com/LedgerHQ/ledger-live/commit/750d4bf2f8c70aa114e98222e25770a9a2cdfa70)]:
+  - @ledgerhq/coin-celo@3.7.0-next.0
+  - @ledgerhq/hw-app-celo@7.3.0-next.0
+  - @ledgerhq/hw-app-eth@7.12.0-next.0
+
 ## 1.2.11
 
 ### Patch Changes
@@ -69,131 +195,5 @@
   - @ledgerhq/coin-celo@3.3.0
   - @ledgerhq/hw-app-celo@7.2.0
   - @ledgerhq/hw-app-eth@7.9.0
-
-## 1.2.8-next.0
-
-### Patch Changes
-
-- Updated dependencies [[`387619d`](https://github.com/LedgerHQ/ledger-live/commit/387619d7be17b3d7cd86031430769c6bb6638a68), [`d6739d7`](https://github.com/LedgerHQ/ledger-live/commit/d6739d7fdc0b02ea26d2a29f6512f28b45c4ac38)]:
-  - @ledgerhq/coin-celo@3.3.0-next.0
-  - @ledgerhq/hw-app-celo@7.2.0-next.0
-  - @ledgerhq/hw-app-eth@7.9.0-next.0
-
-## 1.2.7
-
-### Patch Changes
-
-- Updated dependencies [[`d1a8cb2`](https://github.com/LedgerHQ/ledger-live/commit/d1a8cb2403bbe6771dfee3e43fbc4c4df61d4c7c)]:
-  - @ledgerhq/coin-celo@3.2.0
-  - @ledgerhq/hw-app-eth@7.8.19
-  - @ledgerhq/hw-app-celo@7.1.16
-
-## 1.2.7-next.0
-
-### Patch Changes
-
-- Updated dependencies [[`d1a8cb2`](https://github.com/LedgerHQ/ledger-live/commit/d1a8cb2403bbe6771dfee3e43fbc4c4df61d4c7c)]:
-  - @ledgerhq/coin-celo@3.2.0-next.0
-  - @ledgerhq/hw-app-eth@7.8.19-next.0
-  - @ledgerhq/hw-app-celo@7.1.16-next.0
-
-## 1.2.6
-
-### Patch Changes
-
-- Updated dependencies []:
-  - @ledgerhq/coin-celo@3.1.1
-  - @ledgerhq/hw-app-eth@7.8.18
-  - @ledgerhq/hw-app-celo@7.1.15
-
-## 1.2.6-next.0
-
-### Patch Changes
-
-- Updated dependencies []:
-  - @ledgerhq/coin-celo@3.1.1-next.0
-  - @ledgerhq/hw-app-eth@7.8.18-next.0
-  - @ledgerhq/hw-app-celo@7.1.15-next.0
-
-## 1.2.5
-
-### Patch Changes
-
-- Updated dependencies [[`6780db0`](https://github.com/LedgerHQ/ledger-live/commit/6780db014288dd297ed2d6b9e2133a5d91debc8a), [`937c4f8`](https://github.com/LedgerHQ/ledger-live/commit/937c4f853cfc514a3fdc685bd6b264fd70ff7e13), [`1b789dc`](https://github.com/LedgerHQ/ledger-live/commit/1b789dc76939a2791e34fefb512652bac71ae4df)]:
-  - @ledgerhq/coin-celo@3.1.0
-  - @ledgerhq/hw-app-eth@7.8.17
-  - @ledgerhq/hw-app-celo@7.1.14
-
-## 1.2.5-next.0
-
-### Patch Changes
-
-- Updated dependencies [[`6780db0`](https://github.com/LedgerHQ/ledger-live/commit/6780db014288dd297ed2d6b9e2133a5d91debc8a), [`937c4f8`](https://github.com/LedgerHQ/ledger-live/commit/937c4f853cfc514a3fdc685bd6b264fd70ff7e13), [`1b789dc`](https://github.com/LedgerHQ/ledger-live/commit/1b789dc76939a2791e34fefb512652bac71ae4df)]:
-  - @ledgerhq/coin-celo@3.1.0-next.0
-  - @ledgerhq/hw-app-eth@7.8.17-next.0
-  - @ledgerhq/hw-app-celo@7.1.14-next.0
-
-## 1.2.4
-
-### Patch Changes
-
-- Updated dependencies []:
-  - @ledgerhq/coin-celo@3.0.1
-  - @ledgerhq/hw-app-eth@7.8.16
-  - @ledgerhq/hw-app-celo@7.1.13
-
-## 1.2.4-next.0
-
-### Patch Changes
-
-- Updated dependencies []:
-  - @ledgerhq/coin-celo@3.0.1-next.0
-  - @ledgerhq/hw-app-eth@7.8.16-next.0
-  - @ledgerhq/hw-app-celo@7.1.13-next.0
-
-## 1.2.3
-
-### Patch Changes
-
-- Updated dependencies [[`7c8d5df`](https://github.com/LedgerHQ/ledger-live/commit/7c8d5dfa862a2e9c3a35251b5d06a3cd4f905d2a), [`eecf99a`](https://github.com/LedgerHQ/ledger-live/commit/eecf99af5c17ab63724843c31d5f3facc6352dad), [`75d0c9b`](https://github.com/LedgerHQ/ledger-live/commit/75d0c9b97aced42be1f465319ee17ccaafcd649d), [`b2896a9`](https://github.com/LedgerHQ/ledger-live/commit/b2896a9b10cf6daaa8f532eaa12f016df606eb8b)]:
-  - @ledgerhq/coin-celo@3.0.0
-  - @ledgerhq/hw-app-eth@7.8.15
-  - @ledgerhq/hw-app-celo@7.1.12
-
-## 1.2.3-next.1
-
-### Patch Changes
-
-- Updated dependencies []:
-  - @ledgerhq/coin-celo@3.0.0-next.1
-  - @ledgerhq/hw-app-eth@7.8.15-next.1
-  - @ledgerhq/hw-app-celo@7.1.12-next.1
-
-## 1.2.3-next.0
-
-### Patch Changes
-
-- Updated dependencies [[`7c8d5df`](https://github.com/LedgerHQ/ledger-live/commit/7c8d5dfa862a2e9c3a35251b5d06a3cd4f905d2a), [`eecf99a`](https://github.com/LedgerHQ/ledger-live/commit/eecf99af5c17ab63724843c31d5f3facc6352dad), [`75d0c9b`](https://github.com/LedgerHQ/ledger-live/commit/75d0c9b97aced42be1f465319ee17ccaafcd649d), [`b2896a9`](https://github.com/LedgerHQ/ledger-live/commit/b2896a9b10cf6daaa8f532eaa12f016df606eb8b)]:
-  - @ledgerhq/coin-celo@3.0.0-next.0
-  - @ledgerhq/hw-app-eth@7.8.15-next.0
-  - @ledgerhq/hw-app-celo@7.1.12-next.0
-
-## 1.2.2
-
-### Patch Changes
-
-- Updated dependencies [[`3d24a89`](https://github.com/LedgerHQ/ledger-live/commit/3d24a898d59de55364ec29de29eaecb7ca14425d), [`9fcbe39`](https://github.com/LedgerHQ/ledger-live/commit/9fcbe39689ff122568ffb031a30dc3805ebb6add), [`9e1412e`](https://github.com/LedgerHQ/ledger-live/commit/9e1412e08ccccd4af4a7078a797332ea92f86c63)]:
-  - @ledgerhq/coin-celo@2.13.0
-  - @ledgerhq/hw-app-eth@7.8.14
-  - @ledgerhq/hw-app-celo@7.1.11
-
-## 1.2.2-next.0
-
-### Patch Changes
-
-- Updated dependencies [[`3d24a89`](https://github.com/LedgerHQ/ledger-live/commit/3d24a898d59de55364ec29de29eaecb7ca14425d), [`9fcbe39`](https://github.com/LedgerHQ/ledger-live/commit/9fcbe39689ff122568ffb031a30dc3805ebb6add), [`9e1412e`](https://github.com/LedgerHQ/ledger-live/commit/9e1412e08ccccd4af4a7078a797332ea92f86c63)]:
-  - @ledgerhq/coin-celo@2.13.0-next.0
-  - @ledgerhq/hw-app-eth@7.8.14-next.0
-  - @ledgerhq/hw-app-celo@7.1.11-next.0
 
 <!-- changelog-pruned: older entries were removed to keep this file small. Full history is in `git log -p CHANGELOG.md` and in the GitHub release for each version. -->

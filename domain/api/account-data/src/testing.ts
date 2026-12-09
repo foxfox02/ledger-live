@@ -1,14 +1,15 @@
 import { configureStore, createSlice } from "@reduxjs/toolkit";
 import {
   AccountDataSourceIdSchema,
+  accountDataQueryKey,
   accountDataSlice,
   isAccountDataReceived,
 } from "@domain/entity-account-data";
-import {
-  computeAccountUUID,
-  type AccountDescriptor,
-  type AccountUUID,
-} from "@domain/entity-account-descriptor";
+import { AccountKeySchema, type AccountDescriptor } from "@domain/entity-account-descriptor";
+import { DerivationPathSchema } from "@domain/entity-derivation-path";
+import { NetworkIdSchema } from "@domain/entity-network";
+import { computeAccountUUID } from "@domain/entity-account/schema.mock";
+import type { AccountUUID } from "@domain/entity-account";
 import { accountDataExtra } from "./extra";
 import type { AccountDataSource } from "./source";
 
@@ -37,7 +38,10 @@ const counterSlice = createSlice({
   },
 });
 
-const feedInitialState: Partial<Record<AccountUUID, string[]>> = {};
+/** By account, then by query: each query has its own window. */
+type FeedState = Partial<Record<AccountUUID, Partial<Record<string, string[]>>>>;
+
+const feedInitialState: FeedState = {};
 
 const feedSlice = createSlice({
   name: "feed",
@@ -45,11 +49,20 @@ const feedSlice = createSlice({
   reducers: {},
   extraReducers: builder => {
     builder.addMatcher(isAccountDataReceived("feed"), (state, { payload }) => {
-      const stored = payload.append ? (state[payload.accountUUID] ?? []) : [];
-      state[payload.accountUUID] = [...stored, ...payload.data.items];
+      const byQuery = state[payload.accountUUID] ?? {};
+      const stored = payload.append ? (byQuery[payload.queryKey] ?? []) : [];
+      byQuery[payload.queryKey] = [...stored, ...payload.data.items];
+      state[payload.accountUUID] = byQuery;
     });
   },
 });
+
+/** The `feed` window of one account for one query. */
+export const selectFeed = (
+  state: { feed: FeedState },
+  accountUUID: AccountUUID,
+  query?: FeedQuery,
+): string[] | undefined => state.feed[accountUUID]?.[accountDataQueryKey(query)];
 
 /** A source id, for sources declared in tests. */
 export const sourceIdOf = (id: string) => AccountDataSourceIdSchema.parse(id);
@@ -59,20 +72,21 @@ export const descriptorOf = (index: number, network = "ethereum"): AccountDescri
   purpose: "account",
   version: "2",
   type: "address",
-  network,
-  address: `0x${index}`,
-  path: `m/44h/60h/${index}h/0/0`,
+  network: NetworkIdSchema.parse(network),
+  key: AccountKeySchema.parse(`0x${index}`),
+  path: DerivationPathSchema.parse(`m/44h/60h/${index}h/0/0`),
 });
 
 /** The index a toy account was made with. */
 export const indexOf = ({ descriptor }: { descriptor: AccountDescriptor }): number =>
-  descriptor.type === "address" ? Number(descriptor.address.slice(2)) : Number.NaN;
+  descriptor.type === "address" ? Number(descriptor.key.slice(2)) : Number.NaN;
 
 export const descriptor = descriptorOf(0);
 
 export const accountUUID: AccountUUID = computeAccountUUID(descriptor);
 
-const toyReducer = {
+/** The reducers of `makeStore`, for a test store that mounts more slices. */
+export const toyReducer = {
   accountData: accountDataSlice.reducer,
   counter: counterSlice.reducer,
   feed: feedSlice.reducer,

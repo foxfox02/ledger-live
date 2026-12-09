@@ -1,6 +1,7 @@
 import { step } from "tests/misc/reporters/step";
 import { expect } from "@playwright/test";
 import { Drawer } from "tests/component/drawer.component";
+import { TIMEOUT } from "@ledgerhq/live-e2e-shared/timeouts";
 
 export class LedgerSyncDrawer extends Drawer {
   private deleteSyncButton = this.page.getByText("Delete sync");
@@ -22,6 +23,15 @@ export class LedgerSyncDrawer extends Drawer {
   private readonly activateSuccessTitle = this.page.getByTestId(
     "walletsync-activate-success-title",
   );
+  private readonly deviceIntentDialog = this.page.getByTestId("device-intent-executor-dialog");
+  private readonly addMemberDeviceStep = this.page.getByTestId(
+    "wallet-sync-add-member-continue-on-device",
+  );
+  private readonly addMemberRejected = this.page.getByTestId("wallet-sync-add-member-rejected");
+  private readonly addMemberRetryButton = this.page.getByTestId("wallet-sync-add-member-retry");
+  private readonly removeMemberDeviceStep = this.page.getByTestId(
+    "wallet-sync-remove-member-continue-on-device",
+  );
 
   private async waitForDeleteSyncButton() {
     await this.deleteSyncButton.waitFor({ state: "visible" });
@@ -29,8 +39,10 @@ export class LedgerSyncDrawer extends Drawer {
 
   @step("Expect activation screen to be visible")
   async expectActivationScreenVisible() {
-    await expect(this.activateTitle).toBeVisible();
     await expect(this.turnOnLedgerSyncButton).toBeVisible();
+    await this.softExpect(async soft => {
+      await soft(this.activateTitle).toBeVisible();
+    });
   }
 
   @step("Click 'Turn on Ledger Sync'")
@@ -44,15 +56,56 @@ export class LedgerSyncDrawer extends Drawer {
     await this.connectDeviceButton.click();
   }
 
+  @step("Expect the device step to run in the device intent dialog")
+  async expectDeviceIntentVisible() {
+    await expect(this.deviceIntentDialog).toBeVisible();
+    await expect(this.content).toBeHidden();
+  }
+
+  @step("Expect the activation device step in the device intent dialog")
+  async expectActivationDeviceStep() {
+    await expect(this.addMemberDeviceStep).toBeVisible();
+  }
+
+  /** The refusal replaces the device step in place, so it must be fully shown before Retry. */
+  @step("Expect the activation refused on device in the device intent dialog")
+  async expectActivationRejectedOnDevice() {
+    await expect(this.addMemberRejected).toBeInViewport({ ratio: 1 });
+    await expect(this.addMemberRetryButton).toBeVisible();
+  }
+
+  @step("Retry the activation in the device intent dialog")
+  async retryActivation() {
+    await this.addMemberRetryButton.click();
+  }
+
+  @step("Expect the remove instance device step in the device intent dialog")
+  async expectRemoveInstanceDeviceStep() {
+    await expect(this.removeMemberDeviceStep).toBeVisible();
+  }
+
+  @step("Expect the device intent dialog to be closed")
+  async expectDeviceIntentFinished() {
+    await expect(this.deviceIntentDialog).toBeHidden({ timeout: TIMEOUT.large });
+  }
+
   @step("Expect activation success screen")
   async expectActivationSuccess() {
-    await expect(this.activateSuccessTitle).toContainText("Sync complete");
+    await expect(this.activateSuccessTitle).toBeVisible();
+    await this.softExpect(async soft => {
+      await soft(this.activateSuccessTitle).toContainText("Sync complete");
+    });
   }
 
   @step("Check if Ledger Sync management drawer is visible")
   async expectLedgerSyncManagementVisible() {
     await expect(this.deleteSyncButton).toBeVisible();
-    await expect(this.displayInstances).toBeVisible();
+    await this.softExpect(
+      async soft => {
+        await soft(this.displayInstances).toBeVisible();
+      },
+      { timeout: TIMEOUT.large },
+    );
   }
 
   @step("Delete Sync")
@@ -75,9 +128,12 @@ export class LedgerSyncDrawer extends Drawer {
 
   @step("Check if the backup deletion was successful")
   async expectBackupDeletion() {
-    await expect(this.backupDeletionSuccessTextId).toContainText(
-      "Your Ledger Wallet apps are no longer synced",
-    );
+    await expect(this.backupDeletionSuccessTextId).toBeVisible();
+    await this.softExpect(async soft => {
+      await soft(this.backupDeletionSuccessTextId).toContainText(
+        "Your Ledger Wallet apps are no longer synced",
+      );
+    });
   }
 
   private async waitForManageInstancesButton() {

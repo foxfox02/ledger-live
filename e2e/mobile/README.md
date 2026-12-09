@@ -39,6 +39,7 @@ Set these environment variables before you run tests and change the values as pe
 export MOCK="0"
 export SPECULOS_IMAGE_TAG=ghcr.io/ledgerhq/speculos:latest
 export SPECULOS_DEVICE="nanoX"          # Options: nanoSP | nanoX | nanoS | stax | flex | nanoGen5
+export SPECULOS_APP_PROVIDER="1"        # Optional: 4 runs pre-release apps, falling back to 1 for apps it doesn't publish
 ```
 
 Consider adding these exports to your profile so they persist.
@@ -49,18 +50,16 @@ All build commands below are run from the **repo root** (`ledger-live/`).
 
 ```bash
 pnpm clean
-pnpm i --filter="live-mobile..." --filter="ledger-live" --filter="live-cli..." --filter="ledger-live-mobile-e2e-tests..."
+pnpm i --filter="live-mobile..." --filter="ledger-live" --filter="ledger-live-mobile-e2e-tests..."
 pnpm exec nx run ledger-live-mobile-e2e-tests:build-e2e-deps
 # Android release build
-pnpm mobile e2e:build -c android.emu.release
+pnpm e2e:mobile build:android
 # iOS debug build
-pnpm mobile pod
-pnpm mobile e2e:build -c ios.sim.debug
+pnpm e2e:mobile build:ios:debug
 ```
 
-> `build-e2e-deps` is an nx target that builds the mobile libs (`^build`) and
-> `@ledgerhq/live-cli` together. It replaces the separate `pnpm build:llm:deps`
-> and `pnpm build:cli` steps and is the same command CI runs before mobile E2E.
+> `build-e2e-deps` runs `build` on the dependencies of the E2E suite (`^build`), not of the app,
+> including @ledgerhq/live-cli. Other private libraries are read from source and need no build.
 
 > **Why release for Android?** Android debug builds are broken locally due to a known
 > Detox/Espresso reflection bug (`NoSuchFieldException: eventInjector`). Only release
@@ -78,13 +77,17 @@ Test commands below are run from the `e2e/mobile/` directory.
 **iOS (debug)** -- requires the Metro bundler running in a separate terminal:
 
 ```bash
-# Terminal 1: start the bundler (from repo root)
-pnpm mobile start
+# Terminal 1: start the Detox bundler (from repo root)
+pnpm mobile start:detox
 
 # Terminal 2: run tests (from e2e/mobile/)
 pnpm test:ios:debug                      # all tests
 pnpm test:ios:debug <testFileName>       # single file
 ```
+
+> Use `start:detox`, not `start`. It sets `DETOX=1`, so the bundle reports the `package.json` app version
+> instead of the native one, which goes stale when native builds are reused, and applies the other Detox-only
+> bundler settings.
 
 **Android (release)** -- no bundler needed, JS is bundled in the APK:
 
@@ -135,9 +138,26 @@ Or use the "Choose a feature flag set" options dropdown on the GitHub workflow.
 
 See the `ffPresetMap` in `utils/featureFlagUtils.ts` for available presets.
 
+## Buy/Sell from a custom URL
+
+Set `BUY_SELL_UI_URL` to run Buy/Sell specs against a buy-sell-ui other than the catalog one, such as a PR preview or a local dev server:
+
+```bash
+BUY_SELL_UI_URL=http://localhost:3000 pnpm test:android specs/buySell/sellFlow_BTC.spec.ts
+```
+
+Every `buy-sell-ui*` catalog manifest then loads that URL. Unset, nothing changes.
+
+- On Android, a `localhost` or `127.0.0.1` URL gets its port reversed to the host (`adb reverse`).
+- `*.aws.stg.ldg-tech.com` previews are only reachable from Ledger's network or WARP, so they fail on GitHub-hosted runners.
+
 ## Skipping tests from CI
 
 To keep a spec out of CI, use a `.skip.spec.ts` suffix. See [Known failures and skips](docs/e2e-mobile-conventions.md#a-tracked-failure-must-use-knownfailure).
+
+## Typecheck
+
+Run `pnpm nx typecheck ledger-live-mobile-e2e-tests`, which first builds the dependencies of the suite that have a build. Other private libraries such as `libs/live-e2e-shared` are read from `src/` and need no build.
 
 ## Before committing a test change
 
@@ -162,12 +182,6 @@ about a third of the CPU and its own 60s web-element waits expire. Measured on
 failure at `--load 4`. Below that threshold load is indistinguishable from run-to-run noise, so
 raise it until runs slow down, and treat a spec that fails *every* run as a hard limit rather than a
 flake.
-
-## Pay tab
-
-Pay tab specs need `BAANX_TEST_CLIENT_KEY`, `BAANX_TEST_USER_EMAIL`, `BAANX_TEST_USER_PASSWORD`, and `BAANX_TEST_USER_TOTP_SECRET` environment variables. See [@ledgerhq/baanx-test-client](../tooling/baanx-test-client/README.md).
-
-A spec that needs an injected Card session must live under `specs/paytab/`. On CI, `globalSetup` mints once before workers when the selected spec paths include that directory. Locally, `globalSetup` does not mint; authentication happens only when a selected Pay tab test reaches `launchApp`. `launchApp` injects the session when the spec path contains `/paytab/`. A Pay tab spec anywhere else launches signed out.
 
 ## Stall watchdog
 

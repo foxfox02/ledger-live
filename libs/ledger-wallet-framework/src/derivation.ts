@@ -1,5 +1,7 @@
+// The scan tables below are mirrored in @domain/entity-derivation-mode: see domain/entity/derivation-mode/README.md.
 import { getCurrenciesResolver } from "./currencies/resolver";
 import { getEnv } from "@ledgerhq/live-env";
+import { getKeychainObservableRange } from "./scanRules";
 import type { CryptoCurrency } from "./types";
 import { DerivationMode } from "@ledgerhq/types-live";
 
@@ -281,10 +283,21 @@ export const asDerivationMode = (derivationMode: string): DerivationMode => {
   return derivationMode;
 };
 export const getAllDerivationModes = (): DerivationMode[] => Object.keys(modes) as DerivationMode[];
-export const getMandatoryEmptyAccountSkip = (derivationMode: DerivationMode): number => {
-  const keychainObservableRange = getEnv("KEYCHAIN_OBSERVABLE_RANGE") ?? 0;
+// Per-currency gap limit, applied on top of the derivation mode one (the highest wins).
+// Hypercore shares the EVM derivation index with Arbitrum, so a legacy Perps account
+// can live on index N with no Hyperliquid activity on the lower indexes. A dedicated
+// derivation mode would change account ids.
+const mandatoryEmptyAccountSkipByCurrency: Partial<Record<string, number>> = {
+  hypercore: 10,
+};
+export const getMandatoryEmptyAccountSkip = (
+  derivationMode: DerivationMode,
+  currency: CryptoCurrency,
+): number => {
+  const keychainObservableRange = getKeychainObservableRange();
   const mandatoryEmptyAccountSkip = modes[derivationMode]?.mandatoryEmptyAccountSkip ?? 0;
-  return Math.max(mandatoryEmptyAccountSkip, keychainObservableRange);
+  const currencyEmptyAccountSkip = mandatoryEmptyAccountSkipByCurrency[currency.id] ?? 0;
+  return Math.max(mandatoryEmptyAccountSkip, currencyEmptyAccountSkip, keychainObservableRange);
 };
 export const isInvalidDerivationMode = (derivationMode: DerivationMode): boolean =>
   (modes[derivationMode] as { isInvalid: boolean }).isInvalid || false;
@@ -512,7 +525,8 @@ export const getDerivationModesForCurrency = (currency: CryptoCurrency): Derivat
     if (
       currency.id === "bitcoin" ||
       currency.id === "bitcoin_testnet" ||
-      currency.id === "bitcoin_regtest"
+      currency.id === "bitcoin_regtest" ||
+      currency.id === "bitcoin_signet"
     ) {
       all.push("taproot");
     }

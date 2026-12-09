@@ -1,7 +1,10 @@
 import { Cbor, requestIdOf } from "@icp-sdk/core/agent";
+import { icpParams } from "../fixtures/config";
+import { getNeuronStakeSubAccountIdentifier } from "./buildNeuronTransaction";
 import { combine, type DecodedCallContent, type DecodedReadStateContent } from "./combine";
 import { craftTransaction } from "./craftTransaction";
 import { deriveAddressFromPubkey, derivePrincipalFromPubkey, pubkeyToDer } from "./crypto";
+import type { IcpStakingIntent } from "./intent";
 import { craftNeuronCommand } from "./neuronCommand";
 
 const PUBKEY =
@@ -12,15 +15,18 @@ const OTHER_PUBKEY =
 const SIGNATURE = "ab".repeat(64);
 
 const crafted = () =>
-  craftTransaction({
-    intentType: "transaction",
-    type: "send",
-    sender: deriveAddressFromPubkey(PUBKEY),
-    senderPublicKey: PUBKEY,
-    recipient: "e8a1474afbed438be8b019c4293b9e01b33075d72757ac715183ae7c7ba77e37",
-    amount: 1n,
-    asset: { type: "native" },
-  }).transaction;
+  craftTransaction(
+    {
+      intentType: "transaction",
+      type: "send",
+      sender: deriveAddressFromPubkey(PUBKEY),
+      senderPublicKey: PUBKEY,
+      recipient: "e8a1474afbed438be8b019c4293b9e01b33075d72757ac715183ae7c7ba77e37",
+      amount: 1n,
+      asset: { type: "native" },
+    },
+    icpParams,
+  ).transaction;
 
 describe("combine", () => {
   it("wraps the content with the DER public key and the signature", () => {
@@ -74,17 +80,20 @@ describe("combine a neuron command", () => {
   const READ_STATE_SIGNATURE = "cd".repeat(64);
 
   const command = () =>
-    craftNeuronCommand({
-      intentType: "staking",
-      type: "start_dissolving",
-      mode: "delegate",
-      valAddress: "123",
-      sender: deriveAddressFromPubkey(PUBKEY),
-      senderPublicKey: PUBKEY,
-      recipient: "",
-      amount: 0n,
-      asset: { type: "native" },
-    }).transaction;
+    craftNeuronCommand(
+      {
+        intentType: "staking",
+        type: "start_dissolving",
+        mode: "delegate",
+        valAddress: "123",
+        sender: deriveAddressFromPubkey(PUBKEY),
+        senderPublicKey: PUBKEY,
+        recipient: "",
+        amount: 0n,
+        asset: { type: "native" },
+      },
+      icpParams,
+    ).transaction;
 
   type Envelope<T> = { content: T; sender_pubkey: Uint8Array; sender_sig: Uint8Array };
   const decode = (hex: string) =>
@@ -140,5 +149,47 @@ describe("combine a neuron command", () => {
     expect(() => combine(tx, [CALL_SIGNATURE + READ_STATE_SIGNATURE], PUBKEY)).toThrow(
       /another sender/,
     );
+  });
+});
+
+describe("combine a stake transfer", () => {
+  const NONCE = 42n;
+  const intent: IcpStakingIntent = {
+    intentType: "staking",
+    type: "create_neuron",
+    mode: "delegate",
+    valAddress: "rrkah-fqaaa-aaaaa-aaaaq-cai",
+    sender: deriveAddressFromPubkey(PUBKEY),
+    senderPublicKey: PUBKEY,
+    recipient: getNeuronStakeSubAccountIdentifier(derivePrincipalFromPubkey(PUBKEY), NONCE),
+    amount: 100_000_000n,
+    asset: { type: "native" },
+    data: { type: "neuron", stakeNonce: String(NONCE) },
+  };
+  const stakeTransfer = () => craftTransaction(intent, icpParams).transaction;
+
+  it("keeps the nonce beside the signed envelope", () => {
+    const tx = stakeTransfer();
+    const { content: original } = Cbor.decode<{ content: DecodedCallContent }>(
+      Buffer.from(tx, "hex"),
+    );
+
+    const { transfer, stake_nonce } = Cbor.decode<{
+      transfer: { content: DecodedCallContent; sender_sig: Uint8Array };
+      stake_nonce: string;
+    }>(Buffer.from(combine(tx, [SIGNATURE], PUBKEY), "hex"));
+
+    expect(stake_nonce).toBe(String(NONCE));
+    expect(Buffer.from(transfer.sender_sig).toString("hex")).toBe(SIGNATURE);
+    expect(Buffer.from(requestIdOf(transfer.content))).toEqual(Buffer.from(requestIdOf(original)));
+  });
+
+  it("refuses a nonce that is not a string", () => {
+    const { content } = Cbor.decode<{ content: DecodedCallContent }>(
+      Buffer.from(stakeTransfer(), "hex"),
+    );
+    const tx = Buffer.from(Cbor.encode({ content, stake_nonce: NONCE })).toString("hex");
+
+    expect(() => combine(tx, [SIGNATURE], PUBKEY)).toThrow(/stake nonce/);
   });
 });

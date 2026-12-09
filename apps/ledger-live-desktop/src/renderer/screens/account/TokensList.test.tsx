@@ -1,5 +1,5 @@
 import React from "react";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { render, screen } from "tests/testSetup";
 import type { Account, TokenAccount } from "@ledgerhq/types-live";
 import { useLLDCoinFamily } from "~/renderer/families";
@@ -26,7 +26,6 @@ const mockSubAccount: TokenAccount = {
   operationsCount: 0,
   operations: [],
   pendingOperations: [],
-  starred: false,
   creationDate: new Date(),
   swapHistory: [],
 } as unknown as TokenAccount;
@@ -81,5 +80,25 @@ describe("TokensList — useLLDCoinFamily slot", () => {
     const { container } = render(<TokensList account={accountWithoutSubAccounts} />);
 
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it("tags the token the family gives a tag to", () => {
+    mockFamily.mockReturnValue({
+      getAssetTagI18nKey: () => "xrp.manageAssets.frozen",
+    } as never);
+
+    render(<TokensList account={accountWithTokens} />);
+
+    expect(screen.getByTestId("token-row-USDC")).toContainElement(
+      screen.getByTestId("account-row-tag"),
+    );
+  });
+
+  it("shows no tag when the family gives none", () => {
+    mockFamily.mockReturnValue({} as never);
+
+    render(<TokensList account={accountWithTokens} />);
+
+    expect(screen.queryByTestId("account-row-tag")).not.toBeInTheDocument();
   });
 });

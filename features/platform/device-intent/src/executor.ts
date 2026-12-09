@@ -30,6 +30,10 @@ export type DeviceConnectionComponent = React.ComponentType<{
  * (installing/opening an app, performing derivation, etc.).
  *
  * Injected into the executor via {@link ExecutorPlatformConfiguration}.
+ *
+ * The component is expected to show its own failures (e.g. unsupported app or
+ * firmware, initialization errors) with their actions: they never surface to
+ * the executor. The caller only learns that the user closed the executor.
  */
 export type DeviceContextInitializerComponent<
   InitInput = void,
@@ -38,6 +42,7 @@ export type DeviceContextInitializerComponent<
   connectionResult: DeviceConnectionResult;
   deviceInitializationInput: InitInput;
   onContextInitialized: (context: DeviceExtractedContext) => void;
+  /** Dependencies of the initializer (e.g. injected in tests). Lifecycle events are callback props, not config fields. */
   config?: InitializerConfig;
   /** Call to request the executor to close (forwards to `DeviceIntentExecutorProps.onUserCancel`). */
   onClose: () => void;
@@ -155,8 +160,6 @@ export interface DeviceIntentExecutorProps<
   deviceConnectionParams: DeviceConnectionParams;
   /** Initialization input; changing it triggers a new device-context initialisation. */
   deviceInitializationInput: InitInput;
-  /** Called whenever the executor's own lifecycle state changes. */
-  onExecutorStateChanged: (executorState: ExecutorState) => void;
   /** The current intent to execute. */
   intent: Intent<JobState, Input, ExtraProps, Result>;
   /** Extra props forwarded directly to the intent's UI component. */
@@ -167,8 +170,10 @@ export interface DeviceIntentExecutorProps<
    * (e.g. user closes the bottom sheet containing the executor, or clicks a "Close" CTA in a given error state, etc.).
    */
   onUserCancel: () => void;
-  /** Set to a new value to request cancellation of the ongoing job. */
-  cancelIntentRequestId: string | undefined;
+  /** Optional. Set to a new value to request cancellation of the ongoing job. */
+  cancelIntentRequestId?: string;
+  /** Optional. Called whenever the executor's own lifecycle state changes. */
+  onExecutorStateChanged?: (executorState: ExecutorState) => void;
   /** Optional. Called whenever the running job emits a new state. */
   onIntentJobStateChanged?: (jobState: JobState) => void;
   /** Optional. Called when the job observable completes. */

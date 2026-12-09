@@ -1,5 +1,5 @@
 import { act, renderHook } from "@tests/test-renderer";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { useProposalRowViewModel } from "../components/useProposalRowViewModel";
 import { createProcessedProposal } from "./test-utils";
 
@@ -67,6 +67,12 @@ describe("useProposalRowViewModel", () => {
       const { result } = renderViewModel({ isIncoming: false });
 
       expect(result.current.amountColor).toBe("error.c50");
+    });
+
+    it("should return the warning color for an unknown instrument", () => {
+      const { result } = renderViewModel({ isIncoming: true, isUnknownInstrument: true });
+
+      expect(result.current.amountColor).toBe("warning.c70");
     });
   });
 

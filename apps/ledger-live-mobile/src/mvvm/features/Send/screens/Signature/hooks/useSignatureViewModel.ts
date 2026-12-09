@@ -25,6 +25,7 @@ import { useSendSignature } from "../../../context/SendSignatureContext";
 import { useSponsoredSend } from "../../../context/SponsoredSendContext";
 import { useSignatureTracking } from "./useSignatureTracking";
 import { signTransactionIntentLWMDefinition } from "../intents/signTransactionIntent/intentLWMDefinition";
+import type { SignatureExtraProps } from "../intents/signTransactionIntent/types";
 
 function normalizeError(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
@@ -103,7 +104,11 @@ export function useSignatureViewModel() {
     [finishSigning, isSponsoredTransfer, sponsoredActions, signedPaymentTxId],
   );
 
-  const { request, finishWithError, onDeviceActionResult } = useSendFlowSignatureCore({
+  const {
+    request: liveRequest,
+    finishWithError,
+    onDeviceActionResult,
+  } = useSendFlowSignatureCore({
     account,
     parentAccount,
     transaction,
@@ -116,6 +121,16 @@ export function useSignatureViewModel() {
     registerPendingOperation,
     recipientEnsName: state.recipient?.ensName,
   });
+
+  // Syncs rebuild the request and finishWithError; restarting setup unmounts the executor.
+  const [request, setRequest] = useState(liveRequest);
+  if (request === null && liveRequest !== null) {
+    setRequest(liveRequest);
+  }
+  const finishWithErrorRef = useRef(finishWithError);
+  useEffect(() => {
+    finishWithErrorRef.current = finishWithError;
+  }, [finishWithError]);
 
   useEffect(() => {
     if (!request) {
@@ -146,18 +161,22 @@ export function useSignatureViewModel() {
       })
       .catch(error => {
         if (!cancelled) {
-          finishWithError(normalizeError(error));
+          finishWithErrorRef.current(normalizeError(error));
         }
       });
 
     return () => {
       cancelled = true;
     };
-  }, [finishWithError, request]);
+  }, [request]);
 
   const signatureIntent = useMemo(
     () => (request ? createIntent(signTransactionIntentLWMDefinition, request) : null),
     [request],
+  );
+  const intentExtraProps = useMemo<SignatureExtraProps>(
+    () => ({ sponsoredTransfer: isSponsoredTransfer }),
+    [isSponsoredTransfer],
   );
 
   const onIntentJobStateChanged = useCallback(
@@ -199,6 +218,7 @@ export function useSignatureViewModel() {
     request,
     deviceInitializationInput,
     signatureIntent,
+    intentExtraProps,
     isSigningCompleted,
     onIntentJobStateChanged,
     // On a signing failure the executor keeps the sheet open and renders its native

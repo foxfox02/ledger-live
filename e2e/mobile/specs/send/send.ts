@@ -4,34 +4,20 @@ import { verifyAppValidationSendInfo } from "@e2e/models/send";
 import invariant from "invariant";
 import { TransactionType } from "@ledgerhq/live-e2e-shared/models/Transaction";
 import { Account } from "@ledgerhq/live-e2e-shared/enum/Account";
-import { Team } from "@ledgerhq/live-e2e-shared/enum/Team";
+import { coinTeamOwner } from "@ledgerhq/live-e2e-shared/data/coinTeamOwner";
+import { TestFolder } from "@ledgerhq/live-e2e-shared/enum/TestFolder";
 import { setTeamOwner } from "@e2e/helpers/allure/allure-helper";
 import { BroadcastFlow, shouldRunSharedAccountFlow } from "@e2e/helpers/broadcastRotation";
+import { declareBroadcastAccounts } from "@e2e/helpers/exclusiveLock";
 import type { LiveDataCommandOptions } from "@ledgerhq/live-e2e-shared/cliCommandsUtils";
 import type { InitOptions } from "@e2e/utils/initUtil";
+import type { TestMetaOptions } from "@e2e/models/testOptions";
 import { FF_DISABLE_NEW_SEND_FLOW } from "@e2e/utils/featureFlagUtils";
 import { describeIfNanoSSupports, describeIfNotNanoS } from "@e2e/helpers/commonHelpers";
 
-export const BST_SEND_CURRENCIES = new Set([
-  "aptos",
-  "sui",
-  "cardano",
-  "kaspa",
-  "vechain",
-  "zcash",
-  "algorand",
-  "hedera",
-  "ripple",
-  "concordium_testnet",
-  "internet_computer",
-]);
-const BST_SEND_INVALID_ADDRESS_CURRENCIES = new Set(["hedera", "ripple", "algorand"]);
-const BST_SEND_INVALID_AMOUNT_CURRENCIES = new Set(["hedera", "ripple"]);
-const BST_SEND_VALID_ADDRESS_CURRENCIES = new Set(["ripple"]);
-
 export type SendTestOptions = {
   featureFlags?: InitOptions["featureFlags"];
-  userdata?: InitOptions["userdata"];
+  settings?: InitOptions["settings"];
   liveDataOptions?: LiveDataCommandOptions;
   /**
    * Set it when the debited account is shared with the other mobile platform: the send then runs
@@ -48,7 +34,7 @@ export const beforeAllFunction = async (
 ) => {
   await app.init({
     speculosApp: transaction.accountToDebit.currency.speculosApp,
-    ...(options?.userdata !== undefined ? { userdata: options.userdata } : {}),
+    settings: options?.settings,
     featureFlags: {
       ...options?.featureFlags,
     },
@@ -86,12 +72,9 @@ const beforeAllInvalidAddressFunction = async (
     featureFlags: FF_DISABLE_NEW_SEND_FLOW,
     cliCommands: [
       async (userdataPath?: string) => {
-        await liveDataCommand(transaction.accountToDebit)(userdataPath);
+        await liveDataWithAddressCommand(transaction.accountToDebit)(userdataPath);
 
-        if (
-          transaction.accountToCredit.accountName !== Account.EMPTY.accountName &&
-          transaction.accountToCredit.accountName !== Account.BTC_NATIVE_SEGWIT_1.accountName
-        ) {
+        if (transaction.accountToCredit.accountName !== Account.BTC_NATIVE_SEGWIT_1.accountName) {
           transaction.accountToCredit.address = await getAccountAddress(
             transaction.accountToCredit,
           );
@@ -132,57 +115,57 @@ export async function verifySendAndOperationDetails(
   await app.operationDetails.checkTransactionType("OUT");
 }
 
-export function runSendTest(
-  transaction: TransactionType,
-  tmsLinks: string[],
-  tags: string[],
-  options?: SendTestOptions,
-) {
-  setTeamOwner(
-    BST_SEND_CURRENCIES.has(transaction.accountToDebit.currency.id)
-      ? Team.BST
-      : Team.COIN_INTEGRATION,
-  );
+export type RunSendTestBaseOptions = TestMetaOptions & {
+  transaction: TransactionType;
+};
+
+type RunSendTestOptions = SendTestOptions & RunSendTestBaseOptions;
+
+export function runSendTest(options: RunSendTestOptions) {
+  const { transaction, tmsLinks, tags, ...sendOptions } = options;
+  declareBroadcastAccounts(transaction.accountToDebit);
+  setTeamOwner(coinTeamOwner(transaction.accountToDebit.currency.id), {
+    folder: TestFolder.LEGACY_TESTS,
+  });
   tmsLinks.forEach(tmsLink => $TmsLink(tmsLink));
   tags.forEach(tag => $Tag(tag));
-  const flow = options?.sharedAccountFlow;
-  const describeOnDevice = options?.skipLNS
+  const flow = sendOptions.sharedAccountFlow;
+  const describeOnDevice = sendOptions.skipLNS
     ? describeIfNotNanoS
     : describeIfNanoSSupports(transaction.accountToDebit.currency.id);
   const describeFlow =
     flow === undefined || shouldRunSharedAccountFlow(flow) ? describeOnDevice : describe.skip;
   describeFlow("Send from 1 account to another", () => {
     beforeAll(async () => {
-      await beforeAllLegacyFunction(transaction, options);
+      await beforeAllLegacyFunction(transaction, sendOptions);
     });
 
     it(`[${transaction.accountToDebit.currency.testLabel}] - Send`, async () => {
       const addressToCredit = transaction.accountToCredit.address;
       const amountWithCode = transaction.amount + " " + transaction.accountToCredit.currency.ticker;
-      await app.send.navigateToSendScreen(transaction.accountToDebit.accountName);
-      await app.send.setRecipientAndContinue(addressToCredit, transaction.memoTag);
+      await app.send.navigateToSendScreen(transaction.accountToDebit);
+      await app.send.setRecipientAndContinue({
+        address: addressToCredit,
+        memoTag: transaction.memoTag,
+      });
       await app.send.setAmountAndContinue(transaction.amount);
       await verifySendAndOperationDetails(transaction, amountWithCode);
     });
   });
 }
 
-type RunSendInvalidAddressTestOptions = {
-  transaction: TransactionType;
+type RunSendInvalidAddressTestOptions = RunSendTestBaseOptions & {
   expectedErrorMessage: string;
+  /** What the invalid recipient is, for the test name: e.g. "incorrect format". */
+  scenario: string;
   address?: string;
-  tmsLinks: string[];
-  tags: string[];
-  accountName?: string;
 };
 
 export function runSendInvalidAddressTest(options: RunSendInvalidAddressTestOptions) {
-  const { transaction, expectedErrorMessage, address, tmsLinks, tags, accountName } = options;
-  setTeamOwner(
-    BST_SEND_INVALID_ADDRESS_CURRENCIES.has(transaction.accountToDebit.currency.id)
-      ? Team.BST
-      : Team.COIN_INTEGRATION,
-  );
+  const { transaction, expectedErrorMessage, scenario, address, tmsLinks, tags } = options;
+  setTeamOwner(coinTeamOwner(transaction.accountToDebit.currency.id), {
+    folder: TestFolder.LEGACY_TESTS,
+  });
   tmsLinks.forEach(tmsLink => $TmsLink(tmsLink));
   tags.forEach(tag => $Tag(tag));
   const describeOnDevice = describeIfNanoSSupports(transaction.accountToDebit.currency.id);
@@ -191,28 +174,25 @@ export function runSendInvalidAddressTest(options: RunSendInvalidAddressTestOpti
       await beforeAllInvalidAddressFunction(transaction, address);
     });
 
-    it(`[${transaction.accountToDebit.currency.testLabel}] - Send invalid address error: ${expectedErrorMessage || "no error message"}`, async () => {
+    it(`[${transaction.accountToDebit.currency.testLabel}] - Send - invalid address - ${scenario}`, async () => {
       const recipientAddress = address ?? transaction.accountToCredit.address ?? "";
-      await app.send.navigateToSendScreen(accountName || transaction.accountToDebit.accountName);
-      await app.send.setRecipient(recipientAddress, transaction.memoTag);
+      await app.send.navigateToSendScreen(transaction.accountToDebit);
+      await app.send.setRecipient({ address: recipientAddress, memoTag: transaction.memoTag });
       await app.send.expectSendRecipientError(expectedErrorMessage);
     });
   });
 }
 
-export function runSendValidAddressTest(
-  transaction: TransactionType,
-  tmsLinks: string[],
-  testName: string,
-  tags: string[],
-  accountName?: string,
-  expectedWarningMessage?: string,
-) {
-  setTeamOwner(
-    BST_SEND_VALID_ADDRESS_CURRENCIES.has(transaction.accountToDebit.currency.id)
-      ? Team.BST
-      : Team.COIN_INTEGRATION,
-  );
+type RunSendValidAddressTestOptions = RunSendTestBaseOptions & {
+  /** What the valid recipient is, for the test name: e.g. "with tag". */
+  scenario: string;
+};
+
+export function runSendValidAddressTest(options: RunSendValidAddressTestOptions) {
+  const { transaction, tmsLinks, scenario, tags } = options;
+  setTeamOwner(coinTeamOwner(transaction.accountToDebit.currency.id), {
+    folder: TestFolder.LEGACY_TESTS,
+  });
   tmsLinks.forEach(tmsLink => $TmsLink(tmsLink));
   tags.forEach(tag => $Tag(tag));
   describe("Send - valid address input", () => {
@@ -220,19 +200,11 @@ export function runSendValidAddressTest(
       await beforeAllLegacyFunction(transaction, { liveDataOptions: { useScheme: true } });
     });
 
-    it(`[${transaction.accountToDebit.currency.testLabel}] - Send valid address input - ${testName}`, async () => {
-      await app.send.navigateToSendScreen(accountName || transaction.accountToDebit.accountName);
-      const shouldLowerCaseRecipientAddress =
-        transaction.accountToCredit === Account.ETH_2_LOWER_CASE ||
-        testName.toLowerCase().includes("lower case");
-
-      const baseRecipientAddress = transaction.accountToCredit.address ?? "";
-      const recipientAddress = shouldLowerCaseRecipientAddress
-        ? baseRecipientAddress.toLowerCase()
-        : baseRecipientAddress;
-      transaction.accountToCredit.address = recipientAddress;
-      await app.send.setRecipient(recipientAddress, transaction.memoTag);
-      await app.send.expectSendRecipientSuccess(expectedWarningMessage);
+    it(`[${transaction.accountToDebit.currency.testLabel}] - Send - valid address - ${scenario}`, async () => {
+      await app.send.navigateToSendScreen(transaction.accountToDebit);
+      const recipientAddress = transaction.accountToCredit.address ?? "";
+      await app.send.setRecipient({ address: recipientAddress, memoTag: transaction.memoTag });
+      await app.send.expectSendRecipientSuccess();
       await app.send.recipientContinue(transaction.memoTag);
       await app.send.setAmountAndContinue(transaction.amount);
 
@@ -240,22 +212,19 @@ export function runSendValidAddressTest(
       await app.send.expectSummaryAmount(amountWithCode);
       await app.send.expectSummaryRecipient(transaction.accountToCredit.address);
       await app.send.expectSummaryMemoTag(transaction.memoTag);
-      if (expectedWarningMessage) await app.send.expectSummaryWarning(expectedWarningMessage);
     });
   });
 }
 
-export function runSendInvalidAmountTest(
-  transaction: TransactionType,
-  expectedErrorMessage: string,
-  tmsLinks: string[],
-  tags: string[],
-) {
-  setTeamOwner(
-    BST_SEND_INVALID_AMOUNT_CURRENCIES.has(transaction.accountToDebit.currency.id)
-      ? Team.BST
-      : Team.COIN_INTEGRATION,
-  );
+type RunSendInvalidAmountTestOptions = RunSendTestBaseOptions & {
+  expectedErrorMessage: string;
+};
+
+export function runSendInvalidAmountTest(options: RunSendInvalidAmountTestOptions) {
+  const { transaction, expectedErrorMessage, tmsLinks, tags } = options;
+  setTeamOwner(coinTeamOwner(transaction.accountToDebit.currency.id), {
+    folder: TestFolder.LEGACY_TESTS,
+  });
   tmsLinks.forEach(tmsLink => $TmsLink(tmsLink));
   tags.forEach(tag => $Tag(tag));
   const describeOnDevice = describeIfNanoSSupports(transaction.accountToDebit.currency.id);
@@ -264,25 +233,28 @@ export function runSendInvalidAmountTest(
       await beforeAllLegacyFunction(transaction);
     });
 
-    it(`[${transaction.accountToDebit.currency.testLabel}] - Send invalid amount error: ${expectedErrorMessage || "no error message"} (${transaction.amount || "empty amount"})`, async () => {
-      await app.send.navigateToSendScreen(transaction.accountToDebit.accountName);
-      await app.send.setRecipientAndContinue(
-        transaction.accountToCredit.address,
-        transaction.memoTag,
-      );
+    it(`[${transaction.accountToDebit.currency.testLabel}] - Send - invalid amount (${transaction.amount})`, async () => {
+      await app.send.navigateToSendScreen(transaction.accountToDebit);
+      await app.send.setRecipientAndContinue({
+        address: transaction.accountToCredit.address,
+        memoTag: transaction.memoTag,
+      });
       await app.send.setAmount(transaction.amount);
       await app.send.expectSendAmountError(expectedErrorMessage);
     });
   });
 }
 
-export function runSendInvalidTokenAmountTest(
-  transaction: TransactionType,
-  expectedErrorMessage: RegExp | string,
-  tmsLinks: string[],
-  tags: string[],
-) {
-  setTeamOwner(Team.COIN_INTEGRATION);
+type RunSendInvalidTokenAmountTestOptions = RunSendTestBaseOptions & {
+  /** A RegExp is a summary-step error; a string is an amount-step error. */
+  expectedErrorMessage: RegExp | string;
+};
+
+export function runSendInvalidTokenAmountTest(options: RunSendInvalidTokenAmountTestOptions) {
+  const { transaction, expectedErrorMessage, tmsLinks, tags } = options;
+  setTeamOwner(coinTeamOwner(transaction.accountToDebit.currency.id), {
+    folder: TestFolder.LEGACY_TESTS,
+  });
   tmsLinks.forEach(tmsLink => $TmsLink(tmsLink));
   tags.forEach(tag => $Tag(tag));
   describe("Send - token", () => {
@@ -290,10 +262,13 @@ export function runSendInvalidTokenAmountTest(
       await beforeAllLegacyFunction(transaction);
     });
 
-    it(`[${transaction.accountToDebit.currency.testLabel}] - Send invalid amount error (${transaction.amount})`, async () => {
+    it(`[${transaction.accountToDebit.currency.testLabel}] - Send - invalid amount (${transaction.amount})`, async () => {
       const addressToCredit = transaction.accountToCredit.address;
-      await app.send.navigateToSendScreen(transaction.accountToDebit.currency.name);
-      await app.send.setRecipientAndContinue(addressToCredit, transaction.memoTag);
+      await app.send.navigateToSendScreen(transaction.accountToDebit);
+      await app.send.setRecipientAndContinue({
+        address: addressToCredit,
+        memoTag: transaction.memoTag,
+      });
       await app.send.setAmount(transaction.amount);
       if (expectedErrorMessage instanceof RegExp) {
         await app.send.expectSendAmountSuccess();
@@ -312,10 +287,13 @@ export function runSendInvalidTokenAmountTest(
   });
 }
 
-export function runSendMaxTest(transaction: TransactionType, tmsLinks: string[], tags: string[]) {
+export function runSendMaxTest(options: RunSendTestBaseOptions) {
+  const { transaction, tmsLinks, tags } = options;
   setEnv("DISABLE_TRANSACTION_BROADCAST", true);
 
-  setTeamOwner(Team.COIN_INTEGRATION);
+  setTeamOwner(coinTeamOwner(transaction.accountToDebit.currency.id), {
+    folder: TestFolder.LEGACY_TESTS,
+  });
   tmsLinks.forEach(tmsLink => $TmsLink(tmsLink));
   tags.forEach(tag => $Tag(tag));
   describe("Send - max amount", () => {
@@ -323,10 +301,13 @@ export function runSendMaxTest(transaction: TransactionType, tmsLinks: string[],
       await beforeAllLegacyFunction(transaction);
     });
 
-    it(`[${transaction.accountToDebit.currency.testLabel}] - Send max amount`, async () => {
+    it(`[${transaction.accountToDebit.currency.testLabel}] - Send - max amount`, async () => {
       const addressToCredit = transaction.accountToCredit.address;
-      await app.send.navigateToSendScreen(transaction.accountToDebit.accountName);
-      await app.send.setRecipientAndContinue(addressToCredit, transaction.memoTag);
+      await app.send.navigateToSendScreen(transaction.accountToDebit);
+      await app.send.setRecipientAndContinue({
+        address: addressToCredit,
+        memoTag: transaction.memoTag,
+      });
       const amount = await app.send.setAmount("max");
       await app.send.expectSendAmountSuccess();
       await app.send.amountContinue();
@@ -338,10 +319,13 @@ export function runSendMaxTest(transaction: TransactionType, tmsLinks: string[],
   });
 }
 
-export function runSendENSTest(transaction: TransactionType, tmsLinks: string[], tags: string[]) {
+export function runSendENSTest(options: RunSendTestBaseOptions) {
+  const { transaction, tmsLinks, tags } = options;
   setEnv("DISABLE_TRANSACTION_BROADCAST", true);
 
-  setTeamOwner(Team.COIN_INTEGRATION);
+  setTeamOwner(coinTeamOwner(transaction.accountToDebit.currency.id), {
+    folder: TestFolder.LEGACY_TESTS,
+  });
   tmsLinks.forEach(tmsLink => $TmsLink(tmsLink));
   tags.forEach(tag => $Tag(tag));
   describe("Send - ENS address", () => {
@@ -349,12 +333,12 @@ export function runSendENSTest(transaction: TransactionType, tmsLinks: string[],
       await beforeAllLegacyFunction(transaction);
     });
 
-    it(`[${transaction.accountToDebit.currency.testLabel}] - Send to ENS address`, async () => {
+    it(`[${transaction.accountToDebit.currency.testLabel}] - Send - ENS address`, async () => {
       const ensName = transaction.accountToCredit.ensName;
       invariant(ensName, "ENS name is not provided");
 
-      await app.send.navigateToSendScreen(transaction.accountToDebit.accountName);
-      await app.send.setRecipientAndContinue(ensName, transaction.memoTag);
+      await app.send.navigateToSendScreen(transaction.accountToDebit);
+      await app.send.setRecipientAndContinue({ address: ensName, memoTag: transaction.memoTag });
       await app.send.setAmountAndContinue(transaction.amount);
 
       const amountWithCode = transaction.amount + " " + transaction.accountToCredit.currency.ticker;

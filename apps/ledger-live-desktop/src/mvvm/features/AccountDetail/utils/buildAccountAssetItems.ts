@@ -1,13 +1,14 @@
-import type { BigNumber } from "bignumber.js";
+import type BigNumber from "bignumber.js";
 import type { Account, AccountLike } from "@ledgerhq/types-live";
 import type { Currency } from "@domain/entity-currency";
 import { getAccountCurrency, listSubAccounts } from "@ledgerhq/live-common/account/helpers";
-import type { AssetTableItem } from "LLD/components/AssetsTable/types";
+import type { AssetTableItem } from "@features/platform-assets-table";
 
 type Options = Readonly<{
   hideEmptyTokenAccounts: boolean;
   blacklistedTokenIds: ReadonlySet<string>;
   calculateCountervalue: (currency: Currency, value: BigNumber) => BigNumber | null | undefined;
+  getTag?: (shownAccount: AccountLike) => string | undefined;
 }>;
 
 function isTokenShown(
@@ -32,6 +33,7 @@ export function buildAccountAssetItems(account: Account, options: Options): Asse
       value: options.calculateCountervalue(currency, shownAccount.balance)?.toNumber() ?? 0,
       accounts: [shownAccount],
       isPlaceholder: false,
+      tag: options.getTag?.(shownAccount),
     };
   });
 

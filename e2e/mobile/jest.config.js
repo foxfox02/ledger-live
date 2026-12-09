@@ -18,6 +18,7 @@ const path = require("node:path");
 const { parseExtraFeatureFlags } = require("@ledgerhq/live-e2e-shared/featureFlagsJsonUtils");
 // Node strips the types at require time, so specs that extend the default budget read the same value.
 const { TEST_TIMEOUT } = require("./utils/timeouts.ts");
+const { LOCK_DEFERRALS_DIR, deferralMarkerName } = require("./utils/lockDeferrals.ts");
 
 function pathsToModuleNameMapper(paths, { prefix = "<rootDir>/" } = {}) {
   const jestPaths = {};
@@ -43,6 +44,12 @@ const retryTestNames = process.env.E2E_RETRY_TEST_NAMES
   ? new Set(JSON.parse(process.env.E2E_RETRY_TEST_NAMES))
   : undefined;
 
+// The spec skipped this pass because its broadcast accounts were busy, and runs again in the next.
+const wasDeferred = filePath => {
+  const testFilePath = path.resolve(__dirname, ...[filePath ?? []].flat());
+  return fs.existsSync(path.join(__dirname, LOCK_DEFERRALS_DIR, deferralMarkerName(testFilePath)));
+};
+
 // jest-allure2-reporter appends descriptions rather than replacing — QAA-1547
 const dedupeParagraphs = paragraphs => [...new Set(paragraphs ?? [])];
 
@@ -52,6 +59,13 @@ const linkTags = links =>
   (links ?? [])
     .filter(link => TAGGED_LINK_TYPES.has(link.type) && (link.name || link.url))
     .map(link => `${link.type}:${link.name || link.url}`);
+
+// setTeamOwner(team, { folder, scenario? }) files a test under Team / Folder, or Team / Folder / Scenario:
+// the declared labels replace the reporter's defaults (top-level describe as suite, nested describes
+// as subSuite). The default customizers overwrite the test's own suite/subSuite labels, so the
+// declared ones are read from the metadata.
+const declaredLabel = (testCaseMetadata, name) =>
+  testCaseMetadata.labels?.findLast(label => label.name === name)?.value;
 
 const WORKER_KILLED = /A jest worker process \(pid=(?<pid>\d+)\) was terminated/;
 
@@ -83,6 +97,11 @@ const jestAllure2ReporterOptions = {
     },
     labels: {
       host: process.env.RUNNER_NAME,
+      suite: ({ value, testCaseMetadata }) =>
+        declaredLabel(testCaseMetadata, "suite") ??
+        (declaredLabel(testCaseMetadata, "subSuite") ? undefined : value),
+      subSuite: ({ value, testCaseMetadata }) =>
+        declaredLabel(testCaseMetadata, "subSuite") ?? value,
       tag: ({ value, testCaseMetadata }) => [
         ...new Set([...[value ?? []].flat(), ...linkTags(testCaseMetadata.links)]),
       ],
@@ -94,6 +113,8 @@ const jestAllure2ReporterOptions = {
       },
     },
     status: ({ value }) => (value === "broken" ? "failed" : value),
+    // Allure 3 keys a test on md5(fullName), and historyId (Allure 2) derives from it.
+    fullName: ({ value, filePath }) => `${filePath.join("/")}#${value}`,
     historyId: ({ value }) => `${value}:${platform}`,
     // On a Detox retry, jest.environment.ts marks the tests we are not retrying as skipped rather
     // than deleting them, because deleting desynchronises jest's result list from jest-metadata's
@@ -101,8 +122,10 @@ const jestAllure2ReporterOptions = {
     // still reported, though, so drop them here: they share a historyId with their previous
     // attempt, and a later-timestamped "skipped" would override that verdict in the report.
     // Inert outside a retry pass, when retryTestNames is undefined.
-    ignored: ({ value, testCase }) =>
-      value || (!!retryTestNames && !retryTestNames.has(testCase.fullName)),
+    ignored: ({ value, testCase, filePath }) =>
+      value ||
+      (!!retryTestNames && !retryTestNames.has(testCase.fullName)) ||
+      wasDeferred(filePath),
   },
   testFile: {
     statusDetails: ({ testFile, value }) => {
@@ -130,6 +153,7 @@ const jestAllure2ReporterOptions = {
   environment: async ({ $ }) => ({
     SPECULOS_DEVICE: process.env.SPECULOS_DEVICE,
     SPECULOS_FIRMWARE_VERSION: process.env.SPECULOS_FIRMWARE_VERSION,
+    SPECULOS_APP_PROVIDER: process.env.SPECULOS_APP_PROVIDER,
     MOBILE_DEVICE: process.env.DEVICE_INFO || "Unknown device",
     E2E_MOBILE_FEATURE_FLAGS: process.env.E2E_MOBILE_FEATURE_FLAGS,
     E2E_FEATURE_FLAGS_JSON: JSON.stringify(
@@ -191,7 +215,7 @@ const config = {
       prefix: "<rootDir>/",
     }),
   },
-  transformIgnorePatterns: [`/node_modules/(?!(${ESM_PACKAGES})/|(\\.pnpm/)?@noble)`],
+  transformIgnorePatterns: [`/node_modules/(?!(${ESM_PACKAGES})/|(\\.pnpm/)?(@noble|@scure))`],
 
   setupFilesAfterEnv: ["<rootDir>/setup.ts"],
   testMatch: ["<rootDir>/specs/**/*.spec.ts"],

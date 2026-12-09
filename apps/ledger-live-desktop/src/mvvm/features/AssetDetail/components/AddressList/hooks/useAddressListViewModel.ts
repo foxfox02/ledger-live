@@ -1,22 +1,26 @@
 import { useMemo, useState } from "react";
-import { useLocation, useNavigate } from "react-router";
+import { useLocation, useNavigate, useParams } from "react-router";
 import { useTranslation } from "react-i18next";
 import type { Account, AccountLike, DistributionItem } from "@ledgerhq/types-live";
 import { getAccountCurrency } from "@ledgerhq/live-common/account/helpers";
 import { ModularDrawerLocation } from "@ledgerhq/live-common/modularDrawer/enums";
-import { useWalletFeaturesConfig } from "@features/platform-feature-flags";
 import { setTrackingSource, track } from "@shared/analytics";
 import { useSortByFiatValue } from "@features/platform-market-countervalues";
 import { counterValueCurrencySelector } from "~/renderer/reducers/settings";
 import { useSelector } from "LLD/hooks/redux";
 import { accountsSelector } from "~/renderer/reducers/accounts";
 import { getAccountUrl } from "~/renderer/utils/accountUrl";
-import { getAccountsSidebarPath } from "LLD/components/SideBar/utils";
+import { ACCOUNTS_SIDEBAR_PATH } from "LLD/components/SideBar/utils";
 import { useOpenAssetFlow } from "LLD/features/ModularDialog/hooks/useOpenAssetFlow";
 import { MAD_SOURCE_PAGES } from "LLD/features/ModularDialog/analytics/modularDialog.types";
 import { buildMainAccountByIdMap } from "@ledgerhq/asset-aggregation/assetDistribution/index";
 import { ASSET_DETAIL_TRACKING_PAGE_NAME } from "LLD/features/AssetDetail/constants";
 import { buildNavigationBackState } from "LLD/utils/navigationBackPath";
+import {
+  accountChainPageKey,
+  assetChainPageKey,
+  useAssetAccountChainNavigate,
+} from "LLD/utils/assetAccountChain";
 import { useReceiveNetworkLedgerIds } from "LLD/features/AssetDetail/hooks/useReceiveNetworkLedgerIds";
 import { MAX_ADDRESSES_PREVIEW } from "../constants";
 
@@ -28,8 +32,9 @@ const getAccountFiatEntry = (account: AccountLike) => ({
 export function useAddressListViewModel(distributionItem: DistributionItem) {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const navigateInChain = useAssetAccountChainNavigate();
   const { pathname: assetDetailPath } = useLocation();
-  const { shouldDisplayAssetSection } = useWalletFeaturesConfig("desktop");
+  const { "*": routeAssetId = "" } = useParams<{ "*": string }>();
   const counterValueCurrency = useSelector(counterValueCurrencySelector);
   const nestedAccounts = useSelector(accountsSelector);
 
@@ -107,12 +112,16 @@ export function useAddressListViewModel(distributionItem: DistributionItem) {
       page: ASSET_DETAIL_TRACKING_PAGE_NAME,
     });
     if (account.type === "TokenAccount" && !parentAccount) {
-      navigate(getAccountsSidebarPath(shouldDisplayAssetSection));
+      navigate(ACCOUNTS_SIDEBAR_PATH);
       return;
     }
-    navigate(
+    navigateInChain(
       getAccountUrl(account.id, account.type === "TokenAccount" ? parentAccount?.id : undefined),
-      buildNavigationBackState("accountBackPath", assetDetailPath),
+      {
+        from: assetChainPageKey(routeAssetId),
+        to: accountChainPageKey(account.type === "TokenAccount" ? account.parentId : account.id),
+        state: buildNavigationBackState("accountBackPath", assetDetailPath).state,
+      },
     );
   };
 

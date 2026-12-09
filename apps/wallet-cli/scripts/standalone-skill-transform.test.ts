@@ -17,6 +17,7 @@ import {
   rewriteReferenceFile,
   rewriteSkillFile,
   rewriteSkillMd,
+  stampSkillVersion,
 } from "./standalone-skill-transform.mjs";
 
 /** A minimal but structurally faithful stand-in for the canonical SKILL.md. */
@@ -174,6 +175,50 @@ describe("rewriteReferenceFile", () => {
     expect(() =>
       rewriteReferenceFile("pnpm --filter @ledgerhq/wallet-cli start send\n", "references/x.md"),
     ).toThrow(/in references\/x\.md/);
+  });
+});
+
+describe("stampSkillVersion", () => {
+  it("pins every install command to the version", () => {
+    const stamped = stampSkillVersion(rewriteSkillMd(sourceSkillMd()), "3.1.0-nightly.1");
+    for (const command of ["npm i -g", "pnpm add -g", "yarn global add", "bun add -g"]) {
+      expect(stamped).toContain(`\`${command} @ledgerhq/wallet-cli@3.1.0-nightly.1\``);
+    }
+    expect(stamped).not.toContain(STANDALONE_INSTALL_LINE);
+  });
+
+  it("names the version and never hands over to the skill embedded in the binary", () => {
+    const stamped = stampSkillVersion(rewriteSkillMd(sourceSkillMd()), "3.4.0");
+    expect(stamped).toContain(
+      "This copy documents wallet-cli 3.4.0. Before your first command, run `wallet-cli --version`",
+    );
+    expect(stamped).not.toContain("skill embedded");
+  });
+
+  it("has an older binary updated and any other one checked against --help", () => {
+    const stamped = stampSkillVersion(rewriteSkillMd(sourceSkillMd()), "3.4.0");
+    expect(stamped).toContain(
+      "If it prints an older version, tell the human to update wallet-cli with the install command above.",
+    );
+    expect(stamped).toContain(
+      "If it prints any other version, check each command against its `--help`, which wins over this copy.",
+    );
+  });
+
+  it("leaves the embedded copy, which is never stamped, unpinned", () => {
+    const embedded = rewriteSkillMd(sourceSkillMd());
+    expect(embedded).toContain(STANDALONE_INSTALL_LINE);
+    expect(embedded).not.toContain("@ledgerhq/wallet-cli@");
+  });
+
+  it("throws on a value that is not a version", () => {
+    expect(() => stampSkillVersion(rewriteSkillMd(sourceSkillMd()), "latest")).toThrow(
+      /"latest" is not a wallet-cli version/,
+    );
+  });
+
+  it("throws on a skill that was not rewritten first", () => {
+    expect(() => stampSkillVersion(sourceSkillMd(), "3.0.0")).toThrow(/no install line/);
   });
 });
 

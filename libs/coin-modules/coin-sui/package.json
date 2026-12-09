@@ -1,6 +1,6 @@
 {
   "name": "@ledgerhq/coin-sui",
-  "version": "2.1.1",
+  "version": "3.0.0",
   "description": "Ledger Sui Coin integration",
   "keywords": [
     "Ledger",
@@ -50,6 +50,16 @@
       "@ledgerhq/source": "./src/config.ts",
       "require": "./lib/config.js",
       "default": "./lib-es/config.js"
+    },
+    "./tuning": {
+      "@ledgerhq/source": "./src/tuning.ts",
+      "require": "./lib/tuning.js",
+      "default": "./lib-es/tuning.js"
+    },
+    "./errors": {
+      "@ledgerhq/source": "./src/errors.ts",
+      "require": "./lib/errors.js",
+      "default": "./lib-es/errors.js"
     },
     "./api": {
       "@ledgerhq/source": "./src/api/index.ts",
@@ -162,11 +172,9 @@
     "@ledgerhq/coin-module-framework": "catalog:",
     "@ledgerhq/hw-app-sui": "workspace:^",
     "@ledgerhq/ledger-wallet-framework": "workspace:^",
-    "@ledgerhq/live-env": "catalog:",
     "@ledgerhq/live-network": "catalog:",
-    "@ledgerhq/logs": "catalog:",
     "@ledgerhq/types-live": "workspace:^",
-    "@mysten/signers": "1.0.1",
+    "@mysten/ledger-signer": "0.2.12",
     "@mysten/sui": "2.23.1",
     "@protobuf-ts/grpcweb-transport": "2.11.1",
     "axios": "catalog:",
@@ -183,12 +191,14 @@
     "@support/jest": "workspace:*",
     "@swc/core": "catalog:",
     "@swc/jest": "catalog:",
-    "@types/invariant": "^2.2.2",
     "@types/jest": "catalog:",
     "@types/node": "catalog:",
-    "graphql": "^16.10.0",
+    "@typescript/native": "catalog:",
+    "typescript": "catalog:",
+    "graphql": "16.14.2",
     "jest": "catalog:",
     "oxfmt": "catalog:",
-    "oxlint": "catalog:"
+    "oxlint": "catalog:",
+    "rimraf": "catalog:"
   }
 }

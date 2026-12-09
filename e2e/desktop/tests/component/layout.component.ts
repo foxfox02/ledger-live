@@ -41,6 +41,13 @@ export class Layout extends Component {
     await this.topbarSynchronizeButton.click();
   }
 
+  @step("Synchronize accounts and wait for the sync to finish")
+  async syncAccountsAndWaitForSync() {
+    await this.syncAccounts();
+    await expect(this.topbarSynchronizeButton).toHaveAttribute("disabled");
+    await this.waitForSyncButtonToBeEnabled();
+  }
+
   @step("Synchronize accounts if available")
   async syncAccountsIfAvailable() {
     if (await this.topbarSynchronizeButton.isEnabled()) {
@@ -51,7 +58,9 @@ export class Layout extends Component {
   /** The topbar only offers a sync action once the wallet holds an account. */
   @step("Expect no account sync to be offered")
   async expectSyncButtonHidden() {
-    await expect(this.topbarSynchronizeButton).toBeHidden();
+    await this.softExpect(async soft => {
+      await soft(this.topbarSynchronizeButton).toBeHidden();
+    });
   }
 
   @step("Expect no render error")

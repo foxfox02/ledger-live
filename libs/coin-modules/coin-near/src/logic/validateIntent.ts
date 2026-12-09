@@ -12,7 +12,7 @@ import {
   NotEnoughBalance,
   RecipientRequired,
 } from "@ledgerhq/coin-module-framework/errors";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import type { NearConfig, NearContext } from "../config";
 import { NEW_ACCOUNT_SIZE, YOCTO_THRESHOLD_VARIATION } from "../constants";
 import {
@@ -40,7 +40,7 @@ function formatNear(value: BigNumber): string {
   return formatCurrencyUnit(NEAR_UNIT, value, { showCode: true });
 }
 
-/** Spendable native balance: the account total minus its non-spendable part (staking and reserve). */
+/** Spendable native balance: the liquid funds minus the storage reserve. Staking entries are apart. */
 function spendable(balances: Balance[]): bigint {
   const native = balances.find(b => b.asset.type === "native" && b.stake === undefined);
 

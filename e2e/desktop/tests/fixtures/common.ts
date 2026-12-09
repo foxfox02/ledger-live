@@ -9,11 +9,11 @@ import { setEnv } from "@shared/env";
 
 import { Application } from "tests/page";
 import { safeAppendFile, NANO_APP_CATALOG_PATH } from "tests/utils/fileUtils";
-import { PAYTAB_SPECS_DIR } from "tests/reporters/cardSessionReporter";
 import { launchApp } from "tests/utils/electronUtils";
 import {
   captureArtifacts,
   addTeamOwner,
+  TEAM_OWNER_ANNOTATION_TYPE,
   addAnnotationLinks,
   attachMergedFeatureFlags,
   attachSpeculinhoLogs,
@@ -23,6 +23,12 @@ import { PageLogCollector } from "tests/utils/pageLogCollector";
 import { randomUUID } from "crypto";
 import { AppInfos } from "@ledgerhq/live-e2e-shared/enum/AppInfos";
 import { Team } from "@ledgerhq/live-e2e-shared/enum/Team";
+import {
+  EXCLUSIVE_LOCK_FIXTURE_TIMEOUT,
+  lockDeclaredTargets,
+  type LockDeclaration,
+} from "tests/utils/exclusiveLock";
+import type { Lease } from "@ledgerhq/live-e2e-shared/exclusiveLock";
 import { launchSpeculos, cleanSpeculos } from "tests/utils/speculosUtils";
 import {
   canSkipSpeculosLaunch,
@@ -37,12 +43,11 @@ import type { LiveAppManifest } from "@ledgerhq/live-common/platform/types";
 import { unregisterAllTransportModules } from "@ledgerhq/live-common/hw/index";
 import { getMergedFeatureFlags } from "tests/utils/featureFlagUtils";
 import { TIMEOUT } from "@ledgerhq/live-e2e-shared/timeouts";
-import {
-  CARD_SESSION_BOOTSTRAP_ENV,
-  resolveCardSessionBootstrap,
-} from "@ledgerhq/baanx-test-client";
+import { BASE_USERDATA } from "tests/fixtures/baseUserdata";
 
 export type { CliCommand };
+
+const SIGNED_IN_CARD_SESSION_ENV = "CARD_SESSION_BOOTSTRAP";
 
 /** Mutable Speculos handle: {@link current} is always the latest device for teardown and env. */
 type SpeculosFixtureHandle = {
@@ -50,13 +55,20 @@ type SpeculosFixtureHandle = {
   get device(): SpeculosDevice | undefined;
   relaunch: (appName: string) => Promise<SpeculosDevice>;
   onRelaunch?: (device: SpeculosDevice) => Promise<void>;
+  /** Stops the device mid-test, e.g. to simulate a lost connection. */
+  stop: () => Promise<void>;
 };
 
 type TestFixtures = {
   lang: string;
   theme: "light" | "dark" | "no-preference" | undefined;
   speculosApp: AppInfos;
+  /** Starts from an empty app.json instead of {@link BASE_USERDATA}. */
+  freshInstall: boolean;
+  /** A file of tests/userdata, merged over the base. */
   userdata?: string;
+  /** Slices of `data` merged over the base and the userdata file; `settings` still wins. */
+  appState?: Record<string, unknown>;
   settings: Record<string, unknown>;
   userdataDestinationPath: string;
   userdataOriginalFile?: string;
@@ -64,6 +76,8 @@ type TestFixtures = {
   env: Record<string, string>;
   electronApp: ElectronApplication;
   page: Page;
+  /** Webview (e.g. swap live app) console and network logs, attached to Allure on failure. */
+  webviewCollector: PageLogCollector;
   featureFlags: PartialFeatures;
   simulateCamera: string;
   app: Application;
@@ -73,6 +87,11 @@ type TestFixtures = {
     cmd: CliCommand;
   }[];
   localManifestOverride?: LiveAppManifest[];
+  /** Seeds webview localStorage before load, for hosts with this prefix. */
+  webviewLocalStorage?: {
+    hostnamePrefix: string;
+    entries: (context: { userdataFile: string }) => Promise<Record<string, string>>;
+  };
   /** Coin-config keys merged over the default and remote config, as Developer settings would. */
   coinConfigOverrides?: Record<string, unknown>;
   teamOwner?: Team;
@@ -80,6 +99,8 @@ type TestFixtures = {
   annotationLinks: void;
   speculos: SpeculosFixtureHandle;
   speculosForSetupOnly?: boolean;
+  lockDeclaration: LockDeclaration;
+  exclusiveLock: Lease;
 };
 
 const IS_DEBUG_MODE = !!process.env.PWDEBUG;
@@ -94,7 +115,9 @@ export const test = base.extend<TestFixtures>({
   env: undefined,
   lang: "en-US",
   theme: "dark",
+  freshInstall: false,
   userdata: undefined,
+  appState: undefined,
   settings: { shareAnalytics: false, hasSeenAnalyticsOptInPrompt: true },
   featureFlags: undefined,
   simulateCamera: undefined,
@@ -102,13 +125,37 @@ export const test = base.extend<TestFixtures>({
   cliCommands: [],
   cliCommandsOnApp: [],
   localManifestOverride: undefined,
+  webviewLocalStorage: undefined,
   coinConfigOverrides: undefined,
   teamOwner: undefined,
   speculosForSetupOnly: false,
+  lockDeclaration: {},
+
+  // Automatic fixtures are set up before the others, so the lock is held before Speculos and the
+  // app start, and released after they stop, unless the test releases it sooner. The Allure labels
+  // and links come first, so a test whose lock fails still reports them.
+  exclusiveLock: [
+    async (
+      { teamOwnerLabel: _teamOwnerLabel, annotationLinks: _annotationLinks, lockDeclaration, env },
+      use,
+      testInfo,
+    ) => {
+      const lease = await lockDeclaredTargets(lockDeclaration, env, testInfo);
+      try {
+        await use({ release: () => lease?.release() ?? Promise.resolve() });
+      } finally {
+        await lease?.release();
+      }
+    },
+    { auto: true, timeout: EXCLUSIVE_LOCK_FIXTURE_TIMEOUT },
+  ],
 
   teamOwnerLabel: [
-    async ({ teamOwner }, use) => {
-      if (teamOwner !== undefined) {
+    async ({ teamOwner }, use, testInfo) => {
+      const hasStaticTeam = testInfo.annotations.some(
+        annotation => annotation.type === TEAM_OWNER_ANNOTATION_TYPE,
+      );
+      if (teamOwner !== undefined && !hasStaticTeam) {
         await addTeamOwner(teamOwner);
       }
       await use();
@@ -124,27 +171,39 @@ export const test = base.extend<TestFixtures>({
     { auto: true },
   ],
 
-  app: async ({ page, electronApp }, use) => {
-    const app = new Application(page, electronApp);
+  app: async ({ page, electronApp, webviewCollector }, use) => {
+    const app = new Application({ page, electronApp, webviewCollector });
     await use(app);
   },
 
   userdataDestinationPath: async (
-    { userdataOriginalFile, settings, localManifestOverride, coinConfigOverrides },
+    {
+      freshInstall,
+      userdataOriginalFile,
+      appState,
+      settings,
+      localManifestOverride,
+      coinConfigOverrides,
+    },
     use,
   ) => {
     const userdataDestinationPath = path.join(__dirname, "../artifacts/userdata", randomUUID());
     // create userdata path
     await mkdir(userdataDestinationPath, { recursive: true });
 
+    const baseUserData = freshInstall ? {} : cloneDeep(BASE_USERDATA);
     const fileUserData = userdataOriginalFile
       ? await readFile(userdataOriginalFile, { encoding: "utf-8" }).then(JSON.parse)
       : {};
 
-    const perTestSettings = cloneDeep(settings);
-    const userData = merge({ data: { settings: perTestSettings } }, fileUserData);
+    const userData = merge(
+      baseUserData,
+      fileUserData,
+      { data: cloneDeep(appState) },
+      { data: { settings: cloneDeep(settings) } },
+    );
     if (process.env.DEV_TOOLS) {
-      // Applied after the userdata file, which usually pins `developerMode: false`.
+      // Applied after the base, which pins `developerMode: false`.
       merge(userData, {
         data: { settings: { developerMode: true, enablePlatformDevTools: true } },
       });
@@ -191,6 +250,13 @@ export const test = base.extend<TestFixtures>({
         await showSpeculosScreen(currentDevice.id);
         await handle.onRelaunch?.(currentDevice);
         return currentDevice;
+      },
+      stop: async () => {
+        if (!currentDevice) return;
+        if (!(await cleanSpeculos(currentDevice))) {
+          throw new Error(`[E2E] Speculos ${currentDevice.id} was not released`);
+        }
+        currentDevice = undefined;
       },
     };
 
@@ -260,15 +326,7 @@ export const test = base.extend<TestFixtures>({
       },
       env,
     );
-    delete env[CARD_SESSION_BOOTSTRAP_ENV];
-
-    if (testInfo.file.replaceAll("\\", "/").includes(`/${PAYTAB_SPECS_DIR}/`)) {
-      const { BAANX_TEST_API_URL, BAANX_TEST_CLIENT_KEY } = process.env;
-      env["CARD_BAANX_API_URL"] = BAANX_TEST_API_URL || "https://dev.api.baanx.com";
-      env["CARD_BAANX_CLIENT_KEY"] =
-        BAANX_TEST_CLIENT_KEY || "dc16bbda-eb1b-487c-be60-1a90ca7c9dd6";
-      env[CARD_SESSION_BOOTSTRAP_ENV] = await resolveCardSessionBootstrap();
-    }
+    delete env[SIGNED_IN_CARD_SESSION_ENV];
 
     // launch app
     const windowSize = { width: 1024, height: 768 };
@@ -298,12 +356,52 @@ export const test = base.extend<TestFixtures>({
     }
 
     try {
-      execFileSync("pkill", ["-f", userdataDestinationPath]);
+      if (process.platform === "win32") {
+        const powershell = path.win32.join(
+          process.env.SystemRoot ?? "C:/Windows",
+          "System32/WindowsPowerShell/v1.0/powershell.exe",
+        );
+        execFileSync(powershell, [
+          "-NoProfile",
+          "-Command",
+          `Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*${path.basename(userdataDestinationPath)}*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`,
+        ]);
+      } else {
+        execFileSync("pkill", ["-f", userdataDestinationPath]);
+      }
     } catch {
       // No lingering process (only Reset App reboots the main process into a new instance)
     }
   },
-  page: async ({ electronApp, speculos, cliCommandsOnApp }, use, testInfo) => {
+  webviewCollector: async ({ electronApp }, use) => {
+    const webviewCollector = new PageLogCollector();
+    webviewCollector.attachWebview(electronApp, await electronApp.firstWindow());
+    await use(webviewCollector);
+  },
+  page: async (
+    {
+      electronApp,
+      speculos,
+      cliCommandsOnApp,
+      webviewCollector,
+      webviewLocalStorage,
+      userdataFile,
+    },
+    use,
+    testInfo,
+  ) => {
+    // The app is already running, so a failure here still closes it.
+    if (webviewLocalStorage) {
+      const { hostnamePrefix, entries } = webviewLocalStorage;
+      await electronApp.context().addInitScript(
+        ({ hostnamePrefix, entries }) => {
+          if (!location.hostname.startsWith(hostnamePrefix)) return;
+          for (const [key, value] of Object.entries(entries)) localStorage.setItem(key, value);
+        },
+        { hostnamePrefix, entries: await entries({ userdataFile }) },
+      );
+    }
+
     // app is ready
     const page = await electronApp.firstWindow();
     page.setDefaultTimeout(TIMEOUT.xlarge);
@@ -333,10 +431,6 @@ export const test = base.extend<TestFixtures>({
       }
       safeAppendFile(logFile, `${txt}\n`);
     });
-
-    // capture webview console and network logs for debugging (e.g. swap live app)
-    const webviewCollector = new PageLogCollector();
-    webviewCollector.attachWebview(electronApp);
 
     // app is loaded: on a slow CI runner, start-up takes longer than 30s
     await page.waitForLoadState("domcontentloaded", { timeout: TIMEOUT.xxxlarge });

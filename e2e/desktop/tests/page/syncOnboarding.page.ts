@@ -115,14 +115,14 @@ export class SyncOnboardingPage extends AppPage {
 
   @step("Set the device up as new")
   async setUpAsNewDevice(mockServer: MockServerDevicePage) {
-    await mockServer.pinOnboardingStep(ONBOARDING_STEP.newDevice);
+    await mockServer.pinOnboardingStep({ step: ONBOARDING_STEP.newDevice });
     await this.continueToSetup();
     await this.expectNewSeedPath();
   }
 
   @step("Restore the device from a seed")
   async restoreFromSeed(mockServer: MockServerDevicePage) {
-    await mockServer.pinOnboardingStep(ONBOARDING_STEP.restoreSeed);
+    await mockServer.pinOnboardingStep({ step: ONBOARDING_STEP.restoreSeed });
     await this.continueToSetup();
     await this.expectRestoreSeedPath();
   }
@@ -133,13 +133,29 @@ export class SyncOnboardingPage extends AppPage {
    */
   @step("Back up the seed on a Ledger Recovery Key")
   async backUpOnRecoveryKey(mockServer: MockServerDevicePage) {
-    await mockServer.pinOnboardingStep(ONBOARDING_STEP.ready, true, CHARON_STATUS.choice);
+    await mockServer.pinOnboardingStep({
+      step: ONBOARDING_STEP.ready,
+      onboarded: true,
+      charonStatus: CHARON_STATUS.choice,
+    });
     await this.expectRecoveryKeyBackupScreen();
-    await mockServer.pinOnboardingStep(ONBOARDING_STEP.ready, true, CHARON_STATUS.running);
+    await mockServer.pinOnboardingStep({
+      step: ONBOARDING_STEP.ready,
+      onboarded: true,
+      charonStatus: CHARON_STATUS.running,
+    });
     await this.expectRecoveryKeyBackupScreen();
-    await mockServer.pinOnboardingStep(ONBOARDING_STEP.ready, true, CHARON_STATUS.naming);
+    await mockServer.pinOnboardingStep({
+      step: ONBOARDING_STEP.ready,
+      onboarded: true,
+      charonStatus: CHARON_STATUS.naming,
+    });
     await this.expectRecoveryKeyBackupScreen();
-    await mockServer.pinOnboardingStep(ONBOARDING_STEP.ready, true, CHARON_STATUS.ready);
+    await mockServer.pinOnboardingStep({
+      step: ONBOARDING_STEP.ready,
+      onboarded: true,
+      charonStatus: CHARON_STATUS.ready,
+    });
     await this.expectRecoveryKeyBackupComplete();
   }
 
@@ -166,7 +182,9 @@ export class SyncOnboardingPage extends AppPage {
   @step("Expect the restore sources to be offered")
   async expectRestoreChoices() {
     await expect(this.restoreChoiceStep).toBeVisible();
-    for (const source of this.restoreChoiceSources) await expect(source).toBeVisible();
+    await this.softExpect(async soft => {
+      await Promise.all(this.restoreChoiceSources.map(source => soft(source).toBeVisible()));
+    });
   }
 
   @step("Expect the restore to run from the Ledger Recovery Key")
@@ -181,8 +199,10 @@ export class SyncOnboardingPage extends AppPage {
 
   @step("Expect the Ledger Recovery Key backup to be complete")
   async expectRecoveryKeyBackupComplete() {
-    await expect(this.seedStepCompleted).toBeVisible();
     await expect(this.recoveryKeyStep).toBeHidden();
+    await this.softExpect(async soft => {
+      await soft(this.seedStepCompleted).toBeVisible();
+    });
   }
 
   @step("Skip the wallet sync step")

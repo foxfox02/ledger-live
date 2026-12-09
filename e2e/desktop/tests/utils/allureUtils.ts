@@ -8,7 +8,10 @@ import { listen } from "@ledgerhq/logs";
 import * as allure from "allure-js-commons";
 import { isLastRetry } from "tests/utils/testInfoUtils";
 import { PageLogCollector } from "tests/utils/pageLogCollector";
+import { Drawer } from "tests/component/drawer.component";
+import { TIMEOUT } from "@ledgerhq/live-e2e-shared/timeouts";
 import { Team } from "@ledgerhq/live-e2e-shared/enum/Team";
+import type { PlacementOptions } from "@ledgerhq/live-e2e-shared/enum/TestFolder";
 
 const readFileAsync = promisify(readFile);
 
@@ -143,6 +146,31 @@ export async function addTeamOwner(team: Team) {
   await allure.feature(teamString);
 }
 
+export const TEAM_OWNER_ANNOTATION_TYPE = "allure.label.owner";
+
+// Describe details that place a test in the Allure tree as Team / Folder / test, or
+// Team / Folder / Scenario / test. Annotations are read when the test starts, so they also reach
+// tests skipped before any fixture runs, and the subSuite overrides the describe path
+// allure-playwright would put there.
+const TEAM_LABEL_TYPES = [
+  TEAM_OWNER_ANNOTATION_TYPE,
+  "allure.label.parentSuite",
+  "allure.label.feature",
+];
+
+export function ownedBy(team: Team, options: PlacementOptions) {
+  const { folder, scenario } = options;
+  const levels = scenario
+    ? [
+        { type: "allure.label.suite", description: folder },
+        { type: "allure.label.subSuite", description: scenario },
+      ]
+    : [{ type: "allure.label.subSuite", description: folder }];
+  return {
+    annotation: [...TEAM_LABEL_TYPES.map(type => ({ type, description: team })), ...levels],
+  };
+}
+
 export async function attachMergedFeatureFlags(
   testInfo: TestInfo,
   mergedFeatureFlags: unknown,
@@ -213,6 +241,15 @@ export async function captureArtifacts(
   webviewCollector?: PageLogCollector,
   appCollector?: PageLogCollector,
 ) {
+  // A swap device step stops as soon as swap init fails, while the error drawer still slides in.
+  if (webviewCollector?.getSwapInitFailure()) {
+    try {
+      await new Drawer(page).waitForDrawerToBeVisible(TIMEOUT.small);
+    } catch {
+      // Best effort: the screenshot is still worth taking without the drawer.
+    }
+  }
+
   const screenshot = await page.screenshot();
   await testInfo.attach("App Screenshot", { body: screenshot, contentType: "image/png" });
 

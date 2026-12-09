@@ -1,30 +1,41 @@
-import { describe, it, expect, beforeAll, afterAll, mock } from "bun:test";
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from "bun:test";
 import { TrustchainEjected } from "@ledgerhq/ledger-key-ring-protocol/errors";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import type { TrustchainSDK } from "@ledgerhq/ledger-key-ring-protocol/types";
+import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { Readable } from "node:stream";
+import { PassThrough, Readable } from "node:stream";
 import { YAML } from "bun";
-import type { ApiAuthKeychain } from "../../key-ring/api-auth-identity";
-import { APP_NAME } from "../../session/session-store";
-import {
-  runCli,
-  storedApiAuthPubkey,
-  useApiAuthKeychain,
-  type RunResult,
-} from "../../testing/cli-runner";
-import { makeSessionDir } from "../../testing/session-fixture";
+import { deriveWrappingKey } from "../../key-ring/crypto";
+import { loadMemberCredentials, savePrivateKey } from "../../key-ring/keychain";
+import { _setTestKeychain } from "../../key-ring/keychain-entry";
+import { _setTestLkrpSdk } from "../../key-ring/lkrp-sdk";
+import { loadDomainKey, loadKeyRing } from "../../key-ring/load-key-ring";
+import { runCli, storedApiAuthPubkey, type RunResult } from "../../testing/cli-runner";
+import { makeSessionDir, writeSessionIn } from "../../testing/session-fixture";
+import { pointStateHomeAt } from "../../testing/state-home";
 import { ETH_DESCRIPTOR } from "../../testing/constants";
 import { makeAuthenticatedQuoteServer } from "../../testing/authenticated-quote-server";
+import { InMemoryKeychain } from "../../testing/in-memory-keychain";
+import { CLEAR_AGENTS } from "../../testing/agent-env";
+import { resetTestSeams } from "../../shared/test-seam";
 
 function runCliWithStdin(
   args: string[],
   env: Record<string, string>,
   stdinLines: string[],
 ): Promise<RunResult> {
+  return runCliWithStdinText(args, env, stdinLines.map(line => `${line}\n`).join(""));
+}
+
+function runCliWithStdinText(
+  args: string[],
+  env: Record<string, string>,
+  text: string,
+): Promise<RunResult> {
   const origDesc = Object.getOwnPropertyDescriptor(process, "stdin");
   const fakeStdin = new Readable({ read() {} });
-  for (const line of stdinLines) fakeStdin.push(`${line}\n`);
+  if (text) fakeStdin.push(text);
   fakeStdin.push(null);
   Object.defineProperty(process, "stdin", { get: () => fakeStdin, configurable: true });
   return runCli(args, env).finally(() => {
@@ -32,32 +43,60 @@ function runCliWithStdin(
   });
 }
 
-// Mock OS keychain so tests never touch macOS Keychain / libsecret.
-// Must be installed before any runCli() call that triggers a keychain import.
-const _store = new Map<string, string>();
-function installKeychainMock(): void {
-  mock.module("@napi-rs/keyring", () => ({
-    Entry: class {
-      #k: string;
-      constructor(svc: string, acc: string) {
-        this.#k = `${svc}:${acc}`;
-      }
-      setPassword(v: string) {
-        _store.set(this.#k, v);
-      }
-      getPassword() {
-        return _store.get(this.#k) ?? null;
-      }
-      deletePassword() {
-        return _store.delete(this.#k);
-      }
-    },
-  }));
+/**
+ * Runs the CLI for a person at a terminal (stdin and stderr are terminals, no AI agent) unless the
+ * options or `env` say otherwise. `transcript` holds stdout and what reached the terminal.
+ */
+async function runCliAtTerminal(
+  args: string[],
+  env: Record<string, string>,
+  type: (stdin: PassThrough) => void,
+  { stdinIsTTY = true, stderrIsTTY = true } = {},
+): Promise<RunResult & { transcript: string }> {
+  const stdinDesc = Object.getOwnPropertyDescriptor(process, "stdin");
+  const stderrIsTTYDesc = Object.getOwnPropertyDescriptor(process.stderr, "isTTY");
+  const stderrWrite = process.stderr.write;
+  const terminalOutput: string[] = [];
+  const terminalStdin = Object.assign(new PassThrough(), {
+    isTTY: stdinIsTTY,
+    setRawMode: () => terminalStdin,
+  });
+  Object.defineProperty(process, "stdin", { get: () => terminalStdin, configurable: true });
+  // readline only parses key presses when its output is a terminal.
+  Object.defineProperty(process.stderr, "isTTY", { value: stderrIsTTY, configurable: true });
+  process.stderr.write = ((chunk: string | Uint8Array) => {
+    terminalOutput.push(Buffer.from(chunk).toString());
+    return true;
+  }) as typeof process.stderr.write;
+  try {
+    const pending = runCli(args, { ...CLEAR_AGENTS, ...env });
+    type(terminalStdin);
+    const result = await pending;
+    return {
+      ...result,
+      transcript: `stdout: ${result.stdout}\nterminal: ${terminalOutput.join("")}`,
+    };
+  } finally {
+    if (!terminalStdin.writableEnded) terminalStdin.end();
+    process.stderr.write = stderrWrite;
+    if (stderrIsTTYDesc) Object.defineProperty(process.stderr, "isTTY", stderrIsTTYDesc);
+    else delete (process.stderr as { isTTY?: boolean }).isTTY;
+    if (stdinDesc) Object.defineProperty(process, "stdin", stdinDesc);
+  }
 }
-installKeychainMock();
-// Final cleanup after the whole file, so neither the keychain mock nor any per-test module mock
-// leaks into other test files sharing this process.
-afterAll(() => mock.restore());
+
+// Fake OS keychain so tests never touch macOS Keychain / libsecret.
+const keychain = new InMemoryKeychain();
+const _store = keychain.entries;
+beforeAll(() => _setTestKeychain(keychain.open));
+afterAll(resetTestSeams);
+// A test that fakes LKRP SDK methods hands the next one back the real (WALLET_CLI_MOCK) SDK.
+afterEach(() => _setTestLkrpSdk(null));
+
+/** Makes the commands' LKRP SDK one with only `methods`, for the rest of the test. */
+function useLkrpSdk(methods: Partial<TrustchainSDK>): void {
+  _setTestLkrpSdk(() => methods as TrustchainSDK);
+}
 
 const MOCK_ENV = { WALLET_CLI_MOCK: "1" };
 const MOCK_ENV_DMK = { ...MOCK_ENV, WALLET_CLI_MOCK_DMK: "1" };
@@ -100,7 +139,8 @@ describe("ring — happy path", () => {
   let encFile: string;
   let decFile: string;
 
-  beforeAll(async () => {
+  // Every test starts from a freshly initialized ring, so none depends on another having run first.
+  beforeEach(async () => {
     _store.clear();
     ({ dir, env } = makeTmpDir());
     plainFile = join(dir, "plain.txt");
@@ -115,7 +155,15 @@ describe("ring — happy path", () => {
     expect(initResult.exitCode, `init failed: ${initResult.stderr}`).toBe(0);
   });
 
-  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  async function encryptPlainFile(): Promise<void> {
+    const r = await runCli(
+      ["ring", "encrypt", "--key", "prod", "--input", plainFile, "--out", encFile],
+      env,
+    );
+    expect(r.exitCode, r.stderr).toBe(0);
+  }
 
   it("init outputs member name and root id", () => {
     expect(initResult.stdout).toContain("test-member");
@@ -142,20 +190,21 @@ describe("ring — happy path", () => {
   });
 
   it("encrypt writes ciphertext to file", async () => {
-    const r = await runCli(
-      ["ring", "encrypt", "--key", "prod", "--input", plainFile, "--out", encFile],
-      env,
-    );
-    expect(r.exitCode, r.stderr).toBe(0);
+    await encryptPlainFile();
     const ct = await Bun.file(encFile).arrayBuffer();
     expect(ct.byteLength).toBeGreaterThan("hello key ring".length);
   });
 
-  it("encrypt writes the output file with 0600 permissions", () => {
-    expect(statSync(encFile).mode & 0o777).toBe(0o600);
-  });
+  it.skipIf(process.platform === "win32")(
+    "encrypt writes the output file with 0600 permissions",
+    async () => {
+      await encryptPlainFile();
+      expect(statSync(encFile).mode & 0o777).toBe(0o600);
+    },
+  );
 
   it("keys shows key after encrypt", async () => {
+    await encryptPlainFile();
     const r = await runCli(["ring", "keys"], env);
     expect(r.exitCode, r.stderr).toBe(0);
     expect(r.stdout).toContain("prod");
@@ -184,6 +233,7 @@ describe("ring — happy path", () => {
   });
 
   it("decrypt round-trips plaintext from file", async () => {
+    await encryptPlainFile();
     const r = await runCli(
       ["ring", "decrypt", "--key", "prod", "--input", encFile, "--out", decFile],
       env,
@@ -193,6 +243,7 @@ describe("ring — happy path", () => {
   });
 
   it("decrypt --output json reports dest", async () => {
+    await encryptPlainFile();
     const r = await runCli(
       [
         "ring",
@@ -214,6 +265,7 @@ describe("ring — happy path", () => {
   });
 
   it("decrypt with wrong key name fails", async () => {
+    await encryptPlainFile();
     const r = await runCli(
       ["ring", "decrypt", "--key", "wrong", "--input", encFile, "--out", decFile],
       env,
@@ -221,58 +273,76 @@ describe("ring — happy path", () => {
     expect(r.exitCode).toBe(1);
   });
 
-  it("destroy wipes credentials after confirmation", async () => {
+  it("destroy wipes the ring after confirmation", async () => {
     const r = await runCliWithStdin(["ring", "destroy"], env, ["destroy"]);
     expect(r.exitCode, r.stderr).toBe(0);
+    expect([..._store.values()]).toHaveLength(0);
+    const keys = await runCli(["ring", "keys"], env);
+    expect(keys.exitCode).toBe(1);
   });
+});
 
-  it("keys exits 1 after destroy", async () => {
-    const r = await runCli(["ring", "keys"], env);
+describe("ring init — password", () => {
+  const { env, cleanup } = makeTmpDir();
+  afterAll(cleanup);
+
+  it("rejects an empty password", async () => {
+    const r = await runCli(["ring", "init", "--name", "pw-member", "--output", "json"], {
+      ...env,
+      ...MOCK_ENV_DMK,
+      WALLET_PASS: "",
+    });
     expect(r.exitCode).toBe(1);
+    expect(r.stdout).toMatch(/must not be empty/i);
   });
 });
 
 describe("ring — with password", () => {
   let dir: string;
   let env: Record<string, string>;
+  let initResult: RunResult;
   let plainFile: string;
   let encFile: string;
 
-  beforeAll(async () => {
+  // Every test starts from a freshly initialized ring, so none depends on another having run first.
+  beforeEach(async () => {
     _store.clear();
     ({ dir, env } = makeTmpDir());
     plainFile = join(dir, "plain.txt");
     encFile = join(dir, "test.enc");
     await Bun.write(plainFile, "hello password");
-  });
 
-  afterAll(() => rmSync(dir, { recursive: true, force: true }));
-
-  it("init stores password-wrapped key", async () => {
-    const r = await runCli(["ring", "init", "--name", "pw-member"], {
+    initResult = await runCli(["ring", "init", "--name", "pw-member"], {
       ...env,
       ...MOCK_ENV_DMK,
       WALLET_PASS: "testpw",
     });
-    expect(r.exitCode, r.stderr).toBe(0);
-    expect(r.stdout).toContain("pw-member");
+    expect(initResult.exitCode, `init failed: ${initResult.stderr}`).toBe(0);
   });
 
-  it("init rejects empty password", async () => {
-    const { dir: d2, env: e2 } = makeTmpDir();
-    const r = await runCli(["ring", "init", "--name", "pw-member", "--output", "json"], {
-      ...e2,
-      ...MOCK_ENV_DMK,
-      WALLET_PASS: "",
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  async function destroyWith(password: string): Promise<RunResult> {
+    return runCliWithStdin(["ring", "destroy"], { ...env, WALLET_PASS: password }, ["destroy"]);
+  }
+
+  it("destroy exits 130 without changing anything on Ctrl-C at the password prompt", async () => {
+    const keysBefore = [..._store.values()];
+
+    const r = await runCliAtTerminal(["ring", "destroy", "--output", "json"], env, stdin => {
+      stdin.once("pause", () => stdin.write("\x03"));
+      stdin.write("destroy\n");
     });
-    rmSync(d2, { recursive: true, force: true });
-    expect(r.exitCode).toBe(1);
-    expect(r.stdout).toMatch(/must not be empty/i);
+
+    expect(r.transcript).toContain("Password (Enter to skip remote destroy)");
+    expect(r.exitCode, r.transcript).toBe(130);
+    expect(r.stdout).toBe("");
+    expect([..._store.values()]).toEqual(keysBefore);
   });
 
-  it("keychain stores encrypted private key", () => {
-    const allValues = [..._store.values()];
-    expect(allValues.some(v => v.startsWith("ENC:"))).toBe(true);
+  it("init stores the member's private key password-wrapped", () => {
+    expect(initResult.stdout).toContain("pw-member");
+    expect([..._store.values()].some(v => v.startsWith("ENC:"))).toBe(true);
   });
 
   it("encrypt with correct password decrypts member credentials", async () => {
@@ -317,9 +387,7 @@ describe("ring — with password", () => {
   });
 
   it("destroy with wrong password aborts without wiping the ring", async () => {
-    const r = await runCliWithStdin(["ring", "destroy"], { ...env, WALLET_PASS: "wrongpw" }, [
-      "destroy",
-    ]);
+    const r = await destroyWith("wrongpw");
     expect(r.exitCode).toBe(1);
     // `ring keys` still succeeds → the ring was not wiped.
     const keys = await runCli(["ring", "keys"], env);
@@ -328,41 +396,35 @@ describe("ring — with password", () => {
 
   it("destroy with an empty WALLET_PASS aborts without wiping the ring", async () => {
     // Empty WALLET_PASS is a mistake (failed substitution), not a skip.
-    const r = await runCliWithStdin(["ring", "destroy"], { ...env, WALLET_PASS: "" }, ["destroy"]);
+    const r = await destroyWith("");
     expect(r.exitCode).toBe(1);
     const keys = await runCli(["ring", "keys"], env);
     expect(keys.exitCode, keys.stderr).toBe(0);
   });
 
-  it("destroy with correct password fully destroys the ring", async () => {
-    const r = await runCliWithStdin(["ring", "destroy"], { ...env, WALLET_PASS: "testpw" }, [
-      "destroy",
-    ]);
+  it("destroy with the correct password wipes the ring", async () => {
+    const r = await destroyWith("testpw");
     expect(r.exitCode, r.stderr).toBe(0);
-  });
-
-  it("keys exits 1 after destroy", async () => {
-    const r = await runCli(["ring", "keys"], env);
-    expect(r.exitCode).toBe(1);
+    expect([..._store.values()]).toHaveLength(0);
+    const keys = await runCli(["ring", "keys"], env);
+    expect(keys.exitCode).toBe(1);
   });
 });
 
 describe("ring — the API auth key stays separate from a password-protected ring", () => {
   const { server, runQuoteAndGetAuthSignature } = makeAuthenticatedQuoteServer();
   const accounts = [{ label: "ethereum-1", descriptor: ETH_DESCRIPTOR }];
-  const fixture = makeSessionDir(accounts);
-  // Same mocked keychain as the ring key, so a teardown that deleted the API auth key would show.
-  const sharedKeychain: ApiAuthKeychain = {
-    getPassword: account => _store.get(`${APP_NAME}:${account}`) ?? null,
-    setPassword: (account, value) => {
-      _store.set(`${APP_NAME}:${account}`, value);
-    },
-  };
+  let fixture: ReturnType<typeof makeSessionDir>;
 
-  beforeAll(async () => {
+  beforeAll(() => server.start());
+  afterAll(() => server.stop());
+
+  // Every test starts from a freshly initialized ring, so none depends on another having run first.
+  // The API auth key lives in this file's fake keychain next to the ring key, so a teardown that
+  // deleted it would show.
+  beforeEach(async () => {
     _store.clear();
-    useApiAuthKeychain(sharedKeychain);
-    server.start();
+    fixture = makeSessionDir(accounts);
     const init = await runCli(["ring", "init", "--name", "auth-member"], {
       ...fixture.env,
       ...MOCK_ENV_DMK,
@@ -371,11 +433,7 @@ describe("ring — the API auth key stays separate from a password-protected rin
     expect(init.exitCode, init.stderr).toBe(0);
   });
 
-  afterAll(() => {
-    useApiAuthKeychain(null);
-    server.stop();
-    fixture.cleanup();
-  });
+  afterEach(() => fixture.cleanup());
 
   it("authenticates swap requests without the ring password or its trustchain", async () => {
     const signature = await runQuoteAndGetAuthSignature(fixture.env);
@@ -405,11 +463,10 @@ describe("ring — the API auth key stays separate from a password-protected rin
     expect(reset.exitCode, reset.stderr).toBe(0);
     expect(await storedApiAuthPubkey(fixture.env)).toBe(before);
 
-    // Reset empties the accounts, so re-add the one the quote needs.
-    writeFileSync(
-      join(fixture.env.XDG_STATE_HOME, APP_NAME, "session.yaml"),
-      YAML.stringify({ accounts }),
-    );
+    // Reset empties the accounts but keeps the ring, so re-add the one the quote needs on top of it.
+    const sessionPath = fixture.sessionPath;
+    const session = YAML.parse(await Bun.file(sessionPath).text()) as Record<string, unknown>;
+    writeFileSync(sessionPath, YAML.stringify({ ...session, accounts }));
     expect((await runQuoteAndGetAuthSignature(fixture.env)).credential.publicKey).toBe(before);
   });
 });
@@ -421,13 +478,7 @@ describe("ring — uninitialized with a stray password-protected key", () => {
   // Asserted at unit level because Bunli prints a plain Error to the real stderr, which runCli's
   // output capture does not observe.
   it("throws 'not initialized' rather than a password error", async () => {
-    // Dynamic import: static imports hoist above the mock.module() call above and defeat the mock.
-    const { savePrivateKey } = await import("../../key-ring/keychain");
-    const { deriveWrappingKey } = await import("../../key-ring/crypto");
-    const { loadKeyRing } = await import("../../key-ring/load-key-ring");
-
-    const saved = process.env.XDG_STATE_HOME;
-    process.env.XDG_STATE_HOME = dir; // pin the session dir + keychain account to this temp dir
+    const restoreStateHome = pointStateHomeAt(dir); // pin the session dir + keychain account to this temp dir
     try {
       _store.clear();
       const wrappingKey = await deriveWrappingKey("pw", "0".repeat(32));
@@ -437,8 +488,7 @@ describe("ring — uninitialized with a stray password-protected key", () => {
       await expect(loadKeyRing()).rejects.toThrow(/not initialized/i);
       await expect(loadKeyRing()).rejects.not.toThrow(/password/i);
     } finally {
-      if (saved === undefined) delete process.env.XDG_STATE_HOME;
-      else process.env.XDG_STATE_HOME = saved;
+      restoreStateHome();
     }
   });
 });
@@ -448,15 +498,12 @@ describe("ring init — orphan guard", () => {
   afterAll(cleanup);
 
   it("refuses to init over a stray keychain key when the session has no trustchain", async () => {
-    const { savePrivateKey } = await import("../../key-ring/keychain");
-    const saved = process.env.XDG_STATE_HOME;
-    process.env.XDG_STATE_HOME = dir; // pin the keychain account to this temp dir
+    const restoreStateHome = pointStateHomeAt(dir); // pin the keychain account to this temp dir
     try {
       _store.clear();
       await savePrivateKey("aa".repeat(32), "bb".repeat(33)); // stray key, no trustchain on disk
     } finally {
-      if (saved === undefined) delete process.env.XDG_STATE_HOME;
-      else process.env.XDG_STATE_HOME = saved;
+      restoreStateHome();
     }
 
     const before = [..._store.values()];
@@ -476,10 +523,7 @@ describe("ring — CRLF-stored keychain entry", () => {
 
   // Regression guard for a bare split("\n"), which left a trailing \r on the private-key line.
   it("loadMemberCredentials strips \\r from a CRLF-joined entry", async () => {
-    const { savePrivateKey, loadMemberCredentials } = await import("../../key-ring/keychain");
-
-    const saved = process.env.XDG_STATE_HOME;
-    process.env.XDG_STATE_HOME = dir;
+    const restoreStateHome = pointStateHomeAt(dir);
     try {
       _store.clear();
       const priv = "aa".repeat(32);
@@ -492,8 +536,7 @@ describe("ring — CRLF-stored keychain entry", () => {
       expect(creds?.privatekey).toBe(priv);
       expect(creds?.pubkey).toBe(pub);
     } finally {
-      if (saved === undefined) delete process.env.XDG_STATE_HOME;
-      else process.env.XDG_STATE_HOME = saved;
+      restoreStateHome();
     }
   });
 });
@@ -503,19 +546,15 @@ describe("ring — password-protected keychain entry decode errors", () => {
   afterAll(cleanup);
 
   async function withStateDir<T>(fn: () => Promise<T>): Promise<T> {
-    const saved = process.env.XDG_STATE_HOME;
-    process.env.XDG_STATE_HOME = dir; // pin the keychain account to this temp dir
+    const restoreStateHome = pointStateHomeAt(dir); // pin the keychain account to this temp dir
     try {
       return await fn();
     } finally {
-      if (saved === undefined) delete process.env.XDG_STATE_HOME;
-      else process.env.XDG_STATE_HOME = saved;
+      restoreStateHome();
     }
   }
 
   it("reports corruption (not a wrong password) for a non-hex ENC payload", async () => {
-    const { savePrivateKey, loadMemberCredentials } = await import("../../key-ring/keychain");
-    const { deriveWrappingKey } = await import("../../key-ring/crypto");
     await withStateDir(async () => {
       _store.clear();
       const wrappingKey = await deriveWrappingKey("pw", "0".repeat(32));
@@ -528,8 +567,6 @@ describe("ring — password-protected keychain entry decode errors", () => {
   });
 
   it("reports a wrong password when the ENC payload is valid hex but does not decrypt", async () => {
-    const { savePrivateKey, loadMemberCredentials } = await import("../../key-ring/keychain");
-    const { deriveWrappingKey } = await import("../../key-ring/crypto");
     await withStateDir(async () => {
       _store.clear();
       const stored = await deriveWrappingKey("right", "0".repeat(32));
@@ -547,15 +584,7 @@ describe("ring destroy — stray key with no trustchain (local-only recovery)", 
 
   it("wipes the stray local key and unblocks a fresh init", async () => {
     _store.clear();
-    const { savePrivateKey } = await import("../../key-ring/keychain");
-    const saved = process.env.XDG_STATE_HOME;
-    process.env.XDG_STATE_HOME = dir; // pin the keychain account to this temp dir
-    try {
-      await savePrivateKey("aa".repeat(32), "bb".repeat(33)); // stray key, no trustchain on disk
-    } finally {
-      if (saved === undefined) delete process.env.XDG_STATE_HOME;
-      else process.env.XDG_STATE_HOME = saved;
-    }
+    await saveMemberKeyIn(dir); // stray key, no trustchain on disk
     expect([..._store.values()]).toHaveLength(1);
 
     const r = await runCliWithStdin(["ring", "destroy"], env, ["destroy"]);
@@ -576,9 +605,7 @@ describe("ring encrypt — salt without trustchain must not prompt", () => {
   afterAll(cleanup);
 
   it("throws 'not initialized' without asking for a password", async () => {
-    const sessionPath = join(dir, "ledger-wallet-cli", "session.yaml");
-    mkdirSync(dirname(sessionPath), { recursive: true });
-    writeFileSync(sessionPath, YAML.stringify({ accounts: [], passwordSalt: "0".repeat(32) }));
+    writeSessionIn(dir, { accounts: [], passwordSalt: "0".repeat(32) });
 
     // Pass --input to skip the TTY-dependent "No input" guard, so the trustchain check is reached
     // regardless of TTY state. The file is never read — the throw precedes the input read.
@@ -644,13 +671,7 @@ describe("ring destroy — corrupt keychain entry with a trustchain (local-wipe 
 
 describe("ring destroy — transient remote failure keeps the local key", () => {
   const { env, cleanup } = makeTmpDir();
-  afterAll(() => {
-    // Undo this block's lkrp-sdk module mock. mock.restore() is all-or-nothing, so it also drops the
-    // file-wide keychain mock — re-install it so the suite doesn't depend on this block running last.
-    mock.restore();
-    installKeychainMock();
-    cleanup();
-  });
+  afterAll(cleanup);
 
   it("aborts with exit 1 and leaves the keychain key intact", async () => {
     _store.clear();
@@ -663,13 +684,11 @@ describe("ring destroy — transient remote failure keeps the local key", () => 
     expect(before).toHaveLength(1);
 
     // Simulate a transient remote failure: destroyApplication throws a non-ejected error.
-    mock.module("../../key-ring/lkrp-sdk", () => ({
-      createLkrpSdk: () => ({
-        destroyApplication: async () => {
-          throw new Error("network down");
-        },
-      }),
-    }));
+    useLkrpSdk({
+      destroyApplication: async () => {
+        throw new Error("network down");
+      },
+    });
 
     const r = await runCliWithStdin(["ring", "destroy"], env, ["destroy"]);
     expect(r.exitCode).toBe(1);
@@ -677,42 +696,31 @@ describe("ring destroy — transient remote failure keeps the local key", () => 
   });
 });
 
-// The runner shares one in-process module graph across tests (see cli-runner.ts), and an lkrp-sdk
-// `mock.module` from an earlier block stays registered here — so a real `ring init` would use the
-// mocked SDK and fail. We therefore seed the initialized ring state (session + keychain) directly
-// and mock only the SDK method under test.
-async function seedInitializedRing(dir: string): Promise<void> {
-  const sessionPath = join(dir, "ledger-wallet-cli", "session.yaml");
-  mkdirSync(dirname(sessionPath), { recursive: true });
-  writeFileSync(
-    sessionPath,
-    YAML.stringify({
-      accounts: [],
-      trustchain: { rootId: "seed-root", applicationPath: "m/0'/17'/0'" },
-    }),
-  );
-  // savePrivateKey hashes the account name from XDG_STATE_HOME, so pin it to this temp dir (matching
+// Seeds the initialized ring state (session + keychain) without `ring init`, so a test fakes only
+// the LKRP SDK method under test.
+async function seedInitializedRing(dir: string): Promise<string> {
+  const sessionPath = writeSessionIn(dir, {
+    accounts: [],
+    trustchain: { rootId: "seed-root", applicationPath: "m/0'/17'/0'" },
+  });
+  await saveMemberKeyIn(dir);
+  return sessionPath;
+}
+
+async function saveMemberKeyIn(dir: string): Promise<void> {
+  // savePrivateKey hashes the account name from the state dir, so pin it to this temp dir (matching
   // the env passed to runCli) before saving.
-  const { savePrivateKey } = await import("../../key-ring/keychain");
-  const saved = process.env.XDG_STATE_HOME;
-  process.env.XDG_STATE_HOME = dir;
+  const restoreStateHome = pointStateHomeAt(dir);
   try {
     await savePrivateKey("aa".repeat(32), "bb".repeat(33));
   } finally {
-    if (saved === undefined) delete process.env.XDG_STATE_HOME;
-    else process.env.XDG_STATE_HOME = saved;
+    restoreStateHome();
   }
 }
 
 describe("ring destroy — ejected member wipes locally", () => {
   const { dir, env, cleanup } = makeTmpDir();
-  afterAll(() => {
-    // See the transient-failure block: mock.restore() is all-or-nothing, so re-install the file-wide
-    // keychain mock afterwards.
-    mock.restore();
-    installKeychainMock();
-    cleanup();
-  });
+  afterAll(cleanup);
 
   it("treats TrustchainEjected as remote-already-gone and wipes the key (exit 0)", async () => {
     _store.clear();
@@ -723,13 +731,11 @@ describe("ring destroy — ejected member wipes locally", () => {
     // TrustchainEjected means this member is no longer on the ring (removed by another owner, or the
     // trustchain was destroyed remotely): the remote is gone for us, so destroy should proceed to the
     // local wipe rather than abort.
-    mock.module("../../key-ring/lkrp-sdk", () => ({
-      createLkrpSdk: () => ({
-        destroyApplication: async () => {
-          throw new TrustchainEjected("not a member of trustchain");
-        },
-      }),
-    }));
+    useLkrpSdk({
+      destroyApplication: async () => {
+        throw new TrustchainEjected("not a member of trustchain");
+      },
+    });
 
     const r = await runCliWithStdin(["ring", "destroy"], env, ["destroy"]);
     expect(r.exitCode, r.stderr).toBe(0);
@@ -740,11 +746,7 @@ describe("ring destroy — ejected member wipes locally", () => {
 
 describe("ring encrypt/decrypt — closed application stream gives reactivation guidance", () => {
   const { dir, env, cleanup } = makeTmpDir();
-  afterAll(() => {
-    mock.restore();
-    installKeychainMock();
-    cleanup();
-  });
+  afterAll(cleanup);
 
   // Asserted at unit level (like the "stray password-protected key" block above): Bunli prints the
   // command Error to the real stderr, which runCli's output capture does not observe.
@@ -753,24 +755,18 @@ describe("ring encrypt/decrypt — closed application stream gives reactivation 
     await seedInitializedRing(dir);
 
     // The application was deactivated on the ring elsewhere: restoreTrustchain rejects a closed stream.
-    mock.module("../../key-ring/lkrp-sdk", () => ({
-      createLkrpSdk: () => ({
-        restoreTrustchain: async () => {
-          throw new TrustchainEjected("application stream is closed");
-        },
-      }),
-    }));
-    // Dynamic import so the mock above is in effect (a static import would hoist above it).
-    const { loadDomainKey } = await import("../../key-ring/load-key-ring");
+    useLkrpSdk({
+      restoreTrustchain: async () => {
+        throw new TrustchainEjected("application stream is closed");
+      },
+    });
 
-    const saved = process.env.XDG_STATE_HOME;
-    process.env.XDG_STATE_HOME = dir; // pin the session dir + keychain account to this temp dir
+    const restoreStateHome = pointStateHomeAt(dir); // pin the session dir + keychain account to this temp dir
     try {
       await expect(loadDomainKey("mykey")).rejects.toThrow(/deactivated/i);
       await expect(loadDomainKey("mykey")).rejects.toThrow(/ring init/i);
     } finally {
-      if (saved === undefined) delete process.env.XDG_STATE_HOME;
-      else process.env.XDG_STATE_HOME = saved;
+      restoreStateHome();
     }
   });
 
@@ -795,28 +791,24 @@ describe("ring encrypt/decrypt — closed application stream gives reactivation 
     // Positive control: with an open stream, the exact same command succeeds and writes ciphertext.
     // This pins the failure below to the ejection — Bunli prints the command Error to the real stderr
     // (not captured by runCli), so exit code + file side effect are all we can observe at CLI level.
-    mock.module("../../key-ring/lkrp-sdk", () => ({
-      createLkrpSdk: () => ({
-        restoreTrustchain: async () => ({
-          rootId: "seed-root",
-          applicationPath: "m/0'/17'/0'", // matches the seed → no rotation warning
-          walletSyncEncryptionKey: "00".repeat(32),
-        }),
+    useLkrpSdk({
+      restoreTrustchain: async () => ({
+        rootId: "seed-root",
+        applicationPath: "m/0'/17'/0'", // matches the seed → no rotation warning
+        walletSyncEncryptionKey: "00".repeat(32),
       }),
-    }));
+    });
     const ok = await runCli(encryptArgs, env);
     expect(ok.exitCode, ok.stderr).toBe(0);
     expect(existsSync(outFile)).toBe(true);
 
     // Now the stream is ejected: the same command must fail and must NOT leave ciphertext behind.
     rmSync(outFile, { force: true });
-    mock.module("../../key-ring/lkrp-sdk", () => ({
-      createLkrpSdk: () => ({
-        restoreTrustchain: async () => {
-          throw new TrustchainEjected("application stream is closed");
-        },
-      }),
-    }));
+    useLkrpSdk({
+      restoreTrustchain: async () => {
+        throw new TrustchainEjected("application stream is closed");
+      },
+    });
     const r = await runCli(encryptArgs, env);
     expect(r.exitCode).toBe(1);
     expect(existsSync(outFile)).toBe(false); // aborted before writing ciphertext
@@ -825,11 +817,7 @@ describe("ring encrypt/decrypt — closed application stream gives reactivation 
 
 describe("ring destroy — non-destructive deactivation keeps the ring but wipes locally", () => {
   const { dir, env, cleanup } = makeTmpDir();
-  afterAll(() => {
-    mock.restore();
-    installKeychainMock();
-    cleanup();
-  });
+  afterAll(cleanup);
 
   it("reports the app was deactivated (kept for other apps), wipes locally, and unblocks re-init", async () => {
     _store.clear();
@@ -837,11 +825,9 @@ describe("ring destroy — non-destructive deactivation keeps the ring but wipes
 
     // Non-destructive close: destroyApplication closes only the wallet-cli stream (the trustchain is
     // kept for other applications), so trustchainDestroyed is false.
-    mock.module("../../key-ring/lkrp-sdk", () => ({
-      createLkrpSdk: () => ({
-        destroyApplication: async () => ({ trustchainDestroyed: false }),
-      }),
-    }));
+    useLkrpSdk({
+      destroyApplication: async () => ({ trustchainDestroyed: false }),
+    });
     const r = await runCliWithStdin(["ring", "destroy"], env, ["destroy"]);
     expect(r.exitCode, r.stderr).toBe(0);
     expect([..._store.values()]).toHaveLength(0); // local credentials still wiped
@@ -852,5 +838,104 @@ describe("ring destroy — non-destructive deactivation keeps the ring but wipes
     // at the lib level) would run instead of hitting the "already initialized" guard.
     const keys = await runCli(["ring", "keys"], env);
     expect(keys.exitCode).toBe(1); // not initialized → init guard is clear
+  });
+});
+
+describe("ring destroy — confirmation prompt", () => {
+  let dir: string;
+  let env: Record<string, string>;
+
+  beforeEach(() => {
+    _store.clear();
+    ({ dir, env } = makeTmpDir());
+  });
+
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it("fails without touching the ring or the remote when stdin is empty", async () => {
+    const sessionPath = await seedInitializedRing(dir);
+    const sessionBefore = await Bun.file(sessionPath).text();
+    const keysBefore = [..._store.values()];
+    let remoteCalled = false;
+    useLkrpSdk({
+      destroyApplication: async () => {
+        remoteCalled = true;
+        return { trustchainDestroyed: true };
+      },
+    });
+
+    const r = await runCliWithStdin(["ring", "destroy", "--output", "json"], env, []);
+    expect(r.exitCode).toBe(1);
+    expect(r.stdout).toMatch(/no confirmation received/i);
+    expect(remoteCalled).toBe(false);
+    expect([..._store.values()]).toEqual(keysBefore);
+    expect(await Bun.file(sessionPath).text()).toBe(sessionBefore);
+  });
+
+  it("fails without wiping a stray local key when stdin is empty", async () => {
+    await saveMemberKeyIn(dir);
+
+    const r = await runCliWithStdin(["ring", "destroy", "--output", "json"], env, []);
+    expect(r.exitCode).toBe(1);
+    expect(r.stdout).toMatch(/no confirmation received/i);
+    expect([..._store.values()]).toHaveLength(1);
+  });
+
+  it('accepts "destroy" without a trailing newline', async () => {
+    await seedInitializedRing(dir);
+    useLkrpSdk({ destroyApplication: async () => ({ trustchainDestroyed: true }) });
+
+    const r = await runCliWithStdinText(["ring", "destroy", "--output", "json"], env, "destroy");
+    expect(r.exitCode, r.stdout).toBe(0);
+    expect([..._store.values()]).toHaveLength(0);
+  });
+
+  it("exits 130 without changing anything on Ctrl-C at a terminal", async () => {
+    await seedInitializedRing(dir);
+
+    const r = await runCliAtTerminal(["ring", "destroy", "--output", "json"], env, stdin =>
+      stdin.write("\x03"),
+    );
+    expect(r.exitCode, r.transcript).toBe(130);
+    expect(r.stdout).toBe("");
+    expect([..._store.values()]).toHaveLength(1);
+  });
+
+  it("cancels on Ctrl-D at a terminal", async () => {
+    await seedInitializedRing(dir);
+
+    const r = await runCliAtTerminal(["ring", "destroy", "--output", "json"], env, stdin =>
+      stdin.write("\x04"),
+    );
+    expect(r.exitCode, r.transcript).toBe(0);
+    expect(JSON.parse(r.stdout)).toMatchObject({ cancelled: true });
+    expect([..._store.values()]).toHaveLength(1);
+  });
+
+  it.each([
+    ["stderr is redirected", {}, { stderrIsTTY: false }],
+    ["stdin is piped", {}, { stdinIsTTY: false }],
+    ["an AI agent runs it", { CLAUDECODE: "1" }, {}],
+  ])("fails when stdin ends and %s", async (situation, agentEnv, terminal) => {
+    await seedInitializedRing(dir);
+
+    const r = await runCliAtTerminal(
+      ["ring", "destroy", "--output", "json"],
+      { ...env, ...agentEnv },
+      stdin => stdin.end(),
+      terminal,
+    );
+    expect(r.exitCode, `${situation}: ${r.transcript}`).toBe(1);
+    expect(r.stdout).toMatch(/no confirmation received/i);
+    expect([..._store.values()]).toHaveLength(1);
+  });
+
+  it("cancels on a wrong answer", async () => {
+    await seedInitializedRing(dir);
+
+    const r = await runCliWithStdin(["ring", "destroy", "--output", "json"], env, ["nope"]);
+    expect(r.exitCode, r.stderr).toBe(0);
+    expect(JSON.parse(r.stdout)).toMatchObject({ cancelled: true });
+    expect([..._store.values()]).toHaveLength(1);
   });
 });

@@ -35,7 +35,6 @@ const rentRequest: EnergyRentRequest = {
 const USDT_ASSET = {
   type: "trc20",
   assetReference: "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t",
-  name: "Tether USD",
   unit: { name: "USDT", code: "USDT", magnitude: 6 },
 };
 const RENT_PAYMENT: RentPayment = { asset: USDT_ASSET, amount: 3_200_000n };
@@ -56,11 +55,14 @@ const rentOrder = (overrides: Record<string, unknown> = {}) => ({
 const makeSeam = (overrides: Record<string, unknown> = {}) => ({
   feeOptionId: "sponsored-fixture",
   providerName: "Provider",
+  providerTermsUrl: "https://provider.example/terms",
   waivesErrorKeys: [],
   waivesWarningKeys: [],
   reservationDedupKey: jest.fn().mockReturnValue("1.5"),
   listFeeOptions: jest.fn(),
   estimateSponsoredFeeQuote: jest.fn(),
+  checkEligibility: jest.fn().mockResolvedValue("allowed"),
+  paysFeeIn: jest.fn().mockReturnValue(true),
   buildEnergyRentRequest: jest.fn().mockResolvedValue(rentRequest),
   craftEnergyRentTransaction: jest.fn().mockResolvedValue(rentOrder()),
   classifyRentOrderError: jest.fn().mockReturnValue(null),

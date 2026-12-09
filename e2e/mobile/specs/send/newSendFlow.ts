@@ -1,12 +1,17 @@
 import { Transaction, TransactionType } from "@ledgerhq/live-e2e-shared/models/Transaction";
-import { Team } from "@ledgerhq/live-e2e-shared/enum/Team";
+import { coinTeamOwner } from "@ledgerhq/live-e2e-shared/data/coinTeamOwner";
+import { SendScenario, sendFolder } from "@ledgerhq/live-e2e-shared/enum/TestFolder";
 import { setTeamOwner } from "@e2e/helpers/allure/allure-helper";
-import { BST_SEND_CURRENCIES, beforeAllFunction, SendTestOptions } from "@e2e/specs/send/send";
+import { declareBroadcastAccounts } from "@e2e/helpers/exclusiveLock";
+import { beforeAllFunction, RunSendTestBaseOptions, SendTestOptions } from "@e2e/specs/send/send";
 
-const beforeAllTokenFunction = async (transaction: TransactionType, options?: SendTestOptions) => {
+export const beforeAllTokenFunction = async (
+  transaction: TransactionType,
+  options?: SendTestOptions,
+) => {
   await app.init({
     speculosApp: transaction.accountToDebit.currency.speculosApp,
-    ...(options?.userdata !== undefined ? { userdata: options.userdata } : {}),
+    settings: options?.settings,
     featureFlags: {
       ...options?.featureFlags,
     },
@@ -25,33 +30,31 @@ const beforeAllTokenFunction = async (transaction: TransactionType, options?: Se
   await app.mainNavigation.waitForWallet40Ready();
 };
 
-export function runNewSendFlowTokenTest(
-  transaction: TransactionType,
-  tmsLinks: string[],
-  tags: string[],
-  options?: SendTestOptions,
-) {
-  setTeamOwner(
-    BST_SEND_CURRENCIES.has(transaction.accountToDebit.currency.id)
-      ? Team.BST
-      : Team.COIN_INTEGRATION,
-  );
+type RunNewSendFlowTestOptions = SendTestOptions & RunSendTestBaseOptions;
+
+export function runNewSendFlowTokenTest(options: RunNewSendFlowTestOptions) {
+  const { transaction, tmsLinks, tags, ...sendOptions } = options;
+  declareBroadcastAccounts(transaction.accountToDebit);
+  setTeamOwner(coinTeamOwner(transaction.accountToDebit.currency.id), {
+    folder: sendFolder(transaction.accountToDebit),
+    scenario: SendScenario.TRANSACTION,
+  });
   tmsLinks.forEach(tmsLink => $TmsLink(tmsLink));
   tags.forEach(tag => $Tag(tag));
   describe("New Send Flow - Token Send", () => {
     beforeAll(async () => {
-      await beforeAllTokenFunction(transaction, options);
+      await beforeAllTokenFunction(transaction, sendOptions);
     });
 
-    it(`Send ${transaction.amount} ${transaction.accountToDebit.currency.ticker} from ${transaction.accountToDebit.accountName} to ${transaction.accountToCredit.accountName}`, async () => {
+    it(`[${transaction.accountToDebit.currency.testLabel}] - Send`, async () => {
       await app.newSend.navigateToTokenSendScreen(
         transaction.accountToDebit.parentAccount!.accountName,
         transaction.accountToDebit,
       );
-      await app.newSend.setRecipientAndContinueNewFlow(
-        transaction.accountToCredit.address,
-        transaction.memoTag,
-      );
+      await app.newSend.setRecipientAndContinueNewFlow({
+        address: transaction.accountToCredit.address,
+        memoTag: transaction.memoTag,
+      });
       await app.newSend.setAmountAndReviewNewFlow(transaction.amount);
       await app.newSend.waitForSignature();
       await app.speculos.signSendTransaction(transaction);
@@ -64,30 +67,26 @@ export function runNewSendFlowTokenTest(
   });
 }
 
-export function runNewSendFlowTest(
-  transaction: TransactionType,
-  tmsLinks: string[],
-  tags: string[],
-  options?: SendTestOptions,
-) {
-  setTeamOwner(
-    BST_SEND_CURRENCIES.has(transaction.accountToDebit.currency.id)
-      ? Team.BST
-      : Team.COIN_INTEGRATION,
-  );
+export function runNewSendFlowTest(options: RunNewSendFlowTestOptions) {
+  const { transaction, tmsLinks, tags, ...sendOptions } = options;
+  declareBroadcastAccounts(transaction.accountToDebit);
+  setTeamOwner(coinTeamOwner(transaction.accountToDebit.currency.id), {
+    folder: sendFolder(transaction.accountToDebit),
+    scenario: SendScenario.TRANSACTION,
+  });
   tmsLinks.forEach(tmsLink => $TmsLink(tmsLink));
   tags.forEach(tag => $Tag(tag));
   describe("Send - new flow", () => {
     beforeAll(async () => {
-      await beforeAllFunction(transaction, options);
+      await beforeAllFunction(transaction, sendOptions);
     });
 
-    it(`[${transaction.accountToDebit.currency.testLabel}] - Send (new send flow)`, async () => {
-      await app.send.navigateToSendScreen(transaction.accountToDebit.accountName);
-      await app.newSend.setRecipientAndContinueNewFlow(
-        transaction.accountToCredit.address,
-        transaction.memoTag,
-      );
+    it(`[${transaction.accountToDebit.currency.testLabel}] - Send`, async () => {
+      await app.send.navigateToSendScreen(transaction.accountToDebit);
+      await app.newSend.setRecipientAndContinueNewFlow({
+        address: transaction.accountToCredit.address,
+        memoTag: transaction.memoTag,
+      });
       await app.newSend.setAmountAndReviewNewFlow(transaction.amount);
       await app.newSend.waitForSignature();
       await app.speculos.signSendTransaction(transaction);
@@ -130,42 +129,46 @@ export type NewSendMemoTestOptions = {
  *  - the transaction completes successfully with a memo, and without a memo (skip) unless
  *    `broadcastWithoutMemo` is false.
  */
-export function runNewSendMemoTest(
-  transaction: TransactionType,
-  tmsLinks: string[],
-  tags: string[],
-  options?: SendTestOptions,
-  memoOptions: NewSendMemoTestOptions = {},
-) {
-  const { invalidMemoInput, broadcastWithoutMemo = true, memoTypeOptions } = memoOptions;
-  setTeamOwner(
-    BST_SEND_CURRENCIES.has(transaction.accountToDebit.currency.id)
-      ? Team.BST
-      : Team.COIN_INTEGRATION,
-  );
+type RunNewSendMemoTestOptions = RunNewSendFlowTestOptions & NewSendMemoTestOptions;
+
+export function runNewSendMemoTest(options: RunNewSendMemoTestOptions) {
+  const {
+    transaction,
+    tmsLinks,
+    tags,
+    invalidMemoInput,
+    broadcastWithoutMemo = true,
+    memoTypeOptions,
+    ...sendOptions
+  } = options;
+  declareBroadcastAccounts(transaction.accountToDebit);
+  setTeamOwner(coinTeamOwner(transaction.accountToDebit.currency.id), {
+    folder: sendFolder(transaction.accountToDebit),
+    scenario: SendScenario.MEMO,
+  });
   tmsLinks.forEach(tmsLink => $TmsLink(tmsLink));
   tags.forEach(tag => $Tag(tag));
 
   const label = transaction.accountToDebit.currency.testLabel;
   // Same transaction but skipping the memo, so Speculos does not expect a memo on the device.
-  const noMemoTransaction = new Transaction(
-    transaction.accountToDebit,
-    transaction.accountToCredit,
-    transaction.amount,
-    transaction.speed,
-    "noTag",
-  );
+  const noMemoTransaction = new Transaction({
+    accountToDebit: transaction.accountToDebit,
+    accountToCredit: transaction.accountToCredit,
+    amount: transaction.amount,
+    speed: transaction.speed,
+    memoTag: "noTag",
+  });
 
   describe("Send - new flow - Memo", () => {
     beforeAll(async () => {
-      await beforeAllFunction(transaction, options);
+      await beforeAllFunction(transaction, sendOptions);
     });
 
     if (invalidMemoInput !== undefined) {
-      it(`[${label}] - Memo enforces numeric-only input (new send flow): rejects ${invalidMemoInput}`, async () => {
-        await app.send.navigateToSendScreen(transaction.accountToDebit.accountName);
+      it(`[${label}] - Send - numeric memo only (${invalidMemoInput})`, async () => {
+        await app.send.navigateToSendScreen(transaction.accountToDebit);
         await app.newSend.typeRecipientNewFlow(transaction.accountToCredit.address);
-        await app.newSend.expectMemoRejectsNonNumericInput(invalidMemoInput);
+        await app.newSend.expectMemoRejectsNonNumericInput({ rawInput: invalidMemoInput });
         if (transaction.memoTag) {
           await app.newSend.expectMemoRetainsNumericInput(transaction.memoTag);
         }
@@ -173,19 +176,19 @@ export function runNewSendMemoTest(
     }
 
     if (memoTypeOptions !== undefined) {
-      it(`[${label}] - Memo type dropdown shows all options (new send flow)`, async () => {
-        await app.send.navigateToSendScreen(transaction.accountToDebit.accountName);
+      it(`[${label}] - Send - memo type options`, async () => {
+        await app.send.navigateToSendScreen(transaction.accountToDebit);
         await app.newSend.typeRecipientNewFlow(transaction.accountToCredit.address);
         await app.newSend.expectMemoTypeOptions(memoTypeOptions);
       });
     }
 
-    it(`[${label}] - Send with Memo (new send flow)`, async () => {
-      await app.send.navigateToSendScreen(transaction.accountToDebit.accountName);
-      await app.newSend.setRecipientAndContinueNewFlow(
-        transaction.accountToCredit.address,
-        transaction.memoTag,
-      );
+    it(`[${label}] - Send - with memo`, async () => {
+      await app.send.navigateToSendScreen(transaction.accountToDebit);
+      await app.newSend.setRecipientAndContinueNewFlow({
+        address: transaction.accountToCredit.address,
+        memoTag: transaction.memoTag,
+      });
       await app.newSend.setAmountAndReviewNewFlow(transaction.amount);
       await app.newSend.waitForSignature();
       // Speculos asserts the memo is displayed on the device review screen.
@@ -198,12 +201,12 @@ export function runNewSendMemoTest(
     });
 
     if (broadcastWithoutMemo) {
-      it(`[${label}] - Send without Memo using skip (new send flow)`, async () => {
-        await app.send.navigateToSendScreen(noMemoTransaction.accountToDebit.accountName);
-        await app.newSend.setRecipientAndContinueNewFlow(
-          noMemoTransaction.accountToCredit.address,
-          noMemoTransaction.memoTag,
-        );
+      it(`[${label}] - Send - without memo`, async () => {
+        await app.send.navigateToSendScreen(noMemoTransaction.accountToDebit);
+        await app.newSend.setRecipientAndContinueNewFlow({
+          address: noMemoTransaction.accountToCredit.address,
+          memoTag: noMemoTransaction.memoTag,
+        });
         await app.newSend.setAmountAndReviewNewFlow(noMemoTransaction.amount);
         await app.newSend.waitForSignature();
         await app.speculos.signSendTransaction(noMemoTransaction);

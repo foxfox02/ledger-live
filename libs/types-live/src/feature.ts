@@ -95,7 +95,6 @@ export type CurrencyFeatures = {
   currencyMantle: DefaultFeature;
   currencyMantleSepolia: DefaultFeature;
   currencyBoba: DefaultFeature;
-  currencyMoonriver: DefaultFeature;
   currencySyscoin: DefaultFeature;
   currencyAptos: DefaultFeature;
   currencyAptosTestnet: DefaultFeature;
@@ -103,7 +102,6 @@ export type CurrencyFeatures = {
   currencySecretNetwork: DefaultFeature;
   currencyDesmos: DefaultFeature;
   currencyDydx: DefaultFeature;
-  currencyStargaze: DefaultFeature;
   currencyPersistence: DefaultFeature;
   currencyInternetComputer: DefaultFeature;
   currencyInjective: DefaultFeature;
@@ -123,8 +121,6 @@ export type CurrencyFeatures = {
   currencyLukso: DefaultFeature;
   currencyLinea: DefaultFeature;
   currencyLineaSepolia: DefaultFeature;
-  currencyBlast: DefaultFeature;
-  currencyBlastSepolia: DefaultFeature;
   currencyScroll: DefaultFeature;
   currencyShape: DefaultFeature;
   currencyStory: DefaultFeature;
@@ -241,14 +237,12 @@ export type Features = CurrencyFeatures & {
   llmMemoTag: Feature_MemoTag;
   lldMemoTag: Feature_MemoTag;
   llCounterValueGranularitiesRates: Feature_LlCounterValueGranularitiesRates;
-  llmAccountListUI: DefaultFeature;
   llmLedgerSyncEntryPoints: Feature_LlmLedgerSyncEntryPoints;
   lldLedgerSyncEntryPoints: Feature_LldLedgerSyncEntryPoints;
   lwmLedgerSyncOptimisation: DefaultFeature;
   lwdLedgerSyncOptimisation: DefaultFeature;
   lwdProductTour: DefaultFeature;
   lwdBackupHub: DefaultFeature;
-  llmMmkvMigration: Feature_LlmMmkvMigration;
   lldModularDrawer: Feature_ModularDrawer;
   lwdDeeplinkOpenHardening: DefaultFeature;
   lwmDeeplinkOpenHardening: DefaultFeature;
@@ -256,13 +250,11 @@ export type Features = CurrencyFeatures & {
   llmWebviewManifestDomainCheck: DefaultFeature;
   llmModularDrawer: Feature_ModularDrawer;
   llNftEntryPoint: Feature_LlNftEntryPoint;
-  ldmkSolanaSigner: DefaultFeature;
   ldmkSolanaSignerIsTxcActive: DefaultFeature;
   ldmkCosmosSigner: DefaultFeature;
   ldmkPolkadotSigner: DefaultFeature;
   ldmkXrpSigner: DefaultFeature;
   ldmkTronSigner: DefaultFeature;
-  lldNetworkBasedAddAccount: DefaultFeature;
   llmDatadog: {
     enabled: boolean;
     params: Partial<{
@@ -300,7 +292,6 @@ export type Features = CurrencyFeatures & {
   };
   llmNanoSDeprecation: DefaultFeature;
   onboardingIgnoredOsUpdates: Feature_OnboardingIgnoredOSUpdates;
-  supportDeviceApex: DefaultFeature;
   onboardingWidget: DefaultFeature;
   noah: Feature_Noah;
   newSendFlow: Feature_NewSendFlow;
@@ -731,11 +722,6 @@ export type Feature_LlCounterValueGranularitiesRates = Feature<{
   hourly: number;
 }>;
 
-/** @deprecated Moved to `@shared/feature-flags`. Use `Features["llmMmkvMigration"]` from `@shared/feature-flags` instead. */
-export type Feature_LlmMmkvMigration = Feature<{
-  shouldRollback: boolean | null;
-}>;
-
 /** @deprecated Moved to `@shared/feature-flags`. Use `Features["llmModularDrawer"]` from `@shared/feature-flags` instead. */
 export type Feature_ModularDrawer = Feature<{
   add_account: boolean;
@@ -839,9 +825,6 @@ export type Feature_LlmTransferButtonCopyVariant = Feature<{
   rowCashToStableDescription?: string;
 }>;
 
-/** @deprecated Moved to `@shared/feature-flags`. Use `Features["supportDeviceApex"]` from `@shared/feature-flags` instead. */
-export type Feature_SupportDeviceApex = DefaultFeature;
-
 /** @deprecated Moved to `@shared/feature-flags`. Use `Features["lldOnboardingEnableSync"]` from `@shared/feature-flags` instead. */
 export type Feature_OnboardingEnableSync = Feature<{
   nanos: boolean;
@@ -867,12 +850,6 @@ export type Feature_OnboardingIgnoredOSUpdates = Feature<{
 
 type Feature_Wallet40_Params = {
   lazyOnboarding: boolean;
-  assetSection: boolean;
-  operationsList: boolean;
-  aggregatedAssets: boolean;
-  myWallet: boolean;
-  pnl: boolean;
-  assetDiscoverability: boolean;
   // Specifics
   brazePlacement?: boolean;
   earnUpselling?: boolean;

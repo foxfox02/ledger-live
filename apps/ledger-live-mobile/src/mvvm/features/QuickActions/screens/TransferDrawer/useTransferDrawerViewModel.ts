@@ -24,10 +24,8 @@ import { useTransferDrawerController } from "../../hooks/useTransferDrawerContro
 import { useOpenReceiveDrawer } from "LLM/features/Receive";
 import { hasAnyFunds, listHeldAssets } from "@features/platform-quick-actions";
 import type { AccountAsset } from "LLM/utils/accountAssets";
-import {
-  useAccountAssetPicker,
-  type AccountAssetPickerSheetProps,
-} from "LLM/components/AccountAssetPickerSheet/useAccountAssetPicker";
+import { usePickAccountAsset } from "LLM/hooks/usePickAccountAsset";
+import type { AccountAssetPickerProps } from "@features/flow-account-detail-hero";
 import { TransferAction } from "../../types";
 import { QUICK_ACTIONS_TEST_IDS } from "../../testIds";
 import { useTranslation } from "~/context/Locale";
@@ -35,6 +33,7 @@ import { useReceiveNoahEntry } from "LLM/features/Noah/useNoahEntryPoint";
 import { useNewSendFlowFeature } from "LLM/features/Send/hooks/useNewSendFlowFeature";
 import { useOpenSendFlow } from "LLM/features/Send/hooks/useOpenSendFlow";
 import { getSendFlowTrackingProperties } from "LLM/features/Send/utils/tracking";
+import { isTransferDisabled } from "LLM/utils/familyAccountSlots";
 
 // Fiat provider manifest ID for Noah integration
 const FIAT_PROVIDER_MANIFEST_ID = "noah";
@@ -47,7 +46,7 @@ interface TransferDrawerViewModel {
   actions: readonly TransferAction[];
   handleClose: () => void;
   bottomInset: number;
-  assetPicker: AccountAssetPickerSheetProps;
+  assetPicker: AccountAssetPickerProps;
 }
 
 function listSendableAssets(
@@ -55,7 +54,9 @@ function listSendableAssets(
   blacklistedTokenIds: readonly string[],
 ): readonly AccountAsset[] {
   if (isSendDisabledForFamily(account.currency.family)) return [];
-  return listHeldAssets(account, new Set(blacklistedTokenIds));
+  return listHeldAssets(account, new Set(blacklistedTokenIds)).filter(
+    asset => !isTransferDisabled(asset.account, asset.parentAccount),
+  );
 }
 
 function selectScopedAccount(state: State, scope: TransferDrawerScope): Account | undefined {
@@ -113,6 +114,8 @@ export const useTransferDrawerViewModel = (): TransferDrawerViewModel => {
       button: "receive",
       buttonLocation: BUTTON_LOCATION,
       page: sourceScreenName,
+      flow: "receive",
+      source: sourceScreenName,
     });
     closeDrawer();
     if (account) {
@@ -150,12 +153,15 @@ export const useTransferDrawerViewModel = (): TransferDrawerViewModel => {
     return getSendFlowTrackingProperties(null, null, shouldOpenNewSendFlow);
   }, [shouldOpenNewSendFlow]);
 
-  const { pickAsset, sheetProps: assetPicker } = useAccountAssetPicker();
+  const { pickAsset, pickerProps: assetPicker } = usePickAccountAsset();
   const sendFromAccountAsset = useCallback(() => {
-    pickAsset(sendableAssets, ({ account: assetAccount, parentAccount }) =>
-      openSendFlowForAccount(assetAccount, parentAccount),
+    pickAsset(
+      sendableAssets,
+      ({ account: assetAccount, parentAccount }) =>
+        openSendFlowForAccount(assetAccount, parentAccount),
+      { flow: "send", source: sourceScreenName },
     );
-  }, [openSendFlowForAccount, pickAsset, sendableAssets]);
+  }, [openSendFlowForAccount, pickAsset, sendableAssets, sourceScreenName]);
 
   const handleSendPress = useCallback(() => {
     track("button_clicked", {

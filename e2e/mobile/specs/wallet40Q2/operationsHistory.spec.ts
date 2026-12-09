@@ -1,17 +1,5 @@
 import { Team } from "@ledgerhq/live-e2e-shared/enum/Team";
 import { setTeamOwner } from "@e2e/helpers/allure/allure-helper";
-import { FF_LWM_WALLET_40_Q2 } from "@e2e/utils/featureFlagUtils";
-
-// TODO: temporary override until we implement a navigate to history on account page for Q2
-const FF_OPERATION_HISTORY = {
-  lwmWallet40: {
-    ...FF_LWM_WALLET_40_Q2.lwmWallet40,
-    params: {
-      ...FF_LWM_WALLET_40_Q2.lwmWallet40.params,
-      aggregatedAssets: false,
-    },
-  },
-};
 
 setTeamOwner(Team.WALLET_XP);
 $TmsLink("B2CQA-5256");
@@ -25,10 +13,7 @@ const CURRENCY = ACCOUNT.currency;
 
 describe("Operations history", () => {
   beforeAll(async () => {
-    await app.init({
-      userdata: "speculos-x-other-account",
-      featureFlags: FF_OPERATION_HISTORY,
-    });
+    await app.init({ userdata: "speculos-x-other-account" });
     await app.mainNavigation.waitForWallet40Ready();
     await app.wallet40Drawers.closeWallet40BlockingDrawersIfVisible();
   });
@@ -50,8 +35,9 @@ describe("Operations history", () => {
 
   it("Open transaction history from an asset page", async () => {
     await app.mainNavigation.openPortfolioViaDeeplink();
-    await app.portfolio.goToAccounts(CURRENCY.name);
-    await app.common.pressOnSeeAllOperationsButtonFromAssetPage();
+    await app.portfolio.goToSpecificAsset(CURRENCY.name);
+    await app.assetAccountsPage.expectAssetPage(CURRENCY.id);
+    await app.assetDetail.openTransactionsHistory();
     await app.operation.expectOperationsListVisible();
   });
 });

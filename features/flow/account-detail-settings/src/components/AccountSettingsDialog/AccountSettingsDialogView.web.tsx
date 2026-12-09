@@ -1,11 +1,11 @@
 import React from "react";
 import { Dialog, DialogContent } from "@ledgerhq/lumen-ui-react";
-import { DialogBackgroundToneProvider } from "@shared/ui-info-state";
-import { AdvancedLogsStep } from "./steps/AdvancedLogsStep.web";
-import { ChangeNameStep } from "./steps/ChangeNameStep.web";
-import { MenuStep } from "./steps/MenuStep.web";
-import { RemoveStep } from "./steps/RemoveStep.web";
-import type { AccountSettingsDialogViewProps } from "./types.web";
+import { DialogBackgroundToneProvider } from "@shared/ui-info-state/web";
+import { AdvancedLogsStep } from "./steps/AdvancedLogsStep";
+import { ChangeNameStep } from "./steps/ChangeNameStep";
+import { MenuStep } from "./steps/MenuStep";
+import { RemoveStep } from "./steps/RemoveStep";
+import type { AccountSettingsDialogViewProps } from "./types";
 
 function getAriaLabel({
   step,
@@ -33,9 +33,11 @@ function StepContent(props: AccountSettingsDialogViewProps) {
           accountName={props.accountName}
           onClose={props.onClose}
           onShowChangeName={props.onShowChangeName}
+          onManageAssets={props.onManageAssets}
           onShowAdvancedLogs={props.onShowAdvancedLogs}
           explorerUrl={props.explorerUrl}
           onShowRemove={props.onShowRemove}
+          onEvent={props.onEvent}
         />
       );
     case "changeName":
@@ -49,6 +51,7 @@ function StepContent(props: AccountSettingsDialogViewProps) {
           onBack={props.onShowMenu}
           onClose={props.onClose}
           onConfirmName={props.onConfirmName}
+          onEvent={props.onEvent}
         />
       );
     case "advancedLogs":
@@ -58,14 +61,15 @@ function StepContent(props: AccountSettingsDialogViewProps) {
           advancedLogs={props.advancedLogs}
           onBack={props.onShowMenu}
           onClose={props.onClose}
+          onEvent={props.onEvent}
         />
       );
     case "remove":
       return (
         <RemoveStep
-          onBack={props.onShowMenu}
           onClose={props.onClose}
           onConfirmRemove={props.onConfirmRemove}
+          onEvent={props.onEvent}
         />
       );
   }

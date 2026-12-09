@@ -12,13 +12,6 @@ import type { Account, AccountLike, TokenAccount } from "@ledgerhq/types-live";
 import type { TokenCurrency } from "@domain/entity-currency-token";
 import { getCryptoCurrencyById } from "@domain/entity-currency-crypto";
 import { genAccount } from "@ledgerhq/ledger-wallet-framework/mocks/account";
-import { resolveWalletApiSpendableBalance } from "@ledgerhq/live-common/wallet-api/converters";
-import aleoExtensions from "@ledgerhq/live-common/families/aleo/bridgeExtensions";
-import { getAccountBridge } from "@ledgerhq/live-common/bridge/index";
-
-jest.mock("@ledgerhq/live-common/bridge/index", () => ({
-  getAccountBridge: jest.fn(),
-}));
 
 const mockNavigate = jest.fn();
 const mockNavigation: Partial<NavigationProp<Record<string, never>>> = {
@@ -30,6 +23,12 @@ jest.mock("@react-navigation/native", () => ({
   NavigationContainer: ({ children }: { children: React.ReactNode }) => children,
 }));
 
+// A known device: add account opens the device list, not the read-only sheet.
+const withDevice = (state: State): State => ({
+  ...state,
+  settings: { ...state.settings, readOnlyModeEnabled: false },
+});
+
 describe("useDeviceNavigation", () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -39,8 +38,11 @@ describe("useDeviceNavigation", () => {
     const onClose = jest.fn();
     const resetSelection = jest.fn();
     const onAccountSelected = jest.fn();
-    const { result, store } = renderHook(() =>
-      useDeviceNavigation({ onClose, resetSelection, onAccountSelected }),
+    const { result, store } = renderHook(
+      () => useDeviceNavigation({ onClose, resetSelection, onAccountSelected }),
+      {
+        overrideInitialState: withDevice,
+      },
     );
 
     const crypto = mockBtcCryptoCurrency;
@@ -57,8 +59,11 @@ describe("useDeviceNavigation", () => {
     const onSilentClose = jest.fn();
     const resetSelection = jest.fn();
     const onAccountSelected = jest.fn();
-    const { result } = renderHook(() =>
-      useDeviceNavigation({ onClose, onSilentClose, resetSelection, onAccountSelected }),
+    const { result } = renderHook(
+      () => useDeviceNavigation({ onClose, onSilentClose, resetSelection, onAccountSelected }),
+      {
+        overrideInitialState: withDevice,
+      },
     );
 
     act(() => result.current.navigateToDeviceWithCurrency(mockBtcCryptoCurrency));
@@ -71,8 +76,11 @@ describe("useDeviceNavigation", () => {
     const onClose = jest.fn();
     const resetSelection = jest.fn();
     const onAccountSelected = jest.fn();
-    const { result } = renderHook(() =>
-      useDeviceNavigation({ onClose, resetSelection, onAccountSelected }),
+    const { result } = renderHook(
+      () => useDeviceNavigation({ onClose, resetSelection, onAccountSelected }),
+      {
+        overrideInitialState: withDevice,
+      },
     );
 
     const token = arbitrumToken;
@@ -89,7 +97,7 @@ describe("useDeviceNavigation", () => {
       () => useDeviceNavigation({ onClose, resetSelection, onAccountSelected }),
       {
         overrideInitialState: (state: State) => ({
-          ...state,
+          ...withDevice(state),
           modularDrawer: { ...state.modularDrawer, flow: "receive" },
         }),
       },
@@ -110,7 +118,7 @@ describe("useDeviceNavigation", () => {
       () => useDeviceNavigation({ onClose, resetSelection, onAccountSelected }),
       {
         overrideInitialState: (state: State) => ({
-          ...state,
+          ...withDevice(state),
           modularDrawer: { ...state.modularDrawer, flow: "add_account" },
         }),
       },
@@ -144,14 +152,17 @@ describe("useDeviceNavigation - Aleo ARC-22 token with no sub-account", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    jest.mocked(getAccountBridge).mockReturnValue(aleoExtensions as never);
   });
 
   /** Picks `token` in the drawer, then replays the device flow success with `aleoAccount`. */
   function selectTokenThenAddAccount(token: TokenCurrency) {
     const onAccountSelected = jest.fn();
-    const { result } = renderHook(() =>
-      useDeviceNavigation({ onClose: jest.fn(), resetSelection: jest.fn(), onAccountSelected }),
+    const { result } = renderHook(
+      () =>
+        useDeviceNavigation({ onClose: jest.fn(), resetSelection: jest.fn(), onAccountSelected }),
+      {
+        overrideInitialState: withDevice,
+      },
     );
 
     act(() => result.current.navigateToDeviceWithCurrency(token));
@@ -179,15 +190,10 @@ describe("useDeviceNavigation - Aleo ARC-22 token with no sub-account", () => {
   it.each([
     ["USAD", makeArc22Token("usad", "USAD", "usad_stablecoin.aleo")],
     ["USDCx", makeArc22Token("usdcx", "USDCx", "usdcx_stablecoin.aleo")],
-  ])("resolves a usable wallet-api spendable balance for %s", async (_ticker, token) => {
-    const [account, parent] = selectTokenThenAddAccount(token);
+  ])("hands the wallet-api a zero spendable balance for %s", (_ticker, token) => {
+    const [account] = selectTokenThenAddAccount(token);
 
-    // Same call the account.request / account.list handlers make (wallet-api/react.ts:611, :644).
-    // Undefined here is what used to reach the wallet-api serializer and throw
-    // "Cannot read properties of undefined (reading 'toString')".
-    const spendableBalance = await resolveWalletApiSpendableBalance(account, parent);
-
-    expect(BigNumber.isBigNumber(spendableBalance)).toBe(true);
-    expect(spendableBalance).toEqual(new BigNumber(0));
+    expect(BigNumber.isBigNumber(account.spendableBalance)).toBe(true);
+    expect(account.spendableBalance).toEqual(new BigNumber(0));
   });
 });

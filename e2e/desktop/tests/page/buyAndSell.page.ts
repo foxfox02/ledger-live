@@ -11,7 +11,7 @@ import { doubleDecodeGoToURL } from "tests/utils/urlUtils";
 import { getAccountAddressesFromAppJson } from "tests/utils/getAccountAddressesUtils";
 import { ModularDialog } from "tests/page/dialog/modular.dialog";
 import { getModularSelectorFromInstance } from "tests/utils/modularSelectorUtils";
-import { TIMEOUT } from "@ledgerhq/live-e2e-shared/timeouts";
+import { INTERVAL, TIMEOUT } from "@ledgerhq/live-e2e-shared/timeouts";
 
 interface ProviderConfig {
   buyParams: Record<string, (buySell: BuySell) => string | number>;
@@ -106,6 +106,7 @@ export class BuyAndSellPage extends WebViewAppPage {
     if (await this.isCorrectAssetAlreadySelected(account)) return;
     await this.clickElement(this.cryptoCurrencySelector);
     await this.selectAssetInDrawer(account);
+    await this.verifyElementText(this.cryptoCurrencySelector, account.currency.ticker);
   }
 
   /**
@@ -115,11 +116,13 @@ export class BuyAndSellPage extends WebViewAppPage {
    */
   @step("Wait for the Buy/Sell web app to finish loading")
   private async waitForWebviewReady(testId: string) {
-    const attemptTimeouts = [90_000, 60_000];
+    // The first attempt outlasts a slow boot (over 50s on a loaded runner): reloading mid-boot
+    // would only restart it.
+    const attemptTimeouts = [TIMEOUT.xxxlarge, TIMEOUT.xxlarge];
     // Kept short and independent of the attempt budget: the reload is best-effort (its failure
-    // is ignored), so letting it inherit a 90s deadline would only make the worst case
+    // is ignored), so letting it inherit an attempt's deadline would only make the worst case
     // unpredictable without improving recovery.
-    const reloadTimeout = 15_000;
+    const reloadTimeout = TIMEOUT.medium;
 
     for (const [attempt, readyTimeout] of attemptTimeouts.entries()) {
       // Re-fetch the webview on every attempt: it can be torn down and recreated
@@ -193,6 +196,7 @@ export class BuyAndSellPage extends WebViewAppPage {
     await this.setRegion(fiat.locale);
     await this.setCurrency(fiat.currencyTicker);
     await this.clickElement(this.saveRegionFiatOptionsSelector);
+    await this.verifyElementText(this.fiatOptionSelector, fiat.currencyTicker);
   }
 
   @step("Select region $0")
@@ -212,8 +216,20 @@ export class BuyAndSellPage extends WebViewAppPage {
 
   @step("Expect asset selected to be displayed")
   async verifySelectedAssetIsDisplayed(account: AccountType) {
-    await this.verifyElementText(this.cryptoCurrencySelector, account.currency.ticker);
-    await this.verifyElementText(this.cryptoCurrencySelectorLabel, getParentAccountName(account));
+    const webview = await this.getWebView();
+    const selector = webview.getByTestId(this.cryptoCurrencySelector);
+    await expect(selector).toBeVisible();
+    await this.softExpect(
+      async soft => {
+        await Promise.all([
+          soft(selector).toContainText(account.currency.ticker),
+          soft(webview.getByTestId(this.cryptoCurrencySelectorLabel)).toContainText(
+            getParentAccountName(account),
+          ),
+        ]);
+      },
+      { timeout: TIMEOUT.large },
+    );
   }
 
   @step("Verify buy sell screen is visible with $1 selected and the crypto asset selected")
@@ -223,27 +239,57 @@ export class BuyAndSellPage extends WebViewAppPage {
     await this.verifySelectedAssetIsDisplayed(account);
   }
 
+  @step("Verify the live app was opened with the account's asset")
+  async verifyLiveAppOpenedWithAsset(account: AccountType) {
+    const params = new URL((await this.getWebView()).url()).searchParams;
+    await this.softExpect(soft => {
+      soft(params.get("currency"), "currency param").toBe(account.currency.id);
+      soft(params.get("account"), "account param").toBeTruthy();
+    });
+  }
+
   @step("Verify fiat asset selected as $0")
   async verifyFiatAssetSelector(fiatCurrencyTicker: string) {
-    await this.verifyElementText(this.fiatOptionSelector, fiatCurrencyTicker);
+    const webview = await this.getWebView();
+    const selector = webview.getByTestId(this.fiatOptionSelector);
+    await expect(selector).toBeVisible();
+    await this.softExpect(
+      async soft => {
+        await soft(selector).toContainText(fiatCurrencyTicker);
+      },
+      { timeout: TIMEOUT.large },
+    );
   }
 
   @step("Verify provider info is not visible")
   async verifyProviderInfoIsNotVisible() {
-    await this.verifyElementIsNotVisible(this.paymentSelector);
-    await this.verifyElementIsNotVisible(this.providersList);
+    const webview = await this.getWebView();
+    await expect(webview.getByTestId(this.amountInputSection)).toBeVisible();
+    await this.softExpect(async soft => {
+      await Promise.all([
+        soft(webview.getByTestId(this.paymentSelector)).not.toBeVisible(),
+        soft(webview.getByTestId(this.providersList)).not.toBeVisible(),
+      ]);
+    });
   }
 
   @step("Verify buy info box")
   async verifyBuyInfoBox() {
-    await this.verifyElementIsVisible(this.infoBox);
-    await this.verifyElementText(this.infoBox, "Buy securely with Ledger");
+    await this.verifyInfoBoxText("Buy securely with Ledger");
   }
 
   @step("Verify sell info box")
   async verifySellInfoBox() {
-    await this.verifyElementIsVisible(this.infoBox);
-    await this.verifyElementText(this.infoBox, "Sell securely with Ledger");
+    await this.verifyInfoBoxText("Sell securely with Ledger");
+  }
+
+  private async verifyInfoBoxText(expected: string) {
+    const webview = await this.getWebView();
+    const infoBox = webview.getByTestId(this.infoBox);
+    await expect(infoBox).toBeVisible();
+    await this.softExpect(async soft => {
+      await soft(infoBox).toContainText(expected);
+    });
   }
 
   // Falls back to the max sellable balance if the requested amount exceeds it.
@@ -251,11 +297,20 @@ export class BuyAndSellPage extends WebViewAppPage {
   async setAmountToPay(amount: string, operation: string): Promise<string> {
     await this.setValue(this.amountInputSection, amount);
 
-    await this.verifyElementText(
-      this.formCta,
-      operation === OperationType.Buy ? "Select quote to continue" : "Set an amount to get quotes",
+    const formCta = (await this.getWebView()).getByTestId(this.formCta);
+    await this.softExpect(
+      async soft => {
+        await Promise.all([
+          soft(formCta).toContainText(
+            operation === OperationType.Buy
+              ? "Select quote to continue"
+              : "Set an amount to get quotes",
+          ),
+          soft(formCta).not.toBeEnabled(),
+        ]);
+      },
+      { timeout: TIMEOUT.large },
     );
-    await this.verifyElementIsNotEnabled(this.formCta);
 
     let balanceTooLow = false;
     if (operation === OperationType.Sell) {
@@ -285,7 +340,6 @@ export class BuyAndSellPage extends WebViewAppPage {
   @step("Select provider quote")
   async selectProviderQuote(operation: string, provider: BuySellProvider) {
     await this.expandQuotesIfCollapsed();
-    await this.scrollToElement(this.provider(provider.name));
     await this.clickElement(this.provider(provider.name));
     await this.verifyElementText(this.formCta, `${operation} with ${provider.uiName}`);
   }
@@ -370,7 +424,7 @@ export class BuyAndSellPage extends WebViewAppPage {
         },
         {
           timeout: TIMEOUT.medium,
-          intervals: [200],
+          intervals: [INTERVAL.tick],
           message: "No settled GoTo URL found in webviewUrlHistory after waiting.",
         },
       )

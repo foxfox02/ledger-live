@@ -1,14 +1,13 @@
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { Observable } from "rxjs";
 import { splitTransaction } from "@ledgerhq/hw-app-btc/splitTransaction";
 import * as utils from "@ledgerhq/wallet-btc/utils";
 import type { Account as WalletAccount, TransactionInfo } from "@ledgerhq/wallet-btc/index";
 import { encodeOperationId } from "@ledgerhq/ledger-wallet-framework/operation";
 import type { AccountBridge, Operation, SignOperationEvent } from "@ledgerhq/types-live";
-import type { BitcoinCreateTransactionLike } from "@ledgerhq/live-signer-zcash";
 import type { ZcashContext } from "../config";
 import type { BtcInputRef, Transaction, ZcashAccount } from "../types/bridge";
-import type { SignerContext } from "../types/signer";
+import type { BitcoinCreateTransactionLike, SignerContext } from "../types/signer";
 import { marginalFeeFor } from "../logic/coin-selection";
 import {
   buildLegacyTransaction,

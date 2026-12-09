@@ -4,7 +4,7 @@ import {
   getDefaultExplorerView,
   CryptoCurrency,
 } from "@domain/entity-currency-crypto";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import React, { useCallback } from "react";
 import Box from "~/renderer/components/Box";
 import { IconContainer } from "~/renderer/components/Delegation/ValidatorRow";
@@ -26,6 +26,7 @@ type Props = {
   unit: Unit;
   amount: BigNumber;
   type: string;
+  ledgerValidator: string;
 };
 function CeloRevokeVoteRow({
   validatorGroup,
@@ -35,6 +36,7 @@ function CeloRevokeVoteRow({
   currency,
   amount,
   type,
+  ledgerValidator,
 }: Props) {
   const explorerView = getDefaultExplorerView(currency);
   const onExternalLink = useCallback(() => {
@@ -52,7 +54,7 @@ function CeloRevokeVoteRow({
       }}
       icon={
         <IconContainer isSR>
-          {isDefaultValidatorGroup(validatorGroup) ? (
+          {isDefaultValidatorGroup(validatorGroup, ledgerValidator) ? (
             <Logo size={16} />
           ) : (
             <FirstLetterIcon label={validatorGroup.name} />

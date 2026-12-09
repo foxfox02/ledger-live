@@ -2,10 +2,10 @@ import assert from "assert";
 import { NotEnoughBalanceFees } from "@ledgerhq/ledger-wallet-framework/errors";
 import type { ClientWithCoreApi } from "@mysten/sui/client";
 import { Transaction } from "@mysten/sui/transactions";
-import { BigNumber } from "bignumber.js";
-import coinConfig from "../config";
-import type { SuiCoinConfig } from "../config";
+import BigNumber from "bignumber.js";
 import { mist, ONE_SUI } from "../constants";
+import { SuiInvalidConfigError } from "../errors";
+import { makeResolvedContext, makeSuiConfig } from "../test/context";
 import * as sdk from "./sdk";
 import { graphqlTxToSuiTransaction, type GraphQLTransactionNode } from "./graphql/transactions";
 import type {
@@ -16,13 +16,8 @@ import type {
   SuiTransactionResponse,
 } from "./types";
 
-const config: SuiCoinConfig = {
-  status: { type: "active" },
-  node: { graphqlUrl: "https://mockapi.sui.io/graphql", grpcUrl: "https://mockapi.sui.io" },
-  features: { transport: "grpc" },
-  name: "Sui",
-  unit: { name: "Sui", code: "SUI", magnitude: 9 },
-};
+const config = makeSuiConfig();
+const context = makeResolvedContext(config);
 
 type MockCoin = { coinObjectId: string; balance: string; digest: string; version: string };
 type MockCoinsPage = { data: MockCoin[]; hasNextPage: boolean; nextCursor?: string | null };
@@ -68,7 +63,7 @@ const mockGrpcClient = {
 
 jest.mock("./sdk.grpc", () => ({
   ...jest.requireActual("./sdk.grpc"),
-  withGrpcApi: (_config: unknown, execute: (api: unknown) => unknown) => execute(mockGrpcClient),
+  withGrpcApi: (_context: unknown, execute: (api: unknown) => unknown) => execute(mockGrpcClient),
   withoutBuildSimulation: (client: unknown) => client,
   getAllBalancesGrpc: (_api: unknown, owner: string) => mockGetAllBalances(owner),
   simulateTransactionGrpc: (...args: unknown[]) => mockSimulate(...args),
@@ -252,10 +247,6 @@ const createMockCoins = (balances: string[]): MockCoin[] =>
     version: "1",
   }));
 
-beforeAll(() => {
-  coinConfig.setCoinConfig(() => config);
-});
-
 const defaultGetCoinsResponse: MockCoinsPage = {
   data: [
     { coinObjectId: "0xtest_coin_object_id", balance: mist(1), digest: "0xdigest", version: "1" },
@@ -303,7 +294,7 @@ const lastTransactionInstance = () =>
 describe("SDK Functions", () => {
   test("getAccountBalances should return array of account balances", async () => {
     const address = "0x33444cf803c690db96527cec67e3c9ab512596f4ba2d4eace43f0b4f716e0164";
-    const balances = await sdk.getAccountBalances(config, address);
+    const balances = await sdk.getAccountBalances(context, address);
 
     expect(Array.isArray(balances)).toBe(true);
     expect(balances.length).toBeGreaterThan(0);
@@ -319,9 +310,19 @@ describe("SDK Functions", () => {
     expect(coinTypes).toContain(sdk.DEFAULT_COIN_TYPE);
   });
 
+  test("getAccountBalances bypasses the one-minute balance cache", async () => {
+    const address = "0x33444cf803c690db96527cec67e3c9ab512596f4ba2d4eace43f0b4f716e0164";
+    const force = jest.spyOn(sdk.getAllBalancesCached, "force");
+
+    await sdk.getAccountBalances(context, address);
+
+    expect(force).toHaveBeenCalledWith(context, address);
+    force.mockRestore();
+  });
+
   test("getAccountBalances surfaces SIP-58 fundsInAddressBalance when present", async () => {
     const address = "0x44444cf803c690db96527cec67e3c9ab512596f4ba2d4eace43f0b4f716e0164";
-    const balances = await sdk.getAccountBalances(config, address);
+    const balances = await sdk.getAccountBalances(context, address);
 
     const sui = balances.find(b => b.coinType === sdk.DEFAULT_COIN_TYPE)!;
     expect(sui.balance).toEqual(BigNumber(mist(1)));
@@ -462,7 +463,7 @@ describe("SDK Functions", () => {
 
     const operation = sdk.transactionToOperation("mockAccountId", sender, graphqlTx);
     expect(operation.type).toBe("DELEGATE");
-    expect(operation.value.toString()).toBe("350039759296");
+    expect(operation.value.toString()).toBe("9759296");
     expect(operation.fee.toString()).toBe("9759296");
     expect(operation.senders).toEqual([sender]);
     // getOperationRecipients pushes every pure address input, then the isStaking branch pushes
@@ -470,6 +471,40 @@ describe("SDK Functions", () => {
     expect(operation.recipients).toEqual([validator, validator]);
     expect((operation.extra as { coinType: string }).coinType).toBe(sdk.DEFAULT_COIN_TYPE);
     expect(sdk.getFeesPayer(graphqlTx)).toBe(sender);
+  });
+
+  describe("getStakingOperationValue", () => {
+    const fee = new BigNumber(9_759_296);
+    const stake = mockStakingTx(SENDER, mist(-1));
+
+    test("is the fee when the account pays the gas", () => {
+      expect(sdk.getStakingOperationValue(SENDER, withGasOwner(stake, SENDER), fee)).toEqual(fee);
+    });
+
+    test("is zero when a sponsor pays the gas", () => {
+      const sponsor = "0x" + "ab".repeat(32);
+      expect(sdk.getStakingOperationValue(SENDER, withGasOwner(stake, sponsor), fee)).toEqual(
+        new BigNumber(0),
+      );
+    });
+
+    test("subtracts the reward an unstake pays out", () => {
+      const unstake = mockUnstakingTx(SENDER, mist(1.2));
+      const sponsor = "0x" + "ab".repeat(32);
+      const reward = new BigNumber(mist(0.05));
+      expect(sdk.getStakingOperationValue(SENDER, unstake, fee)).toEqual(fee.minus(reward));
+      expect(sdk.getStakingOperationValue(SENDER, withGasOwner(unstake, sponsor), fee)).toEqual(
+        reward.negated(),
+      );
+    });
+
+    test("subtracts the reward of every stake one transaction withdraws", () => {
+      const unstake = mockUnstakingTx(SENDER, mist(2.4));
+      const twoWithdrawals = { ...unstake, events: [...unstake.events, ...unstake.events] };
+      expect(sdk.getStakingOperationValue(SENDER, twoWithdrawals, fee)).toEqual(
+        fee.minus(mist(0.1)),
+      );
+    });
   });
 
   test("transactionToOperation should map transaction to operation", () => {
@@ -548,6 +583,7 @@ describe("SDK Functions", () => {
       hash: "DhKLpX5kwuKuyRa71RGqpX5EY2M8Efw535ZVXYXsRiDt",
       block: { hash: "mockCheckpointHash" },
       fees: 1009880n,
+      feesAsset: { type: "native" },
       feesPayer: SENDER,
       date: new Date("2025-03-18T10:40:54.878Z"),
     });
@@ -555,12 +591,12 @@ describe("SDK Functions", () => {
 
   test("getOperations should fetch operations", async () => {
     const addr = "0x33444cf803c690db96527cec67e3c9ab512596f4ba2d4eace43f0b4f716e0164";
-    const operations = await sdk.getOperations(config, "mockAccountId", addr);
+    const operations = await sdk.getOperations(context, "mockAccountId", addr);
     expect(operations).toEqual([]);
   });
 
   test("paymentInfo should return gas budget and fees", async () => {
-    const info = await sdk.paymentInfo(config, RECIPIENT, sendTransaction());
+    const info = await sdk.paymentInfo(context, RECIPIENT, sendTransaction());
     expect(info).toEqual({ gasBudget: "4000000", totalGasUsed: 1050000n, fees: 1050000n });
   });
 
@@ -568,20 +604,20 @@ describe("SDK Functions", () => {
     mockSimulate.mockRejectedValueOnce(
       new Error("Balance of gas object 10 is lower than the needed amount: 100"),
     );
-    await expect(sdk.paymentInfo(config, RECIPIENT, sendTransaction())).rejects.toThrow(
+    await expect(sdk.paymentInfo(context, RECIPIENT, sendTransaction())).rejects.toThrow(
       NotEnoughBalanceFees,
     );
   });
 
   test("paymentInfo should rethrow unrecognised errors from the simulation", async () => {
     mockSimulate.mockRejectedValueOnce(new Error("Network timeout"));
-    await expect(sdk.paymentInfo(config, RECIPIENT, sendTransaction())).rejects.toThrow(
+    await expect(sdk.paymentInfo(context, RECIPIENT, sendTransaction())).rejects.toThrow(
       "Network timeout",
     );
   });
 
   test("createTransaction should build a transaction", async () => {
-    const tx = await sdk.createTransaction(config, RECIPIENT, sendTransaction());
+    const tx = await sdk.createTransaction(context, RECIPIENT, sendTransaction());
     expect(tx).toEqual({ unsigned: { transactionBlock: expect.any(Uint8Array) } });
   });
 
@@ -590,7 +626,7 @@ describe("SDK Functions", () => {
       { coinType: sdk.DEFAULT_COIN_TYPE, totalBalance: mist(1), fundsInAddressBalance: mist(1) },
     ]);
 
-    const tx = await sdk.createTransaction(config, RECIPIENT, sendTransaction());
+    const tx = await sdk.createTransaction(context, RECIPIENT, sendTransaction());
     expect(tx).toEqual({ unsigned: { transactionBlock: expect.any(Uint8Array) } });
     expect(mockGetAllBalances).toHaveBeenCalledWith(RECIPIENT);
     expect(lastTransactionInstance().setGasPayment).toHaveBeenCalledWith([]);
@@ -607,7 +643,7 @@ describe("SDK Functions", () => {
 
     // Amount == address balance: the window that previously overdrew it.
     const transaction = sendTransaction({ amount: new BigNumber(mist(8)) });
-    const tx = await sdk.createTransaction(config, RECIPIENT, transaction);
+    const tx = await sdk.createTransaction(context, RECIPIENT, transaction);
     expect(tx).toEqual({ unsigned: { transactionBlock: expect.any(Uint8Array) } });
     expect(lastTransactionInstance().setGasPayment).not.toHaveBeenCalled();
   });
@@ -619,7 +655,7 @@ describe("SDK Functions", () => {
       coinType: "0x123::test::TOKEN",
       amount: new BigNumber(1000),
     });
-    const tx = await sdk.createTransaction(config, RECIPIENT, transaction);
+    const tx = await sdk.createTransaction(context, RECIPIENT, transaction);
     expect(tx).toEqual({ unsigned: { transactionBlock: expect.any(Uint8Array) } });
   });
 
@@ -630,12 +666,12 @@ describe("SDK Functions", () => {
       coinType: "0x123::test::TOKEN",
       amount: new BigNumber(5000),
     });
-    const tx = await sdk.createTransaction(config, RECIPIENT, transaction);
+    const tx = await sdk.createTransaction(context, RECIPIENT, transaction);
     expect(tx).toEqual({ unsigned: { transactionBlock: expect.any(Uint8Array) } });
   });
 
   test("executeTransactionBlock should execute a transaction", async () => {
-    const result = await sdk.executeTransactionBlock(config, {
+    const result = await sdk.executeTransactionBlock(context, {
       transactionBlock: new Uint8Array(),
       signature: "mockSignature",
     });
@@ -650,7 +686,7 @@ describe("SDK Functions", () => {
   test("executeTransactionBlock flags a response without a status as a failure", async () => {
     mockExecute.mockResolvedValueOnce({ digest: "transaction_digest_123" });
 
-    const result = await sdk.executeTransactionBlock(config, {
+    const result = await sdk.executeTransactionBlock(context, {
       transactionBlock: new Uint8Array(),
       signature: ["sig1", "sig2"],
     });
@@ -797,19 +833,19 @@ describe("Staking Operations", () => {
     ];
 
     test("createTransaction should build delegate transaction", async () => {
-      const tx = await sdk.createTransaction(config, address, delegate);
+      const tx = await sdk.createTransaction(context, address, delegate);
       expect(tx).toEqual({ unsigned: { transactionBlock: expect.any(Uint8Array) } });
     });
 
     test("createTransaction should build undelegate transaction with specific amount", async () => {
-      const tx = await sdk.createTransaction(config, address, undelegate);
+      const tx = await sdk.createTransaction(context, address, undelegate);
       expect(tx).toEqual({ unsigned: { transactionBlock: expect.any(Uint8Array) } });
     });
 
     test("createTransaction sets empty gas payment for delegate when funds are in address balance", async () => {
       mockGetAllBalances.mockResolvedValueOnce(addressBalanceOnly);
 
-      const tx = await sdk.createTransaction(config, address, delegate);
+      const tx = await sdk.createTransaction(context, address, delegate);
       expect(tx).toEqual({ unsigned: { transactionBlock: expect.any(Uint8Array) } });
       expect(mockGetAllBalances).toHaveBeenCalledWith(address);
       expect(lastTransactionInstance().setGasPayment).toHaveBeenCalledWith([]);
@@ -818,13 +854,13 @@ describe("Staking Operations", () => {
     test("createTransaction sets empty gas payment for undelegate when funds are in address balance", async () => {
       mockGetAllBalances.mockResolvedValueOnce(addressBalanceOnly);
 
-      const tx = await sdk.createTransaction(config, address, undelegate);
+      const tx = await sdk.createTransaction(context, address, undelegate);
       expect(tx).toEqual({ unsigned: { transactionBlock: expect.any(Uint8Array) } });
       expect(lastTransactionInstance().setGasPayment).toHaveBeenCalledWith([]);
     });
 
     test("createTransaction should build undelegate transaction with all amount", async () => {
-      const tx = await sdk.createTransaction(config, address, {
+      const tx = await sdk.createTransaction(context, address, {
         ...undelegate,
         amount: new BigNumber(0),
         useAllAmount: true,
@@ -837,7 +873,7 @@ describe("Staking Operations", () => {
     const sender = SENDER;
 
     test("paymentInfo should return gas budget and fees for delegate transaction", async () => {
-      const info = await sdk.paymentInfo(config, sender, {
+      const info = await sdk.paymentInfo(context, sender, {
         mode: "delegate",
         coinType: sdk.DEFAULT_COIN_TYPE,
         family: "sui",
@@ -849,7 +885,7 @@ describe("Staking Operations", () => {
     });
 
     test("paymentInfo should return gas budget and fees for undelegate transaction", async () => {
-      const info = await sdk.paymentInfo(config, sender, {
+      const info = await sdk.paymentInfo(context, sender, {
         mode: "undelegate",
         coinType: sdk.DEFAULT_COIN_TYPE,
         family: "sui",
@@ -866,7 +902,7 @@ describe("Staking Operations", () => {
       mockGetCoins.mockResolvedValue({ data: [], hasNextPage: false });
 
       const info = await sdk.paymentInfo(
-        config,
+        context,
         sender,
         sendTransaction({ amount: new BigNumber(ONE_SUI) }),
       );
@@ -877,7 +913,7 @@ describe("Staking Operations", () => {
 
     test("paymentInfo does not call getInputObjects (dry run optimisation)", async () => {
       mockGrpcClient.core.getObjects.mockClear();
-      await sdk.paymentInfo(config, sender, sendTransaction({ amount: new BigNumber(ONE_SUI) }));
+      await sdk.paymentInfo(context, sender, sendTransaction({ amount: new BigNumber(ONE_SUI) }));
       expect(mockGrpcClient.core.getObjects).not.toHaveBeenCalled();
     });
   });
@@ -905,8 +941,8 @@ describe("Staking Operations", () => {
       expect(stakingExtra.coinType).toBe(sdk.DEFAULT_COIN_TYPE);
       expect(stakingExtra.validatorAddress).toBe(VALIDATOR);
       expect(stakingExtra.stakedAmount).toBe(String(ONE_SUI));
-      // Staking negates the (negative) balance change into a positive value.
-      expect(operation.value).toEqual(new BigNumber(mist(1)));
+      // The staked SUI stays in the account balance, so only the gas moves it.
+      expect(operation.value).toEqual(operation.fee);
       expect(operation.recipients).toEqual([]);
       expect(operation.senders).toEqual([address]);
     });
@@ -932,7 +968,9 @@ describe("Staking Operations", () => {
       expect(unstakingExtra.validatorAddress).toBe(VALIDATOR);
       // `principal_amount` from the unstaking event — see mockUnstakingTx.
       expect(unstakingExtra.stakedAmount).toBe(mist(1.2));
-      expect(operation.value).toEqual(new BigNumber(mist(-1)));
+      // The fee minus the `reward_amount` the unstake pays out.
+      expect(operation.value).toEqual(operation.fee.minus(mist(0.05)));
+      expect(operation.extra).toHaveProperty("principalExcluded", "true");
       expect(operation.recipients).toEqual([]);
       expect(operation.senders).toEqual([address]);
     });
@@ -1050,6 +1088,7 @@ describe("Staking Operations", () => {
         "mockCheckpointHash",
       );
       expect(operation.tx.feesPayer).toBe(sponsorAddress);
+      expect(operation.tx.feesAsset).toEqual({ type: "native" });
     });
   });
 });
@@ -1066,15 +1105,71 @@ describe("getStakingExtraByDigest on the gRPC transport", () => {
         parsedJson: { validator_address: "0xval", amount: "1000000000" },
       },
     ]);
-    const out = await sdk.getStakingExtraByDigest(config, "0xdigest", "DELEGATE");
+    const out = await sdk.getStakingExtraByDigest(context, "0xdigest", "DELEGATE");
     expect(out).toEqual({ validatorAddress: "0xval", stakedAmount: "1000000000" });
     expect(mockStakingEvents).toHaveBeenCalledWith(mockGrpcClient, "0xdigest");
   });
 
   it("returns null when the digest has no matching staking event", async () => {
     mockStakingEvents.mockResolvedValueOnce([]);
-    const out = await sdk.getStakingExtraByDigest(config, "0xmissing", "DELEGATE");
+    const out = await sdk.getStakingExtraByDigest(context, "0xmissing", "DELEGATE");
     expect(out).toBeNull();
+  });
+});
+
+describe("getUnstakedPrincipalByDigest on the gRPC transport", () => {
+  beforeEach(() => {
+    mockStakingEvents.mockReset();
+  });
+
+  it("sums the principal of every withdrawn stake", async () => {
+    const unstakeEvent = (principal: string) => ({
+      type: "0x3::validator::UnstakingRequestEvent",
+      parsedJson: { validator_address: "0xval", principal_amount: principal, reward_amount: "5" },
+    });
+    mockStakingEvents.mockResolvedValueOnce([
+      unstakeEvent(mist(1)),
+      { type: "0x2::coin::Other", parsedJson: { principal_amount: mist(9) } },
+      unstakeEvent(mist(2)),
+    ]);
+    const out = await sdk.getUnstakedPrincipalByDigest(context, "0xdigest");
+    expect(out).toEqual(BigNumber(mist(3)));
+    expect(mockStakingEvents).toHaveBeenCalledWith(mockGrpcClient, "0xdigest");
+  });
+
+  it("returns zero when the digest has no unstake event", async () => {
+    mockStakingEvents.mockResolvedValueOnce([]);
+    const out = await sdk.getUnstakedPrincipalByDigest(context, "0xmissing");
+    expect(out).toEqual(BigNumber(0));
+  });
+
+  it("returns zero when the transaction is not found", async () => {
+    mockStakingEvents.mockRejectedValueOnce(new Error("Transaction 0xmissing not found"));
+    const notFoundCode = Object.assign(new Error("pruned"), { code: "NOT_FOUND" });
+    mockStakingEvents.mockRejectedValueOnce(notFoundCode);
+    const numericNotFoundCode = Object.assign(new Error("pruned"), { code: 5 });
+    mockStakingEvents.mockRejectedValueOnce(numericNotFoundCode);
+    await expect(sdk.getUnstakedPrincipalByDigest(context, "0xmissing")).resolves.toEqual(
+      BigNumber(0),
+    );
+    await expect(sdk.getUnstakedPrincipalByDigest(context, "0xmissing")).resolves.toEqual(
+      BigNumber(0),
+    );
+    await expect(sdk.getUnstakedPrincipalByDigest(context, "0xmissing")).resolves.toEqual(
+      BigNumber(0),
+    );
+  });
+
+  it("rethrows other errors", async () => {
+    mockStakingEvents.mockRejectedValueOnce(new Error("UNAVAILABLE"));
+    const unrelated = Object.assign(new Error("upstream service not found"), {
+      code: "UNAVAILABLE",
+    });
+    mockStakingEvents.mockRejectedValueOnce(unrelated);
+    await expect(sdk.getUnstakedPrincipalByDigest(context, "0xdigest")).rejects.toThrow(
+      "UNAVAILABLE",
+    );
+    await expect(sdk.getUnstakedPrincipalByDigest(context, "0xdigest")).rejects.toBe(unrelated);
   });
 });
 
@@ -1257,6 +1352,7 @@ describe("conversion methods", () => {
       hash: "DhKLpX5kwuKuyRa71RGqpX5EY2M8Efw535ZVXYXsRiDt",
       failed: false,
       fees: 1009880n,
+      feesAsset: { type: "native" },
       feesPayer: SENDER,
       operations: [
         {
@@ -1288,6 +1384,7 @@ describe("conversion methods", () => {
     const sponsorAddress = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const result = sdk.toBlockTransaction(withGasOwner(mockTransaction, sponsorAddress));
     expect(result.feesPayer).toBe(sponsorAddress);
+    expect(result.feesAsset).toEqual({ type: "native" });
   });
 
   test("toBlockTransaction should not include feesPayer when gasData.owner is missing or empty", () => {
@@ -1753,7 +1850,7 @@ describe("settlement transaction filtering in operations", () => {
   it("getOperations excludes settlement transactions", async () => {
     mockListHistory.mockResolvedValueOnce([normalTx, settlementTx]);
 
-    const ops = await sdk.getOperations(config, "account-1", SENDER);
+    const ops = await sdk.getOperations(context, "account-1", SENDER);
 
     expect(ops.map(o => o.hash)).toEqual(["normal-tx"]);
   });
@@ -1761,11 +1858,62 @@ describe("settlement transaction filtering in operations", () => {
   it("getListOperations excludes settlement transactions", async () => {
     mockListTransactions.mockResolvedValueOnce({ transactions: [normalTx, settlementTx] });
 
-    const page = await sdk.getListOperations(config, SENDER, "desc");
+    const page = await sdk.getListOperations(context, SENDER, "desc");
 
     const hashes = page.items.map(op => op.tx.hash);
     expect(hashes).not.toContain("settlement-tx");
     expect(hashes).toContain("normal-tx");
+  });
+});
+
+describe("page sizes", () => {
+  const smallPages = makeResolvedContext(
+    makeSuiConfig({
+      node: {
+        graphqlUrl: "https://g.example/graphql",
+        grpcUrl: "https://r.example",
+        maxTxQuery: 6,
+      },
+    }),
+  );
+
+  it("getOperations walks pages of node.maxTxQuery", async () => {
+    mockListHistory.mockResolvedValueOnce([]);
+
+    await sdk.getOperations(smallPages, "account-1", SENDER);
+
+    expect(mockListHistory).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ pageSize: 6, limit: 300 }),
+    );
+  });
+
+  it("getListOperations asks for full pages whatever node.maxTxQuery says", async () => {
+    mockListTransactions.mockResolvedValueOnce({ transactions: [] });
+
+    await sdk.getListOperations(smallPages, SENDER, "desc");
+
+    expect(mockListTransactions).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ limit: 50 }),
+    );
+  });
+
+  it("rejects an invalid node.maxTxQuery rather than throwing synchronously", async () => {
+    const oversized = makeResolvedContext(
+      makeSuiConfig({
+        node: {
+          graphqlUrl: "https://g.example/graphql",
+          grpcUrl: "https://r.example",
+          maxTxQuery: 51,
+        },
+      }),
+    );
+
+    const pending = sdk.getOperations(oversized, "account-1", SENDER);
+
+    await expect(pending).rejects.toBeInstanceOf(SuiInvalidConfigError);
+    expect(mockListHistory).not.toHaveBeenCalled();
   });
 });
 
@@ -1775,7 +1923,7 @@ describe("getListOperations cursor parsing", () => {
     ["has a non-numeric timestamp", "abc:txhash", "invalid timestamp or digest"],
     ["has no digest", "1234:", "missing timestamp or digest"],
   ])("rejects a cursor that %s before querying", async (_label, cursor, reason) => {
-    await expect(sdk.getListOperations(config, SENDER, "asc", cursor)).rejects.toThrow(
+    await expect(sdk.getListOperations(context, SENDER, "asc", cursor)).rejects.toThrow(
       `Invalid list operations cursor format: ${reason}`,
     );
     expect(mockListTransactions).not.toHaveBeenCalled();

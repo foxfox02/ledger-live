@@ -1,4 +1,4 @@
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import React, { useCallback, useState, useMemo } from "react";
 import { View, StyleSheet, Linking } from "react-native";
 import { useNavigation, useTheme } from "@react-navigation/native";
@@ -11,6 +11,7 @@ import {
   activatableVotes,
   availablePendingWithdrawals,
   fallbackValidatorGroup,
+  getCeloLedgerValidator,
   isDefaultValidatorGroupAddress,
   voteStatus,
 } from "@ledgerhq/live-common/families/celo/logic";
@@ -52,6 +53,10 @@ function Delegations({ account }: Props) {
   const { t } = useTranslation();
   const mainAccount = getMainAccount(account, null);
   const currency = getAccountCurrency(mainAccount);
+  const ledgerValidator = useMemo(
+    () => getCeloLedgerValidator(mainAccount.currency),
+    [mainAccount.currency],
+  );
   const navigation = useNavigation();
   const { validatorGroups } = useCeloPreloadData();
   const { celoResources } = mainAccount as CeloAccount;
@@ -331,7 +336,7 @@ function Delegations({ account }: Props) {
         account={account}
         ValidatorImage={({ size }) => (
           <ValidatorImage
-            isLedger={vote && isDefaultValidatorGroupAddress(vote.validatorGroup)}
+            isLedger={vote && isDefaultValidatorGroupAddress(vote.validatorGroup, ledgerValidator)}
             name={vote ? getValidatorName(vote) : ""}
             size={size}
           />
@@ -388,6 +393,7 @@ function Delegations({ account }: Props) {
               <View key={v.validatorGroup} style={[styles.delegationsWrapper]}>
                 <DelegationRow
                   account={account as CeloAccount}
+                  ledgerValidator={ledgerValidator}
                   vote={v}
                   currency={currency}
                   onPress={() => setVote(v)}

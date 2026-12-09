@@ -1,13 +1,13 @@
 import { track } from "@shared/analytics";
 import { renderHook, act } from "@tests/test-renderer";
 import { useBalanceGraphViewModel } from "../useBalanceGraphViewModel";
+import { useGetCurrencyDataQuery } from "@ledgerhq/live-common/market/state-manager/marketApi";
 import {
-  useGetCurrencyDataQuery,
   useGetAssetChartDataQuery,
-} from "@ledgerhq/live-common/market/state-manager/marketApi";
+  useGetSupportedChartCounterCurrenciesQuery,
+} from "@domain/api-market-chart";
 import { useOpenReceiveDrawer } from "LLM/features/Receive";
 import { useUsdToFiatRate } from "@features/platform-market-countervalues";
-import { useSupportedCounterCurrencies } from "@ledgerhq/live-common/cg-client/hooks/useCoingeckoDataProvider";
 import {
   mockBtcCryptoCurrency,
   mockEthCryptoCurrency,
@@ -19,25 +19,29 @@ import BigNumber from "bignumber.js";
 import type { State } from "~/reducers/types";
 import { marketCurrencyData } from "../../../__fixtures__/marketCurrencyData";
 import type { RangeKey } from "../../../utils/rangeMapping";
+import { ASSET_DETAIL_CHART_HEIGHT } from "../constants";
 
 jest.mock("@ledgerhq/live-common/market/state-manager/marketApi", () => ({
   ...jest.requireActual("@ledgerhq/live-common/market/state-manager/marketApi"),
   useGetCurrencyDataQuery: jest.fn(),
+}));
+jest.mock("@domain/api-market-chart", () => ({
+  ...jest.requireActual("@domain/api-market-chart"),
   useGetAssetChartDataQuery: jest.fn(),
+  useGetSupportedChartCounterCurrenciesQuery: jest.fn(),
 }));
 jest.mock("@features/platform-market-countervalues", () => ({
   ...jest.requireActual("@features/platform-market-countervalues"),
   useUsdToFiatRate: jest.fn(() => ({ status: "ready", rate: 1 })),
 }));
-jest.mock("@ledgerhq/live-common/cg-client/hooks/useCoingeckoDataProvider", () => ({
-  useSupportedCounterCurrencies: jest.fn(() => ({ data: ["usd", "eur", "btc"] })),
-}));
 jest.mock("LLM/features/Receive");
 
 const mockUseGetCurrencyDataQuery = jest.mocked(useGetCurrencyDataQuery);
 const mockUseGetAssetChartDataQuery = jest.mocked(useGetAssetChartDataQuery);
+const mockUseGetSupportedChartCounterCurrenciesQuery = jest.mocked(
+  useGetSupportedChartCounterCurrenciesQuery,
+);
 const mockUseUsdToFiatRate = jest.mocked(useUsdToFiatRate);
-const mockUseSupportedCounterCurrencies = jest.mocked(useSupportedCounterCurrencies);
 const mockUseOpenReceiveDrawer = jest.mocked(useOpenReceiveDrawer);
 const handleOpenReceiveDrawer = jest.fn();
 
@@ -144,9 +148,10 @@ describe("useBalanceGraphViewModel", () => {
     mockCurrency({ data: marketCurrencyData });
     mockChart({ data: CHART_DATA_BY_RANGE });
     mockUseUsdToFiatRate.mockReturnValue({ status: "ready", rate: 1 });
-    mockUseSupportedCounterCurrencies.mockReturnValue({
-      data: ["usd", "eur", "btc"],
-    } as unknown as ReturnType<typeof useSupportedCounterCurrencies>);
+    mockUseGetSupportedChartCounterCurrenciesQuery.mockReturnValue({
+      data: ["usd", "eur", "bitcoin"],
+      isError: false,
+    } as unknown as ReturnType<typeof useGetSupportedChartCounterCurrenciesQuery>);
     mockUseOpenReceiveDrawer.mockReturnValue({
       handleOpenReceiveDrawer,
       openReceiveForAccount: jest.fn(),
@@ -365,6 +370,8 @@ describe("useBalanceGraphViewModel", () => {
         button: "receive",
         page: "Asset Detail",
         currency: "bitcoin",
+        flow: "receive",
+        source: "Asset Detail",
       });
       expect(handleOpenReceiveDrawer).toHaveBeenCalledTimes(1);
     });
@@ -483,23 +490,26 @@ describe("useBalanceGraphViewModel", () => {
     const withBtcCounterValue: StateOption = {
       overrideInitialState: (state: State): State => ({
         ...state,
-        settings: { ...state.settings, counterValue: "BTC" },
+        settings: { ...state.settings, counterValue: "bitcoin" },
       }),
     };
 
-    it("fetches the chart in BTC directly (natively supported by CoinGecko)", () => {
+    it("fetches the chart in USD when the ticker is outside the chart allowlist", () => {
       renderVM({ currency: mockBtcCryptoCurrency }, withBtcCounterValue);
 
       expect(mockUseGetAssetChartDataQuery).toHaveBeenCalledWith(
-        expect.objectContaining({ counterCurrency: "btc" }),
+        expect.objectContaining({ counterCurrency: "usd" }),
         expect.anything(),
       );
+      expect(mockUseUsdToFiatRate).toHaveBeenCalledWith("btc", expect.anything());
     });
 
-    it("serves the BTC-denominated series directly without rescaling", () => {
+    it("rescales the USD chart into the BTC counter value", () => {
+      mockUseUsdToFiatRate.mockReturnValue({ status: "ready", rate: 2 });
+
       const { result } = renderVM({ currency: mockBtcCryptoCurrency }, withBtcCounterValue);
 
-      expect(result.current.series[0]?.data).toEqual([100, 110, 120, 50000]);
+      expect(result.current.series[0]?.data).toEqual([200, 220, 240, 50000]);
     });
   });
 
@@ -539,16 +549,17 @@ describe("useBalanceGraphViewModel", () => {
       expect(result.current.xAxis.ticks).toEqual([0, 1, 2, 3]);
     });
 
-    it("pads the y-axis domain asymmetrically (more headroom at the bottom)", () => {
+    it("pads the y-axis domain 32px below the min and 24px above the max for their labels", () => {
       const { result } = renderVM();
 
       const domain = result.current.yAxis.domain;
       expect(typeof domain).toBe("function");
       // @ts-expect-error domain is the function form here.
       const padded = domain({ min: 0, max: 100 });
-      expect(padded.min).toBeLessThan(0);
-      expect(padded.max).toBeGreaterThan(100);
-      expect(Math.abs(padded.min)).toBeGreaterThan(padded.max - 100);
+      const valuePerPx = (padded.max - padded.min) / ASSET_DETAIL_CHART_HEIGHT;
+
+      expect((0 - padded.min) / valuePerPx).toBeCloseTo(32);
+      expect((padded.max - 100) / valuePerPx).toBeCloseTo(24);
     });
   });
 

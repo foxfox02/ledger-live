@@ -3,8 +3,8 @@ name: "[Desktop] - Build - Called"
 on:
   workflow_call:
     inputs:
-      linux-only:
-        description: "Build Linux only, skipping the Windows and macOS matrix entries."
+      include-macos:
+        description: "Also build macOS on the general-pool Mac runners. Only the scheduled build sets it."
         type: boolean
         required: false
         default: false
@@ -60,29 +60,20 @@ jobs:
       fail-fast: false
       matrix:
         config: >-
-          ${{ fromJSON(inputs.linux-only
-          && '[{"name":"Linux","os":"ledger-wallet-4cpu-aws-public-cached","image":"linux-x86_64.AppImage","output-name":"linux"}]'
-          || '[{"name":"Linux","os":"ledger-wallet-4cpu-aws-public-cached","image":"linux-x86_64.AppImage","output-name":"linux"},{"name":"Windows","os":"windows-2022","dotnet":true,"image":"win-x64.exe","output-name":"win"},{"name":"macOS","os":"macos-14","image":"mac.dmg","output-name":"mac"}]') }}
+          ${{ fromJSON(inputs.include-macos
+          && '[{"name":"Linux","os":"ledger-wallet-4cpu-aws-public-cached","image":"linux-x86_64.AppImage","output-name":"linux"},{"name":"macOS","os":["macOS","ARM64","general-pool"],"image":"mac.dmg","output-name":"mac"}]'
+          || '[{"name":"Linux","os":"ledger-wallet-4cpu-aws-public-cached","image":"linux-x86_64.AppImage","output-name":"linux"}]') }}
     name: "${{ matrix.config.name }} Build"
     runs-on: ${{ matrix.config.os }}
     timeout-minutes: 20
     outputs:
       linux: ${{ steps.status.outputs.Linux }}
-      win: ${{ steps.status.outputs.Windows }}
       mac: ${{ steps.status.outputs.macOS }}
 
     env:
       NODE_OPTIONS: "--max-old-space-size=7168"
-      NX_POWERPACK_CACHE_MODE: ${{ matrix.config.name == 'Windows' && 'read-only' || '' }}
     steps:
-      - name: Check out with LF line endings (Windows)
-        if: ${{ matrix.config.name == 'Windows' }}
-        shell: bash
-        run: |
-          git config --global core.autocrlf false
-          git config --global core.eol lf
-
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref || github.sha }}
           persist-credentials: false
@@ -105,7 +96,6 @@ jobs:
 
       - name: JFrog npm auth
         uses: LedgerHQ/ledger-live/tools/actions/composites/jfrog-npm-auth@develop
-        if: ${{ matrix.config.name == 'Linux' }}
         with:
           registry: ${{ vars.ARTIFACTORY_URL }}
 
@@ -126,7 +116,7 @@ jobs:
 
       - name: Upload ${{ matrix.config.name }} app
         if: ${{ !inputs.skip-artifact-upload }}
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.build-desktop.outputs.version }}-${{ matrix.config.image }}
           path: ${{ github.workspace }}/apps/ledger-live-desktop/dist/ledger-live-desktop-${{ steps.build-desktop.outputs.version }}-${{ matrix.config.image }}

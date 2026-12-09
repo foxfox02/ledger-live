@@ -45,18 +45,15 @@ function AccountName({ names, nameOf }: AccountNameToolProps) {
           <thead className="text-muted">
             <tr>
               {COLUMNS.map(({ label }) => (
-                <th key={label} className={`${CELL} border-b border-base font-normal`}>
+                <th key={label} className={`${CELL} border-b border-base`}>
                   {label}
                 </th>
               ))}
             </tr>
           </thead>
           <tbody className="text-base">
-            {names.map(({ legacyId, accountUUID: uuid, name, isDefault }) => (
-              <tr
-                key={legacyId}
-                className={`border-b border-base ${isDefault ? "text-muted" : ""}`}
-              >
+            {names.map(({ key, legacyId, accountUUID: uuid, name, isDefault }) => (
+              <tr key={key} className={`border-b border-base ${isDefault ? "text-muted" : ""}`}>
                 <td className={CELL}>{name}</td>
                 <td className={CELL}>{uuid ?? "—"}</td>
                 <td className={`${CELL} text-muted`}>{legacyId}</td>

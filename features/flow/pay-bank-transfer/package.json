@@ -1,6 +1,6 @@
 {
   "name": "@features/flow-pay-bank-transfer",
-  "version": "0.4.1",
+  "version": "0.7.0",
   "private": true,
   "description": "Pay cash-to-stable bank transfer intro for Ledger Wallet",
   "main": "src/index.ts",
@@ -23,8 +23,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.native.json",
     "test": "jest",
     "test:watch": "jest --watch",
-    "coverage": "jest --coverage",
-    "unimported": "pnpm knip --directory ../../.. -W features/flow/pay-bank-transfer"
+    "coverage": "jest --coverage"
   },
   "dependencies": {
     "@features/platform-pay-analytics": "workspace:^",
@@ -32,7 +31,9 @@
     "@shared/ui-queued-bottom-sheet": "workspace:*"
   },
   "devDependencies": {
+    "@ledgerhq/test-quarantine": "workspace:*",
     "@support/jest": "workspace:*",
+    "@support/lint": "workspace:*",
     "@ledgerhq/lumen-design-core": "catalog:",
     "@ledgerhq/lumen-ui-react": "catalog:",
     "@ledgerhq/lumen-ui-rnative": "catalog:",
@@ -46,6 +47,7 @@
     "@types/jest": "catalog:",
     "@types/node": "catalog:",
     "@types/react": "catalog:",
+    "@typescript/native": "catalog:",
     "jest": "catalog:",
     "jest-environment-jsdom": "catalog:",
     "oxfmt": "catalog:",

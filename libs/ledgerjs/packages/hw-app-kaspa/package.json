@@ -1,6 +1,6 @@
 {
   "name": "@ledgerhq/hw-app-kaspa",
-  "version": "1.7.7",
+  "version": "1.8.0",
   "description": "",
   "main": "lib/index.js",
   "module": "lib-es/index.js",
@@ -41,14 +41,17 @@
   },
   "devDependencies": {
     "@ledgerhq/hw-transport-mocker": "catalog:",
+    "@ledgerhq/ledger-libs": "workspace:*",
     "@ledgerhq/test-quarantine": "workspace:*",
     "@swc/core": "catalog:",
     "@swc/jest": "catalog:",
     "@types/jest": "catalog:",
     "@types/node": "catalog:",
+    "@typescript/native": "catalog:",
+    "typescript": "catalog:",
     "jest": "catalog:",
     "oxfmt": "catalog:",
-    "ts-node": "^10.9.2"
+    "oxlint": "catalog:"
   },
   "exports": {
     ".": {

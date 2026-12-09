@@ -20,7 +20,7 @@ import {
 } from "@ledgerhq/live-common/flows/send/sponsored/pendingRents";
 import type { useSponsoredSendOrchestration } from "@ledgerhq/live-common/flows/send/sponsored/useSponsoredSendOrchestration";
 import { track } from "@shared/analytics";
-import { act, renderHook, withFlagOverrides } from "tests/testSetup";
+import { act, renderHook, waitFor, withFlagOverrides } from "tests/testSetup";
 import { SponsoredSendProvider, useSponsoredSend } from "../SponsoredSendContext";
 
 const USDT_ACCOUNT = createMockTronUsdtAccount({ parentId: "acc_tron" });
@@ -71,9 +71,12 @@ jest.mock("@ledgerhq/live-common/flows/send/sponsored/usePendingRentDelivery", (
 const mockSeam = {
   feeOptionId: "sponsored-fixture",
   providerName: "Provider",
+  providerTermsUrl: "https://provider.example/terms",
   waivesErrorKeys: ["gasLimit"],
   waivesWarningKeys: ["amount"],
   reservationDedupKey: jest.fn(),
+  checkEligibility: jest.fn().mockResolvedValue("allowed"),
+  paysFeeIn: jest.fn().mockReturnValue(true),
 };
 const mockGetSponsoredCoinApi = jest.fn((..._args: unknown[]) =>
   Promise.resolve(mockSeam as unknown),
@@ -259,10 +262,84 @@ describe("SponsoredSendContext", () => {
     expect(mockGetSponsoredCoinApi).toHaveBeenCalledWith("tron", "local");
     expect(result.current.sponsoredFeeOptionId).toBe("sponsored-fixture");
     expect(result.current.providerName).toBe("Provider");
+    expect(result.current.providerTermsUrl).toBe("https://provider.example/terms");
     expect(result.current.waivesErrorKeys).toEqual(["gasLimit"]);
     expect(result.current.waivesWarningKeys).toEqual(["amount"]);
     expect(mockUseSponsoredFeeQuote).toHaveBeenLastCalledWith(
       expect.objectContaining({ seam: mockSeam }),
+    );
+  });
+
+  it("hands the session's eligibility to useSponsoredFeeQuote", async () => {
+    renderHook(() => useSponsoredSend(), { wrapper, initialState: flagOn });
+    expect(mockUseSponsoredFeeQuote).toHaveBeenLastCalledWith(
+      expect.objectContaining({ eligibility: "pending" }),
+    );
+
+    await waitFor(() =>
+      expect(mockUseSponsoredFeeQuote).toHaveBeenLastCalledWith(
+        expect.objectContaining({ eligibility: "allowed" }),
+      ),
+    );
+  });
+
+  it("exposes the verdict, pending only while a loaded seam has not answered", async () => {
+    let answer!: (verdict: "allowed") => void;
+    mockSeam.checkEligibility.mockReturnValueOnce(new Promise(resolve => (answer = resolve)));
+    const { result } = renderHook(() => useSponsoredSend(), { wrapper, initialState: flagOn });
+    // No seam yet: nothing is being checked.
+    expect(result.current.eligibilityPending).toBe(false);
+
+    await act(async () => {});
+    expect(mockUseSponsoredFeeQuote).toHaveBeenLastCalledWith(
+      expect.objectContaining({ eligibility: "pending" }),
+    );
+    expect(result.current.eligibilityPending).toBe(true);
+
+    await act(async () => answer("allowed"));
+    expect(mockUseSponsoredFeeQuote).toHaveBeenLastCalledWith(
+      expect.objectContaining({ eligibility: "allowed" }),
+    );
+    expect(result.current.eligibilityPending).toBe(false);
+  });
+
+  it("keeps the check pending while a rent is arriving", async () => {
+    mockSeam.checkEligibility.mockReturnValueOnce(new Promise(() => {}));
+    mockPendingRentDelivery.rentArriving = true;
+    const { result } = renderHook(() => useSponsoredSend(), { wrapper, initialState: flagOn });
+
+    await act(async () => {});
+
+    expect(result.current.eligibilityPending).toBe(true);
+  });
+
+  it("is neither pending nor blocked, and asks nothing, when the sent asset is not one the provider takes", async () => {
+    mockSeam.checkEligibility.mockClear();
+    mockSeam.paysFeeIn.mockReturnValue(false);
+    try {
+      const { result } = renderHook(() => useSponsoredSend(), { wrapper, initialState: flagOn });
+
+      await act(async () => {});
+
+      expect(mockUseSponsoredFeeQuote).toHaveBeenLastCalledWith(
+        expect.objectContaining({ eligibility: "notApplicable" }),
+      );
+      expect(result.current.eligibilityPending).toBe(false);
+      expect(mockSeam.checkEligibility).not.toHaveBeenCalled();
+    } finally {
+      mockSeam.paysFeeIn.mockReturnValue(true);
+    }
+  });
+
+  it("exposes blocked when the provider refuses or the check fails", async () => {
+    mockSeam.checkEligibility.mockRejectedValueOnce(new Error("timeout"));
+    const { result } = renderHook(() => useSponsoredSend(), { wrapper, initialState: flagOn });
+
+    await act(async () => {});
+
+    expect(result.current.eligibilityPending).toBe(false);
+    expect(mockUseSponsoredFeeQuote).toHaveBeenLastCalledWith(
+      expect.objectContaining({ eligibility: "blocked" }),
     );
   });
 
@@ -679,7 +756,11 @@ describe("SponsoredSendContext", () => {
         onRentPaymentBroadcast({
           ...BROADCAST,
           rentPayment: {
-            asset: { type: "trc20", assetReference: "TOtherToken" },
+            asset: {
+              type: "trc20",
+              assetReference: "TOtherToken",
+              unit: { name: "OTHER", code: "OTHER", magnitude: 6 },
+            },
             amount: 3_200_000n,
           },
         });

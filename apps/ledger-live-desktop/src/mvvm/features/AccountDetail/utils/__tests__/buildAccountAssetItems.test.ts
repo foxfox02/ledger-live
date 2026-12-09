@@ -1,4 +1,4 @@
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import type { Account, TokenAccount } from "@ledgerhq/types-live";
 import type { Currency } from "@domain/entity-currency";
 import { genAccount, genTokenAccount } from "@ledgerhq/ledger-wallet-framework/mocks/account";
@@ -84,5 +84,18 @@ describe("buildAccountAssetItems", () => {
     const items = buildAccountAssetItems(buildAccount(0, 0, 1), defaultOptions);
 
     expect(items.map(({ currency }) => currency.id)).toContain(usdcToken.id);
+  });
+
+  it("sets the tag of each row from getTag", () => {
+    const items = buildAccountAssetItems(buildAccount(10, 50, 1), {
+      ...defaultOptions,
+      getTag: shownAccount => (shownAccount.type === "TokenAccount" ? "Tagged" : undefined),
+    });
+
+    expect(items.map(({ currency, tag }) => [currency.id, tag])).toEqual([
+      [usdcToken.id, "Tagged"],
+      ["ethereum", undefined],
+      [maticEth.id, "Tagged"],
+    ]);
   });
 });

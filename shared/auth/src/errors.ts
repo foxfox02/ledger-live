@@ -1,7 +1,11 @@
 export class AuthProviderMissingError extends Error {
   override name = "AuthProviderMissingError";
 
-  constructor() {
-    super("Authenticated base query requires api.extra.authProvider");
+  constructor(key?: string) {
+    super(
+      key === undefined
+        ? "The store has no auth middleware: add createAuthMiddleware"
+        : `The store has no auth middleware for "${key}": add createAuthMiddleware with this key`,
+    );
   }
 }

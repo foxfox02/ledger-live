@@ -1,8 +1,9 @@
-import { Platform, DeviceEventEmitter } from "react-native";
+import { splitSavedSettings } from "LLM/features/Settings/persistence/savedSettingsSections";
+import { Platform } from "react-native";
 import invariant from "invariant";
 import { Subject } from "rxjs";
 import { store } from "~/state-manager/configureStore";
-import { importSettings, setLastConnectedDevice } from "~/actions/settings";
+import { importSettings, setLastConnectedDevice, setMockServerSettings } from "~/actions/settings";
 import {
   setOverride,
   setAllOverrides,
@@ -12,38 +13,33 @@ import {
 import { importStore as importAccountsRaw } from "~/actions/accounts";
 import { importTrustchainStoreState } from "@ledgerhq/ledger-key-ring-protocol/store";
 import { setContacts } from "@domain/entity-contact";
+import { identitiesSlice } from "@domain/entity-client-identity";
 import { importPostOnboardingState } from "@ledgerhq/live-common/postOnboarding/actions";
 import { restorePayCardBalanceFilter } from "@features/flow-pay-balance/state";
 import { restorePayCardFeatureTour } from "@features/flow-pay-feature-tour/state";
-import { restoreReceiveVerifyHint } from "@features/flow-pay-request/state";
+import { restoreReceiveVerifyHint } from "@features/flow-receive/state";
 import { restorePayCardLoginIntro } from "@features/flow-pay-card-auth/state";
 import { restorePayCardOnboardingWidget } from "@features/flow-pay-card-widget/state";
 import { exportSelector as accountsExportSelector } from "~/reducers/accounts";
 import { saveAccounts } from "~/db";
 import { acceptGeneralTerms } from "~/logic/terms";
 import { navigate } from "~/rootnavigation";
-import {
-  addKnownBleDevice,
-  importBle,
-  removeKnownBleDevice,
-  removeKnownBleDevices,
-} from "~/actions/ble";
+import { addKnownBleDevice, removeKnownBleDevice, removeKnownBleDevices } from "~/actions/ble";
 import { LaunchArguments } from "react-native-launch-arguments";
 import logReport from "~/log-report";
 import { webviewLogStore } from "~/e2e/webviewLogStore";
 import { ptxHandoffStore } from "~/e2e/ptxHandoffStore";
 import { MessageData, ServerData, mockDeviceEventSubject } from "./types";
 import { getAllEnvs, setEnv } from "@shared/env";
+import { LiveConfig } from "@ledgerhq/live-config/LiveConfig";
 import Config from "react-native-config";
 import type { FeatureId, Feature, PartialFeatures } from "@shared/feature-flags";
 import { bleDevicesSelector } from "~/reducers/ble";
 import { addKnownDevice, knownDevicesSelector, removeKnownDevices } from "~/reducers/knownDevices";
+import { mockServerSettingsSelector } from "~/reducers/settings";
 import {
   buildSpeculosLegacyDeviceId,
-  configureMockServerTransport,
-  DEFAULT_MOCK_SERVER_TRANSPORT_URL,
   getDeviceManagementKit,
-  getMockScriptRunnerBaseUrl,
   isSpeculosLegacyDeviceId,
   mockserverIdentifier,
   speculosIdentifier,
@@ -51,8 +47,6 @@ import {
 } from "@ledgerhq/live-dmk-mobile";
 import { ledgerToDmkDeviceIdMap } from "@ledgerhq/live-dmk-shared";
 import type { DeviceModelId } from "@ledgerhq/types-devices";
-import { DeviceManagementKitTransportSpeculos } from "@ledgerhq/live-dmk-speculos";
-import { setSpeculosDeviceModel, setSpeculosSessionToken } from "~/services/registerTransports";
 import { appNetworkLogStore, initAppNetworkLogging } from "../appNetworkLogStore";
 import { readLaunchForceProvider } from "~/launchForceProvider";
 
@@ -63,7 +57,7 @@ let retryCount = 0;
 const maxRetries = 5; // Maximum number of retry attempts
 const retryDelay = 500; // Initial retry delay in milliseconds
 
-async function disconnectDeviceIntentSpeculosSessions() {
+async function disconnectAllSpeculosSessions() {
   const dmk = getDeviceManagementKit();
   await Promise.all(
     dmk
@@ -71,11 +65,6 @@ async function disconnectDeviceIntentSpeculosSessions() {
       .filter(device => device.transport === speculosIdentifier)
       .map(({ sessionId }) => dmk.disconnect({ sessionId }).catch(() => {})),
   );
-}
-
-async function disconnectAllSpeculosSessions() {
-  await DeviceManagementKitTransportSpeculos.disconnectAll();
-  await disconnectDeviceIntentSpeculosSessions();
 }
 
 function removeKnownSpeculosDevices() {
@@ -104,24 +93,29 @@ function overrideLedgerSyncEnvironment() {
   );
 }
 
+const isNonEmptyString = (value: unknown): value is string =>
+  typeof value === "string" && value !== "";
+
 function applyMockServerLaunchArgs() {
   const args = LaunchArguments.value();
+  const url = args["mockServerUrl"];
   const token = args["mockServerToken"];
   const model = args["mockServerModel"];
-  if (typeof token !== "string" || !token || typeof model !== "string" || !model) return;
+  if (!isNonEmptyString(url) || !isNonEmptyString(token) || !isNonEmptyString(model)) return;
 
   const provider = readLaunchForceProvider(args["forceProvider"]);
   if (provider !== undefined) {
     setEnv("FORCE_PROVIDER", provider);
   }
-  const launchUrl = args["mockServerUrl"];
-  const url =
-    typeof launchUrl === "string" && launchUrl ? launchUrl : DEFAULT_MOCK_SERVER_TRANSPORT_URL;
-  configureMockServerTransport({ url, token });
-  const scriptRunnerUrl = getMockScriptRunnerBaseUrl(url, token);
-  if (scriptRunnerUrl) {
-    setEnv("BASE_SOCKET_URL", scriptRunnerUrl);
+  const previousSettings = mockServerSettingsSelector(store.getState());
+  const isNewSession = previousSettings.url !== url || previousSettings.token !== token;
+  if (isNewSession) {
+    const mockDeviceIds = knownDevicesSelector(store.getState())
+      .filter(device => device.transport === mockserverIdentifier)
+      .map(device => device.id);
+    store.dispatch(removeKnownDevices(mockDeviceIds));
   }
+  store.dispatch(setMockServerSettings({ enabled: true, url, token }));
 
   seedMockServerKnownDevice(model as DeviceModelId);
 }
@@ -237,11 +231,9 @@ async function onMessage(event: WebSocketMessageEvent) {
         break;
       }
       case "importSettings": {
-        store.dispatch(importSettings(msg.payload));
-        break;
-      }
-      case "importBle": {
-        store.dispatch(importBle(msg.payload));
+        const { legacy, sectionActions } = splitSavedSettings(msg.payload);
+        store.dispatch(importSettings(legacy));
+        sectionActions.forEach(action => store.dispatch(action));
         break;
       }
       case "importPostOnboarding": {
@@ -251,10 +243,13 @@ async function onMessage(event: WebSocketMessageEvent) {
       case "importPayCard": {
         // The same fan-out LedgerStore performs on the persisted blob: one payload, one slice each.
         store.dispatch(restorePayCardFeatureTour(msg.payload));
-        store.dispatch(restoreReceiveVerifyHint(msg.payload));
         store.dispatch(restorePayCardBalanceFilter(msg.payload));
         store.dispatch(restorePayCardLoginIntro(msg.payload));
         store.dispatch(restorePayCardOnboardingWidget(msg.payload));
+        break;
+      }
+      case "importReceiveVerifyHint": {
+        store.dispatch(restoreReceiveVerifyHint(msg.payload));
         break;
       }
       case "overrideFeatureFlags": {
@@ -266,11 +261,16 @@ async function onMessage(event: WebSocketMessageEvent) {
         store.dispatch(setOverride({ key: id, value }));
         break;
       }
+      case "overrideUserId": {
+        store.dispatch(identitiesSlice.actions.importFromLegacy({ userId: msg.payload }));
+        break;
+      }
+      case "overrideLiveConfig": {
+        LiveConfig.setAllOverrides(msg.payload);
+        break;
+      }
       case "navigate":
         navigate(msg.payload, {});
-        break;
-      case "addUSB":
-        DeviceEventEmitter.emit("onDeviceConnect", msg.payload);
         break;
       case "getLogs": {
         const payload = JSON.stringify({
@@ -324,8 +324,6 @@ async function onMessage(event: WebSocketMessageEvent) {
         }: { address: string; model: DeviceModelId; sessionToken?: string } = JSON.parse(
           msg.payload,
         );
-        setSpeculosDeviceModel(model);
-        setSpeculosSessionToken(sessionToken);
         await disconnectAllSpeculosSessions();
         const speculosDeviceId = buildSpeculosLegacyDeviceId(address);
         const knownSpeculosIds = bleDevicesSelector(store.getState())
@@ -349,7 +347,7 @@ async function onMessage(event: WebSocketMessageEvent) {
             modelId: model,
           }),
         );
-        // Device intents only offer DMK-known devices, so Speculos is registered here too.
+        // Device intents and `withDevice` both reach Speculos through this app DMK target.
         speculosTargetSubject.next({
           url: address,
           deviceModelId: ledgerToDmkDeviceIdMap[model],
@@ -369,8 +367,6 @@ async function onMessage(event: WebSocketMessageEvent) {
       }
       case "removeKnownSpeculos": {
         const address = msg.payload;
-        setSpeculosDeviceModel(undefined);
-        setSpeculosSessionToken(undefined);
         await disconnectAllSpeculosSessions();
         store.dispatch(removeKnownBleDevice(buildSpeculosLegacyDeviceId(address)));
         speculosTargetSubject.next(null);
@@ -406,6 +402,14 @@ export function sendFile(payload: { fileName: string; fileContent: string }) {
   postMessage({
     type: "appFile",
     payload: JSON.stringify(payload),
+  });
+}
+
+export function sendLocalManifestsImported(id: string, manifestIds: string[]) {
+  postMessage({
+    type: "localManifestsImported",
+    id,
+    payload: JSON.stringify(manifestIds),
   });
 }
 

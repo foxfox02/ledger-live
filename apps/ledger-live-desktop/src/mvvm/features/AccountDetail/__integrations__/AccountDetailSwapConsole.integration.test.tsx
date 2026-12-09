@@ -1,5 +1,5 @@
 import React from "react";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { genAccount } from "@ledgerhq/ledger-wallet-framework/mocks/account";
 import { getCryptoCurrencyById } from "@domain/entity-currency-crypto";
 import type { Account } from "@ledgerhq/types-live";
@@ -34,19 +34,39 @@ const btcAccount: Account = {
   spendableBalance: new BigNumber(100000),
 };
 
-function renderAccountPage({ isAccountDetailEnabled = true } = {}) {
+const hypercoreAccount: Account = {
+  ...genAccount("account-detail-swap-console-hypercore", {
+    currency: getCryptoCurrencyById("hypercore"),
+  }),
+  balance: new BigNumber(100000),
+  spendableBalance: new BigNumber(100000),
+};
+
+function renderAccountPage({
+  account = btcAccount,
+  isAccountDetailEnabled = true,
+  initialRoute = getAccountUrl(account.id),
+  lwdSwapConsoleAbtest,
+}: {
+  account?: Account;
+  isAccountDetailEnabled?: boolean;
+  initialRoute?: string;
+  lwdSwapConsoleAbtest?: { enabled: boolean; params: { console: boolean; quickAction: boolean } };
+} = {}) {
   return render(
     <Page>
       <div />
     </Page>,
     {
-      initialRoute: getAccountUrl(btcAccount.id),
+      initialRoute,
       initialState: {
         ...withFlagOverrides({
           accountDetail: { enabled: isAccountDetailEnabled },
           ptxSwapLiveAppOnPortfolio: { enabled: true },
+          currencyHypercore: { enabled: true },
+          ...(lwdSwapConsoleAbtest ? { lwdSwapConsoleAbtest } : {}),
         }),
-        accounts: [btcAccount],
+        accounts: [account],
       },
     },
   );
@@ -90,6 +110,23 @@ describe("AccountDetail swap console", () => {
     expect(screen.queryByTestId(SWAP_CONSOLE)).toBeNull();
   });
 
+  it("hides the swap console on a hypercore account even when the catalog lists it", () => {
+    mockSwapCatalog.ids = ["hypercore"];
+
+    renderAccountPage({ account: hypercoreAccount });
+
+    expect(screen.queryByTestId(SWAP_CONSOLE)).toBeNull();
+  });
+
+  it("hides the swap console on a hypercore account while the catalog is not resolved yet", () => {
+    mockSwapCatalog.ids = [];
+    mockSwapCatalog.isResolved = false;
+
+    renderAccountPage({ account: hypercoreAccount });
+
+    expect(screen.queryByTestId(SWAP_CONSOLE)).toBeNull();
+  });
+
   it("keeps the swap console while the catalog is not resolved yet", async () => {
     mockSwapCatalog.ids = [];
     mockSwapCatalog.isResolved = false;
@@ -98,4 +135,34 @@ describe("AccountDetail swap console", () => {
 
     expect(await screen.findByTestId(SWAP_CONSOLE)).toBeInTheDocument();
   });
+
+  it.each(["/", "/analytics", "/asset/bitcoin"])(
+    "keeps the swap console on %s when account detail is on",
+    async route => {
+      renderAccountPage({ initialRoute: route });
+
+      expect(await screen.findByTestId(SWAP_CONSOLE)).toBeVisible();
+    },
+  );
+
+  it("hides the asset page swap console when the A/B test turns it off", () => {
+    renderAccountPage({
+      initialRoute: "/asset/bitcoin",
+      lwdSwapConsoleAbtest: { enabled: true, params: { console: false, quickAction: true } },
+    });
+
+    expect(screen.queryByTestId(SWAP_CONSOLE)).toBeNull();
+  });
+
+  it.each(["/", "/analytics"])(
+    "keeps the swap console on %s when the asset page A/B test turns the console off",
+    async route => {
+      renderAccountPage({
+        initialRoute: route,
+        lwdSwapConsoleAbtest: { enabled: true, params: { console: false, quickAction: true } },
+      });
+
+      expect(await screen.findByTestId(SWAP_CONSOLE)).toBeVisible();
+    },
+  );
 });

@@ -1,8 +1,8 @@
 {
   "name": "@domain/entity-account-descriptor",
-  "version": "0.2.1",
+  "version": "0.9.0",
   "private": true,
-  "description": "AccountDescriptor entity: the account identity format shared with wallet-cli, its canonical key and AccountUUID",
+  "description": "AccountDescriptor entity: the account identity format shared with wallet-cli and its canonical key, read at the edges only",
   "main": "src/index.ts",
   "types": "src/index.ts",
   "exports": {
@@ -18,12 +18,11 @@
     "typecheck": "tsc --noEmit",
     "test": "jest",
     "test:watch": "jest --watch",
-    "coverage": "jest --coverage",
-    "unimported": "pnpm knip --directory ../../.. -W domain/entity/account-descriptor"
+    "coverage": "jest --coverage"
   },
   "dependencies": {
-    "@domain/entity-currency-crypto": "workspace:*",
-    "uuid": "catalog:",
+    "@domain/entity-derivation-path": "workspace:*",
+    "@domain/entity-network": "workspace:*",
     "zod": "catalog:"
   },
   "devDependencies": {
@@ -31,6 +30,7 @@
     "@swc/core": "catalog:",
     "@swc/jest": "catalog:",
     "@types/jest": "catalog:",
+    "@typescript/native": "catalog:",
     "jest": "catalog:",
     "oxfmt": "catalog:",
     "oxlint": "catalog:",

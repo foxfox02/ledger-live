@@ -1,7 +1,10 @@
 import React, { useCallback } from "react";
+import { getAccountCurrency } from "@ledgerhq/live-common/account/index";
 import { useSelector } from "LLD/hooks/redux";
+import { countervalueChangeFromDayPercent } from "@features/platform-aggregated-assets";
+import { useMarketDayChange } from "LLD/hooks/useMarketDayChange";
 import { useBalanceHistoryWithCountervalue, usePortfolio } from "~/renderer/actions/portfolio";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { formatShort } from "@ledgerhq/live-common/currencies/index";
 import { Account, AccountLike } from "@ledgerhq/types-live";
 import { useTimeRange } from "~/renderer/actions/settings";
@@ -16,7 +19,7 @@ import { useLLDCoinFamily } from "~/renderer/families";
 import PlaceholderChart from "~/renderer/components/PlaceholderChart";
 import Alert from "~/renderer/components/Alert";
 import { useTranslation } from "react-i18next";
-import { tokensWithUnsupportedGraph } from "~/helpers/tokensWithUnsupportedGraph";
+import { hasUnsupportedGraph } from "@ledgerhq/live-common/currencies/hasUnsupportedGraph";
 import { hourFormat, dayFormat, useDateFormatter } from "~/renderer/hooks/useDateFormatter";
 import { useAccountUnit } from "~/renderer/hooks/useAccountUnit";
 
@@ -45,6 +48,14 @@ export default function AccountBalanceSummary({
       account,
       range,
     });
+  const currencyId = getAccountCurrency(account).id;
+  const { byLedgerId: marketDayChange } = useMarketDayChange();
+  const dayChangePercentPoints = marketDayChange.get(currencyId);
+  const displayedCountervalueChange =
+    range === "day" && dayChangePercentPoints != null
+      ? (countervalueChangeFromDayPercent(history.at(-1)?.countervalue, dayChangePercentPoints) ??
+        countervalueChange)
+      : countervalueChange;
   const discreetMode = useSelector(discreetModeSelector);
   const dayFormatter = useDateFormatter(dayFormat);
   const hourFormatter = useDateFormatter(hourFormat);
@@ -111,7 +122,7 @@ export default function AccountBalanceSummary({
         <AccountBalanceSummaryHeader
           account={account}
           counterValue={counterValue}
-          countervalueChange={countervalueChange}
+          countervalueChange={displayedCountervalueChange}
           cryptoChange={cryptoChange}
           last={history[history.length - 1]}
           isAvailable={countervalueAvailable}
@@ -121,8 +132,7 @@ export default function AccountBalanceSummary({
       </Box>
 
       <Box px={5} ff="Inter" fontSize={4} color="neutral.c80" pt={5}>
-        {account.type === "TokenAccount" &&
-        tokensWithUnsupportedGraph.includes(account.token.id) ? (
+        {account.type === "TokenAccount" && hasUnsupportedGraph(account.token.id) ? (
           <>
             <Alert type="secondary" noIcon={false}>
               <span>{t("graph.noGraphWarning")}</span>

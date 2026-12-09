@@ -269,6 +269,13 @@ export class Account {
     accountPath: "44'/354'/2'/0'/0'",
   });
 
+  static readonly HYPERCORE_1 = new Account({
+    currency: Currency.HYPERCORE,
+    accountName: "Hyperliquid 1",
+    index: 0,
+    accountPath: "44'/60'/0'/0/0",
+  });
+
   static readonly ETH_1 = new Account({
     currency: Currency.ETH,
     accountName: "Ethereum 1",
@@ -289,12 +296,6 @@ export class Account {
     index: 1,
     accountPath: "44'/60'/1'/0/0",
     ensName: "speculos-qaa.eth",
-  });
-  static readonly ETH_2_LOWER_CASE = new Account({
-    currency: Currency.ETH,
-    accountName: "Ethereum 2",
-    index: 1,
-    accountPath: "44'/60'/1'/0/0",
   });
   static readonly ETH_3 = new Account({
     currency: Currency.ETH,
@@ -472,6 +473,13 @@ export class Account {
     index: 3,
     accountPath: "44'/501'/3'",
   });
+  static readonly SOL_EMPTY = new Account({
+    currency: Currency.SOL,
+    accountName: "Solana 100",
+    index: 99,
+    accountPath: "44'/501'/99'",
+    derivationMode: "solanaSub",
+  });
 
   static readonly TRX_1 = new Account({
     currency: Currency.TRX,
@@ -513,19 +521,19 @@ export class Account {
 
   static readonly XRP_1 = new Account({
     currency: Currency.XRP,
-    accountName: "XRP 1",
+    accountName: "XRPL 1",
     index: 0,
     accountPath: "44'/144'/0'/0/0",
   });
   static readonly XRP_2 = new Account({
     currency: Currency.XRP,
-    accountName: "XRP 2",
+    accountName: "XRPL 2",
     index: 1,
     accountPath: "44'/144'/1'/0/0",
   });
   static readonly XRP_3 = new Account({
     currency: Currency.XRP,
-    accountName: "XRP 3",
+    accountName: "XRPL 3",
     index: 2,
     accountPath: "44'/144'/2'/0/0",
   });
@@ -553,19 +561,6 @@ export class Account {
     accountName: "Tezos 4",
     index: 3,
     accountPath: "44'/1729'/3'/0'",
-  });
-
-  static readonly sep_ETH_1 = new Account({
-    currency: Currency.sepETH,
-    accountName: "Ethereum Sepolia 1",
-    index: 0,
-    accountPath: "44'/60'/0'/0/0",
-  });
-  static readonly sep_ETH_2 = new Account({
-    currency: Currency.sepETH,
-    accountName: "Ethereum Sepolia 2",
-    index: 1,
-    accountPath: "44'/60'/0'/1/0",
   });
 
   static readonly SUI_1 = new Account({
@@ -646,18 +641,11 @@ export class Account {
     index: 0,
     accountPath: "44'/60'/0'/0/0",
   });
-  static readonly SEI_EVM_2 = new Account({
+  static readonly SEI_EVM_UNASSOCIATED = new Account({
     currency: Currency.SEI_EVM,
     accountName: "SEI Network (EVM) 2",
     index: 1,
     accountPath: "44'/60'/1'/0/0",
-  });
-
-  static readonly EMPTY = new Account({
-    currency: Currency.BTC,
-    accountName: "Empty",
-    index: 0,
-    accountPath: "",
   });
 }
 
@@ -793,13 +781,13 @@ export class TokenAccount extends Account {
     parentAccount: Account.SOL_2,
     address: Addresses.SOL_GIGA_2_ATA_ADDRESS,
   });
-  static readonly SOL_GIGA_3 = new TokenAccount({
+  static readonly SOL_GIGA_4 = new TokenAccount({
     currency: Currency.SOL_GIGA,
-    accountName: "GIGACHAD 3",
-    index: 2,
-    accountPath: Account.SOL_3.accountPath,
+    accountName: "GIGACHAD 4",
+    index: 3,
+    accountPath: Account.SOL_4.accountPath,
     tokenType: TokenType.SPL,
-    parentAccount: Account.SOL_3,
+    parentAccount: Account.SOL_4,
   });
 
   static readonly SOL_WIF_1 = new TokenAccount({
@@ -901,14 +889,6 @@ export class TokenAccount extends Account {
   static readonly POL_DAI_1 = new TokenAccount({
     currency: Currency.POL_DAI,
     accountName: "Dai 1",
-    index: 0,
-    accountPath: "44'/60'/0'/0/0",
-    tokenType: TokenType.ERC20,
-    parentAccount: Account.POL_1,
-  });
-  static readonly POL_UNI = new TokenAccount({
-    currency: Currency.POL_UNI,
-    accountName: "Uniswap 1",
     index: 0,
     accountPath: "44'/60'/0'/0/0",
     tokenType: TokenType.ERC20,

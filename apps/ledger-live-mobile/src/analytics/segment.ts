@@ -5,7 +5,7 @@ import Config from "react-native-config";
 import { AppState, Linking, Platform, type NativeEventSubscription } from "react-native";
 import { createClient, SegmentClient, UserTraits } from "@segment/analytics-react-native";
 import { appVersion as nativeAppVersion, buildVersion } from "LLM/utils/appVersion";
-import RNLocalize from "react-native-localize";
+import { getDeviceLanguageTag } from "@shared/device-locale";
 import {
   getFocusedRouteNameFromRoute,
   ParamListBase,
@@ -42,6 +42,7 @@ import { userIdSelector, isDummyUserId } from "@domain/entity-client-identity";
 import { selectContacts } from "@domain/entity-contact";
 import { buildContactsGlobalProperties } from "@features/platform-contacts";
 import { getContentAbTestTracking } from "@features/platform-content-ab-tests";
+import { getNewSettingsTrackingValue } from "@features/flow-settings";
 import { getAppLockAttributes } from "./getAppLockAttributes";
 import { getPayAttributes } from "./getPayAttributes";
 import {
@@ -78,15 +79,26 @@ import { aggregateData, getUniqueModelIdList } from "../logic/modelIdList";
 import { getMigrationUserProps } from "LLM/storage/utils/migrations/analytics";
 import { LiveConfig } from "@ledgerhq/live-config/LiveConfig";
 import { getVersionedRedirects } from "LLM/hooks/useStake/useVersionedStakePrograms";
-import { resolveStartupEvents, STARTUP_EVENTS } from "LLM/utils/resolveStartupEvents";
+import {
+  getStartupTimeBase,
+  resolveStartupEvents,
+  STARTUP_EVENTS,
+} from "LLM/utils/resolveStartupEvents";
 import { getTotalStakeableAssets } from "@ledgerhq/live-common/domain/getTotalStakeableAssets";
 import { getOnboardingCounterfeitWarningAttributes } from "@ledgerhq/live-common/analytics/featureFlagHelpers/onboardingCounterfeitWarning";
 import { getRecoverV2Attribute } from "@ledgerhq/live-common/analytics/featureFlagHelpers/recoverV2";
 import { getWallet40Attributes } from "@ledgerhq/live-common/analytics/featureFlagHelpers/wallet40";
 import { getRemoteABTestingAttributes } from "@ledgerhq/live-common/analytics/remoteABTesting/remoteABTestingAnalytics";
 import { getServicesEntryPointsAttributes } from "@features/flow-portfolio-services-entry-points";
-import { AuthorizationStatus, type FirebaseMessagingTypes } from "@react-native-firebase/messaging";
-import { getNotificationPermissionStatus } from "~/logic/getNotificationPermissionStatus";
+import { getAgentIntentAttributes } from "@features/flow-agent-intent-entry-points";
+import { getNewReceiveFlowAttributes } from "@features/flow-receive";
+import { deviceOnboardingTraits } from "@features/platform-device-onboarding-analytics";
+import { isAccountDetailAnalyticsBannerEnabled } from "@features/flow-account-detail";
+import { AuthorizationStatus } from "@react-native-firebase/messaging";
+import {
+  getNotificationPermissionStatus,
+  type NotificationPermissionStatus,
+} from "~/logic/getNotificationPermissionStatus";
 import { isDatadogEnabled } from "~/datadog";
 import { DdLogs } from "~/datadogShim";
 import { shouldIncludeSegmentIdentity } from "./segmentIdentity";
@@ -101,10 +113,8 @@ let storeInstance: MaybeAppStore; // is the redux store. it's also used as a fla
 let segmentClient: SegmentClient | undefined;
 let analyticsFeatureFlagMethod: null | (<T extends FeatureId>(key: T) => Features[T] | null);
 
-let cachedOsPermissionStatus: FirebaseMessagingTypes.AuthorizationStatus | undefined;
-let osPermissionRefreshPromise: Promise<
-  FirebaseMessagingTypes.AuthorizationStatus | undefined
-> | null = null;
+let cachedOsPermissionStatus: NotificationPermissionStatus | undefined;
+let osPermissionRefreshPromise: Promise<NotificationPermissionStatus | undefined> | null = null;
 let appStateSubscription: NativeEventSubscription | undefined;
 let hasWarnedNoSegmentClient = false;
 
@@ -115,9 +125,7 @@ const warnOnceNoSegmentClient = (eventName: string, kind: "track" | "screen") =>
   DdLogs.warn("analytics_event_skipped_no_client", { kind, eventName });
 };
 
-const refreshOsPermissionStatus = (): Promise<
-  FirebaseMessagingTypes.AuthorizationStatus | undefined
-> => {
+const refreshOsPermissionStatus = (): Promise<NotificationPermissionStatus | undefined> => {
   if (osPermissionRefreshPromise) return osPermissionRefreshPromise;
   osPermissionRefreshPromise = (async () => {
     try {
@@ -135,7 +143,7 @@ const refreshOsPermissionStatus = (): Promise<
 // Resolves with the cached value without a native call in steady state; while a refresh is
 // in-flight (right after the app comes back to the foreground) it awaits that single refresh so
 // events tracked in that window still get the up-to-date value instead of a stale one.
-const getOsPermissionStatus = (): Promise<FirebaseMessagingTypes.AuthorizationStatus | undefined> =>
+const getOsPermissionStatus = (): Promise<NotificationPermissionStatus | undefined> =>
   osPermissionRefreshPromise ?? Promise.resolve(cachedOsPermissionStatus);
 
 export function setAnalyticsFeatureFlagMethod(method: typeof analyticsFeatureFlagMethod): void {
@@ -159,7 +167,7 @@ const getFeatureFlagProperties = () => {
       "lwmAnalyticsConsentOnboarding",
     );
     const lwmNotificationsOptInFlag = analyticsFeatureFlagMethod("lwmNotificationsOptIn");
-    const deviceOnboardingFlag = analyticsFeatureFlagMethod("deviceOnboarding");
+    const lwmMyWalletDeviceListFlag = analyticsFeatureFlagMethod("lwmMyWalletDeviceList");
 
     const isBatch1Enabled =
       !!fetchAdditionalCoins?.enabled && fetchAdditionalCoins?.params?.batch === 1;
@@ -177,12 +185,7 @@ const getFeatureFlagProperties = () => {
     const ptxEarnCtaOnMobile = Boolean(ptxEarnCtaOnMobileFlag?.enabled);
     const lwmAnalyticsConsentOnboarding = Boolean(lwmAnalyticsConsentOnboardingFlag?.enabled);
     const lwmNotificationsOptIn = Boolean(lwmNotificationsOptInFlag?.enabled);
-    const connectSeededDevice = Boolean(
-      deviceOnboardingFlag?.enabled && deviceOnboardingFlag.params?.connectSeededDevice,
-    );
-    const connectUnseededDevice = Boolean(
-      deviceOnboardingFlag?.enabled && deviceOnboardingFlag.params?.connectUnseededDevice,
-    );
+    const lwmMyWalletDeviceList = Boolean(lwmMyWalletDeviceListFlag?.enabled);
 
     // Apply versioned redirects logic to the stakePrograms feature flag
     const appVersion = LiveConfig.instance.appVersion || "0.0.0";
@@ -221,8 +224,7 @@ const getFeatureFlagProperties = () => {
       ptxEarnCtaOnMobile,
       lwmAnalyticsConsentOnboarding,
       lwmNotificationsOptIn,
-      connectSeededDevice,
-      connectUnseededDevice,
+      lwmMyWalletDeviceList,
     });
   })();
 };
@@ -233,11 +235,13 @@ const getLedgerSyncAttributes = (state: State) => {
   if (!analyticsFeatureFlagMethod) return false;
   const ledgerSync = analyticsFeatureFlagMethod("llmWalletSync");
   const ledgerSyncOptimisation = analyticsFeatureFlagMethod("lwmLedgerSyncOptimisation");
+  const ledgerSyncDie = analyticsFeatureFlagMethod("lwmLedgerSyncDie");
 
   return {
     hasLedgerSync: !!ledgerSync?.enabled,
     ledgerSyncActivated: !!state.trustchain.trustchain?.rootId,
     ledger_sync_revamp: !!ledgerSyncOptimisation?.enabled,
+    ledger_sync_die: !!ledgerSyncDie?.enabled,
   };
 };
 
@@ -274,6 +278,7 @@ const getMandatoryProperties = (store: AppStore) => {
   const notificationsOptInAttributes = getNotificationsOptInAttributes();
   const language = languageSelector(state);
   const abTests = getContentAbTestTracking(language);
+  const newSettings = getNewSettingsTrackingValue(analyticsFeatureFlagMethod?.("newSettings"));
   return {
     ...(userIdStr ? { userId: userIdStr, braze_external_id: userIdStr } : {}),
     devModeEnabled,
@@ -283,6 +288,7 @@ const getMandatoryProperties = (store: AppStore) => {
     readOnlyMode,
     analyticsInfo,
     ab_tests: abTests,
+    newSettings,
     ...analyticsConsentOnboardingAttributes,
     ...notificationsOptInAttributes,
   };
@@ -352,9 +358,6 @@ const getLazyOnboardingBannerAttributes = () => {
 };
 
 const getLdmkAndSyncFlags = () => ({
-  ldmkSolanaSigner: analyticsFeatureFlagMethod?.("ldmkSolanaSigner") ?? {
-    enabled: false,
-  },
   ldmkCosmosSigner: analyticsFeatureFlagMethod?.("ldmkCosmosSigner") ?? {
     enabled: false,
   },
@@ -395,7 +398,7 @@ const extraProperties = async (store: AppStore) => {
   const madAttributes = getMADAttributes();
   const mandatoryProperties = getMandatoryProperties(store);
   const sensitiveAnalytics = sensitiveAnalyticsSelector(state);
-  const systemLanguage = sensitiveAnalytics ? null : RNLocalize.getLocales()[0]?.languageTag;
+  const systemLanguage = sensitiveAnalytics ? null : getDeviceLanguageTag();
   const knownDeviceModelIds = knownDeviceModelIdsSelector(state);
   const customImageType = customImageTypeSelector(state);
   const language = sensitiveAnalytics ? null : languageSelector(state);
@@ -409,8 +412,7 @@ const extraProperties = async (store: AppStore) => {
   });
   const contactsFeature = analyticsFeatureFlagMethod?.("lwmContacts") ?? { enabled: false };
   const lastDevice = devices.at(-1) || bleDevices.at(-1);
-  const { ldmkSolanaSigner, ldmkCosmosSigner, ldmkPolkadotSigner, ldmkTronSigner } =
-    getLdmkAndSyncFlags();
+  const { ldmkCosmosSigner, ldmkPolkadotSigner, ldmkTronSigner } = getLdmkAndSyncFlags();
   const deviceInfo = lastDevice
     ? {
         deviceVersion: lastDevice.deviceInfo?.version,
@@ -510,7 +512,11 @@ const extraProperties = async (store: AppStore) => {
   const entryPointsServices = getServicesEntryPointsAttributes(
     analyticsFeatureFlagMethod?.("entryPointsServices"),
   );
-  const accountDetail = analyticsFeatureFlagMethod?.("accountDetail")?.enabled ?? false;
+  const agentIntent = getAgentIntentAttributes(analyticsFeatureFlagMethod?.("agentIntent"));
+  const newReceive = getNewReceiveFlowAttributes(analyticsFeatureFlagMethod?.("newReceiveFlow"));
+  const accountDetailFeature = analyticsFeatureFlagMethod?.("accountDetail");
+  const accountDetail = accountDetailFeature?.enabled ?? false;
+  const accountDetailAnalyticsBanner = isAccountDetailAnalyticsBannerEnabled(accountDetailFeature);
   const recoverV2 = getRecoverV2Attribute(analyticsFeatureFlagMethod);
 
   return {
@@ -541,6 +547,7 @@ const extraProperties = async (store: AppStore) => {
     ContactsAttributes: contactsFeature,
     ...contactsAttributes,
     appTimeToInteractiveMilliseconds: legacyStartupTime, // WARNING: this is not accurate in practice the splash is still blocking the user at this point
+    appTimeToInteractiveBase: legacyStartupTime === undefined ? undefined : getStartupTimeBase(),
     staxDeviceUser: knownDeviceModelIds.stax,
     staxLockscreen: customImageType || "none",
     stakingProvidersEnabled: stakingProvidersCount || "flag not loaded",
@@ -555,7 +562,6 @@ const extraProperties = async (store: AppStore) => {
     ...lazyOnboardingBannerAttributes,
     migrationToMMKV,
     tokenWithFunds,
-    isLDMKSolanaSignerEnabled: ldmkSolanaSigner?.enabled,
     isLDMKCosmosSignerEnabled: ldmkCosmosSigner?.enabled,
     isLDMKPolkadotSignerEnabled: ldmkPolkadotSigner?.enabled,
     isLDMKTronSignerEnabled: ldmkTronSigner?.enabled,
@@ -570,9 +576,13 @@ const extraProperties = async (store: AppStore) => {
     finishOnboardingWidget: onboardingWidgetFlag?.enabled,
     ...onboardingCounterfeitWarningAttributes,
     entryPointsServices,
+    agentIntent,
+    newReceive,
     accountDetail,
+    accountDetailAnalyticsBanner,
     recoverV2,
     ...remoteABTestingAttributes,
+    ...deviceOnboardingTraits(analyticsFeatureFlagMethod?.("deviceOnboarding")),
   };
 };
 

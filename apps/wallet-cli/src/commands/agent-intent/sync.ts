@@ -9,13 +9,13 @@ import { PROFILE_ID_RE, PROFILE_ID_MESSAGE } from "../../agent-intent/profile-fo
 import {
   pullSyncedAccounts,
   mergeSyncedAccounts,
+  ledgerSyncSupport,
   type LedgerSyncImportReport,
   type PullResult,
 } from "../../ledger-sync/cloud-sync-accounts";
 import { outputOption, resolveOutputFormat } from "../inputs";
 import { createCommandOutput, type CommandOutput } from "../../output";
 import { writeStderr } from "../../shared/ui";
-import { walletCliVersion } from "../../shared/client-version";
 
 type AccountAccess = NonNullable<AgentIntentProfileMeta["accountAccess"]>;
 type EnrolledProfile = AgentIntentProfileMeta & { accountAccess: AccountAccess };
@@ -33,6 +33,14 @@ function requireEnrolledProfile(session: Session, profileId: string): EnrolledPr
     throw new Error(`No Agent Intent profile named "${profileId}".`);
   }
   const { accountAccess } = profile;
+  if (!accountAccess && profile.trustchainId) {
+    throw new Error(
+      `Agent Intent profile "${profileId}" was enrolled without Ledger Sync account access, so ` +
+        "it has no accounts to import — propose from an address the human names " +
+        "(`agent-intent send --from <address>`, `agent-intent swap --sender <address>`), or " +
+        "enroll a new profile that shares account access.",
+    );
+  }
   if (!accountAccess) {
     throw new Error(
       `Agent Intent profile "${profileId}" has no Ledger Sync access yet — complete its ` +
@@ -120,6 +128,7 @@ function mergeUnderLock(
   profile: EnrolledProfile,
   expected: AccountAccess,
   cachedVersion: number | undefined,
+  support: string,
 ): Promise<LedgerSyncImportReport> {
   return withSessionLock(async () => {
     const fresh = await Session.read();
@@ -139,11 +148,11 @@ function mergeUnderLock(
       return EMPTY_REPORT;
     }
     const merged = mergeSyncedAccounts(fresh, pulled.accounts);
-    // An invalid entry must come back on the next sync, so its version is not cached.
+    // An invalid entry must come back on the next sync, so neither version nor support is cached.
     if (merged.invalid.length === 0 && !versionMoved) {
       fresh.updateAgentIntentProfile(profile.profileId, {
         ledgerSyncVersion: pulled.version,
-        ledgerSyncCliVersion: walletCliVersion,
+        ledgerSyncSupport: support,
       });
     }
     fresh.write();
@@ -177,9 +186,9 @@ export default defineCommand({
       const rotated = restored.applicationPath !== profile.accountAccess.applicationPath;
       const expected = { ...profile.accountAccess, applicationPath: restored.applicationPath };
       const cachedVersion = rotated ? undefined : profile.ledgerSyncVersion;
-      // Skipped accounts don't block the cached version, so after an upgrade pull everything once.
-      const pulledFromVersion =
-        profile.ledgerSyncCliVersion === walletCliVersion ? cachedVersion : undefined;
+      const support = ledgerSyncSupport();
+      // Skipped accounts don't block the cached version, so re-pull them when support changes.
+      const pulledFromVersion = profile.ledgerSyncSupport === support ? cachedVersion : undefined;
 
       const pullSpin = out.spin("Pulling synchronized accounts…");
       let pulled: PullResult;
@@ -198,14 +207,14 @@ export default defineCommand({
       pullSpin?.stop();
       if (rotated) await persistRotation(profile, expected);
 
-      // Sent without a version, a forced pull of a deleted document reads as up-to-date.
+      // Without a version, CloudSyncSDK.pull() ignores the `no-data` of a deleted document.
       const deletedOnForcedPull =
         pulled.status === "up-to-date" &&
         pulledFromVersion === undefined &&
         cachedVersion !== undefined;
       if (deletedOnForcedPull) {
         out.agentIntentSync(
-          await mergeUnderLock({ status: "deleted" }, profile, expected, cachedVersion),
+          await mergeUnderLock({ status: "deleted" }, profile, expected, cachedVersion, support),
         );
       } else if (pulled.status === "up-to-date") {
         out.agentIntentSync(EMPTY_REPORT);
@@ -215,7 +224,9 @@ export default defineCommand({
           invalid: [{ status: "invalid", id: "<account list>", reason: pulled.reason }],
         });
       } else {
-        out.agentIntentSync(await mergeUnderLock(pulled, profile, expected, cachedVersion));
+        out.agentIntentSync(
+          await mergeUnderLock(pulled, profile, expected, cachedVersion, support),
+        );
       }
     });
   },

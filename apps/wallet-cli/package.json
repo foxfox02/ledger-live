@@ -1,6 +1,6 @@
 {
   "name": "@ledgerhq/wallet-cli",
-  "version": "2.13.0",
+  "version": "3.9.0",
   "private": true,
   "description": "Ledger Wallet CLI using Device Management Kit (USB)",
   "license": "Apache-2.0",
@@ -23,6 +23,7 @@
     "predev": "node ./scripts/generate-skills-manifest.mjs",
     "dev": "bun --hot ./src/cli.ts",
     "generate:skills": "node ./scripts/generate-skills-manifest.mjs",
+    "export:agent-plugin": "node ./scripts/export-agent-plugin.mjs",
     "prebuild": "node ./scripts/generate-skills-manifest.mjs",
     "build": "node ./scripts/build.mjs",
     "prepare:npm": "node ./scripts/prepare-npm.mjs",
@@ -48,7 +49,6 @@
     "@ledgerhq/wallet-cli-windows-x64": "workspace:*"
   },
   "devDependencies": {
-    "@types/react": "catalog:",
     "@bunli/core": "0.9.1",
     "@bunli/utils": "0.6.0",
     "@domain/api-swap-quotes": "workspace:^",
@@ -58,8 +58,11 @@
     "@domain/entity-currency-fiat": "workspace:^",
     "@domain/entity-currency-token": "workspace:^",
     "@domain/entity-currency-unit": "workspace:^",
+    "@domain/entity-derivation-path": "workspace:*",
+    "@domain/entity-network": "workspace:*",
     "@features/platform-currencies": "workspace:^",
-    "@ledgerhq/agent-intent-sdk": "file:vendor/ledgerhq-agent-intent-sdk-0.0.0.tgz",
+    "@features/platform-wallet-sync": "workspace:^",
+    "@ledgerhq/agent-intent-sdk": "0.4.0",
     "@ledgerhq/auth": "catalog:",
     "@ledgerhq/coin-bitcoin": "workspace:^",
     "@ledgerhq/coin-evm": "catalog:",
@@ -91,9 +94,9 @@
     "@shared/cloud-sync": "workspace:*",
     "@shared/env": "workspace:*",
     "@shared/schema-primitives": "workspace:^",
-    "@types/debug": "4.1.12",
+    "@types/debug": "4.1.13",
     "@types/node": "catalog:",
-    "@types/w3c-web-usb": "^1.0.10",
+    "@types/w3c-web-usb": "1.0.14",
     "axios": "catalog:",
     "bignumber.js": "catalog:",
     "bun-types": "1.4.2",
@@ -106,10 +109,11 @@
     "react-redux": "catalog:",
     "rxjs": "catalog:",
     "typescript": "catalog:",
-    "usb": "2.17.0",
+    "usb": "3.3.1",
     "xstate": "catalog:",
     "yocto-spinner": "0.2.0",
-    "zod": "catalog:"
+    "zod": "catalog:",
+    "@typescript/native": "catalog:"
   },
   "engines": {
     "bun": ">=1.1.0"

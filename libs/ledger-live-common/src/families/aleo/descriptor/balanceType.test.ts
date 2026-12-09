@@ -1,4 +1,4 @@
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import type { AccountLike } from "@ledgerhq/types-live";
 import { createTransaction } from "@ledgerhq/coin-aleo/bridge/createTransaction";
 import { TRANSACTION_TYPE } from "../constants";
@@ -81,8 +81,8 @@ describe("aleo balance-type config", () => {
 
       expect(options.map(option => option.id)).toEqual(["public", "private"]);
       expect(options.map(option => option.translationKey)).toEqual([
-        "balanceType.aleoPublic",
-        "balanceType.aleoPrivate",
+        "balanceType.transparent",
+        "balanceType.shielded",
       ]);
       expect(options.map(option => option.icon)).toEqual(["check", "lock"]);
       expect(options.map(option => option.balance?.toNumber())).toEqual([100, 40]);

@@ -1,19 +1,25 @@
-import type {
-  AccountDataKind,
-  AccountDataQuery,
-  AccountDataResult,
-  AccountDataSourceId,
+import {
+  accountDataQueryKey,
+  type AccountDataKind,
+  type AccountDataQuery,
+  type AccountDataResult,
+  type AccountDataSourceId,
 } from "@domain/entity-account-data";
-import { computeAccountUUID, type AccountDescriptor } from "@domain/entity-account-descriptor";
+import type { AccountDescriptor } from "@domain/entity-account-descriptor";
+import { computeAccountUUID } from "@domain/entity-account/descriptor";
 import { NoAccountDataSourceError } from "../errors";
-import { accountDataQueryKey } from "../queryKey";
-import type { AccountDataAnswer, AccountDataReadOptions } from "../router";
+import type {
+  AccountDataAnswer,
+  AccountDataReadOptions,
+  AddAccountDataSourceOptions,
+} from "../router";
 import type {
   AccountDataBatchReader,
   AccountDataReader,
   AccountDataSource,
   AccountTarget,
 } from "../source";
+import { throwIfAborted, whenAllAborted } from "./abort";
 import { chunk, createLimiter, type Limiter } from "./limiter";
 
 export type Settled<T> = PromiseSettledResult<T>;
@@ -22,7 +28,7 @@ export type Settled<T> = PromiseSettledResult<T>;
 export type Answers<T> = Promise<Settled<T>>[];
 
 /** A read waiting for its tick to be routed. */
-export type PendingRead = { descriptor: AccountDescriptor; cursor?: string };
+export type PendingRead = { descriptor: AccountDescriptor; cursor?: string; signal?: AbortSignal };
 
 /** The reads of one tick that share a kind, a query and a pinned source, and their answers. */
 export type Coalesced<K extends AccountDataKind> = {
@@ -36,13 +42,16 @@ export type RouterContext = {
   /** Calls in flight per source, when the source does not set its own. */
   concurrency: number;
   limiters: WeakMap<AccountDataSource, Limiter>;
-  /** The registrations under an id not removed yet, in order, the source they replaced first. */
+  /** The registrations under an id not removed yet, in order: the latest answers. */
   stacks: Map<AccountDataSourceId, Registration[]>;
+  /** The next rank keys handed out: below every other for `first`, above every other otherwise. */
+  nextFirst: number;
+  nextLast: number;
   coalescing: Map<string, Coalesced<AccountDataKind>>;
 };
 
-/** One `addSource` call: a source added twice has two registrations, removed each on its own. */
-type Registration = { source: AccountDataSource };
+/** One registration: a source added twice has two, removed each on its own; `rank` orders ids. */
+type Registration = { source: AccountDataSource; rank: number };
 
 /** Where a read lands among the targets: its target's key, or its own failure when it cannot be routed. */
 export type ReadSlot = { key: string } | { failure: unknown };
@@ -62,7 +71,9 @@ export function createRouterContext(
     ranked: [...sources],
     concurrency,
     limiters: new WeakMap(),
-    stacks: new Map(),
+    stacks: new Map(sources.map((source, rank) => [source.id, [{ source, rank }]])),
+    nextFirst: -1,
+    nextLast: sources.length,
     coalescing: new Map(),
   };
 }
@@ -97,7 +108,14 @@ export function readEachTarget<K extends AccountDataKind>(
   targets: readonly AccountTarget[],
   query: AccountDataQuery<K> | undefined,
 ): Answers<AccountDataResult<K>> {
-  return targets.map(target => settled(run(() => read(target, query))));
+  return targets.map(target =>
+    settled(
+      run(() => {
+        throwIfAborted(target.signal);
+        return read(target, query);
+      }),
+    ),
+  );
 }
 
 /** The answers of one batch call, or a throw when the source answered a different count. */
@@ -124,9 +142,13 @@ export function readInChunks<K extends AccountDataKind>(
 ): Answers<AccountDataResult<K>> {
   const parts = chunk(targets, Math.max(1, source.maxBatchSize ?? targets.length));
   return parts.flatMap(part => {
-    const answered = run(() => read(part, query)).then(answers =>
-      checkBatchAnswer(source.id, part, answers),
-    );
+    const { signal, release } = whenAllAborted(part.map(target => target.signal));
+    const answered = run(() => {
+      throwIfAborted(signal);
+      return read(part, query);
+    })
+      .finally(release)
+      .then(answers => checkBatchAnswer(source.id, part, answers));
     return part.map((_target, index) =>
       answered.then(
         answers => answers[index],
@@ -153,40 +175,49 @@ export function readFromSource<K extends AccountDataKind>(
   return targets.map(() => rejected(reason));
 }
 
-/** Ranks a source last, or in place of the one sharing its id; its remover, in any order, ranks the latest still registered. */
-export function addSource(context: RouterContext, source: AccountDataSource): () => void {
-  const index = context.ranked.findIndex(each => each.id === source.id);
-  let stack = context.stacks.get(source.id);
-  if (!stack) {
-    stack = index === -1 ? [] : [{ source: context.ranked[index] }];
-    context.stacks.set(source.id, stack);
-  }
-  const registration: Registration = { source };
+/** The latest registration of each id, by rank: what `pickSource` walks. */
+function rerank(context: RouterContext): void {
+  context.ranked = [...context.stacks.values()]
+    .flatMap(stack => stack.slice(-1))
+    .sort((a, b) => a.rank - b.rank)
+    .map(({ source }) => source);
+}
+
+/** Ranks a source last, first, or in place of the one sharing its id; its remover, in any order, leaves the others' ranks as they were. */
+export function addSource(
+  context: RouterContext,
+  source: AccountDataSource,
+  { first = false }: AddAccountDataSourceOptions = {},
+): () => void {
+  const stack = context.stacks.get(source.id) ?? [];
+  context.stacks.set(source.id, stack);
+  const replaced = stack.at(-1);
+  let rank: number;
+  if (first) rank = context.nextFirst--;
+  else rank = replaced?.rank ?? context.nextLast++;
+  const registration: Registration = { source, rank };
   stack.push(registration);
-  if (index === -1) context.ranked.push(source);
-  else context.ranked[index] = source;
+  rerank(context);
   return () => {
     const position = stack.indexOf(registration);
     if (position === -1) return;
     stack.splice(position, 1);
-    const at = context.ranked.findIndex(each => each.id === source.id);
-    const latest = stack.at(-1);
-    if (latest) {
-      context.ranked[at] = latest.source;
-    } else {
-      context.ranked.splice(at, 1);
+    if (stack.length === 0 && context.stacks.get(source.id) === stack) {
       context.stacks.delete(source.id);
     }
+    rerank(context);
   };
 }
 
-/** One target per account and cursor, a slot per read; a read whose descriptor throws fails alone. */
+/** One target per account and cursor, aborting once all its reads have; a slot per read; a read whose descriptor throws fails alone. */
 export function collectTargets(reads: readonly PendingRead[]): {
   slots: ReadSlot[];
   targets: Map<string, AccountTarget>;
+  /** Stops listening to the reads' signals, once the target's answer settled. */
+  releases: Map<string, () => void>;
 } {
-  const targets = new Map<string, AccountTarget>();
-  const slots = reads.map(({ descriptor, cursor }): ReadSlot => {
+  const found = new Map<string, { target: AccountTarget; signals: (AbortSignal | undefined)[] }>();
+  const slots = reads.map(({ descriptor, cursor, signal }): ReadSlot => {
     let accountUUID;
     try {
       accountUUID = computeAccountUUID(descriptor);
@@ -194,13 +225,25 @@ export function collectTargets(reads: readonly PendingRead[]): {
       return { failure };
     }
     const key = JSON.stringify([accountUUID, cursor ?? null]);
-    if (!targets.has(key)) targets.set(key, { accountUUID, descriptor, cursor });
+    const existing = found.get(key);
+    if (existing) existing.signals.push(signal);
+    else found.set(key, { target: { accountUUID, descriptor, cursor }, signals: [signal] });
     return { key };
   });
-  return { slots, targets };
+  const targets = new Map<string, AccountTarget>();
+  const releases = new Map<string, () => void>();
+  for (const [key, { target, signals }] of found) {
+    const { signal, release } = whenAllAborted(signals);
+    targets.set(key, signal ? { ...target, signal } : target);
+    releases.set(key, release);
+  }
+  return { slots, targets, releases };
 }
 
 const DEFAULT_PURPOSES: readonly AccountDescriptor["purpose"][] = ["account"];
+
+const servesPurpose = (source: AccountDataSource, descriptor: AccountDescriptor) =>
+  (source.purposes ?? DEFAULT_PURPOSES).includes(descriptor.purpose);
 
 /** The first ranked source with a reader for the kind that supports the account, among the pinned one if any. */
 export function pickSource(
@@ -208,12 +251,14 @@ export function pickSource(
   kind: AccountDataKind,
   target: AccountTarget,
   sourceId: AccountDataSourceId | undefined,
+  tried: ReadonlySet<AccountDataSource> = new Set(),
 ): AccountDataSource | undefined {
   return context.ranked.find(
     candidate =>
+      !tried.has(candidate) &&
       (sourceId === undefined || candidate.id === sourceId) &&
       serves(candidate, kind) &&
-      (candidate.purposes ?? DEFAULT_PURPOSES).includes(target.descriptor.purpose) &&
+      servesPurpose(candidate, target.descriptor) &&
       candidate.supports(target.descriptor, kind),
   );
 }
@@ -281,7 +326,7 @@ export function route<K extends AccountDataKind>(
   reads: readonly PendingRead[],
   { query, sourceId }: AccountDataReadOptions<K>,
 ): Answers<AccountDataAnswer<K>> {
-  const { slots, targets } = collectTargets(reads);
+  const { slots, targets, releases } = collectTargets(reads);
   const { groups, answers } = groupBySource(context, kind, targets, sourceId);
   for (const [source, group] of groups) {
     const results = readFromSource(
@@ -291,11 +336,55 @@ export function route<K extends AccountDataKind>(
       group.map(({ target }) => target),
       query,
     );
-    results.forEach((result, index) =>
-      answers.set(group[index].key, withSourceId(result, source.id)),
-    );
+    results.forEach((result, index) => {
+      const { key, target } = group[index];
+      answers.set(key, orNextSource(context, kind, target, { query, sourceId }, source, result));
+    });
   }
+  for (const [key, answer] of answers) void answer.finally(releases.get(key));
   return answersInReadOrder(slots, answers);
+}
+
+const isNotServed = (reason: unknown) =>
+  reason instanceof Error && reason.name === "AccountDataNotServedError";
+
+/** The source's answer, or the next ranked source's when it did not serve the account; never for a pinned source or a cursor. */
+export function orNextSource<K extends AccountDataKind>(
+  context: RouterContext,
+  kind: K,
+  target: AccountTarget,
+  options: AccountDataReadOptions<K>,
+  source: AccountDataSource,
+  result: Promise<Settled<AccountDataResult<K>>>,
+  tried: ReadonlySet<AccountDataSource> = new Set([source]),
+): Promise<Settled<AccountDataAnswer<K>>> {
+  return result.then(answer => {
+    if (
+      answer.status === "fulfilled" ||
+      options.sourceId !== undefined ||
+      target.cursor !== undefined ||
+      !isNotServed(answer.reason)
+    ) {
+      return withSourceId(Promise.resolve(answer), source.id);
+    }
+    let next;
+    try {
+      next = pickSource(context, kind, target, undefined, tried);
+    } catch (error) {
+      return rejected<AccountDataAnswer<K>>(error);
+    }
+    if (!next) return { status: "rejected", reason: answer.reason };
+    const [nextResult] = readFromSource(context, next, kind, [target], options.query);
+    return orNextSource(
+      context,
+      kind,
+      target,
+      options,
+      next,
+      nextResult,
+      new Set([...tried, next]),
+    );
+  });
 }
 
 /** Reads share a tick when they share the kind, the pinned source and the query, whatever its key order. */
@@ -324,4 +413,12 @@ export function coalesce<K extends AccountDataKind>(
   const created: Coalesced<K> = { reads, answers };
   context.coalescing.set(key, created);
   return created;
+}
+
+/** The ranked sources serving the descriptor's purpose, runtime ones included. */
+export function sourcesFor(
+  context: RouterContext,
+  descriptor: AccountDescriptor,
+): readonly AccountDataSource[] {
+  return context.ranked.filter(source => servesPurpose(source, descriptor));
 }

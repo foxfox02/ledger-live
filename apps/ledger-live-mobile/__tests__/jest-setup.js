@@ -48,7 +48,6 @@ import {
 } from "@shared/network-status";
 import mockGorhomBottomSheet from "@gorhom/bottom-sheet/mock";
 import mockAsyncStorage from "@react-native-async-storage/async-storage/jest/async-storage-mock";
-import mockLocalize from "react-native-localize/mock";
 import { EventEmitter } from "events";
 
 function mockBottomSheetFooter({ children }) {
@@ -61,6 +60,10 @@ EventEmitter.defaultMaxListeners = 0;
 // Needed for react-reanimated https://docs.swmansion.com/react-native-reanimated/docs/3.x/guides/testing#timers
 jest.useFakeTimers();
 jest.runAllTimers();
+
+global.requestIdleCallback = callback =>
+  setTimeout(() => callback({ didTimeout: false, timeRemaining: () => 0 }), 0);
+global.cancelIdleCallback = handle => clearTimeout(handle);
 
 beforeAll(() =>
   server.listen({
@@ -267,9 +270,6 @@ jest.mock("@shared/analytics-react", () => {
   };
 });
 
-// Mock of Native Modules
-jest.mock("react-native-localize", () => mockLocalize);
-
 jest.mock("react-redux", () => {
   const actual = jest.requireActual("react-redux");
   const withTypesSupport = hook => {
@@ -368,6 +368,9 @@ jest.mock("@react-native-firebase/messaging", () => ({
     requestPermission: jest.fn(() => Promise.resolve(true)),
     getToken: jest.fn(() => Promise.resolve("myMockToken")),
   })),
+  // Modular functions delegate to the instance so tests can keep mocking `getMessaging()`.
+  hasPermission: jest.fn(messaging => messaging.hasPermission()),
+  requestPermission: jest.fn((messaging, permissions) => messaging.requestPermission(permissions)),
   notifications: jest.fn(() => ({
     onNotification: jest.fn(),
     onNotificationDisplayed: jest.fn(),
@@ -383,13 +386,16 @@ jest.mock("@react-native-firebase/messaging", () => ({
  */
 jest.mock("@react-native-firebase/remote-config", () => {
   const rc = {
-    getValue: jest.fn().mockReturnValue(),
-    setConfigSettings: jest.fn().mockResolvedValue(null),
-    setDefaults: jest.fn().mockResolvedValue(null),
-    fetchAndActivate: jest.fn().mockResolvedValue(null),
-    getAll: jest.fn().mockReturnValue({}),
+    settings: { fetchTimeoutMillis: 60000, minimumFetchIntervalMillis: 43200000 },
+    defaultConfig: {},
   };
-  return { getRemoteConfig: jest.fn().mockReturnValue(rc) };
+  return {
+    getRemoteConfig: jest.fn().mockReturnValue(rc),
+    activate: jest.fn().mockResolvedValue(false),
+    fetchAndActivate: jest.fn().mockResolvedValue(true),
+    getAll: jest.fn().mockReturnValue({}),
+    getValue: jest.fn().mockReturnValue(),
+  };
 });
 
 // Inert mock — avoids the real module's `getRemoteConfig()` + `LiveConfig` import side

@@ -1,5 +1,5 @@
 import { useCallback, useMemo, type ChangeEvent, type ClipboardEvent } from "react";
-import { getPastedValue } from "@features/platform-contacts";
+import { getPastedValue } from "@features/platform-contacts/web";
 import { useAddAddressEntryCopy } from "../../../copy/useAddAddressEntryCopy";
 import { useAddAddressNameLabels } from "../../../copy/useAddAddressNameLabels";
 import {
@@ -9,8 +9,8 @@ import {
 import type {
   AddressLabelConfiguration,
   ContactsAddAddressEntryWebProps,
-  ContactsAddAddressEntryWebViewProps,
-} from "../components/ContactsAddAddressEntry/ContactsAddAddressEntry.types";
+} from "../components/ContactsAddAddressEntry/ContactsAddAddressEntry";
+import type { ContactsAddAddressEntryWebViewProps } from "../components/ContactsAddAddressEntryView/ContactsAddAddressEntryView";
 
 function getAddressLabelConfiguration({
   addressLabel,
@@ -25,6 +25,7 @@ export function useContactsAddAddressEntryViewModel({
   onSanctionedAddressLearnMore,
   onAddressChange,
   onConfirm,
+  onQrCodeClick,
   ...addressLabelProps
 }: ContactsAddAddressEntryWebProps): ContactsAddAddressEntryWebViewProps {
   const { labels, sanctionedDescription, sanctionedLearnMore } =
@@ -92,5 +93,6 @@ export function useContactsAddAddressEntryViewModel({
     onChange,
     onPaste,
     onConfirm,
+    onQrCodeClick,
   };
 }

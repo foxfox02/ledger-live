@@ -9,6 +9,7 @@ const {
   checkComponents,
   classifyEntries,
   collectEntryComponents,
+  exportNamesFromEntry,
   resolveRelative,
 } = require("./components");
 
@@ -670,6 +671,7 @@ test("R3 fails: a contract that imports a platform package", () => {
     "react-native",
     "react-native-svg",
     "@ledgerhq/lumen-ui-react",
+    "@ledgerhq/lumen-utils-shared",
     "react-dom",
   ]) {
     assert.deepEqual(
@@ -681,6 +683,49 @@ test("R3 fails: a contract that imports a platform package", () => {
   assert.deepEqual(check(card(contract('icon: import("@ledgerhq/lumen-ui-rnative").Icon;'))), [
     "R3 contract-platform-import Card",
   ]);
+});
+
+test("R3 passes: a type-only import of a neutralImportTypes name", () => {
+  for (const specifier of ["@ledgerhq/lumen-ui-react", "@ledgerhq/lumen-ui-rnative"]) {
+    for (const [props, header] of [
+      ["value: FormattedValue;", `import type { FormattedValue } from "${specifier}";\n`],
+      ["value: FormattedValue;", `import { type FormattedValue } from "${specifier}";\n`],
+      ["value: Amount;", `import type { FormattedValue as Amount } from "${specifier}";\n`],
+      [`value: import("${specifier}").FormattedValue;`, ""],
+    ]) {
+      assert.deepEqual(
+        check(card(contract(props, header))),
+        [],
+        `${specifier}: ${header || props}`,
+      );
+    }
+  }
+});
+
+test("R3 fails: a Lumen import that is not a type-only neutralImportTypes name", () => {
+  for (const [props, header] of [
+    // A web component in a platform-neutral contract.
+    ["icon: typeof Bell;", 'import { Bell } from "@ledgerhq/lumen-ui-react/symbols";\n'],
+    ["icon: Bell;", 'import type { Bell } from "@ledgerhq/lumen-ui-react/symbols";\n'],
+    ["value: FormattedValue;", 'import { FormattedValue } from "@ledgerhq/lumen-ui-react";\n'],
+    [
+      "value: FormattedValue;",
+      'import type { FormattedValue, ButtonProps } from "@ledgerhq/lumen-ui-react";\n',
+    ],
+    ["value: Lumen.FormattedValue;", 'import type * as Lumen from "@ledgerhq/lumen-ui-react";\n'],
+    [
+      "value: FormattedValue;",
+      'import type { FormattedValue } from "@ledgerhq/lumen-utils-shared";\n',
+    ],
+    ['button: import("@ledgerhq/lumen-ui-react").ButtonProps;', ""],
+    ['format: typeof import("@ledgerhq/lumen-ui-react").FormattedValue;', ""],
+  ]) {
+    assert.deepEqual(
+      check(card(contract(props, header))),
+      ["R3 contract-platform-import Card"],
+      header || props,
+    );
+  }
 });
 
 test("R3 fails: a contract that references a global DOM type, once per name", () => {
@@ -1364,6 +1409,88 @@ test("R2 to R4 skip the components of platform entries and test entries", () => 
     }),
     [],
   );
+});
+
+test("export type * cycle between modules terminates", () => {
+  const root = workspace({
+    "package.json": { exports: UNIVERSAL },
+    "src/index.ts": 'export type * from "./a";\n',
+    "src/index.native.ts": 'export type * from "./a";\n',
+    "src/a.ts": 'export type * from "./b";\nexport type X = 1;\n',
+    "src/b.ts": 'export type * from "./a";\n',
+  });
+  const pkg = path.join(root, "shared/thing");
+  const index = path.join(pkg, "src/index.ts");
+  assert.doesNotThrow(() => {
+    exportNamesFromEntry(index, "web");
+  });
+});
+
+test("export type * from follows value re-exports for export names", () => {
+  const root = workspace({
+    "package.json": { exports: UNIVERSAL },
+    "src/index.ts": 'export type * from "./re";\n',
+    "src/index.native.ts": 'export type * from "./re";\n',
+    "src/re.ts": 'export * from "./Types";\n',
+    "src/Types.ts": "export type X = 1;\nexport interface Y {}\n",
+  });
+  const pkg = path.join(root, "shared/thing");
+  const index = path.join(pkg, "src/index.ts");
+  assert.deepEqual([...exportNamesFromEntry(index, "web")].toSorted(), ["X", "Y"].toSorted());
+});
+
+test("a root export with only default still collects when web and native resolve differently", () => {
+  const root = workspace({
+    "package.json": { exports: { ".": { default: "./src/index.ts" } } },
+    "src/index.ts": 'export * from "./Button";\n',
+    "src/Button.web.tsx": button("Button"),
+    "src/Button.native.tsx": button("Button"),
+  });
+  const pkg = path.join(root, "shared/thing");
+  const manifest = JSON.parse(fs.readFileSync(path.join(pkg, "package.json"), "utf8"));
+  const { universal } = collectEntryComponents(pkg, manifest.exports);
+  assert.ok(universal.some(e => e.subpath === "."));
+  const entry = universal.find(e => e.subpath === ".");
+  assert.ok(entry.components.web.has("Button"));
+  assert.ok(entry.components.native.has("Button"));
+});
+
+test("resolveRelative and collectEntryComponents use the default fs reader", () => {
+  const root = workspace({
+    "package.json": { exports: UNIVERSAL },
+    "src/index.ts": 'export * from "./Button";\n',
+    "src/index.native.ts": 'export * from "./Button";\n',
+    "src/Button.web.tsx": button("Button"),
+    "src/Button.native.tsx": button("Button"),
+  });
+  const pkg = path.join(root, "shared/thing");
+  const manifest = JSON.parse(fs.readFileSync(path.join(pkg, "package.json"), "utf8"));
+  const fromFs = collectEntryComponents(pkg, manifest.exports).universal[0].components.web;
+  assert.ok(fromFs.has("Button"));
+});
+
+test("an injected reader is used instead of fs", () => {
+  const calls = { isFile: 0, readFile: 0 };
+  /** @type {import("./components").FileReader} */
+  const reader = {
+    isFile() {
+      calls.isFile++;
+      return false;
+    },
+    readFile(file) {
+      calls.readFile++;
+      return "export function Injected() { return null; }\n";
+    },
+  };
+  assert.equal(resolveRelative("/pkg/src/index.ts", "./Missing", "web", undefined, reader), null);
+  assert.ok(calls.isFile > 0);
+  collectEntryComponents(
+    "/pkg",
+    { ".": { "react-native": "./src/index.native.ts", default: "./src/index.ts" } },
+    reader,
+  );
+  assert.ok(calls.readFile > 0);
+  assert.deepEqual(exportNamesFromEntry("/pkg/src/index.ts", "web", reader), new Set(["Injected"]));
 });
 
 test("the config sets every setting its schema requires, and nothing else", () => {

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Linking } from "react-native";
 import {
   DeviceStatus,
   GetOsVersionCommand,
@@ -6,11 +7,12 @@ import {
   type ConnectedDevice,
   type DeviceManagementKit,
 } from "@ledgerhq/device-management-kit";
+import { OS_RELEASE_NOTES_URLS } from "@features/flow-device-os-update";
 import {
-  ResolveOsUpdatePathUseCase,
+  executeResolveOsUpdatePath,
   type DeviceBackupStorage,
   type OsUpdatesOrchestratorUseCaseInput,
-} from "@ledgerhq/live-dmk-shared";
+} from "@features/platform-device-os-update";
 import {
   useBleDevicesScanning,
   useDeviceManagementKit,
@@ -282,7 +284,7 @@ export function useOsUpdatesOrchestratorDebugScreenViewModel(): OsUpdatesOrchest
         dmk,
         connectedDevice: device,
         osUpdates: resolvedOsUpdates,
-        storage,
+        backupStorage: storage,
         onStop: () => {
           setOrchestratorRun(null);
           setPhase("stopped");
@@ -326,7 +328,7 @@ export function useOsUpdatesOrchestratorDebugScreenViewModel(): OsUpdatesOrchest
           return;
         }
 
-        const resolvedOsUpdates = await new ResolveOsUpdatePathUseCase().execute({
+        const resolvedOsUpdates = await executeResolveOsUpdatePath({
           dmk,
           sessionId: device.sessionId,
           unlockTimeout: 0,
@@ -364,10 +366,18 @@ export function useOsUpdatesOrchestratorDebugScreenViewModel(): OsUpdatesOrchest
     const lastOsUpdate = pendingRun?.osUpdates.at(-1);
     return lastOsUpdate
       ? {
+          name: lastOsUpdate.finalFirmware.name,
           version: lastOsUpdate.finalFirmware.version,
           notes: lastOsUpdate.osuFirmware.notes,
         }
       : null;
+  }, [pendingRun]);
+
+  const onOpenReleaseNotes = useCallback(() => {
+    if (!pendingRun) {
+      return;
+    }
+    Linking.openURL(OS_RELEASE_NOTES_URLS[pendingRun.device.modelId]);
   }, [pendingRun]);
 
   const onStop = useCallback(() => {
@@ -412,6 +422,7 @@ export function useOsUpdatesOrchestratorDebugScreenViewModel(): OsUpdatesOrchest
     onRemoveBackup,
     onStart,
     onConfirmStart,
+    onOpenReleaseNotes,
     onStop,
   };
 }

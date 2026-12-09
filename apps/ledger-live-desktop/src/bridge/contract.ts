@@ -1,8 +1,10 @@
 // Bundled into the preload: keep it to types and constants.
 
+import type { DomainCheckViolation } from "@ledgerhq/live-common/wallet-api/manifestDomainReport";
+
 /** Bump on every shape change of `LedgerBridge` or `Bootstrap` respectively. */
-export const BRIDGE_VERSION = 5;
-export const BOOTSTRAP_VERSION = 2;
+export const BRIDGE_VERSION = 11;
+export const BOOTSTRAP_VERSION = 4;
 
 export type Serializable =
   | null
@@ -26,8 +28,10 @@ export type Bootstrap = {
     userData: string;
     home: string;
   };
+  appDirname: string;
   distributionChannel: "mac-app-store" | "windows-store" | "direct";
-  store: Record<string, unknown>;
+  /** Live App storage, in its own file: the legacy one may hold values another store wrote. */
+  liveAppStore: Record<string, unknown>;
 };
 
 export type DbBridge = {
@@ -42,6 +46,8 @@ export type DbBridge = {
   resetAll(): Promise<void>;
   reload(): Promise<void>;
   cleanCache(): Promise<void>;
+  /** Main waits until `callback` settles, or until its timeout, before the app quits. */
+  onFlushRequest(callback: () => Promise<void>): Unsubscribe;
 };
 
 /** A closure: listener identity does not survive the bridge, so removeListener would no-op. */
@@ -63,6 +69,27 @@ export type DeeplinkBridge = {
   onOpen(callback: (url: string) => void): Unsubscribe;
 };
 
+/** The Live App <webview> preload channels: Wallet API / Platform API, and the dapp provider. */
+export const WEBVIEW_BRIDGE_CHANNELS = ["webviewToParent", "dappToParent"] as const;
+export type WebviewBridgeChannel = (typeof WEBVIEW_BRIDGE_CHANNELS)[number];
+
+/** A Live App message that main accepted: sent by the guest main frame, on an allowed origin. */
+export type WebviewBridgeMessage = {
+  /** WebContents id of the <webview> guest */
+  guestId: number;
+  /** Origin of the guest main frame when it sent the message, as seen by main */
+  origin: string;
+  channel: WebviewBridgeChannel;
+  message: unknown;
+};
+
+export type WebviewBridge = {
+  /** Live App domain check violations seen by main, once per guest, origin and outcome. */
+  onDomainCheckViolation(callback: (violation: DomainCheckViolation) => void): Unsubscribe;
+  /** Live App bridge messages that main accepted, for the guest's embedder. */
+  onMessage(callback: (message: WebviewBridgeMessage) => void): Unsubscribe;
+};
+
 export type SaveRequest = {
   options: Electron.SaveDialogOptions;
   /** Honoured only when PLAYWRIGHT_RUN is set in main. */
@@ -82,7 +109,6 @@ export type FilesBridge = {
   /** Pre-stringified: the logs hold circular references the bridge cannot carry. */
   saveLogs(request: SaveRequest, logsJson: string): Promise<SaveOutcome>;
   exportOperations(request: SaveRequest, csv: string): Promise<SaveOutcome>;
-  savePng(options: Electron.SaveDialogOptions, base64: string): Promise<SaveOutcome>;
   openUserDataDirectory(): Promise<unknown>;
 };
 
@@ -92,8 +118,10 @@ export type PowerBridge = {
 };
 
 export type StoreBridge = {
-  set(key: string, value: unknown): void;
-  clear(): void;
+  set(key: string, value: unknown): Promise<void>;
+  clear(): Promise<void>;
+  /** Deletes Live App storage written before keys were namespaced: it is never read. */
+  clearLegacy(): Promise<void>;
 };
 
 /** Its own group, so the lint guardrail matching on a `shell` object still sees the facade. */
@@ -106,6 +134,7 @@ export type SystemBridge = {
   clipboardMatchesText(expected: string): Promise<boolean | null>;
   setVisualZoomLevelLimits(minimum: number, maximum: number): void;
   getResourceUsage(): Electron.ResourceUsage | undefined;
+  setWindowBackgroundColor(color: string): void;
 };
 
 export type ZcashBridge = {
@@ -127,6 +156,7 @@ export type LedgerBridge = {
   db: DbBridge;
   updater: UpdaterBridge;
   deeplink: DeeplinkBridge;
+  webview: WebviewBridge;
   app: AppBridge;
   files: FilesBridge;
   power: PowerBridge;
@@ -140,6 +170,7 @@ export const CHANNELS = {
   bootstrap: "bootstrap",
   storeSet: "lld-store:set",
   storeClear: "lld-store:clear",
+  storeClearLegacy: "lld-store:clear-legacy",
   getKey: "getKey",
   setKey: "setKey",
   hasEncryptionKey: "hasEncryptionKey",
@@ -150,24 +181,27 @@ export const CHANNELS = {
   resetAll: "resetAll",
   reload: "reload",
   cleanCache: "cleanCache",
+  flushWrites: "flushWrites",
+  flushWritesDone: "flushWritesDone",
   updater: "updater",
   deepLinking: "deep-linking",
+  webviewDomainCheckViolation: "webview:domain-check-violation",
   appReload: "app-reload",
   appRelaunch: "app-relaunch",
   appQuit: "app-quit",
   showApp: "show-app",
   saveLogs: "save-logs",
   exportOperations: "export-operations",
-  savePng: "save-png",
   openUserDataDirectory: "openUserDataDirectory",
   keepScreenAwake: "activate-keep-screen-awake",
   releaseScreenAwake: "deactivate-keep-screen-awake",
   openExternal: "shell:open-external",
   clipboardMatchesText: "clipboard:matches-text",
   cardSessionBootstrap: "card-session:bootstrap",
+  // Live App <webview> guest -> main, then main -> the guest's embedder.
+  webviewBridgeMessage: "webview-bridge:message",
+  setBackgroundColor: "set-background-color",
   // Sent by the preload itself, outside the bridge.
   reloadRenderer: "reloadRenderer",
-  webviewDomReady: "webview-dom-ready",
-  setBackgroundColor: "set-background-color",
   readyToShow: "ready-to-show",
 } as const;

@@ -1,14 +1,14 @@
 # @domain/entity-interest-rate
 
-> [!CAUTION]
-> **Status: UNSTABLE** — Being migrated out of `live-common`; the API is still being assembled.
+> [!NOTE]
+> **Status: STABLE** — Production-ready; API is considered stable.
 
 Domain entity for asset interest rates. Owns the canonical rate shape and the set of rate types the
 apps understand:
 
 | Type | Describes |
 | --- | --- |
-| `InterestRate` | A rate for one currency: `currencyId`, `rate`, `type` and `fetchAt` |
+| `InterestRate` | A rate for one currency: `currencyId` (crypto or token id), `rate`, `type` and `fetchAt` (ISO datetime) |
 | `ApyType` | The recognised rate kinds — `NRR`, `APY`, `APR` |
 
 `ApyType` is an allowlist, and it is enforced at the consumer boundary: a rate arriving with any

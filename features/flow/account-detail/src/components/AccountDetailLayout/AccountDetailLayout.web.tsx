@@ -3,6 +3,7 @@ import type { AccountDetailLayoutProps } from "./AccountDetailLayout.types";
 
 export function AccountDetailLayout({
   hero,
+  analyticsNotice,
   customPlace,
   assets,
   transactions,
@@ -10,9 +11,12 @@ export function AccountDetailLayout({
   return (
     <div className="flex flex-col gap-32" data-testid="account-detail-layout">
       {hero}
-      {customPlace}
-      {assets}
-      {transactions}
+      <div className="flex flex-col gap-24" data-testid="account-detail-layout-sections">
+        {analyticsNotice}
+        {customPlace}
+        {assets}
+        {transactions}
+      </div>
     </div>
   );
 }

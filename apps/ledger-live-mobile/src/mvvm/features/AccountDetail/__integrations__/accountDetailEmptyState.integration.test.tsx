@@ -1,10 +1,11 @@
 import React from "react";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { genAccount } from "@ledgerhq/ledger-wallet-framework/mocks/account";
 import { getCryptoCurrencyById } from "@domain/entity-currency-crypto";
 import type { Account, Operation } from "@ledgerhq/types-live";
-import { render, screen, withFlagOverrides } from "@tests/test-renderer";
+import { act, render, screen, withFlagOverrides } from "@tests/test-renderer";
+import { updateAccount } from "~/actions/accounts";
 import type { BaseNavigatorStackParamList } from "~/components/RootNavigator/types/BaseNavigator";
 import { BASE_NAVIGATOR_ID, ScreenName } from "~/const";
 import type { State } from "~/reducers/types";
@@ -84,6 +85,21 @@ describe("AccountDetail empty state", () => {
     expect(screen.queryByTestId(ACCOUNT_DETAIL_TEST_IDS.transactions)).toBeNull();
   });
 
+  it("centers the empty state in the space under the quick actions", async () => {
+    renderAccount(neverUsedAccount);
+
+    expect(await screen.findByTestId(ACCOUNT_DETAIL_TEST_IDS.emptyState)).toBeVisible();
+
+    const scrollView = screen.getByTestId(ACCOUNT_DETAIL_TEST_IDS.scrollView);
+    expect(scrollView.props.contentContainerStyle).toEqual(
+      expect.objectContaining({ flexGrow: 1 }),
+    );
+    expect(scrollView.props.refreshControl).toBeTruthy();
+    expect(screen.getByTestId(ACCOUNT_DETAIL_TEST_IDS.emptyStateSlot).props.style).toEqual(
+      expect.objectContaining({ flexGrow: 1, justifyContent: "center" }),
+    );
+  });
+
   it("offers Transfer, Swap and Buy above the empty state", async () => {
     renderAccount(neverUsedAccount);
 
@@ -97,11 +113,34 @@ describe("AccountDetail empty state", () => {
 
     expect(await screen.findByTestId(ACCOUNT_DETAIL_TEST_IDS.assets)).toBeVisible();
     expect(screen.queryByTestId(ACCOUNT_DETAIL_TEST_IDS.emptyState)).toBeNull();
+    expect(screen.queryByTestId(ACCOUNT_DETAIL_TEST_IDS.emptyStateSlot)).toBeNull();
+    expect(
+      screen.getByTestId(ACCOUNT_DETAIL_TEST_IDS.scrollView).props.contentContainerStyle,
+    ).not.toEqual(expect.objectContaining({ flexGrow: 1 }));
   });
 
   it("leaves the empty state once a first transaction is pending", async () => {
     const [pending]: Operation[] = usedAccount.operations;
     renderAccount({ ...neverUsedAccount, pendingOperations: [pending] });
+
+    expect(await screen.findByTestId(ACCOUNT_DETAIL_TEST_IDS.assets)).toBeVisible();
+    expect(screen.queryByTestId(ACCOUNT_DETAIL_TEST_IDS.emptyState)).toBeNull();
+  });
+
+  it("leaves the empty state when a receive updates the balance before any operation", async () => {
+    const { store } = renderAccount(neverUsedAccount);
+
+    expect(await screen.findByTestId(ACCOUNT_DETAIL_TEST_IDS.emptyState)).toBeVisible();
+
+    await act(() => {
+      store.dispatch(
+        updateAccount({
+          id: neverUsedAccount.id,
+          balance: new BigNumber(1),
+          spendableBalance: new BigNumber(1),
+        }),
+      );
+    });
 
     expect(await screen.findByTestId(ACCOUNT_DETAIL_TEST_IDS.assets)).toBeVisible();
     expect(screen.queryByTestId(ACCOUNT_DETAIL_TEST_IDS.emptyState)).toBeNull();

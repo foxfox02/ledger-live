@@ -1,10 +1,11 @@
 import BigNumber from "bignumber.js";
+import { Linking } from "react-native";
 import { CryptoCurrencyIdSchema, getCryptoCurrencyById } from "@domain/entity-currency-crypto";
 import { type TokenCurrency, TokenCurrencyIdSchema } from "@domain/entity-currency-token";
 import { genAccount, genTokenAccount } from "@ledgerhq/ledger-wallet-framework/mocks/account";
 import type { Account, TokenAccount } from "@ledgerhq/types-live";
 import type { Device } from "@ledgerhq/live-common/hw/actions/types";
-import { PERPS_DEPOSIT_QUOTE_PROVIDER } from "@ledgerhq/live-common/wallet-api/Perps/depositQuote";
+import { PERPS_SWAPKIT_PROVIDER } from "@ledgerhq/live-common/wallet-api/Perps/constants";
 import { act, renderHook } from "@tests/test-renderer";
 import { ScreenName } from "~/const";
 import { UserRefusedOnDevice } from "@ledgerhq/ledger-wallet-framework/errors";
@@ -13,7 +14,7 @@ import { usePerpsDepositViewModel } from "../usePerpsDepositViewModel";
 import {
   beginDepositRequest,
   cancelDepositRequest,
-} from "@ledgerhq/live-common/wallet-api/Perps/depositRequest";
+} from "@ledgerhq/live-common/wallet-api/Perps/deposit/request";
 
 const mockOpenDrawer = jest.fn();
 jest.mock("LLM/features/ModularDrawer", () => ({
@@ -35,8 +36,18 @@ jest.mock("@domain/entity-market-countervalues", () => ({
   calculate: (...args: unknown[]) => mockCalculate(...args),
 }));
 
+let mockNetworkState: { isConnected?: boolean; isInternetReachable?: boolean } = {};
+jest.mock("@shared/network-status", () => ({
+  useNetworkState: () => mockNetworkState,
+}));
+
+const mockOpenBuySellForAccount = jest.fn();
+jest.mock("LLM/features/Buy", () => ({
+  useOpenBuySell: () => ({ openBuySellForAccount: mockOpenBuySellForAccount }),
+}));
+
 const mockUsePerpsDepositQuote = jest.fn();
-jest.mock("../usePerpsDepositQuote", () => ({
+jest.mock("@ledgerhq/live-common/wallet-api/Perps/deposit/useDepositQuote", () => ({
   usePerpsDepositQuote: (params: unknown) => mockUsePerpsDepositQuote(params),
 }));
 
@@ -81,11 +92,15 @@ function withUsdcAccounts(...tokenAccounts: TokenAccount[]): Account[] {
   return [{ ...usdcParent, subAccounts: tokenAccounts }, fundedAccount];
 }
 
-function createProps(navigate = jest.fn(), replace = jest.fn()) {
+function createProps(navigate = jest.fn(), replace = jest.fn(), dispatch = jest.fn()) {
   return {
-    props: { navigation: { navigate, replace }, route: { params: { receiverAccount } } } as never,
+    props: {
+      navigation: { navigate, replace, dispatch },
+      route: { key: "perps-deposit-route", params: { receiverAccount } },
+    } as never,
     navigate,
     replace,
+    dispatch,
   };
 }
 
@@ -96,21 +111,23 @@ function renderViewModel(
   accounts: Account[] = [fundingAccount, fundedAccount],
   maxConstants?: Record<string, string>,
 ) {
-  const tradeMaxConstant = maxConstants && {
-    ptxTradeMaxConstant: { enabled: true, params: { constants: maxConstants } },
+  // The funding picker hides Arbitrum unless its flag is on.
+  const flags = {
+    currencyArbitrum: { enabled: true },
+    ...(maxConstants && {
+      ptxTradeMaxConstant: { enabled: true, params: { constants: maxConstants } },
+    }),
   };
   return renderHook(() => usePerpsDepositViewModel(props), {
     overrideInitialState: state => ({
       ...state,
       accounts: { ...state.accounts, active: accounts },
-      settings: { ...state.settings, discreetMode },
-      ...(tradeMaxConstant && {
-        featureFlags: {
-          ...state.featureFlags,
-          overrides: { ...state.featureFlags.overrides, ...tradeMaxConstant },
-          resolved: { ...state.featureFlags.resolved, ...tradeMaxConstant },
-        },
-      }),
+      settingsSecurity: { ...state.settingsSecurity, hideBalance: discreetMode },
+      featureFlags: {
+        ...state.featureFlags,
+        overrides: { ...state.featureFlags.overrides, ...flags },
+        resolved: { ...state.featureFlags.resolved, ...flags },
+      },
     }),
   });
 }
@@ -133,20 +150,23 @@ function typeAmount(pressAmountKey: (key: string) => void, amount: string) {
 describe("usePerpsDepositViewModel", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockNetworkState = {};
     mockCalculateCountervalue.mockImplementation((_currency, value) => value);
     mockCalculate.mockReturnValue(0);
     mockUsePerpsDepositQuote.mockReturnValue({
-      quote: { amountTo: new BigNumber(42), quoteId: "quote-1" },
+      result: {
+        quote: { amountTo: new BigNumber(42), quoteId: "quote-1", errors: [] },
+        errors: [],
+      },
       isLoading: false,
-      isUnavailable: false,
     });
   });
 
   afterEach(() => cancelDepositRequest());
 
-  it("starts with an empty amount and no funding account", () => {
+  it("starts with an empty amount and no funding account when nothing is funded", () => {
     const { props } = createProps();
-    const { result } = renderViewModel(props);
+    const { result } = renderViewModel(props, false, [receiverAccount]);
 
     expect(result.current.amountText).toBe("");
     expect(result.current.depositAmount).toBe(0);
@@ -157,7 +177,7 @@ describe("usePerpsDepositViewModel", () => {
 
   it("keeps partially typed decimals and leaves the deposit floor to the live app", () => {
     const { props } = createProps();
-    const { result } = renderViewModel(props);
+    const { result } = renderViewModel(props, false, [receiverAccount]);
 
     typeAmount(result.current.pressAmountKey, "3.");
 
@@ -227,12 +247,13 @@ describe("usePerpsDepositViewModel", () => {
 
     expect(result.current.exceedsBalance).toBe(true);
     expect(result.current.statusError).toEqual({
+      code: "insufficientBalance",
       labelKey: "perpsDeposit.formErrors.amountExceedsBalance",
     });
     expect(result.current.canReview).toBe(false);
   });
 
-  it("holds back rather than blaming the balance while the funding rate is missing", () => {
+  it("shows no quote rather than blaming the balance while the funding rate is missing", () => {
     mockCalculateCountervalue.mockReturnValue(null as unknown as BigNumber);
     const { props } = createProps();
     const { result } = renderViewModel(props);
@@ -242,7 +263,7 @@ describe("usePerpsDepositViewModel", () => {
     typeAmount(result.current.pressAmountKey, "20");
 
     expect(result.current.exceedsBalance).toBe(false);
-    expect(result.current.statusError).toBeNull();
+    expect(result.current.statusError?.code).toBe("noQuotes");
     expect(result.current.maxAmount).toBe(0);
 
     expect(result.current.canReview).toBe(false);
@@ -318,9 +339,8 @@ describe("usePerpsDepositViewModel", () => {
 
   it("holds the review CTA back until the quote lands", () => {
     mockUsePerpsDepositQuote.mockReturnValue({
-      quote: undefined,
+      result: undefined,
       isLoading: true,
-      isUnavailable: false,
     });
     const { props } = createProps();
     const { result } = renderViewModel(props);
@@ -338,9 +358,8 @@ describe("usePerpsDepositViewModel", () => {
 
   it("stops shimmering and explains itself when the provider has no quote", () => {
     mockUsePerpsDepositQuote.mockReturnValue({
-      quote: undefined,
+      result: { errors: [{ code: "noQuotes" }] },
       isLoading: false,
-      isUnavailable: true,
     });
     const { props } = createProps();
     const { result } = renderViewModel(props);
@@ -353,15 +372,15 @@ describe("usePerpsDepositViewModel", () => {
     expect(result.current.isQuoteLoading).toBe(false);
     expect(result.current.canReview).toBe(false);
     expect(result.current.statusError).toEqual({
+      code: "noQuotes",
       labelKey: "perpsDeposit.formErrors.quoteUnavailable",
     });
   });
 
   it("blames the balance rather than the provider when both are wrong", () => {
     mockUsePerpsDepositQuote.mockReturnValue({
-      quote: undefined,
+      result: { errors: [{ code: "noQuotes" }] },
       isLoading: false,
-      isUnavailable: true,
     });
     const { props } = createProps();
     const { result } = renderViewModel(props);
@@ -371,6 +390,7 @@ describe("usePerpsDepositViewModel", () => {
     typeAmount(result.current.pressAmountKey, "150");
 
     expect(result.current.statusError).toEqual({
+      code: "insufficientBalance",
       labelKey: "perpsDeposit.formErrors.amountExceedsBalance",
     });
   });
@@ -410,9 +430,8 @@ describe("usePerpsDepositViewModel", () => {
     const reviewed = result.current.reviewParams;
 
     mockUsePerpsDepositQuote.mockReturnValue({
-      quote: undefined,
+      result: undefined,
       isLoading: true,
-      isUnavailable: false,
     });
     act(() => rerender(undefined));
 
@@ -422,7 +441,7 @@ describe("usePerpsDepositViewModel", () => {
 
   it("keeps the review closed while the form is incomplete", () => {
     const { props } = createProps();
-    const { result } = renderViewModel(props);
+    const { result } = renderViewModel(props, false, [receiverAccount]);
 
     typeAmount(result.current.pressAmountKey, "20");
     act(() => result.current.handleReview());
@@ -443,19 +462,53 @@ describe("usePerpsDepositViewModel", () => {
       ),
     );
 
-    // The 20_000-atomic account wins; priced 1:1 into USD (2 decimals) that is a $200 ceiling.
+    // Beats the larger ETH balance: 20_000 atomic USDC priced 1:1 is $200.
     expect(result.current.maxAmount).toBe(200);
     expect(result.current.depositCurrencyTicker).toBe("USDC");
     expect(result.current.depositAccountName).not.toBeNull();
   });
 
-  it("ignores zero-balance USDC accounts when choosing the default", () => {
+  it("defaults to the funded account with the highest fiat balance when no USDC or USDT is held", () => {
     const { props } = createProps();
     const { result } = renderViewModel(
       props,
       false,
       withUsdcAccounts(createUsdcTokenAccount("usdc-zero", 0)),
     );
+
+    expect(result.current.depositCurrencyTicker).toBe("ETH");
+    expect(result.current.depositAccountName).not.toBeNull();
+  });
+
+  it("never defaults to the receiving account", () => {
+    const { props } = createProps();
+    const { result } = renderViewModel(props, false, [
+      { ...receiverAccount, spendableBalance: new BigNumber(1e18) },
+    ]);
+
+    expect(result.current.depositAccountName).toBeNull();
+  });
+
+  it("lets the user replace the default funding account", () => {
+    const { props } = createProps();
+    const { result } = renderViewModel(
+      props,
+      false,
+      withUsdcAccounts(createUsdcTokenAccount("usdc-high", 20000)),
+    );
+    expect(result.current.depositCurrencyTicker).toBe("USDC");
+
+    act(() => result.current.pickDepositAccount());
+    selectFundingAccount(fundedAccount);
+
+    expect(result.current.depositCurrencyTicker).toBe("ETH");
+  });
+
+  it("defaults to nothing when only zero-balance accounts are held", () => {
+    const { props } = createProps();
+    const { result } = renderViewModel(props, false, [
+      { ...usdcParent, subAccounts: [createUsdcTokenAccount("usdc-zero", 0)] },
+    ]);
 
     // A null account name means nothing was defaulted; maxAmount only falls back to 0.
     expect(result.current.depositAccountName).toBeNull();
@@ -504,7 +557,7 @@ describe("usePerpsDepositViewModel", () => {
       expect(result.current.reviewParams).toEqual(reviewed);
     });
 
-    it("returns to the form after a shortfall, keeping the review closed and the draft", () => {
+    it("returns to the form after a sign failure, keeping the review closed and the draft", () => {
       const { result } = renderReviewedDeposit();
       const reviewed = result.current.reviewParams;
 
@@ -514,6 +567,18 @@ describe("usePerpsDepositViewModel", () => {
       expect(result.current.isSignOpen).toBe(false);
       expect(result.current.isReviewOpen).toBe(false);
       expect(result.current.reviewParams).toEqual(reviewed);
+    });
+
+    it("asks for a new quote for the unchanged draft after a sign failure", () => {
+      const { result } = renderReviewedDeposit();
+      const quotedBefore = mockUsePerpsDepositQuote.mock.lastCall?.[0];
+
+      act(() => result.current.handOverToDevice());
+      act(() => result.current.returnToForm());
+
+      const quotedAfter = mockUsePerpsDepositQuote.mock.lastCall?.[0];
+      expect(quotedAfter.amount).toBe(quotedBefore.amount);
+      expect(quotedAfter.refreshGeneration).toBe(quotedBefore.refreshGeneration + 1);
     });
 
     it("keeps the device after a decline, so handing over again skips the device list", () => {
@@ -547,7 +612,7 @@ describe("usePerpsDepositViewModel", () => {
       expect(replace).toHaveBeenCalledWith(ScreenName.PerpsTransactionSigned, {
         receiveCurrencyTicker: "ETH",
         swapId: "swap-1",
-        provider: PERPS_DEPOSIT_QUOTE_PROVIDER,
+        provider: PERPS_SWAPKIT_PROVIDER,
       });
     });
 
@@ -608,5 +673,72 @@ describe("usePerpsDepositViewModel", () => {
     selectFundingAccount();
 
     expect(result.current.maxBuffer).toBe(0);
+  });
+
+  it("waits for the network instead of asking for a quote while offline", () => {
+    mockNetworkState = { isInternetReachable: false };
+    const { props } = createProps();
+    const { result } = renderViewModel(props);
+
+    act(() => result.current.pickDepositAccount());
+    selectFundingAccount(fundedAccount);
+    typeAmount(result.current.pressAmountKey, "20");
+
+    expect(result.current.statusError?.code).toBe("offline");
+    expect(mockUsePerpsDepositQuote.mock.lastCall?.[0].isOffline).toBe(true);
+  });
+
+  it("cancels the deposit request and opens Buy for the account from the details", async () => {
+    mockCalculate.mockReturnValue(2.5e16);
+    mockUsePerpsDepositQuote.mockReturnValue({
+      result: { errors: [{ code: "amountTooLow", minAmount: "0.004" }] },
+      isLoading: false,
+    });
+    const request = beginDepositRequest();
+    const { props, dispatch } = createProps();
+    const { result } = renderViewModel(props);
+
+    act(() => result.current.pickDepositAccount());
+    selectFundingAccount(fundedAccount);
+    typeAmount(result.current.pressAmountKey, "20");
+    act(() => result.current.openDetails());
+
+    expect(result.current.details?.titleKey).toBe("perpsDeposit.details.amountTooLow.title");
+
+    act(() => result.current.buyFromDetails());
+
+    expect(mockOpenBuySellForAccount).toHaveBeenCalledWith("buy", fundedAccount, undefined);
+    expect(result.current.isDetailsOpen).toBe(false);
+    const removeDepositRoute = dispatch.mock.lastCall?.[0];
+    expect(
+      removeDepositRoute({
+        routes: [{ key: "live-app" }, { key: "perps-deposit-route" }, { key: "exchange" }],
+      }).payload.routes,
+    ).toEqual([{ key: "live-app" }, { key: "exchange" }]);
+    await expect(request).rejects.toBeInstanceOf(UserRefusedOnDevice);
+  });
+
+  it("opens the support article of a coin error from Learn More", () => {
+    const openURL = jest.spyOn(Linking, "openURL").mockResolvedValue(true);
+    try {
+      const tezosAccount = {
+        ...createAccount("tezos-1", "tezos", 10000),
+        readiness: { ready: false, reason: "unrevealed" },
+      };
+      const { props } = createProps();
+      const { result } = renderViewModel(props, false, [tezosAccount]);
+
+      act(() => result.current.pickDepositAccount());
+      selectFundingAccount(tezosAccount);
+      typeAmount(result.current.pressAmountKey, "20");
+
+      expect(result.current.statusError?.code).toBe("tezosUnrevealed");
+
+      act(() => result.current.openDetails());
+
+      expect(openURL).toHaveBeenCalledWith(result.current.statusError?.supportUrl);
+    } finally {
+      openURL.mockRestore();
+    }
   });
 });

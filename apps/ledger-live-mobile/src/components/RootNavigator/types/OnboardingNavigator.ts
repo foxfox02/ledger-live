@@ -1,7 +1,4 @@
-import type { Device } from "@ledgerhq/live-common/hw/actions/types";
 import { DeviceModelId } from "@ledgerhq/types-devices";
-import type { DeviceInfo, FirmwareUpdateContext } from "@ledgerhq/types-live";
-import type { FirmwareUpdateProps } from "~/screens/FirmwareUpdate";
 import { NavigatorScreenParams } from "@react-navigation/native";
 
 import { NavigatorName, ScreenName } from "~/const";
@@ -15,9 +12,18 @@ export type OnboardingPreQuizModalNavigatorParamList = {
   [ScreenName.OnboardingPreQuizModal]: { onNext?: () => void };
 };
 
+export type OnboardingEntrySource =
+  | "portfolio"
+  | "lazy_onboarding"
+  | "my_wallet_empty"
+  | "my_wallet_add";
+
 export type OnboardingNavigatorParamList = {
   [ScreenName.OnboardingWelcome]: undefined;
-  [ScreenName.OnboardingPostWelcomeSelection]: { userHasDevice: boolean };
+  [ScreenName.OnboardingPostWelcomeSelection]: {
+    userHasDevice: boolean;
+    source?: OnboardingEntrySource;
+  };
   [ScreenName.OnboardingNotificationsOptIn]: undefined;
   [ScreenName.OnboardingWelcomeBack]: undefined;
   [NavigatorName.DeviceSelection]?: Partial<
@@ -54,24 +60,9 @@ export type OnboardingNavigatorParamList = {
     showSeedWarning?: boolean;
     isProtectFlow?: boolean;
     fromAccessExistingWallet?: boolean;
+    /** A read-only user still goes to post-onboarding after pairing an existing wallet. */
+    resetPostOnboardingRedirect?: boolean;
     isRestoreSeed?: boolean;
-    connectSeededDevice?: boolean;
-  };
-  [ScreenName.DeviceOnboardingFunnel]: {
-    pairedDeviceId?: string;
-    wasReadOnlyAtEntry: boolean;
-  };
-  [ScreenName.DeviceOnboardingSyncOffer]: {
-    device: Device;
-    wasReadOnlyAtEntry: boolean;
-  };
-  [ScreenName.FirmwareUpdate]: {
-    deviceInfo?: DeviceInfo | null;
-    firmwareUpdateContext?: FirmwareUpdateContext | null;
-    device?: Device | null;
-    onBackFromUpdate: FirmwareUpdateProps["onBackFromUpdate"];
-    isBeforeOnboarding?: boolean;
-    isDeviceOnboarded?: boolean;
   };
   [ScreenName.OnboardingSecureYourCrypto]: {
     deviceModelId?: DeviceModelId;
@@ -96,9 +87,12 @@ export type OnboardingNavigatorParamList = {
     success: boolean;
     deviceModelId: DeviceModelId;
   };
-  [ScreenName.OnboardingBleDevicePairingFlow]: {
-    filterByDeviceModelId: DeviceModelId;
-  };
+  // Undefined when opened from the ledgerlive://sync-onboarding deep link
+  [ScreenName.OnboardingBleDevicePairingFlow]:
+    | {
+        filterByDeviceModelId: DeviceModelId;
+      }
+    | undefined;
   [NavigatorName.AnalyticsOptInPrompt]: NavigatorScreenParams<AnalyticsOptInPromptNavigatorParamList>;
   [NavigatorName.LandingPages]: NavigatorScreenParams<LandingPagesNavigatorParamList>;
 };

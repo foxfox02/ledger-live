@@ -5,7 +5,6 @@ import { accountsSelector } from "~/renderer/reducers/accounts";
 import uniq from "lodash/uniq";
 import { useTranslation } from "react-i18next";
 import { TFunction } from "i18next";
-import { showClearCacheBannerSelector } from "~/renderer/reducers/settings";
 import { useServicesEntryPointsFeature } from "@features/flow-portfolio-services-entry-points";
 import { useBorrowLiveConfig } from "LLD/features/Borrow/hooks/useBorrowLiveConfig";
 import { useResumeAddAccountAfterOnboarding } from "./useResumeAddAccountAfterOnboarding";
@@ -15,14 +14,11 @@ export interface PortfolioViewModelResult {
   readonly totalOperations: number;
   readonly totalCurrencies: number;
   readonly hasExchangeBannerCTA: boolean;
-  readonly shouldDisplayAssetSection: boolean;
-  readonly shouldDisplayAssetDiscoverability: boolean;
   readonly shouldDisplayBorrowSection: boolean;
   readonly shouldDisplayPerpsEntryPoint: boolean;
   readonly shouldDisplayServicesEntryPoints: boolean;
   readonly shouldDisplayBrazePlacement: boolean;
   readonly t: TFunction;
-  readonly isClearCacheBannerVisible: boolean;
 }
 
 export const usePortfolioViewModel = (): PortfolioViewModelResult => {
@@ -32,11 +28,7 @@ export const usePortfolioViewModel = (): PortfolioViewModelResult => {
   // Resume the Add Account flow that was interrupted to send the user through device onboarding.
   useResumeAddAccountAfterOnboarding();
 
-  const {
-    shouldDisplayAssetSection,
-    shouldDisplayAssetDiscoverability,
-    shouldDisplayBrazePlacement,
-  } = useWalletFeaturesConfig("desktop");
+  const { shouldDisplayBrazePlacement } = useWalletFeaturesConfig("desktop");
   const borrowConfig = useBorrowLiveConfig();
   const { isEnabled: shouldDisplayServicesEntryPoints } = useServicesEntryPointsFeature();
   const shouldDisplayBorrowSection =
@@ -53,20 +45,16 @@ export const usePortfolioViewModel = (): PortfolioViewModelResult => {
   );
 
   const hasExchangeBannerCTA = !!portfolioExchangeBanner?.enabled;
-  const isClearCacheBannerVisible = useSelector(showClearCacheBannerSelector);
 
   return {
     totalAccounts,
     totalOperations,
     totalCurrencies,
     hasExchangeBannerCTA,
-    shouldDisplayAssetSection,
-    shouldDisplayAssetDiscoverability,
     shouldDisplayBorrowSection,
     shouldDisplayPerpsEntryPoint: !shouldDisplayServicesEntryPoints,
     shouldDisplayServicesEntryPoints,
     shouldDisplayBrazePlacement,
     t,
-    isClearCacheBannerVisible,
   };
 };

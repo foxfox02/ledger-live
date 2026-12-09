@@ -14,9 +14,7 @@ import {
   buildDeviceInitializationInput,
   type InitializationInput,
 } from "LLM/components/DeviceIntentExecutor";
-import { useSelector } from "~/context/hooks";
 import { useTranslation } from "~/context/Locale";
-import { localeSelector } from "~/reducers/settings";
 import { useSendFlowData } from "../../../context/SendFlowContext";
 import { useSendSignature } from "../../../context/SendSignatureContext";
 import { useSponsoredSend } from "../../../context/SponsoredSendContext";
@@ -39,7 +37,6 @@ export type SponsoredRentSignatureStep =
 export type SponsoredRentSignatureViewModel = Readonly<{
   step: SponsoredRentSignatureStep;
   craftingLabel: string;
-  feeAmountLabel: string | null;
   cancelLabel: string;
   intentExtraProps: RentSignatureExtraProps;
   onIntentJobStateChanged: (jobState: SignRawTransactionIntentJobState) => void;
@@ -60,13 +57,11 @@ export function useSponsoredRentSignatureViewModel(): SponsoredRentSignatureView
   const { t } = useTranslation();
   const { state: sendFlowState } = useSendFlowData();
   const { stopSigning } = useSendSignature();
-  const { state, actions, providerName, approvedFee } = useSponsoredSend();
-  const locale = useSelector(localeSelector);
-  const { isCrafting, feeAmountLabel, submitSignature } = useSponsoredRentPayment({
+  const { state, actions, providerName, providerTermsUrl, approvedFee } = useSponsoredSend();
+  const { isCrafting, submitSignature } = useSponsoredRentPayment({
     state,
     actions,
     approvedFee,
-    locale,
   });
 
   const account = sendFlowState.account.account;
@@ -143,15 +138,8 @@ export function useSponsoredRentSignatureViewModel(): SponsoredRentSignatureView
   }, [actions, stopSigning]);
 
   const intentExtraProps = useMemo<RentSignatureExtraProps>(
-    () => ({
-      strategyLabel: t("send.newSendFlow.sponsoredRentSignature.strategy", {
-        provider: providerName,
-      }),
-      feeLabel: feeAmountLabel
-        ? t("send.newSendFlow.sponsoredRentSignature.fee", { amount: feeAmountLabel })
-        : null,
-    }),
-    [t, providerName, feeAmountLabel],
+    () => ({ providerName, termsUrl: providerTermsUrl }),
+    [providerName, providerTermsUrl],
   );
 
   const currentInitialization = deviceInitialization?.order === order ? deviceInitialization : null;
@@ -169,7 +157,6 @@ export function useSponsoredRentSignatureViewModel(): SponsoredRentSignatureView
   return {
     step,
     craftingLabel: t("send.newSendFlow.sponsoredRentSignature.crafting"),
-    feeAmountLabel,
     cancelLabel: t("send.newSendFlow.sponsoredFailure.cancel"),
     intentExtraProps,
     onIntentJobStateChanged,

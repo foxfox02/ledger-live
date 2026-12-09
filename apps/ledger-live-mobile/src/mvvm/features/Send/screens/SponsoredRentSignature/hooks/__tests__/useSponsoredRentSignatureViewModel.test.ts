@@ -12,12 +12,6 @@ const mockActions = {
 let mockSponsoredState: Record<string, unknown>;
 let mockAccount: Record<string, unknown>;
 
-jest.mock("~/context/hooks", () => ({
-  useSelector: (selector: () => unknown) => selector(),
-}));
-jest.mock("~/reducers/settings", () => ({
-  localeSelector: () => "en",
-}));
 jest.mock("~/context/Locale", () => ({
   useTranslation: () => ({
     t: (key: string, params?: Record<string, unknown>) =>
@@ -46,6 +40,7 @@ jest.mock("../../../../context/SponsoredSendContext", () => ({
     state: mockSponsoredState,
     actions: mockActions,
     providerName: "Provider",
+    providerTermsUrl: "https://provider.example/terms",
     approvedFee: 3_200_000n,
   }),
 }));
@@ -106,7 +101,7 @@ describe("useSponsoredRentSignatureViewModel", () => {
     expect(mockActions.craftRent).not.toHaveBeenCalled();
   });
 
-  it("signs the crafted bytes, naming the provider and the rent", async () => {
+  it("signs the crafted bytes, naming the provider and its terms", async () => {
     mockSponsoredState = crafted();
 
     const { result } = renderViewModel();
@@ -119,9 +114,10 @@ describe("useSponsoredRentSignatureViewModel", () => {
         input: { account: mockAccount, parentAccount: null, transaction: "0adeadbeef" },
       },
     });
-    expect(result.current.feeAmountLabel).toMatch(/3\.2.*USDT/);
-    expect(result.current.intentExtraProps.strategyLabel).toContain("Provider");
-    expect(result.current.intentExtraProps.feeLabel).toMatch(/3\.2.*USDT/);
+    expect(result.current.intentExtraProps).toEqual({
+      providerName: "Provider",
+      termsUrl: "https://provider.example/terms",
+    });
   });
 
   // The executor drops an operation whose intent or device input changes mid-signing.

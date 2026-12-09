@@ -1,36 +1,23 @@
 import React from "react";
-import { ContactsListView as ContactsListFlowView } from "@features/flow-contacts-list";
-import {
-  ContactsFeatureIntroductionDialog,
-  ContactsLedgerSyncIntroductionDialog,
-  isContactsLedgerSyncActivationRequired,
-} from "@features/flow-contacts-introduction";
+import { ContactsListView as ContactsListFlowView } from "@features/flow-contacts-list/web";
 import { ContactDetailView } from "@features/flow-contacts-detail";
 import type { ContactsViewProps } from "./ContactsView.types";
 
 export function ContactsView({
   ledgerSyncStatus,
-  featureIntroduction,
-  ledgerSyncIntroduction,
+  onSearchQueryChange,
+  onOpenContact,
   detail,
   ...listProps
 }: ContactsViewProps): React.ReactNode {
   return (
     <ContactsListFlowView
       {...listProps}
+      onOpenContact={onOpenContact}
+      onOpenMe={onOpenContact}
       isLedgerSyncChecking={ledgerSyncStatus === "checking"}
       detail={detail ? <ContactDetailView {...detail} /> : undefined}
-      featureIntroduction={<ContactsFeatureIntroductionDialog {...featureIntroduction} />}
-      ledgerSyncIntroduction={
-        <ContactsLedgerSyncIntroductionDialog
-          open={
-            isContactsLedgerSyncActivationRequired(ledgerSyncStatus) &&
-            ledgerSyncIntroduction.isOpen
-          }
-          onActivate={ledgerSyncIntroduction.onActivate}
-          onDismiss={ledgerSyncIntroduction.onDismiss}
-        />
-      }
+      onSearchInputChange={event => onSearchQueryChange(event.target.value)}
     />
   );
 }

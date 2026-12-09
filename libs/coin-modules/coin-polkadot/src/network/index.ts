@@ -39,6 +39,8 @@ import {
   submitExtrinsicDryRun as sidecarSubmitExtrinsicDryRun,
   verifyValidatorAddresses as sidecarVerifyValidatorAddresses,
   getMetadata as sidecarGetMetadata,
+  getBlock,
+  getExtrinsic,
   getLastBlock,
 } from "./sidecar";
 
@@ -169,11 +171,18 @@ const isElectionClosed = makeConfigurableLRUCache(
   config => config.sidecar.electionStatusCacheTtlMs ?? DEFAULT_ELECTION_STATUS_CACHE_TTL_MS,
 );
 
+const sortedKey = (values: string[]): string =>
+  [...values].sort((a, b) => a.localeCompare(b)).join(",");
+
 const verifyValidatorAddresses = makeConfigurableLRUCache(
-  (config: PolkadotCoinConfig, validators: string[], _currencyId: string | undefined) =>
-    sidecarVerifyValidatorAddresses(config, validators),
-  (_config, validators, currencyId) =>
-    `${currencyId || "polkadot"}_${[...validators].sort().join(",")}`,
+  (
+    config: PolkadotCoinConfig,
+    validators: string[],
+    _currencyId: string | undefined,
+    currentNominations: string[] | undefined,
+  ) => sidecarVerifyValidatorAddresses(config, validators, currentNominations),
+  (_config, validators, currencyId, currentNominations) =>
+    `${currencyId || "polkadot"}_${sortedKey(validators)}_${sortedKey(currentNominations ?? [])}`,
   config => config.validators?.addressesCacheTtlMs ?? DEFAULT_VALIDATORS_ADDRESSES_CACHE_TTL_MS,
 );
 const isNewAccount = makeConfigurableLRUCache(
@@ -212,6 +221,8 @@ export default {
     currencyId?: string,
   ): Promise<PolkadotAPIBalanceInfo> => sidecardGetBalances(config, address, currencyId),
   getOperations: bisonGetOperations,
+  getBlock,
+  getExtrinsic,
   getLastBlock,
   getMinimumBondBalance,
   getRegistry,
@@ -239,7 +250,10 @@ export default {
     config: PolkadotCoinConfig,
     extrinsic: string,
     currencyId?: string,
-  ) => sidecarSubmitExtrinsicDryRun(config, extrinsic, currencyId),
+  ) => {
+    const { registry } = await getRegistry(config, currencyId);
+    return sidecarSubmitExtrinsicDryRun(config, registry, extrinsic, currencyId);
+  },
 };
 
 /**

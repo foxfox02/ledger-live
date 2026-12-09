@@ -14,11 +14,20 @@ The file exists once `pnpm i` has run. pnpm links `@ledgerhq/lumen-ui-rnative` u
 depend on it, not at the repo root. If the path is missing, open `ai-rules/RULES.md` in the installed
 `@ledgerhq/lumen-ui-rnative` package of any native consumer.
 
+## Legacy UI is deprecated
+
+All new UI uses Lumen, in `src/mvvm/` and everywhere else. These take no new usage:
+
+- `@ledgerhq/native-ui`
+- `styled-components`, also banned in `shared/`, `domain/`, `features/` and `support/` (`@features/platform-style` excepted)
+
+The `legacy-ui` oxlint rules `legacy-ui/no-legacy-import` and `legacy-ui/no-banned-component` report new usages; their wording is the `MESSAGES` table in [`legacy-ui.mts`](../../../support/lint/src/legacy-ui.mts), and the plugin is described in [`legacy-ui` in the lint README](../../../support/lint/README.md#legacy-ui). New code never gets an entry in [`legacy-ui-waivers.json`](../../../support/lint/src/legacy-ui-waivers.json), and a PR that migrates or deletes a waived file deletes its entry.
+
 ## Map the contract onto Lumen
 
-A universal component has one platform-neutral contract in `X.types.ts`, see the
-[universal components ADR](../../../docs/adr/universal-components.md). The native file `X.native.tsx`
-translates it to Lumen, one line per prop:
+The rules both platforms follow are in
+[universal-components](../universal-components/SKILL.md#map-the-contract-onto-lumen). On native,
+`X.native.tsx` maps:
 
 | Contract (`X.types.ts`)               | Native implementation (`X.native.tsx`)    |
 | ------------------------------------- | ----------------------------------------- |
@@ -58,10 +67,7 @@ These never appear in the contract. The native file owns them:
 
 - Lumen imports and Lumen props types (`@ledgerhq/lumen-ui-rnative`), and any `react-native*` import.
 - Gesture and input props: `onPress`, `onLongPress`, `onChangeText`, `onSubmitEditing`, `onFocus`, `onBlur`.
-- Event objects: `GestureResponderEvent`, `NativeSyntheticEvent`. Unwrap the value before calling the contract.
+- Event objects: `GestureResponderEvent`, `NativeSyntheticEvent`.
 - `lx`, `style`, `StyleProp<ViewStyle>`.
-- Refs to native views. A component that needs imperative access fills the contract's handle type with `useImperativeHandle`.
+- Refs to native views.
 - Values the native file can read itself, such as the safe area under a sheet (`useBottomSheetBottomInset()`), instead of a `bottomInset` prop.
-
-A contract callback is named after the intent (`onEdit`, `onSelectAddress`), never after a gesture
-(`onPress`, `onEditPress`).

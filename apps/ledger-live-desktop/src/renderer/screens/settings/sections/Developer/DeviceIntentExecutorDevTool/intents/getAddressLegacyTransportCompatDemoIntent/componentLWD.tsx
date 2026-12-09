@@ -1,5 +1,5 @@
 import React from "react";
-import { OverrideDeviceIntentExecutorHeader } from "@ledgerhq/live-dmk-shared";
+import { OverrideDeviceIntentExecutorHeader } from "@ledgerhq/live-dmk-shared/react";
 import { DialogHeader } from "@ledgerhq/lumen-ui-react";
 import type {
   GetAddressLegacyTransportCompatDemoIntentExtraProps,
@@ -28,7 +28,7 @@ export function GetAddressLegacyTransportCompatDemoIntentComponentLWD({
         ) : jobState?.type === "completed" ? (
           <div className="flex flex-col gap-8">
             <span className="body-2-semi-bold text-success">Address derived successfully</span>
-            <pre className="overflow-auto rounded-md bg-muted p-12 text-xs text-base">
+            <pre className="overflow-auto rounded-md bg-muted p-12 text-base">
               {jobState.address}
             </pre>
           </div>

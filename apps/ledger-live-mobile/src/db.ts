@@ -21,24 +21,26 @@ import type {
 } from "./reducers/types";
 import type { HistoryState } from "./reducers/history";
 import type { LargeScreenUpsellModalState } from "@ledgerhq/live-engagement/largeScreenUpsellModal";
+import type { PredictionsState } from "@domain/entity-predictions";
 import {
   mapPersistedKnownDeviceToKnownDevice,
   type KnownDevicesState,
   type PersistedKnownDevicesState,
 } from "./reducers/knownDevices";
 import type { FeatureFlagsState } from "@shared/feature-flags";
+import type { LiveConfigOverridesState } from "@shared/live-config-overrides";
 import { TrustchainStore } from "@ledgerhq/ledger-key-ring-protocol/store";
 import { ExportedWalletState } from "~/reducers/wallet";
 import { type PersistedCAL } from "@domain/api-currency-token";
 import type { PersistedIdentities } from "@domain/entity-client-identity";
 import type { PayCardBalanceState } from "@features/flow-pay-balance/state";
 import type { PayCardFeatureTourState } from "@features/flow-pay-feature-tour/state";
-import type { PayRequestVerifyHintState } from "@features/flow-pay-request/state";
+import type { ReceiveVerifyHintState } from "@features/flow-receive/state";
 import type { PayCardLoginIntroState } from "@features/flow-pay-card-auth/state";
 import type { PayCardOnboardingWidgetPersistedState } from "@features/flow-pay-card-widget/state";
+import type { AccountAnalyticsIntroductionState } from "@features/flow-account-detail-analytics-notice/state";
 
 export type PayCardPersistedState = PayCardFeatureTourState &
-  PayRequestVerifyHintState &
   PayCardBalanceState &
   PayCardLoginIntroState &
   PayCardOnboardingWidgetPersistedState;
@@ -47,10 +49,6 @@ const ACCOUNTS_KEY = "accounts";
 const ACCOUNTS_KEY_SORT = "accounts.sort";
 const ACCOUNTS_DB_PREFIX = "accounts.active.";
 const COUNTERVALUES_DB_PREFIX = "countervalues.";
-export async function clearDb() {
-  const list = await storage.keys();
-  await storage.delete(list);
-}
 /** Used only at boot for migration from legacy "user" into identities. */
 export async function getUser(): Promise<User> {
   const user = (await storage.get("user")) as User;
@@ -59,8 +57,8 @@ export async function getUser(): Promise<User> {
 export async function deleteUser(): Promise<void> {
   await storage.delete("user");
 }
-export async function getSettings(): Promise<Partial<SettingsState>> {
-  const settings = (await storage.get("settings")) as Partial<SettingsState>;
+export async function getSettings(): Promise<Partial<SettingsState> | null | undefined> {
+  const settings = (await storage.get("settings")) as Partial<SettingsState> | null | undefined;
   return settings;
 }
 export async function saveSettings(obj: Partial<SettingsState>): Promise<void> {
@@ -79,12 +77,25 @@ export async function unsafeGetCountervalues(): Promise<CounterValuesStateRaw> {
     };
   }
 
-  return ((await storage.get(keys)) as CounterValuesStateRaw[]).reduce(
-    (prev: CounterValuesStateRaw, val: RateMapRaw | CounterValuesStatus, i: number) =>
-      ({
-        ...prev,
-        [keys[i].split(COUNTERVALUES_DB_PREFIX)[1]]: val,
-      }) as CounterValuesStateRaw,
+  // A multi-get drops missing values, so read each key on its own to keep values with their keys
+  const entries = await Promise.all(
+    keys.map(
+      async key =>
+        [
+          key.slice(COUNTERVALUES_DB_PREFIX.length),
+          (await storage.get(key)) as RateMapRaw | CounterValuesStatus | undefined,
+        ] as const,
+    ),
+  );
+
+  return entries.reduce(
+    (prev: CounterValuesStateRaw, [pair, val]) =>
+      val === undefined || val === null
+        ? prev
+        : ({
+            ...prev,
+            [pair]: val,
+          } as CounterValuesStateRaw),
     {} as CounterValuesStateRaw,
   );
 }
@@ -138,6 +149,8 @@ export async function saveKnownDevices(obj: PersistedKnownDevicesState): Promise
   await storage.save("knownDevices", obj);
 }
 
+type StoredAccount = { data: AccountRaw; version: number };
+
 const formatAccountDBKey = (id: string): string => `${ACCOUNTS_DB_PREFIX}${id}`;
 
 /** get Db accounts keys */
@@ -147,7 +160,7 @@ function onlyAccountsKeys(keys: string[]): Array<string> {
 
 // get accounts specific method to aggregate all account keys into the correct format
 async function unsafeGetAccounts(): Promise<{
-  active: { data: AccountRaw }[];
+  active: StoredAccount[];
 }> {
   await migrateAccountsIfNecessary();
   const keys = await storage.keys();
@@ -155,12 +168,13 @@ async function unsafeGetAccounts(): Promise<{
 
   // if some account keys, we retrieve them and return
   if (accountKeys && accountKeys.length > 0) {
-    let active = (await storage.get(accountKeys)) as { data: AccountRaw }[];
+    const stored = await storage.get<StoredAccount>(accountKeys);
+    let active = Array.isArray(stored) ? stored : [];
 
     if (keys.includes(ACCOUNTS_KEY_SORT)) {
       const ids = (await storage.get(ACCOUNTS_KEY_SORT)) as string[];
       active = active
-        .map<[{ data: AccountRaw }, number]>(a => [a, ids.indexOf(a.data.id)])
+        .map<[StoredAccount, number]>(a => [a, ids.indexOf(a.data.id)])
         .sort((a, b) => a[1] - b[1])
         .map(a => a[0]);
     }
@@ -181,7 +195,7 @@ async function unsafeSaveAccounts(
   {
     active: newAccounts,
   }: {
-    active: { data: AccountRaw }[];
+    active: StoredAccount[];
   },
   stats?:
     | {
@@ -195,13 +209,9 @@ async function unsafeSaveAccounts(
   const currentAccountKeys = onlyAccountsKeys(keys);
 
   /** format data for DB persist */
-  const dbData: [string, { data: AccountRaw; version: number }][] = newAccounts.map(({ data }) => [
+  const dbData: [string, StoredAccount][] = newAccounts.map(({ data, version }) => [
     formatAccountDBKey(data.id),
-    {
-      data,
-      // FIXME: IS THIS VERSION THE MIGRATION VERSION ?
-      version: 1,
-    },
+    { data, version },
   ]);
 
   /** Find current DB accounts keys diff with app state to remove them */
@@ -215,10 +225,10 @@ async function unsafeSaveAccounts(
     : dbData.filter(([_key, { data }]) => stats.changed.includes(data.id));
 
   /** persist store data to DB */
-  await storage.save([
+  await storage.save<StoredAccount | string[]>([
     ...dbDataWithOnlyChanges, // also store an index of ids to keep sort in memory
     [ACCOUNTS_KEY_SORT, newAccounts.map(a => a.data.id)],
-  ] as [string, string | { data: AccountRaw; version: number }][]);
+  ]);
 
   /** then delete potential removed keys */
   if (deletedKeys.length > 0) {
@@ -296,6 +306,14 @@ export async function saveLargeScreenUpsellModalState(
   await storage.save("largeScreenUpsellModal", largeScreenUpsellModalState);
 }
 
+export function getPredictionsState(): Promise<unknown> {
+  return storage.get("predictions");
+}
+
+export async function savePredictionsState(predictionsState: PredictionsState): Promise<void> {
+  await storage.save("predictions", predictionsState);
+}
+
 export function getMarketState(): Promise<MarketState> {
   return storage.get("market") as Promise<MarketState>;
 }
@@ -326,6 +344,24 @@ export function getPayCardState(): Promise<PayCardPersistedState | null> {
 
 export async function savePayCardState(obj: PayCardPersistedState): Promise<void> {
   await storage.save("payCard", obj);
+}
+
+export function getReceiveVerifyHintState(): Promise<ReceiveVerifyHintState | null> {
+  return storage.get("receiveVerifyHint") as Promise<ReceiveVerifyHintState | null>;
+}
+
+export async function saveReceiveVerifyHintState(obj: ReceiveVerifyHintState): Promise<void> {
+  await storage.save("receiveVerifyHint", obj);
+}
+
+export function getAccountAnalyticsIntroductionState(): Promise<unknown> {
+  return storage.get("accountAnalyticsIntroduction");
+}
+
+export async function saveAccountAnalyticsIntroductionState(
+  obj: AccountAnalyticsIntroductionState,
+): Promise<void> {
+  await storage.save("accountAnalyticsIntroduction", obj);
 }
 
 export function getTrustchainState(): Promise<TrustchainStore> {
@@ -406,4 +442,13 @@ export async function saveFeatureFlagsState(
   obj: Pick<FeatureFlagsState, "overrides" | "bannerVisible">,
 ): Promise<void> {
   await storage.save("featureFlags", obj);
+}
+
+/** `overrides` is untrusted until `sanitizePersistedOverrides` validates it. */
+export function getLiveConfigOverridesState(): Promise<{ overrides?: unknown } | null> {
+  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+  return storage.get("coinConfigOverrides") as Promise<{ overrides?: unknown } | null>;
+}
+export async function saveLiveConfigOverridesState(obj: LiveConfigOverridesState): Promise<void> {
+  await storage.save("coinConfigOverrides", obj);
 }

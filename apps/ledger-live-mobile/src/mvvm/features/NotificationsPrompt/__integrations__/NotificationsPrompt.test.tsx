@@ -70,6 +70,8 @@ jest.mock("@react-native-firebase/messaging", () => {
       requestPermission: mockRequestPermission,
       hasPermission: mockHasPermission,
     })),
+    requestPermission: () => mockRequestPermission(),
+    hasPermission: () => mockHasPermission(),
   };
 });
 
@@ -198,14 +200,14 @@ describe("NotificationsPrompt Integration", () => {
               ...state.notifications,
               permissionStatus: osPermission,
             },
+            settingsNotifications: {
+              ...state.settingsNotifications,
+              ...notificationSettings,
+              areNotificationsAllowed: appNotifications,
+            },
             settings: {
               ...state.settings,
               hasCompletedOnboarding: true,
-              notifications: {
-                ...state.settings.notifications,
-                ...notificationSettings,
-                areNotificationsAllowed: appNotifications,
-              },
             },
           }),
         ),

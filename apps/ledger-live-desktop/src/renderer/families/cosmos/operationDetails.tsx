@@ -16,7 +16,7 @@ import {
 } from "@ledgerhq/live-common/families/cosmos/types";
 import { Unit } from "@domain/entity-currency-unit";
 import { Account, Operation } from "@ledgerhq/types-live";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import React, { useMemo } from "react";
 import { Trans } from "react-i18next";
 import { useSelector } from "LLD/hooks/redux";
@@ -65,7 +65,7 @@ function getURLWhatIsThis({
 
 export const redirectAddress = (currency: CryptoCurrency, address: string) => () => {
   const url = getAddressExplorer(getDefaultExplorerView(currency), address);
-  if (url) openURL(url);
+  if (url) openURL(url, "OpenURL", {}, { sensitive: true });
 };
 
 type OperationDetailsDelegationProps = {

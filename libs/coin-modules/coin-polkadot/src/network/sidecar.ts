@@ -3,7 +3,7 @@ import { hexToBn } from "@polkadot/util";
 import type { Logger } from "@ledgerhq/coin-module-framework/config";
 import { TypeRegistry } from "@polkadot/types";
 import { Extrinsics } from "@polkadot/types/metadata/decorate/types";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { type PolkadotCoinConfig } from "../config";
 import {
   DEFAULT_CHAIN_CONSTANTS_CACHE_TTL_MS,
@@ -31,7 +31,8 @@ import type {
   SidecarTransactionBroadcast,
   SidecarPaymentInfo,
   SidecarRuntimeSpec,
-  BlockInfo,
+  SidecarBlock,
+  SidecarExtrinsic,
 } from "./types";
 
 /**
@@ -148,7 +149,7 @@ const getChainConstants = makeConfigurableLRUCache(
 
 // blocks = 2 minutes 30
 
-async function callSidecar<T>(
+function callSidecar<T>(
   config: PolkadotCoinConfig,
   route: string,
   currencyId?: string,
@@ -417,16 +418,22 @@ export const isControllerAddress = async (
  *
  * @async
  * @param {string[]} - address to verify
+ * @param {string[]} - addresses already nominated, still accepted when blocked
  *
  * @returns {string[]} - addresses that are not validators
  */
 export const verifyValidatorAddresses = async (
   config: PolkadotCoinConfig,
   validators: string[],
+  currentNominations: string[] = [],
 ): Promise<string[]> => {
   const existingValidators = await fetchValidators(config, "all", validators);
-  const existingIds = existingValidators.map(v => v.accountId);
-  return validators.filter(v => !existingIds.includes(v));
+  const nominableIds = new Set(
+    existingValidators
+      .filter(v => !v.isBlocked || currentNominations.includes(v.accountId))
+      .map(v => v.accountId),
+  );
+  return validators.filter(v => !nominableIds.has(v));
 };
 
 /**
@@ -567,6 +574,7 @@ const getNominations = async (
       address: nomination.address,
       value: new BigNumber(nomination.value || 0),
       status: nomination.status,
+      isRegistered: nomination.isRegistered,
     }));
   } catch (error) {
     logger("polkadot", `failed to fetch nominations ${addr}`, {
@@ -612,10 +620,10 @@ type SubmitExtrinsicDryRunResponse = {
  */
 export const submitExtrinsicDryRun = async (
   config: PolkadotCoinConfig,
+  registry: TypeRegistry,
   extrinsic: string,
   currencyId?: string,
 ): Promise<SubmitExtrinsicDryRunResponse> => {
-  const { registry } = await getRegistry(config, currencyId);
   const decoded = registry.createType("Extrinsic", extrinsic);
   const callHex = decoded.method.toHex();
   const senderAddress = decoded.signer.toString();
@@ -721,6 +729,7 @@ export const getValidators = async (
     selfBonded: new BigNumber(v.own),
     isElected: v.isElected,
     isOversubscribed: v.isOversubscribed,
+    isBlocked: v.isBlocked,
   }));
 };
 
@@ -817,8 +826,37 @@ export const getLastBlock = async (
   config: PolkadotCoinConfig,
   currencyId?: string,
 ): Promise<{ hash: string; height: number; time: Date }> => {
-  const { data } = await callSidecar<BlockInfo>(config, "/blocks/head", currencyId);
+  const { data } = await callSidecar<SidecarBlock>(config, "/blocks/head", currencyId);
   return { hash: data.hash, height: parseInt(data.number), time: new Date() };
+};
+
+/**
+ * Get a block, with its extrinsics and their events, by height or hash
+ */
+export const getBlock = async (
+  config: PolkadotCoinConfig,
+  blockId: number | string,
+  currencyId?: string,
+): Promise<SidecarBlock> => {
+  const { data } = await callSidecar<SidecarBlock>(config, `/blocks/${blockId}`, currencyId);
+  return data;
+};
+
+/**
+ * Get one extrinsic of a block, with its events
+ */
+export const getExtrinsic = async (
+  config: PolkadotCoinConfig,
+  blockId: number | string,
+  extrinsicIndex: number,
+  currencyId?: string,
+): Promise<SidecarExtrinsic> => {
+  const { data } = await callSidecar<{ extrinsics: SidecarExtrinsic }>(
+    config,
+    `/blocks/${blockId}/extrinsics/${extrinsicIndex}?noFees=true`,
+    currencyId,
+  );
+  return data.extrinsics;
 };
 
 /*

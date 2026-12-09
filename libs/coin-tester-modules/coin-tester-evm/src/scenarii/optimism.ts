@@ -1,4 +1,4 @@
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { ethers } from "ethers";
 import { Account } from "@ledgerhq/types-live";
 import { Scenario, ScenarioTransaction } from "@ledgerhq/coin-tester/main";
@@ -6,6 +6,7 @@ import { encodeTokenAccountId } from "@ledgerhq/ledger-wallet-framework/account/
 import { forbidRemoteRequests } from "@ledgerhq/coin-tester/localOnly";
 import { startSandbox } from "@ledgerhq/coin-tester/sandbox";
 import type { Sandbox } from "@ledgerhq/coin-tester/sandbox";
+import { sandboxVersions } from "@ledgerhq/coin-tester/versions";
 import type { EvmConfigInfo } from "@ledgerhq/coin-evm/config";
 import { makeAccount } from "../fixtures";
 import { blockscoutOf, swapTokens } from "../sandboxEvm";
@@ -91,8 +92,8 @@ let provider: ethers.JsonRpcProvider;
 let blockscout: ReturnType<typeof blockscoutOf>;
 
 /** Whole units airdropped to the scenario's account: the chain starts with the dealer only. */
-const ETH_AIRDROP = 10_000;
-const USDC_AIRDROP = 100;
+const ETH_AIRDROP = "10000";
+const USDC_AIRDROP = "100";
 
 export const scenarioOptimism: Scenario<GenericTransaction, Account> = {
   name: "Ledger Live Basic Optimism Transactions",
@@ -100,10 +101,7 @@ export const scenarioOptimism: Scenario<GenericTransaction, Account> = {
     const signer = await buildSigner();
     sandbox = await startSandbox(
       { family: "evm", network: "optimism" },
-      {
-        node: { provider: "op-reth", version: "2.6.1" },
-        indexer: { provider: "blockscout", version: "12.0.3" },
-      },
+      sandboxVersions("optimism"),
     );
     const { node: rpc, indexer: explorer } = sandbox.endpoints;
     if (rpc === undefined || explorer === undefined) {

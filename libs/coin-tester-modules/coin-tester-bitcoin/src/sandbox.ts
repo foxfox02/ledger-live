@@ -1,5 +1,6 @@
 import { startSandbox } from "@ledgerhq/coin-tester/sandbox";
 import type { Sandbox } from "@ledgerhq/coin-tester/sandbox";
+import { sandboxVersions } from "@ledgerhq/coin-tester/versions";
 import { getWalletAddress, loadWallet, setBitcoinRpc, WALLET } from "./helpers";
 import { setExplorerUrl } from "./utils";
 
@@ -13,10 +14,7 @@ let sandbox: Sandbox | undefined;
 export async function spawnSandbox(): Promise<{ sandbox: Sandbox; explorerUrl: string }> {
   sandbox = await startSandbox(
     { family: "bitcoin", network: "bitcoin_regtest" },
-    {
-      node: { provider: "bitcoin-core", version: "28.0" },
-      indexer: { provider: "atlas", version: "2.38.16" },
-    },
+    sandboxVersions("bitcoin_regtest"),
   );
   const { node, indexer } = sandbox.endpoints;
   if (node === undefined || indexer === undefined) {
@@ -29,7 +27,7 @@ export async function spawnSandbox(): Promise<{ sandbox: Sandbox; explorerUrl: s
   // One UTXO per node-sent transaction: a replacement spends its whole input, so each RBF or
   // cancel scenario uses up one (the coinbases the scenarios mine are not mature)
   for (let i = 0; i < 4; i++) {
-    await sandbox.airdrop(await getWalletAddress(), 5);
+    await sandbox.airdrop(await getWalletAddress(), "5");
   }
   return { sandbox, explorerUrl: indexer };
 }

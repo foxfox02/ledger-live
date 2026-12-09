@@ -1,6 +1,6 @@
 {
   "name": "@ledgerhq/coin-mina",
-  "version": "1.24.3",
+  "version": "1.27.2",
   "description": "Mina Coin integration",
   "keywords": [
     "Ledger",
@@ -125,7 +125,6 @@
     "bignumber.js": "^9.1.2",
     "bs58check": "catalog:",
     "invariant": "^2.2.2",
-    "lodash": "catalog:",
     "rxjs": "catalog:"
   },
   "devDependencies": {
@@ -135,16 +134,16 @@
     "@support/jest": "workspace:*",
     "@swc/core": "catalog:",
     "@swc/jest": "catalog:",
-    "@types/bs58check": "catalog:",
-    "@types/invariant": "^2.2.2",
+    "@types/invariant": "2.2.37",
     "@types/jest": "catalog:",
-    "@types/lodash": "catalog:",
     "@types/node": "catalog:",
+    "@typescript/native": "catalog:",
     "jest": "catalog:",
     "mina-signer": "4.0.0",
     "msw": "catalog:",
     "oxfmt": "catalog:",
     "oxlint": "catalog:",
+    "rimraf": "catalog:",
     "typescript": "catalog:"
   },
   "files": [
@@ -162,7 +161,7 @@
     "lint": "oxlint src",
     "lint:fix": "oxfmt src && oxlint src --fix --quiet",
     "test": "jest",
-    "test-integ": "DOTENV_CONFIG_PATH=.env.integ.test jest --config=jest.integ.config.js --passWithNoTests",
+    "test-integ": "jest --config=jest.integ.config.js --passWithNoTests",
     "typecheck": "tsc --noEmit --customConditions node",
     "format": "oxfmt src",
     "format:check": "oxfmt src --check"

@@ -150,7 +150,22 @@ describe("parseDeepLink", () => {
       expect(route).toEqual({
         type: "borrow",
         path: "",
+        query: { action: "open" },
         search: "?action=open",
+      });
+    });
+
+    it("creates borrow route with deposit params", () => {
+      const parsed = parseDeepLink(
+        "ledgerwallet://borrow?intent=deposit&loanCurrencyId=ethereum/erc20/usd__coin",
+      );
+      const route = createRoute(parsed);
+
+      expect(route).toEqual({
+        type: "borrow",
+        path: "",
+        query: { intent: "deposit", loanCurrencyId: "ethereum/erc20/usd__coin" },
+        search: "?intent=deposit&loanCurrencyId=ethereum/erc20/usd__coin",
       });
     });
 
@@ -280,6 +295,26 @@ describe("parseDeepLink", () => {
       });
     });
 
+    it("creates predictions route", () => {
+      const parsed = parseDeepLink("ledgerwallet://predictions");
+      const route = createRoute(parsed);
+
+      expect(route).toEqual({
+        type: "predictions",
+        query: {},
+      });
+    });
+
+    it("creates predictions route with an event slug", () => {
+      const parsed = parseDeepLink("ledgerwallet://predictions?eventSlug=will-btc-hit-100k");
+      const route = createRoute(parsed);
+
+      expect(route).toEqual({
+        type: "predictions",
+        query: { eventSlug: "will-btc-hit-100k" },
+      });
+    });
+
     it("creates wc route", () => {
       const parsed = parseDeepLink("ledgerwallet://wc?uri=wc:test123");
       const route = createRoute(parsed);
@@ -390,6 +425,15 @@ describe("parseDeepLink", () => {
         type: "paytab",
         code: "auth-code",
         state: "attempt-state",
+      });
+    });
+
+    it("creates contacts route", () => {
+      const parsed = parseDeepLink("ledgerlive://contacts");
+      const route = createRoute(parsed);
+
+      expect(route).toEqual({
+        type: "contacts",
       });
     });
 

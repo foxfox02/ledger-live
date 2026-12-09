@@ -164,6 +164,8 @@ test("Wallet API methods: solana and xrp signing @smoke", async ({ page, electro
         indexToProgramIds: {},
         instructions: [
           { accounts: [], data: "Fyn5d1", programIdIndex: 2 },
+          // SetComputeUnitPrice at the 10,000 µL/CU floor.
+          { accounts: [], data: "3GAG5eogvTjV", programIdIndex: 2 },
           { accounts: [0, 1], data: "3Bxs4Bc3VYuGVB19", programIdIndex: 3 },
         ],
         recentBlockhash: "EEbZs6DmDyDjucyYbo3LwVJU7pQYuVopYcYTSEZXskW3",
@@ -826,6 +828,7 @@ test("Wallet API methods: accounts, currencies and wallet @smoke", async ({
         parent: "ethereum",
         color: "#0ebdcd",
         decimals: 6,
+        categories: expect.arrayContaining(["stablecoins"]),
       },
       {
         type: "TokenCurrency",
@@ -837,6 +840,7 @@ test("Wallet API methods: accounts, currencies and wallet @smoke", async ({
         parent: "arbitrum",
         color: "#28a0f0",
         decimals: 18,
+        categories: expect.any(Array),
       },
     ]);
 

@@ -1,21 +1,26 @@
+import {
+  AGENT_INTENT_SOURCE,
+  AGENT_INTENT_TRACKING_ENTRY,
+} from "@features/flow-agent-intent-entry-points";
+import { getAgentIntentPath } from "LLD/features/AgentIntent/getAgentIntentPath";
+
 /**
  * Mapping from sidebar item value (for Wallet 4.0 SideBar) to route path.
  */
 export const SIDEBAR_VALUE_TO_PATH = {
   home: "/",
-  accounts: "/accounts",
+  accounts: "/cryptos",
   cryptos: "/cryptos",
   swap: "/swap",
   earn: "/earn",
   discover: "/platform",
   card: "/card-new-wallet",
   paytab: "/paytab",
+  agents: getAgentIntentPath(AGENT_INTENT_SOURCE.navBar),
 } as const;
 
-/** Sidebar "Accounts" entry navigates to CryptoAddresses (Cryptos page) when asset section FF is on, else legacy accounts page. */
-export function getAccountsSidebarPath(shouldDisplayAssetSection: boolean): string {
-  return shouldDisplayAssetSection ? SIDEBAR_VALUE_TO_PATH.cryptos : SIDEBAR_VALUE_TO_PATH.accounts;
-}
+/** Sidebar "Accounts" entry opens the Cryptos page. */
+export const ACCOUNTS_SIDEBAR_PATH = SIDEBAR_VALUE_TO_PATH.accounts;
 
 export type SideBarNavValue = keyof typeof SIDEBAR_VALUE_TO_PATH;
 
@@ -33,4 +38,12 @@ export const SIDEBAR_VALUE_TO_TRACK_ENTRY: Record<SideBarNavValue, string> = {
   discover: "platform",
   card: "card",
   paytab: "paytab",
+  agents: AGENT_INTENT_TRACKING_ENTRY,
 } as const;
+
+/** Extra `menuentry_clicked` properties of the sidebar items that need them. */
+export const SIDEBAR_VALUE_TO_TRACK_EXTRA_PROPS: Partial<
+  Record<SideBarNavValue, Readonly<Record<string, string>>>
+> = {
+  agents: { source: AGENT_INTENT_SOURCE.navBar },
+};

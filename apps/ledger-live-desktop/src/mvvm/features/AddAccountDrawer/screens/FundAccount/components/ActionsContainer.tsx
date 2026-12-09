@@ -6,7 +6,6 @@ import { useTranslation } from "react-i18next";
 import { useDispatch } from "LLD/hooks/redux";
 import { useLocation, useNavigate } from "react-router";
 import styled from "styled-components";
-import { openModal } from "~/renderer/actions/modals";
 import { setDrawer } from "~/renderer/drawers/Provider";
 import {
   ADD_ACCOUNT_EVENTS_NAME,
@@ -14,9 +13,9 @@ import {
 } from "../../../analytics/addAccount.types";
 import useAddAccountAnalytics from "../../../analytics/useAddAccountAnalytics";
 import { IconContainer } from "./IconContainer";
-import { useWalletFeaturesConfig } from "@features/platform-feature-flags";
-import { getAccountsSidebarPath } from "LLD/components/SideBar/utils";
+import { ACCOUNTS_SIDEBAR_PATH } from "LLD/components/SideBar/utils";
 
+import { openReceiveFlow } from "LLD/features/Receive";
 const ActionItem = styled(Flex)`
   cursor: pointer;
   padding: 12px;
@@ -50,8 +49,7 @@ const ActionsContainer = ({ account, currencyId }: Props) => {
   const dispatch = useDispatch();
   const { isCurrencyAvailable } = useRampCatalog();
   const { trackAddAccountEvent } = useAddAccountAnalytics();
-  const { shouldDisplayAssetSection } = useWalletFeaturesConfig("desktop");
-  const accountsPath = getAccountsSidebarPath(shouldDisplayAssetSection);
+  const accountsPath = ACCOUNTS_SIDEBAR_PATH;
 
   const handleReceive = useCallback(() => {
     trackAddAccountEvent(ADD_ACCOUNT_EVENTS_NAME.ADD_ACCOUNT_BUTTON_CLICKED, {
@@ -60,9 +58,7 @@ const ActionsContainer = ({ account, currencyId }: Props) => {
     });
     setDrawer();
     if (location.pathname === "/manager") navigate(accountsPath);
-    dispatch(
-      openModal("MODAL_RECEIVE", { account, sourcePage: ADD_ACCOUNT_PAGE_NAME.FUNDING_ACTIONS }),
-    );
+    dispatch(openReceiveFlow({ account, sourcePage: ADD_ACCOUNT_PAGE_NAME.FUNDING_ACTIONS }));
   }, [account, accountsPath, dispatch, location.pathname, navigate, trackAddAccountEvent]);
 
   const handleBuy = useCallback(() => {

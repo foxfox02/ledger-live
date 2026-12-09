@@ -1,4 +1,4 @@
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { MAX_MEMO_VALUE } from "../consts";
 import { getNeuronStakeSubAccountIdentifier } from "../logic/buildNeuronTransaction";
 import { derivePrincipalFromPubkey } from "../logic/crypto";
@@ -111,7 +111,7 @@ describe("reassignOperationType", () => {
     expect(op!.type).toBe("TOP_UP_NEURON");
   });
 
-  it.each(["IN", "STAKE_NEURON", "NONE"])("never touches a %s operation", type => {
+  it.each(["IN", "STAKE_NEURON", "NONE"] as const)("never touches a %s operation", type => {
     const [op] = reassignOperationType([transfer({ type })], [NEURON_ADDRESS], CONTROLLER);
 
     expect(op!.type).toBe(type);

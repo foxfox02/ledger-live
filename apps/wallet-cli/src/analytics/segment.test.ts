@@ -1,6 +1,24 @@
-import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { track } from "@shared/analytics";
+import {
+  ANALYTICS_FLUSH_TIMEOUT_MS,
+  WALLET_CLI_USER_ID,
+  createSegmentClient,
+  disposeAnalytics,
+  startAnalytics,
+} from "./segment";
 
 const STATIC_IP = "0.0.0.0";
+
+const ambientDoNotTrack = process.env.DO_NOT_TRACK;
+
+beforeEach(() => {
+  delete process.env.DO_NOT_TRACK;
+});
+
+afterAll(() => {
+  if (ambientDoNotTrack !== undefined) process.env.DO_NOT_TRACK = ambientDoNotTrack;
+});
 
 type AnalyticsCall = {
   userId?: unknown;
@@ -13,8 +31,7 @@ type AnalyticsCall = {
 const identifyCalls: AnalyticsCall[] = [];
 const trackCalls: AnalyticsCall[] = [];
 
-class MockAnalytics {
-  constructor(_options: { writeKey: string }) {}
+class FakeSegmentClient {
   identify(params: AnalyticsCall): void {
     identifyCalls.push(params);
   }
@@ -26,18 +43,11 @@ class MockAnalytics {
   }
 }
 
-mock.module("@segment/analytics-node", () => ({
-  Analytics: MockAnalytics,
-}));
-
-const { WALLET_CLI_USER_ID, startAnalytics, disposeAnalytics } = await import("./segment");
-const { track } = await import("@shared/analytics");
-
 describe("wallet-cli analytics privacy", () => {
   beforeEach(() => {
     identifyCalls.length = 0;
     trackCalls.length = 0;
-    startAnalytics();
+    startAnalytics(() => new FakeSegmentClient());
   });
 
   afterEach(async () => {
@@ -76,4 +86,90 @@ describe("wallet-cli analytics privacy", () => {
     expect(trackCalls[0].context?.ip).toBe(STATIC_IP);
     expect(Object.keys(trackCalls[0].context ?? {})).toEqual(["ip"]);
   });
+});
+
+describe("DO_NOT_TRACK", () => {
+  beforeEach(() => {
+    identifyCalls.length = 0;
+    trackCalls.length = 0;
+  });
+
+  afterEach(async () => {
+    await disposeAnalytics();
+  });
+
+  it("sends nothing to Segment when set", async () => {
+    process.env.DO_NOT_TRACK = "1";
+    startAnalytics(() => new FakeSegmentClient());
+    await track("some-event");
+
+    expect(identifyCalls).toHaveLength(0);
+    expect(trackCalls).toHaveLength(0);
+  });
+
+  it("keeps analytics on when set to 0", async () => {
+    process.env.DO_NOT_TRACK = "0";
+    startAnalytics(() => new FakeSegmentClient());
+    await track("some-event");
+
+    expect(trackCalls).toHaveLength(1);
+  });
+});
+
+const fakeClient = (closeAndFlush: (options?: { timeout?: number }) => Promise<void>) => () => ({
+  identify: () => {},
+  track: () => {},
+  closeAndFlush,
+});
+
+describe("disposeAnalytics", () => {
+  it("bounds Segment's own flush with the exit timeout", async () => {
+    const closeAndFlushOptions: unknown[] = [];
+    startAnalytics(
+      fakeClient(async options => {
+        closeAndFlushOptions.push(options);
+      }),
+    );
+
+    await disposeAnalytics();
+
+    expect(closeAndFlushOptions).toEqual([{ timeout: ANALYTICS_FLUSH_TIMEOUT_MS }]);
+  });
+
+  it("swallows a failed flush", async () => {
+    startAnalytics(fakeClient(() => Promise.reject(new Error("network down"))));
+
+    await expect(disposeAnalytics()).resolves.toBeUndefined();
+  });
+});
+
+describe("Segment client", () => {
+  it("aborts a request the server never answers within the flush timeout", async () => {
+    let abortedAfterMs: number | undefined;
+    const server = Bun.serve({
+      port: 0,
+      fetch: req => {
+        const receivedAt = Date.now();
+        req.signal.addEventListener("abort", () => {
+          abortedAfterMs = Date.now() - receivedAt;
+        });
+        return new Promise<Response>(() => {});
+      },
+    });
+    try {
+      startAnalytics(writeKey => createSegmentClient(writeKey, `http://127.0.0.1:${server.port}`));
+      track("wallet_cli_test_event");
+      await disposeAnalytics();
+
+      const deadline = Date.now() + ANALYTICS_FLUSH_TIMEOUT_MS + 2_000;
+      while (abortedAfterMs === undefined && Date.now() < deadline) {
+        await Bun.sleep(50);
+      }
+
+      expect(abortedAfterMs).toBeDefined();
+      expect(abortedAfterMs).toBeLessThan(ANALYTICS_FLUSH_TIMEOUT_MS + 1_000);
+    } finally {
+      await server.stop(true);
+    }
+  }, 10_000);
 });

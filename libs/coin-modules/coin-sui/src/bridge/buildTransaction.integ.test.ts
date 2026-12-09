@@ -1,27 +1,23 @@
-import { BigNumber } from "bignumber.js";
-import coinConfig from "../config";
+import BigNumber from "bignumber.js";
+import { suiDefaults } from "../config";
+import { makeResolvedContext, makeSuiConfig } from "../test/context";
 import { extractCoinTypeFromUnsignedTx } from "../test/testUtils";
+import { toShortStructTag } from "../utils";
 import { createFixtureAccount, createFixtureTransaction } from "../types/bridge.fixture";
 
 import { buildTransaction } from "./buildTransaction";
 
+const context = makeResolvedContext(
+  makeSuiConfig({
+    ...suiDefaults.sui,
+    status: { type: "active" },
+    features: { transport: "grpc" },
+    ledgerClientVersion: "lld/2.124.0-dev",
+  }),
+);
+
 // Skipped until re-validated live against the gRPC transport.
 describe.skip("buildTransaction", () => {
-  beforeAll(() => {
-    coinConfig.setCoinConfig(() => ({
-      status: {
-        type: "active",
-      },
-      node: {
-        graphqlUrl: "https://graphql.mainnet.sui.io/graphql",
-        grpcUrl: "https://fullnode.mainnet.sui.io:443",
-      },
-      features: { transport: "grpc" },
-      name: "Sui",
-      unit: { name: "Sui", code: "SUI", magnitude: 9 },
-    }));
-  });
-
   it("returns unsigned tx bytes for given tx with USDT coin type and can decode coinType from unsigned", async () => {
     // GIVEN
     const account = createFixtureAccount({
@@ -46,7 +42,7 @@ describe.skip("buildTransaction", () => {
     });
 
     // WHEN
-    const result = await buildTransaction(account, transaction);
+    const result = await buildTransaction(context, account, transaction);
 
     // THEN
     expect(result).not.toBeNull();
@@ -68,7 +64,7 @@ describe.skip("buildTransaction", () => {
     });
 
     // WHEN
-    const result = await buildTransaction(account, transaction);
+    const result = await buildTransaction(context, account, transaction);
 
     // THEN
     expect(result).not.toBeNull();
@@ -76,7 +72,7 @@ describe.skip("buildTransaction", () => {
 
     // Decode and extract coinType
     const resultCoinTypes = await extractCoinTypeFromUnsignedTx(result.unsigned);
-    expect(resultCoinTypes).toEqual(
+    expect(resultCoinTypes?.map(toShortStructTag)).toEqual(
       expect.arrayContaining([expect.stringContaining("0x2::sui::SUI")]),
     );
   });

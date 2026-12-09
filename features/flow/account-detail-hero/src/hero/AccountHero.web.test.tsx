@@ -2,7 +2,7 @@ import React from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { I18nWrapper } from "../__tests__/i18nWrapper";
-import { AccountHero } from "./AccountHero.web";
+import { AccountHero } from "./AccountHero";
 import type { AccountHeroAvailability, AccountHeroPort } from "./types";
 
 const TEST_ID = "hero";
@@ -59,6 +59,18 @@ describe("AccountHero (Web)", () => {
     expect(screen.getByRole("button", { name: "Receive" })).toBeEnabled();
   });
 
+  it("shows the address type of the account above the balance", () => {
+    renderHero({ tag: "Native segwit" });
+
+    expect(screen.getByTestId(`${TEST_ID}-tag`)).toHaveTextContent("Native segwit");
+  });
+
+  it("shows no tag when the account has none", () => {
+    renderHero();
+
+    expect(screen.queryByTestId(`${TEST_ID}-tag`)).toBeNull();
+  });
+
   it("disables Send, Sell and Earn without funds", () => {
     renderHero({ hasFunds: false });
 
@@ -91,6 +103,6 @@ describe("AccountHero (Web)", () => {
 
     await user.click(screen.getByRole("button", { name: "Earn" }));
 
-    expect(port.onAction).toHaveBeenCalledWith("earn");
+    expect(port.onAction).toHaveBeenCalledWith("earn", "quick_action");
   });
 });

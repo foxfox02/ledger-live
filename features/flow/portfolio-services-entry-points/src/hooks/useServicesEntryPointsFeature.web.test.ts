@@ -8,9 +8,9 @@ const AVAILABLE_SERVICES: PartialFeatures = {
   ptxBorrowLiveApp: { enabled: true },
 };
 
-function renderFeature(flags: PartialFeatures, options?: { isAssetSectionDisplayed: boolean }) {
+function renderFeature(flags: PartialFeatures) {
   return renderHook(useServicesEntryPointsFeature, {
-    wrapper: createTestWrapper({ ...AVAILABLE_SERVICES, ...flags }, options),
+    wrapper: createTestWrapper({ ...AVAILABLE_SERVICES, ...flags }),
   });
 }
 
@@ -21,6 +21,26 @@ describe("useServicesEntryPointsFeature", () => {
     });
 
     expect(result.current).toEqual({ isEnabled: true, services: ["borrow", "perps"] });
+  });
+
+  it("should return predictions when the flag lists it and its desktop feature is on", () => {
+    const { result } = renderFeature({
+      entryPointsServices: { enabled: true, params: { services: ["perps", "predictions"] } },
+      ptxPredictionsLiveAppDesktop: {
+        enabled: true,
+        params: { manifest_id: "predictions-live-app" },
+      },
+    });
+
+    expect(result.current).toEqual({ isEnabled: true, services: ["perps", "predictions"] });
+  });
+
+  it("should leave predictions out when its desktop feature is off", () => {
+    const { result } = renderFeature({
+      entryPointsServices: { enabled: true, params: { services: ["perps", "predictions"] } },
+    });
+
+    expect(result.current).toEqual({ isEnabled: true, services: ["perps"] });
   });
 
   it("should fall back to the default order when the flag has no params", () => {
@@ -42,15 +62,6 @@ describe("useServicesEntryPointsFeature", () => {
     const { result } = renderFeature({
       entryPointsServices: { enabled: false, params: { services: ["perps"] } },
     });
-
-    expect(result.current).toEqual({ isEnabled: false, services: [] });
-  });
-
-  it("should be disabled when the asset section is hidden", () => {
-    const { result } = renderFeature(
-      { entryPointsServices: { enabled: true, params: { services: ["perps"] } } },
-      { isAssetSectionDisplayed: false },
-    );
 
     expect(result.current).toEqual({ isEnabled: false, services: [] });
   });

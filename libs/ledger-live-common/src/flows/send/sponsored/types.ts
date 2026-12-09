@@ -1,4 +1,4 @@
-import type { BigNumber } from "bignumber.js";
+import type BigNumber from "bignumber.js";
 import type { Currency } from "@domain/entity-currency";
 import type {
   EnergyRentOrder,
@@ -15,6 +15,13 @@ export const SPONSORED_PHASE = {
   FAILED: "FAILED",
 } as const;
 export type SponsoredPhase = (typeof SPONSORED_PHASE)[keyof typeof SPONSORED_PHASE];
+
+/**
+ * Whether the provider serves this user, asked once per loaded seam and only for an asset the
+ * provider takes as payment (`notApplicable` otherwise: nothing is asked). Fail closed: anything but
+ * an explicit "allowed" is "blocked". `pending` also covers a missing seam, where nothing is asked.
+ */
+export type SponsoredEligibility = "pending" | "allowed" | "blocked" | "notApplicable";
 
 export const SPONSORED_FAILURE_KIND = {
   RENT_PAYMENT: "RENT_PAYMENT",

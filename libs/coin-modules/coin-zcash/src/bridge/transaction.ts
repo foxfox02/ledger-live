@@ -8,7 +8,7 @@ import {
   toTransactionStatusRawCommon as toTransactionStatusRaw,
 } from "@ledgerhq/ledger-wallet-framework/serialization/transaction";
 import type { Account } from "@ledgerhq/types-live";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import type { Transaction, TransactionRaw } from "../types/bridge";
 
 export const formatTransaction = (
@@ -36,6 +36,9 @@ export const fromTransactionRaw = (tr: TransactionRaw): Transaction => {
     ...(tr.recipientType !== undefined && { recipientType: tr.recipientType }),
     ...(tr.selfTransfer !== undefined && { selfTransfer: tr.selfTransfer }),
     ...(tr.memo !== undefined && { memo: tr.memo }),
+    ...(tr.recipientAccountIndex !== undefined && {
+      recipientAccountIndex: tr.recipientAccountIndex,
+    }),
     ...(tr.zcashFee !== undefined && { zcashFee: new BigNumber(tr.zcashFee) }),
     ...(tr.changeAmount !== undefined && { changeAmount: new BigNumber(tr.changeAmount) }),
   };
@@ -51,6 +54,9 @@ export const toTransactionRaw = (t: Transaction): TransactionRaw => {
     ...(t.recipientType !== undefined && { recipientType: t.recipientType }),
     ...(t.selfTransfer !== undefined && { selfTransfer: t.selfTransfer }),
     ...(t.memo !== undefined && { memo: t.memo }),
+    ...(t.recipientAccountIndex !== undefined && {
+      recipientAccountIndex: t.recipientAccountIndex,
+    }),
     ...(t.zcashFee !== undefined && { zcashFee: t.zcashFee.toString() }),
     ...(t.changeAmount !== undefined && { changeAmount: t.changeAmount.toString() }),
   };

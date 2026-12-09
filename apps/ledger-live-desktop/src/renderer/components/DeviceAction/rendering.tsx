@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-deprecated */
+import type { SettingsAssetManagementState } from "@domain/entity-settings-asset-management";
 import React, { Fragment, useCallback, useContext, useEffect } from "react";
 import { useNavigate } from "react-router";
 import { connect } from "react-redux";
@@ -6,7 +7,7 @@ import { useDispatch } from "LLD/hooks/redux";
 import { Trans, useTranslation } from "react-i18next";
 import { TFunction } from "i18next";
 import styled from "styled-components";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 
 import { CryptoCurrency } from "@domain/entity-currency-crypto";
 import { TokenCurrency } from "@domain/entity-currency-token";
@@ -76,7 +77,7 @@ import CrossCircle from "~/renderer/icons/CrossCircle";
 import Nano from "~/renderer/images/nanoS.v4.svg";
 import { openURL } from "~/renderer/linking";
 import Installing from "~/renderer/modals/UpdateFirmwareModal/Installing";
-import { currencySettingsLocaleSelector, SettingsState } from "~/renderer/reducers/settings";
+import { currencySettingsLocaleSelector } from "~/renderer/reducers/settings";
 import { DrawerFooter } from "~/renderer/screens/exchange/Swap2/Form/DrawerFooter";
 import { withV3StyleProvider } from "~/renderer/styles/StyleProviderV3";
 import { useLocalizedUrl } from "~/renderer/hooks/useLocalizedUrls";
@@ -1305,7 +1306,7 @@ interface SwapConfirmationProps {
   amountExpectedTo?: string;
   estimatedFees?: string;
   swapDefaultTrack: Record<string, string | boolean>;
-  stateSettings: SettingsState;
+  stateSettings: Pick<SettingsAssetManagementState, "currenciesSettings">;
   walletState: WalletState;
 }
 

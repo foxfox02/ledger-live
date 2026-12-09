@@ -1,14 +1,16 @@
 import * as React from "react";
-import { TextInput as RNTextInput } from "react-native";
+import { Text } from "react-native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { setEnv } from "@shared/env";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { genAccount } from "@ledgerhq/ledger-wallet-framework/mocks/account";
 import { getCryptoCurrencyById } from "@domain/entity-currency-crypto";
 import { mockContact, mockContactAddress, mockMeContact } from "@domain/entity-contact/schema.mock";
 import { getAccountBridge } from "@ledgerhq/live-common/bridge/index";
 import { SEND_ADDRESS_FORMAT_OPTIONS } from "@ledgerhq/live-common/flows/send/utils";
 import { formatAddress } from "@ledgerhq/live-common/utils/addressUtils";
+import { RampCatalogProvider } from "@ledgerhq/live-common/platform/providers/RampCatalogProvider/index";
+import rampCatalogApi from "@ledgerhq/live-common/platform/providers/RampCatalogProvider/api/index";
 import {
   act,
   fireEvent,
@@ -18,6 +20,10 @@ import {
 } from "@tests/test-renderer";
 import type { Account } from "@ledgerhq/types-live";
 import type { State } from "~/reducers/types";
+import type {
+  AmountFooterRowProps,
+  CustomSendFlow,
+} from "~/screens/SendFunds/utils/customSendFlow";
 import { SendFlowOrchestrator } from "../SendFlowOrchestrator";
 import { SEND_FLOW_CONFIG } from "../constants";
 import { RecipientScreen } from "../screens/Recipient";
@@ -73,6 +79,27 @@ type RenderForAccountOptions = Readonly<{
   contactsEnabled?: boolean;
   contacts?: State["contacts"]["contacts"];
 }>;
+
+let mockEvmSendFlow: CustomSendFlow | null = null;
+
+jest.mock("~/screens/SendFunds/utils/customSendFlow", () => {
+  const actual = jest.requireActual<typeof import("~/screens/SendFunds/utils/customSendFlow")>(
+    "~/screens/SendFunds/utils/customSendFlow",
+  );
+
+  return {
+    ...actual,
+    getCustomSendFlow: (family: string) => {
+      return family === "evm" && mockEvmSendFlow
+        ? mockEvmSendFlow
+        : actual.getCustomSendFlow(family);
+    },
+  };
+});
+
+function TestAmountFooterRow({ account, transaction }: AmountFooterRowProps) {
+  return <Text testID="family-footer-row">{`${account.id} ${transaction.amount.toFixed()}`}</Text>;
+}
 
 jest.mock("LLM/features/Contacts/hooks/useContactsAddressValidationAdapter", () => ({
   useContactsAddressValidationAdapter: () => ({
@@ -177,19 +204,26 @@ describe("Send flow integration tests", () => {
       contacts: options.contacts ? { contacts: options.contacts } : state.contacts,
     });
 
-    return renderWithReactQuery(<SendPage initParams={{ account, ...initParams }} />, {
-      overrideInitialState: options.contactsEnabled
-        ? withFlagOverrides(
-            {
-              lwmContacts: {
-                enabled: true,
-                params: { newBadge: false, eligibleAddressFamilies: ["evm"] },
+    // Insufficient funds offers Get funds only for a currency the Buy catalog lists. Under MOCK the
+    // provider loads the catalog from its bundled mock data.
+    return renderWithReactQuery(
+      <RampCatalogProvider updateFrequency={999999}>
+        <SendPage initParams={{ account, ...initParams }} />
+      </RampCatalogProvider>,
+      {
+        overrideInitialState: options.contactsEnabled
+          ? withFlagOverrides(
+              {
+                lwmContacts: {
+                  enabled: true,
+                  params: { newBadge: false, eligibleAddressFamilies: ["evm"] },
+                },
               },
-            },
-            withAccount,
-          )
-        : withAccount,
-    });
+              withAccount,
+            )
+          : withAccount,
+      },
+    );
   }
 
   async function driveToAmount(
@@ -207,20 +241,6 @@ describe("Send flow integration tests", () => {
     }
     await user.press(await screen.findByText(/^Send to /));
     await screen.findByText("Review");
-  }
-
-  function findInputByLabel(labelText: string | RegExp) {
-    const labelNode = screen.getByText(labelText);
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    let node: any = labelNode;
-    for (let i = 0; i < 6; i++) {
-      node = node?.parent;
-      if (!node) break;
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const input = node.children?.find?.((c: any) => c?.type === RNTextInput);
-      if (input) return input;
-    }
-    throw new Error(`No TextInput found near label "${String(labelText)}"`);
   }
 
   it("should prefill and validate the recipient from the initial parameters", async () => {
@@ -497,19 +517,15 @@ describe("Send flow integration tests", () => {
     expect(await screen.findByText("Review")).toBeVisible();
   });
 
-  it("should always list Me, even without an address on the account network", async () => {
-    const { user } = renderForAccount(
+  it("should not list Me without an address on the account network", async () => {
+    renderForAccount(
       accountEthereum,
       {},
       { contactsEnabled: true, contacts: [mockMeContact({ addresses: [] })] },
     );
 
-    expect(await screen.findByTestId("contacts-compact-row-contact-me")).toBeVisible();
-    expect(screen.queryByTestId("send-recipient-empty-contacts-state")).not.toBeOnTheScreen();
-
-    await user.press(screen.getByTestId("contacts-compact-row-contact-me"));
-
-    expect(await screen.findByText("Add address")).toBeVisible();
+    expect(await screen.findByTestId("send-recipient-empty-contacts-state")).toBeVisible();
+    expect(screen.queryByTestId("contacts-compact-row-contact-me")).not.toBeOnTheScreen();
   });
 
   it("should show the contact list with an empty search when going back after picking a contact", async () => {
@@ -618,6 +634,42 @@ describe("Send flow integration tests", () => {
         "You can't add a Bitcoin address to your contacts yet. We're adding more cryptos over time.",
       ),
     ).toBeVisible();
+  });
+
+  describe("Family amount footer row", () => {
+    afterEach(() => {
+      mockEvmSendFlow = null;
+    });
+
+    it("should render the family row under the network fees and follow the amount", async () => {
+      mockEvmSendFlow = { screens: [], AmountFooterRow: TestAmountFooterRow };
+      const { user } = renderForAccount(accountEthereum);
+      await driveToAmount(user, { recipient: VALID_ETHEREUM_RECIPIENT });
+
+      const testIdsInOrder = screen.root
+        .findAll(node => typeof node.props.testID === "string")
+        .map(node => node.props.testID as string);
+      expect(testIdsInOrder.indexOf("send-network-fees-value")).toBeGreaterThan(-1);
+      expect(testIdsInOrder.indexOf("family-footer-row")).toBeGreaterThan(
+        testIdsInOrder.indexOf("send-network-fees-value"),
+      );
+
+      await user.press(screen.getByTestId("send-quick-actions-half"));
+      await flushTimers();
+
+      const halfBalance = accountEthereum.spendableBalance.dividedBy(2).integerValue();
+      expect(screen.getByTestId("family-footer-row")).toHaveTextContent(
+        `${accountEthereum.id} ${halfBalance.toFixed()}`,
+      );
+    });
+
+    it("should add no row for a family without one", async () => {
+      const { user } = renderForAccount(accountEthereum);
+      await driveToAmount(user, { recipient: VALID_ETHEREUM_RECIPIENT });
+
+      expect(screen.getByTestId("send-network-fees-value")).toBeVisible();
+      expect(screen.queryByTestId("family-footer-row")).not.toBeOnTheScreen();
+    });
   });
 
   describe("Stellar (memo flow)", () => {
@@ -771,7 +823,7 @@ describe("Send flow integration tests", () => {
 
       await openCustomFees(user);
 
-      const feeInput = findInputByLabel(/Fees amount \(sat\/vbyte\)/);
+      const feeInput = screen.getByLabelText(/Fees amount \(sat\/vbyte\)/);
       fireEvent.changeText(feeInput, "10");
 
       await user.press(screen.getByText("Confirm"));
@@ -784,7 +836,7 @@ describe("Send flow integration tests", () => {
 
       await openCustomFees(user);
 
-      const feeInput = findInputByLabel(/Fees amount \(sat\/vbyte\)/);
+      const feeInput = screen.getByLabelText(/Fees amount \(sat\/vbyte\)/);
       fireEvent.changeText(feeInput, "0");
 
       expect(await screen.findByText("Enter a valid number")).toBeOnTheScreen();
@@ -803,8 +855,8 @@ describe("Send flow integration tests", () => {
 
       await openCustomFees(user);
 
-      const maxFee = findInputByLabel(/Max fee \(Gwei\)/);
-      const maxPriorityFee = findInputByLabel(/Max priority fee \(Gwei\)/);
+      const maxFee = screen.getByLabelText(/Max fee \(Gwei\)/);
+      const maxPriorityFee = screen.getByLabelText(/Max priority fee \(Gwei\)/);
       fireEvent.changeText(maxFee, "20");
       fireEvent.changeText(maxPriorityFee, "1");
 
@@ -819,7 +871,7 @@ describe("Send flow integration tests", () => {
 
       await openCustomFees(user);
 
-      const maxFee = findInputByLabel(/Max fee \(Gwei\)/);
+      const maxFee = screen.getByLabelText(/Max fee \(Gwei\)/);
       fireEvent.changeText(maxFee, "0");
 
       expect(await screen.findByText("Enter a valid number")).toBeOnTheScreen();
@@ -915,6 +967,26 @@ describe("Send flow integration tests", () => {
       }
 
       expect(await screen.findByText("Get BTC")).toBeOnTheScreen();
+    });
+
+    it("Bitcoin: an invalid amount keeps Review disabled when Buy does not support the currency", async () => {
+      const fetchRampCatalog = jest
+        .spyOn(rampCatalogApi, "fetchRampCatalog")
+        .mockResolvedValue({ onRamp: { moonpay: ["ethereum"] }, offRamp: {} });
+      const { user } = renderForAccount(accountBitcoin);
+      await driveToAmount(user, { recipient: VALID_BITCOIN_RECIPIENT });
+
+      await user.press(screen.getByLabelText("Toggle currency"));
+      for (const digit of "99") {
+        const matches = screen.getAllByText(digit);
+        await user.press(matches[matches.length - 1]);
+        await flushTimers();
+      }
+
+      expect(fetchRampCatalog).toHaveBeenCalled();
+      expect(await screen.findByRole("button", { name: "Review" })).toBeDisabled();
+      expect(screen.queryByText("Get BTC")).not.toBeOnTheScreen();
+      fetchRampCatalog.mockRestore();
     });
   });
 });

@@ -16,6 +16,8 @@
       "LLD/*": ["./src/mvvm/*"]
     },
     "outDir": "dist",
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
     "typeRoots": ["./node_modules/@types", "./node_modules/@testing-library"]
   },
   "exclude": ["**/node_modules/*"],
@@ -23,7 +25,6 @@
     "src",
     "static/**/*.json",
     "src/renderer/animations/**/*.json",
-    "src/renderer/screens/settings/sections/General/regions.json",
     "package.json",
     "release-notes.json",
     "tests",

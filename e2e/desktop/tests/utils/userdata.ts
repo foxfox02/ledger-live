@@ -1,15 +1,76 @@
 import { readFile } from "fs/promises";
-import { TIMEOUT } from "@ledgerhq/live-e2e-shared/timeouts";
+import BigNumber from "bignumber.js";
+import type { Account } from "@ledgerhq/live-e2e-shared/enum/Account";
+import { specs } from "@ledgerhq/live-e2e-shared/speculos";
+import { INTERVAL, TIMEOUT } from "@ledgerhq/live-e2e-shared/timeouts";
 
 const getUserdata = async (userdataFile: string) => {
   const jsonFile = await readFile(userdataFile, "utf-8");
   return JSON.parse(jsonFile);
 };
 
+/** An amount in the currency's smallest unit, with the magnitude of its main unit. */
+export type SavedBalance = { amount: BigNumber; magnitude: number };
+
+type SavedAccount = {
+  data?: {
+    id?: string;
+    currencyId?: string;
+    index?: number;
+    spendableBalance?: string;
+    freshAddress?: string;
+  };
+};
+
+function findSavedAccount(userdata: { data?: { accounts?: unknown } }, account: Account) {
+  const savedAccounts = userdata.data?.accounts;
+  const accounts: SavedAccount[] = Array.isArray(savedAccounts) ? savedAccounts : [];
+  return accounts.find(
+    ({ data }) => data?.currencyId === account.currency.id && data?.index === account.index,
+  );
+}
+
+export async function getSavedAccountId(userdataFile: string, account: Account): Promise<string> {
+  const id = findSavedAccount(await getUserdata(userdataFile), account)?.data?.id;
+  if (!id) throw new Error(`No ${account.accountName} saved in ${userdataFile}`);
+  return id;
+}
+
+export async function getSavedAccountAddress(
+  userdataFile: string,
+  account: Account,
+): Promise<string> {
+  const address = findSavedAccount(await getUserdata(userdataFile), account)?.data?.freshAddress;
+  if (!address) throw new Error(`No address saved for ${account.accountName} in ${userdataFile}`);
+  return address;
+}
+
+export async function getSavedSpendableBalance(
+  userdataFile: string,
+  account: Account,
+): Promise<SavedBalance> {
+  const spendableBalance = findSavedAccount(await getUserdata(userdataFile), account)?.data
+    ?.spendableBalance;
+  const unit = specs[account.currency.speculosApp.name.replace(/ /g, "_")]?.currency?.units[0];
+  if (!spendableBalance || !unit) {
+    throw new Error(`No spendable balance saved for ${account.accountName} in ${userdataFile}`);
+  }
+  return { amount: new BigNumber(spendableBalance), magnitude: unit.magnitude };
+}
+
+export async function getUserdataUserId(userdataFile?: string): Promise<string> {
+  if (!userdataFile) return "";
+  const parsed: { data?: { identities?: { userId?: string }; user?: { id?: string } } } =
+    await getUserdata(userdataFile);
+  return parsed.data?.identities?.userId || parsed.data?.user?.id || "";
+}
+
 /** A fresh install has not seen the analytics opt-in screen, so Get started opens it. */
 export const FRESH_INSTALL_SETTINGS = { shareAnalytics: false, hasSeenAnalyticsOptInPrompt: false };
 
-const POLL_INTERVAL_MS = 200;
+export const NO_LAST_SEEN_DEVICE_SETTINGS = { lastSeenDevice: null };
+
+const POLL_INTERVAL_MS = INTERVAL.tick;
 const DEFAULT_TIMEOUT_MS = TIMEOUT.medium;
 
 /**

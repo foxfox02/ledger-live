@@ -28,7 +28,10 @@ test("Layout @smoke", async ({ page }) => {
     await layout.goToAccounts();
     await page.waitForLoadState("networkidle");
     // Wait for accounts list to render (React 19 concurrent rendering may defer the paint)
-    await page.getByTestId("accounts-account-row-item").first().waitFor({ state: "visible" });
+    await page
+      .locator('[data-testid^="crypto-account-row-"]')
+      .first()
+      .waitFor({ state: "visible" });
     await expect.soft(page).toHaveScreenshot("accounts.png");
   });
 
@@ -50,13 +53,6 @@ test("Layout @smoke", async ({ page }) => {
     await layout.goToPortfolio();
     await layout.goToExperimentalFeatures();
     await expect.soft(page).toHaveScreenshot("experimental-features.png");
-  });
-
-  await test.step("shows a starred account, and can access the page", async () => {
-    // FIXME: LL-8899
-    // expect(await layout.bookmarkedAccounts.count()).toBe(1);
-    // await layout.bookmarkedAccounts.first().click();
-    // await expect(page).toHaveURL(/.*\/account\/.*/);
   });
 
   await test.step("can toggle discreet mode", async () => {

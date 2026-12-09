@@ -7,10 +7,12 @@ import {
   DEFAULT_STAKING_PROGRESS,
   getAccount,
   getBalances,
+  getExtrinsic,
   getMetadata,
   getRegistry,
   getStakingProgress,
   isElectionClosed,
+  verifyValidatorAddresses,
 } from "./sidecar";
 import mockServer, { SIDECAR_BASE_URL_TEST } from "./sidecar.mock";
 import { SidecarAccountBalanceInfo, SidecarStakingInfo } from "./types";
@@ -286,6 +288,39 @@ describe("getRegistry", () => {
   });
 });
 
+describe("getExtrinsic", () => {
+  it("returns the extrinsic at the given index of the block, with its events and no fee estimate", async () => {
+    const extrinsic = {
+      hash: "0xe54d",
+      events: [{ method: { pallet: "assets", method: "Withdrawn" }, data: ["1337"] }],
+    };
+    const extrinsicEndpoint = jest.fn(
+      (_blockId: string, _index: string, _noFees: string | null) => ({
+        at: { height: "23922051", hash: "0x9030" },
+        extrinsics: extrinsic,
+      }),
+    );
+    mockServer.use(
+      http.get(
+        `${SIDECAR_BASE_URL_TEST}/blocks/:blockId/extrinsics/:index`,
+        ({ params, request }) =>
+          HttpResponse.json(
+            extrinsicEndpoint(
+              String(params.blockId),
+              String(params.index),
+              new URL(request.url).searchParams.get("noFees"),
+            ),
+          ),
+      ),
+    );
+
+    const result = await getExtrinsic(config, 23922051, 2, currencyId);
+
+    expect(extrinsicEndpoint).toHaveBeenCalledWith("23922051", "2", "true");
+    expect(result).toEqual(extrinsic);
+  });
+});
+
 describe("getMetadata", () => {
   it("should POST callData, includedInExtrinsic, and includedInSignedData to /transaction/metadata-blob", async () => {
     const callData = "0x0a0300abcdef";
@@ -415,5 +450,37 @@ describe("isElectionClosed", () => {
     const isClosed = await isElectionClosed(polkadotMainnetConfigValue, currencyId);
 
     expect(isClosed).toEqual(true);
+  });
+});
+
+describe("verifyValidatorAddresses", () => {
+  const validatorFields = {
+    identity: null,
+    own: "0",
+    total: "0",
+    nominatorsCount: 0,
+    commission: "0",
+    rewardsPoints: null,
+    isElected: false,
+    isOversubscribed: false,
+  };
+
+  beforeEach(() => {
+    jest.mocked(node.default.fetchValidators).mockResolvedValue([
+      { ...validatorFields, accountId: "open", isBlocked: false },
+      { ...validatorFields, accountId: "blocked", isBlocked: true },
+    ]);
+  });
+
+  it("returns blocked and unknown validators", async () => {
+    const result = await verifyValidatorAddresses(config, ["open", "blocked", "unknown"]);
+
+    expect(result).toEqual(["blocked", "unknown"]);
+  });
+
+  it("accepts a blocked validator that is already nominated", async () => {
+    const result = await verifyValidatorAddresses(config, ["open", "blocked"], ["blocked"]);
+
+    expect(result).toEqual([]);
   });
 });

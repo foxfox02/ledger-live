@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ComponentType, ReactNode } from "react";
 
 /** Preset that controls the visual rendered above the title and description. */
 export type InfoStatePreset = "illustration" | "spot" | "success" | "error" | "info" | "text";
@@ -19,12 +19,15 @@ export type InfoStateCta = Readonly<{
 
   /** Shows the button's spinner while its action runs. */
   loading?: boolean;
+
+  /** Lumen symbol of the caller's platform, rendered before the label. */
+  icon?: ComponentType;
 }>;
 
 /** Lumen banner displayed between content and actions. */
 export type InfoStateBanner = Readonly<{
-  /** Banner title. */
-  title: string;
+  /** Optional banner title. */
+  title?: string;
 
   /** Optional banner body copy. */
   description?: ReactNode;
@@ -56,7 +59,7 @@ export type InfoStateBaseProps = Readonly<{
   /** Layout sizing mode. Full-height expands the content area. Defaults to full-height. */
   size?: "hug" | "full-height";
 
-  /** Optional test identifier applied to the root container. */
+  /** Optional test identifier applied to the root container, and as `${testID}-description` to the description. */
   testID?: string;
 
   /** Optional body below the title, used for structured content like next-step lists. */

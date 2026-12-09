@@ -1,4 +1,4 @@
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { genAccount, genTokenAccount } from "@ledgerhq/ledger-wallet-framework/mocks/account";
 import { maticEth, usdcToken } from "@ledgerhq/live-common/modularDrawer/__mocks__/currencies.mock";
 import { getCryptoCurrencyById } from "@domain/entity-currency-crypto";
@@ -106,5 +106,21 @@ describe("buildAccountAssets", () => {
 
     expect(tickers(assets)).toEqual(["ETH", "MATIC", "USDC"]);
     expect(assets[2].countervalue).toBeUndefined();
+  });
+
+  it("tags each asset with what getTag returns for its account", () => {
+    const account = buildAccount({ eth: 10, usdc: 50, matic: 5 });
+    const usdcAccount = account.subAccounts?.[0];
+
+    const assets = buildAccountAssets(account, {
+      ...defaultOptions,
+      getTag: shownAccount => (shownAccount === usdcAccount ? "Frozen" : undefined),
+    });
+
+    expect(assets.map(({ currency, tag }) => [currency.ticker, tag])).toEqual([
+      ["USDC", "Frozen"],
+      ["ETH", undefined],
+      ["MATIC", undefined],
+    ]);
   });
 });

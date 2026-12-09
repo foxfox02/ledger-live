@@ -27,8 +27,8 @@ jest.mock("@shared/analytics-react", () => {
   const { Text } = jest.requireActual("react-native");
   return {
     ...jest.requireActual("@shared/analytics-react"),
-    TrackScreen: ({ currency }: { currency?: string }) => (
-      <Text testID="account-detail-tracked-currency">{currency}</Text>
+    TrackScreen: ({ network }: { network?: string }) => (
+      <Text testID="account-detail-tracked-network">{network}</Text>
     ),
   };
 });
@@ -94,6 +94,7 @@ describe("AccountDetail entry", () => {
 
     expect(await screen.findByTestId(ACCOUNT_DETAIL_TEST_IDS.screen)).toBeVisible();
     expect(screen.getByTestId(ACCOUNT_DETAIL_TEST_IDS.hero)).toBeVisible();
+    expect(screen.getByTestId(ACCOUNT_DETAIL_TEST_IDS.account(btcAccount.id))).toBeVisible();
     expect(screen.getByTestId("bottom-fade-gradient")).toBeOnTheScreen();
     expect(screen.queryByTestId("legacy-account-screen")).toBeNull();
   });
@@ -140,10 +141,10 @@ describe("AccountDetail entry", () => {
 
   it("follows the new account when the mounted entry screen receives another account", async () => {
     const { user } = renderAccountScreen({ accountId: btcAccount.id }, { enabled: true });
-    expect(screen.getByTestId("account-detail-tracked-currency")).toHaveTextContent("Bitcoin");
+    expect(screen.getByTestId("account-detail-tracked-network")).toHaveTextContent("bitcoin");
 
     await user.press(screen.getByTestId("switch-to-eth-account"));
 
-    expect(screen.getByTestId("account-detail-tracked-currency")).toHaveTextContent("Ethereum");
+    expect(screen.getByTestId("account-detail-tracked-network")).toHaveTextContent("ethereum");
   });
 });

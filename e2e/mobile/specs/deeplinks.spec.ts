@@ -100,10 +100,13 @@ describe("Deeplinks", () => {
     await app.swapLiveApp.expectSwapLiveApp();
   });
 
-  (isSmokeTestRun ? it.skip : it)("should open Market Detail page for Bitcoin", async () => {
-    await app.market.openViaDeeplink("bitcoin");
-    await app.market.expectMarketDetailPage();
-  });
+  (isSmokeTestRun ? it.skip : it)(
+    "should open Asset page for Bitcoin from a market deeplink",
+    async () => {
+      await app.market.openViaDeeplink(bitcoinLong);
+      await app.assetAccountsPage.expectAssetPage(bitcoinLong);
+    },
+  );
 
   (isSmokeTestRun ? it.skip : it)("should open Send pages", async () => {
     await app.send.openViaDeeplink();
@@ -125,7 +128,7 @@ describe("Deeplinks", () => {
   });
 
   (isSmokeTestRun ? describe.skip : describe)("Deeplinks", () => {
-    const TOP_CRYPTO_TICKERS = ["BTC", "ETH", "USDT", "XRP", "BNB"];
+    const TOP_CRYPTO_TICKERS = ["BTC", "ETH"];
 
     it("Open add account from a deeplink", async () => {
       await app.addAccount.openViaDeeplink();

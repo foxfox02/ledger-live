@@ -1,4 +1,4 @@
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { getMaxAvailable, isInsufficientFundsAmountError } from "../amountReview";
 import type { TransactionStatus } from "../../../../../coin-modules/transaction-types";
 import { AccountLike } from "@ledgerhq/types-live";
@@ -7,6 +7,13 @@ function makeStatus(amountError?: { name: string }): TransactionStatus {
   return {
     errors: amountError ? { amount: amountError as Error } : {},
   } as TransactionStatus;
+}
+
+function makeFeeStatus(name: string): TransactionStatus {
+  const status: Partial<TransactionStatus> = {
+    errors: { gasPrice: Object.assign(new Error(name), { name }) },
+  };
+  return status as TransactionStatus;
 }
 
 describe("getMaxAvailable", () => {
@@ -120,6 +127,17 @@ describe("isInsufficientFundsAmountError", () => {
     expect(isInsufficientFundsAmountError(makeStatus({ name: "InsufficientLiquidity" }))).toBe(
       true,
     );
+  });
+
+  it.each(["SolanaNotEnoughSolForTokenTransfer", "SolanaNotEnoughSolForRecipientTokenAccount"])(
+    "returns true for a %s fee error",
+    name => {
+      expect(isInsufficientFundsAmountError(makeFeeStatus(name))).toBe(true);
+    },
+  );
+
+  it("returns false for a NotEnoughGas fee error", () => {
+    expect(isInsufficientFundsAmountError(makeFeeStatus("NotEnoughGas"))).toBe(false);
   });
 
   it("returns false for AmountRequired", () => {

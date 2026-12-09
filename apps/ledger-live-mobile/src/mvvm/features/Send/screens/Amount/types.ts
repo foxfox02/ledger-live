@@ -24,6 +24,8 @@ export type AmountInputViewModel = Readonly<{
   isTyping: boolean;
   onChangeText: (text: string) => void;
   onToggleMode: () => void;
+  /** Hides the fiat toggle and the fiat secondary value. */
+  isFiatModeAvailable: boolean;
 }>;
 
 export type QuickActionsViewModel = Readonly<{
@@ -45,6 +47,7 @@ type AmountScreenViewModelReady = Readonly<{
   networkFees: NetworkFeesViewModel;
   /** Set while the sponsored fee is offered for this send. */
   sponsoredFee: SponsoredFeeEntryViewModel | null;
+  sponsoredRentNotice: string | null;
   quickActions: QuickActionsViewModel;
   reviewButton: ReviewButtonViewModel;
   message: AmountScreenMessage | null;

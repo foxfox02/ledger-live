@@ -27,20 +27,10 @@ module.exports = createSharedJestConfig({ passWithNoTests: true });
 
 #### `jestSonarReporter` / `sharedReporters`
 
-`jestSonarReporter` is the sonar reporter tuple. `sharedReporters` is the full tail
-(`[jestSonarReporter, "@ledgerhq/test-quarantine/jest"]`) — use it when you need to insert
-an extra reporter without duplicating the rest:
-
-```js
-const { createSharedJestConfig, sharedReporters } = require("@support/jest/shared");
-module.exports = createSharedJestConfig({
-  reporters: [
-    "default",
-    ...(process.env.CI ? ["github-actions"] : []),
-    ...sharedReporters,
-  ],
-});
-```
+`jestSonarReporter` is the sonar reporter tuple. `sharedReporters` is the tail the node
+presets put after `default` and, on CI, `github-actions`:
+`[jestSonarReporter, "@ledgerhq/test-quarantine/jest"]`. The preset sets `reporters`; a
+package cannot override them.
 
 ### `shared/ui-*` UI packages
 
@@ -48,8 +38,14 @@ module.exports = createSharedJestConfig({
 
 Dual-project config for UI packages with both web and native tests:
 
-- **web** (`*.web.test.ts?(x)`) — jsdom environment, `@testing-library/jest-dom`.
+- **web** (`*.web.test.ts?(x)` and unsuffixed `*.test.ts?(x)`): jsdom environment,
+  `@testing-library/jest-dom`.
 - **native** (`*.native.test.ts?(x)`) — node environment, Lumen/RN stubs.
+
+Both projects retry a failing test once on CI (`@ledgerhq/test-quarantine/jest-retries`), and the
+config reports to sonar, test quarantine and, on CI, `github-actions`. A consumer declares
+`"@ledgerhq/test-quarantine": "workspace:*"` in its `devDependencies`: jest resolves the reporter
+and the setup file from the consumer.
 
 Requires `jest-environment-jsdom` and `@testing-library/jest-dom` in devDependencies.
 
@@ -58,13 +54,16 @@ const { createSharedUiJestConfig } = require("@support/jest/shared");
 module.exports = createSharedUiJestConfig();
 ```
 
-Per-project customisation via `webOverrides` / `nativeOverrides`. Providing `moduleNameMapper`
-inside an override **replaces** the default Lumen/RN stubs for that project:
+Per-project customisation via `webOverrides` / `nativeOverrides`, by the
+[override rule](../README.md#overrides):
 
 ```js
+const { createSharedUiJestConfig, nativeModuleNameMapper } = require("@support/jest/shared");
+
 module.exports = createSharedUiJestConfig({
   nativeOverrides: {
     moduleNameMapper: {
+      ...nativeModuleNameMapper,
       "^react-native$": path.join(__dirname, "jest/mocks/react-native.js"),
     },
   },
@@ -88,11 +87,14 @@ const { createSharedUiNativeJestConfig } = require("@support/jest/shared");
 module.exports = createSharedUiNativeJestConfig();
 ```
 
-Pass extra `moduleNameMapper` entries to add package-specific mocks alongside the base ones:
+Overrides follow the [override rule](../README.md#overrides):
 
 ```js
+const { createSharedUiNativeJestConfig, nativeModuleNameMapper } = require("@support/jest/shared");
+
 module.exports = createSharedUiNativeJestConfig({
   moduleNameMapper: {
+    ...nativeModuleNameMapper,
     "^my-custom-dep$": path.join(__dirname, "jest/mocks/my-custom-dep.js"),
   },
 });
@@ -119,17 +121,20 @@ module.exports = withEsmDeps(config, { extraDeps: ["@ledgerhq\\+"] });
 
 ## Lumen handling
 
-Identical to `@support/jest/features-flow`: Lumen barrels and `@ledgerhq/crypto-icons` are
-redirected to Proxy passthrough stubs so tests don't need to transform them or install their
-peer graph. See `mocks/passthrough-web.js` and `mocks/passthrough-native.js`.
+Identical to `@support/jest/features-flow`, from the same core: Lumen barrels and
+`@ledgerhq/crypto-icons` are redirected to Proxy passthrough stubs so tests don't need to
+transform them or install their peer graph. See `../core/mocks/passthrough-web.cts` and
+`../core/mocks/passthrough-native.cts`, exported as `@support/jest/shared/mocks/*` for a consumer
+that wraps one.
 
 ## Usage
 
-Add the dependency:
+Add the dependencies (every preset here reports to test quarantine):
 
 ```jsonc
 // package.json
 "devDependencies": {
+  "@ledgerhq/test-quarantine": "workspace:*",
   "@support/jest": "workspace:*"
 }
 ```

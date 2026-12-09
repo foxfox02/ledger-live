@@ -88,6 +88,8 @@ import { PasswordField, usePasswordDraft } from "@features/platform-app-lock/nat
 - `PasswordDraftProvider` / `usePasswordDraft` — carries the chosen password from the step that
   picks it to the step that confirms it in a ref, deliberately not in navigation state, which is
   serialisable and gets persisted.
+- `useBiometricsTypeLabel` — the wording of a `BiometricsKind` ("Face ID"), or its raw name for a
+  kind with no wording, so every sheet names the biometrics the same way.
 
 Their tests run in the React Native project of `@support/jest/features-flow`
 (`*.native.test.tsx`); the rest of the package keeps its plain Node project (`*.test.ts`), which
@@ -95,12 +97,11 @@ resolves `.native` files first so imports carry no platform suffix.
 
 ## Validation
 
-`typecheck` runs `tsconfig.web.json` and `tsconfig.native.json`, and `unimported` runs knip once per
-platform.
+`typecheck` runs `tsconfig.web.json` and `tsconfig.native.json`. Knip runs from the repo root, once
+per platform, with `pnpm knip:all`.
 
 ```sh
 pnpm lint
 pnpm test
 pnpm typecheck
-pnpm unimported
 ```

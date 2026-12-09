@@ -17,7 +17,7 @@ A `ToolMetadata` is a plain object that describes a tool and how to load it:
 import { Category, type ToolMetadata } from "@devtools/registry";
 
 export const myTool: ToolMetadata = {
-  label: "My Tool",
+  label: "My tool",
   category: Category.CONFIGURATION,
   owner: "Platform",
   desc: "Does something useful.",
@@ -56,6 +56,8 @@ Run the generator — it handles all wiring automatically:
 ```sh
 pnpm --filter @devtools/registry add-tool
 ```
+
+`add-tool` and `reformat` run `nx g @ledgerhq/generators:...`, and Nx resolves `@ledgerhq/generators` as a local plugin from the workspace. Do not add it to this package's dependencies: the apps reach the registry through `@devtools/shell` and `@devtools/bindings`, so that edge would make them nx-affected by every edit to a skill or lint tool the generators read.
 
 The generator will rewrite the following files on every run — **do not edit them manually**:
 

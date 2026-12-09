@@ -6,23 +6,17 @@ import type {
   TransactionIntent,
 } from "@ledgerhq/coin-module-framework/api/types";
 import { InvalidAddress, NotEnoughBalance } from "@ledgerhq/ledger-wallet-framework/errors";
-import { NotEnoughGas } from "../../errors";
+import { SolanaNotEnoughSolForRecipientTokenAccount } from "../../errors";
 import { getChainAPI } from "../../network";
+import { chainConfigFrom } from "../../utils";
 import type { ChainAPI } from "../../network";
 import type { FeeEstimation } from "@ledgerhq/coin-module-framework/api/index";
-import { endpointByCurrencyId } from "../../utils";
 import { estimateFees } from "../estimateFees";
 import { validateIntent as validateIntentRaw } from "../validateIntent";
-import type { SolanaCoinConfig } from "../../config";
+import { solanaDefaults } from "../../config";
 
-const config: SolanaCoinConfig = {
-  token2022Enabled: false,
-  legacyOCMSMaxVersion: "1.0.0",
-  status: { type: "active" },
-  name: "Solana",
-  unit: { name: "SOL", code: "SOL", magnitude: 9 },
-};
-const api = getChainAPI({ endpoint: endpointByCurrencyId(config, "solana") });
+const config = solanaDefaults.solana;
+const api = getChainAPI(chainConfigFrom(solanaDefaults.solana));
 
 const validateIntent = (
   intent: TransactionIntent<StringMemo | MemoNotSupported>,
@@ -80,9 +74,9 @@ describe("validateIntent (integration)", () => {
   jest.setTimeout(30_000);
 
   describe("SPL Token-2022 transfer to recipient without ATA", () => {
-    it("packs NotEnoughGas when spendable balance equals classic ATA rent + fee (the regression scenario)", async () => {
+    it("packs the recipient token account error when spendable balance equals classic ATA rent + fee (the regression scenario)", async () => {
       const intent = makeTokenIntent(VIBECODOOR_MINT);
-      const estimation = await estimateFees(api, intent);
+      const estimation = await estimateFees(api, solanaDefaults.solana, intent);
       const classicAtaRent = BigInt(await api.getMinimumBalanceForRentExemption(CLASSIC_ATA_SIZE));
 
       const result = await validateIntent(
@@ -92,14 +86,14 @@ describe("validateIntent (integration)", () => {
         api,
       );
 
-      expect(result.errors.gasPrice).toBeInstanceOf(NotEnoughGas);
+      expect(result.errors.gasPrice).toBeInstanceOf(SolanaNotEnoughSolForRecipientTokenAccount);
       const fees = (result.errors.gasPrice as Error & { fees?: string }).fees;
       expect(Number(fees)).toBeGreaterThan(Number(classicAtaRent) / 1e9);
     });
 
-    it("does not pack NotEnoughGas when spendable balance comfortably covers mint-aware ATA rent + fee", async () => {
+    it("does not pack an insufficient SOL error when spendable balance comfortably covers mint-aware ATA rent + fee", async () => {
       const intent = makeTokenIntent(VIBECODOOR_MINT);
-      const estimation = await estimateFees(api, intent);
+      const estimation = await estimateFees(api, solanaDefaults.solana, intent);
 
       const result = await validateIntent(
         intent,
@@ -111,7 +105,7 @@ describe("validateIntent (integration)", () => {
       expect(result.errors.gasPrice).toBeUndefined();
     });
 
-    it("packs NotEnoughGas when spendable is zero, regardless of fee value", async () => {
+    it("packs the recipient token account error when spendable is zero, regardless of fee value", async () => {
       const result = await validateIntent(
         makeTokenIntent(VIBECODOOR_MINT),
         [makeNativeBalance(MAIN_ACCOUNT_RENT_EXEMPT), makeTokenBalance(VIBECODOOR_MINT)],
@@ -119,7 +113,7 @@ describe("validateIntent (integration)", () => {
         api,
       );
 
-      expect(result.errors.gasPrice).toBeInstanceOf(NotEnoughGas);
+      expect(result.errors.gasPrice).toBeInstanceOf(SolanaNotEnoughSolForRecipientTokenAccount);
     });
   });
 
@@ -145,7 +139,7 @@ describe("validateIntent (integration)", () => {
           sender: SENDER,
           recipient: "not-a-base58-address!!!",
           amount: 1n,
-          asset: { type: "native", name: "Solana" } as TransactionIntent["asset"],
+          asset: { type: "native" } as TransactionIntent["asset"],
         },
         [makeNativeBalance(1_000_000_000n)],
         { value: NETWORK_FEE },
@@ -163,7 +157,7 @@ describe("validateIntent (integration)", () => {
           sender: SENDER,
           recipient: Keypair.generate().publicKey.toBase58(),
           amount: 10_000_000_000n,
-          asset: { type: "native", name: "Solana" } as TransactionIntent["asset"],
+          asset: { type: "native" } as TransactionIntent["asset"],
         },
         [makeNativeBalance(1_000_000_000n + MAIN_ACCOUNT_RENT_EXEMPT)],
         { value: NETWORK_FEE },

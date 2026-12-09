@@ -3,6 +3,7 @@ import { Scenario, ScenarioTransaction } from "@ledgerhq/coin-tester/main";
 import { forbidRemoteRequests } from "@ledgerhq/coin-tester/localOnly";
 import { startSandbox } from "@ledgerhq/coin-tester/sandbox";
 import type { Sandbox } from "@ledgerhq/coin-tester/sandbox";
+import { sandboxVersions } from "@ledgerhq/coin-tester/versions";
 import type { Account } from "@ledgerhq/types-live";
 import type { TokenCurrency } from "@ledgerhq/ledger-wallet-framework/types";
 import type { GenericTransaction } from "@ledgerhq/live-common/bridge/generic-coin-framework/types";
@@ -43,8 +44,10 @@ let trc20SubAccountId = "";
 let witnessAddress = "";
 
 /** TRX airdropped to each account, whole units: the node starts with no account. */
-const FUNDER_TRX = 100_000;
-const RECIPIENT_TRX = 1_000;
+const FUNDER_TRX = "100000";
+const RECIPIENT_TRX = "1000";
+/** TIP-387's memo fee on the devnet, as on mainnet: 1 TRX, in SUN. */
+const MEMO_FEE_SUN = 1_000_000;
 /** The mainnet tokens the sandbox preloads, whole supply on Zion (the sandbox's genesis witness). */
 const ZION = "TMVQGm1qAQYVdetCeGRRkTWYYrLXuHK2HC";
 const BTTOLD: Trc10Asset = {
@@ -60,7 +63,7 @@ const USDT: Trc20Asset = {
   decimals: 6,
 };
 /** Whole units of each token airdropped to the funder: 1 000 BTTOLD is the 1e9 raw units `beforeAll` expects. */
-const TOKEN_AIRDROP = 1_000;
+const TOKEN_AIRDROP = "1000";
 /** Delegated to `recipient` during setup, so the undelegate row has something to act on. */
 const DELEGATED_SUN = 100_000_000; // 100 TRX
 const FROZEN_SUN = 50_000_000; // 50 TRX
@@ -122,10 +125,11 @@ function makeTransactions(): Tx[] {
       // `StringMemo`, `craftSend` writes it into `raw_data.data`, and sync decodes it back onto `extra.memo`.
       const extra = latestOp.extra as { memo?: string };
       expect(extra.memo).toBe("ledger-e2e");
-      // TIP-387's memo fee is a chain parameter left at its 0 default on the devnet, and a native send
-      // fits the free bandwidth quota — so the memo costs nothing here, and `estimateFees` reads the
-      // same 0 from the chain, keeping estimate and actual in agreement.
-      expect(latestOp.fee).toStrictEqual(new BigNumber(0));
+      // TIP-387's memo fee is a chain parameter (`getMemoFee`), 1 TRX on mainnet and on the devnet. A
+      // native send fits the free bandwidth quota, so the memo fee is the whole fee, and the indexer
+      // serves it in `ret[0].fee` as TronGrid does. `estimateFees` reads the same parameter from the
+      // chain, keeping estimate and actual in agreement.
+      expect(latestOp.fee).toStrictEqual(new BigNumber(MEMO_FEE_SUN));
     },
   };
 
@@ -414,13 +418,7 @@ export const scenarioTron: Scenario<GenericTransaction, Account> = {
   name: "Ledger Live Tron (TRX + TRC10 + TRC20)",
 
   setup: async () => {
-    sandbox = await startSandbox(
-      { family: "tron", network: "tron" },
-      {
-        node: { provider: "java-tron", version: "4.7.2" },
-        indexer: { provider: "internal" },
-      },
-    );
+    sandbox = await startSandbox({ family: "tron", network: "tron" }, sandboxVersions("tron"));
     // The indexer serves the TronGrid API and forwards the rest to the node: one URL for everything
     const rpc = sandbox.endpoints.indexer;
     if (rpc === undefined) throw new Error("the sandbox instance has no indexer endpoint");

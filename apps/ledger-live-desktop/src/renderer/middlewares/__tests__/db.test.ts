@@ -1,3 +1,11 @@
+import {
+  settingsAssetManagementInitialState,
+  type SettingsAssetManagementState,
+} from "@domain/entity-settings-asset-management";
+import {
+  settingsSecurityInitialState,
+  type SettingsSecurityState,
+} from "@domain/entity-settings-security";
 import type { Dispatch, MiddlewareAPI, UnknownAction } from "@reduxjs/toolkit";
 import { LARGE_SCREEN_UPSELL_MODAL } from "@features/flow-large-screen-upsell";
 import {
@@ -10,6 +18,17 @@ import { usdcToken } from "LLD/features/__mocks__/useSelectAssetFlow.mock";
 import { setKey } from "~/renderer/storage";
 import type { State } from "../../reducers";
 import DBMiddleware from "../db";
+import { walletStateExportShouldDiffer } from "~/renderer/reducers/wallet";
+import { accountsPersistedStateChanged } from "@ledgerhq/live-common/account/index";
+import {
+  accountAnalyticsIntroductionSlice,
+  dismissAccountAnalyticsIntroduction,
+  overrideAccountAnalyticsIntroductionEligibility,
+  recordAccountAnalyticsIntroductionEligibility,
+  resetAccountAnalyticsIntroduction,
+  restoreAccountAnalyticsIntroduction,
+  type AccountAnalyticsIntroductionState,
+} from "@features/flow-account-detail-analytics-notice/state";
 
 jest.mock("~/renderer/storage", () => ({
   setKey: jest.fn(),
@@ -81,8 +100,19 @@ jest.mock("@ledgerhq/live-common/account/index", () => ({
 
 const mockedSetKey = jest.mocked(setKey);
 
+const savedSettingsOf = (state: FakeState) => ({
+  ...state.settings,
+  discreetMode: state.settingsSecurity.hideBalance,
+  mevProtection: state.settingsSecurity.mevProtection,
+  autoLockTimeout: state.settingsSecurity.autoLockTimeout,
+  ...state.settingsAssetManagement,
+});
+
 type FakeState = {
+  accountAnalyticsIntroduction: AccountAnalyticsIntroductionState;
   settings: { loaded: boolean; starredMarketCoins: string[] };
+  settingsSecurity: SettingsSecurityState;
+  settingsAssetManagement: SettingsAssetManagementState;
   market: Record<string, unknown>;
   application: { isLocked: boolean };
   wallet: unknown;
@@ -95,7 +125,7 @@ type FakeState = {
     remoteFlagsReady?: unknown;
     cachedFlagsSettled?: unknown;
   };
-  coinConfigOverrides: { overrides: Record<string, unknown> };
+  liveConfigOverrides: { overrides: Record<string, unknown> };
   largeScreenUpsellModal: { retriesModal: number; lastSeenAt: number | null };
   payCardBalance: {
     balanceFilter: string;
@@ -103,7 +133,7 @@ type FakeState = {
   payCardFeatureTour: {
     hasSeenFeatureTour: boolean;
   };
-  payRequestVerifyHint: {
+  receiveVerifyHint: {
     hasSeenReceiveVerifyHint: boolean;
   };
   payCardLoginIntro: {
@@ -119,7 +149,10 @@ type FakeState = {
 };
 
 const baseState = (): FakeState => ({
+  accountAnalyticsIntroduction: { hasDismissed: false, isEligible: null },
   settings: { loaded: true, starredMarketCoins: [] },
+  settingsSecurity: settingsSecurityInitialState,
+  settingsAssetManagement: settingsAssetManagementInitialState,
   market: { currentPage: 1 },
   application: { isLocked: false },
   wallet: {},
@@ -127,11 +160,11 @@ const baseState = (): FakeState => ({
   identities: {},
   history: {},
   featureFlags: { overrides: {}, bannerVisible: false },
-  coinConfigOverrides: { overrides: {} },
+  liveConfigOverrides: { overrides: {} },
   largeScreenUpsellModal: { retriesModal: 0, lastSeenAt: null },
   payCardBalance: { balanceFilter: "all" },
   payCardFeatureTour: { hasSeenFeatureTour: false },
-  payRequestVerifyHint: { hasSeenReceiveVerifyHint: false },
+  receiveVerifyHint: { hasSeenReceiveVerifyHint: false },
   payCardLoginIntro: { hasSeenLoginIntro: false },
   payCardOnboardingWidget: {
     hasCompletedOnboarding: false,
@@ -170,7 +203,7 @@ describe("DBMiddleware - MARKET branch", () => {
     runMiddleware([before, after], { type: "MARKET_ADD_STARRED_COINS", payload: "bitcoin" });
 
     expect(mockedSetKey).toHaveBeenCalledTimes(1);
-    expect(mockedSetKey).toHaveBeenCalledWith("app", "settings", after.settings);
+    expect(mockedSetKey).toHaveBeenCalledWith("app", "settings", savedSettingsOf(after));
     expect(mockedSetKey).not.toHaveBeenCalledWith("app", "market", expect.anything());
   });
 
@@ -200,7 +233,7 @@ describe("DBMiddleware - MARKET branch", () => {
 
     expect(mockedSetKey).toHaveBeenCalledTimes(2);
     expect(mockedSetKey).toHaveBeenNthCalledWith(1, "app", "market", after.market);
-    expect(mockedSetKey).toHaveBeenNthCalledWith(2, "app", "settings", after.settings);
+    expect(mockedSetKey).toHaveBeenNthCalledWith(2, "app", "settings", savedSettingsOf(after));
   });
 
   it("does not persist anything when neither slice changed", () => {
@@ -287,7 +320,6 @@ describe("DBMiddleware - payCard branch", () => {
   const payCardState: FakeState = {
     ...baseState(),
     payCardFeatureTour: { hasSeenFeatureTour: true },
-    payRequestVerifyHint: { hasSeenReceiveVerifyHint: true },
     payCardBalance: { balanceFilter: "ethereum/erc20/usd__coin" },
     payCardLoginIntro: { hasSeenLoginIntro: true },
     payCardOnboardingWidget: {
@@ -300,7 +332,6 @@ describe("DBMiddleware - payCard branch", () => {
 
   const payCardBlob = {
     hasSeenFeatureTour: true,
-    hasSeenReceiveVerifyHint: true,
     balanceFilter: "ethereum/erc20/usd__coin",
     hasSeenLoginIntro: true,
     hasCompletedOnboarding: true,
@@ -311,7 +342,6 @@ describe("DBMiddleware - payCard branch", () => {
 
   it.each([
     "payCardFeatureTour/markPayCardFeatureTourSeen",
-    "payRequestVerifyHint/markReceiveVerifyHintSeen",
     "payCardBalance/setPayCardBalanceFilter",
     "payCardLoginIntro/markPayCardLoginIntroSeen",
     "payCardOnboardingWidget/markCardOnboardingCompleted",
@@ -323,29 +353,64 @@ describe("DBMiddleware - payCard branch", () => {
   });
 });
 
-describe("DBMiddleware - coinConfigOverrides branch", () => {
+describe("DBMiddleware - receiveVerifyHint branch", () => {
   beforeEach(() => {
     mockedSetKey.mockReset();
   });
 
-  it("persists coinConfigOverrides under app/coinConfigOverrides when the slice reference changes", () => {
+  const seenState: FakeState = {
+    ...baseState(),
+    receiveVerifyHint: { hasSeenReceiveVerifyHint: true },
+  };
+
+  it.each([
+    "receiveVerifyHint/markReceiveVerifyHintSeen",
+    "receiveVerifyHint/resetReceiveVerifyHintSeen",
+  ])("persists the hint under its own receiveVerifyHint key on %s", actionType => {
+    runMiddleware([seenState, seenState], { type: actionType });
+
+    expect(mockedSetKey).toHaveBeenCalledTimes(1);
+    expect(mockedSetKey).toHaveBeenCalledWith("app", "receiveVerifyHint", {
+      hasSeenReceiveVerifyHint: true,
+    });
+  });
+
+  it("leaves the hint out of the payCard blob", () => {
+    runMiddleware([seenState, seenState], {
+      type: "payCardFeatureTour/markPayCardFeatureTourSeen",
+    });
+
+    expect(mockedSetKey).toHaveBeenCalledWith(
+      "app",
+      "payCard",
+      expect.not.objectContaining({ hasSeenReceiveVerifyHint: expect.anything() }),
+    );
+  });
+});
+
+describe("DBMiddleware - liveConfigOverrides branch", () => {
+  beforeEach(() => {
+    mockedSetKey.mockReset();
+  });
+
+  it("persists liveConfigOverrides under app/coinConfigOverrides when the slice reference changes", () => {
     const before = baseState();
     const newOverrides = { config_currency_solana: { token2022Enabled: true } };
     const after: FakeState = {
       ...before,
-      coinConfigOverrides: { overrides: newOverrides },
+      liveConfigOverrides: { overrides: newOverrides },
     };
 
-    runMiddleware([before, after], { type: "coinConfigOverrides/setCoinConfigOverride" });
+    runMiddleware([before, after], { type: "liveConfigOverrides/setLiveConfigOverride" });
 
     expect(mockedSetKey).toHaveBeenCalledWith("app", "coinConfigOverrides", {
       overrides: newOverrides,
     });
   });
 
-  it("does not persist when the coinConfigOverrides reference is unchanged", () => {
+  it("does not persist when the liveConfigOverrides reference is unchanged", () => {
     const state = baseState();
-    runMiddleware([state, state], { type: "coinConfigOverrides/setCoinConfigOverride" });
+    runMiddleware([state, state], { type: "liveConfigOverrides/setLiveConfigOverride" });
 
     expect(mockedSetKey).not.toHaveBeenCalledWith("app", "coinConfigOverrides", expect.anything());
   });
@@ -353,17 +418,17 @@ describe("DBMiddleware - coinConfigOverrides branch", () => {
   it("persists an empty overrides map (e.g. after Restore all)", () => {
     const before: FakeState = {
       ...baseState(),
-      coinConfigOverrides: {
+      liveConfigOverrides: {
         overrides: { config_currency_solana: { token2022Enabled: true } },
       },
     };
     const after: FakeState = {
       ...before,
-      coinConfigOverrides: { overrides: {} },
+      liveConfigOverrides: { overrides: {} },
     };
 
     runMiddleware([before, after], {
-      type: "coinConfigOverrides/setAllCoinConfigOverrides",
+      type: "liveConfigOverrides/setAllLiveConfigOverrides",
     });
 
     expect(mockedSetKey).toHaveBeenCalledWith("app", "coinConfigOverrides", { overrides: {} });
@@ -406,7 +471,7 @@ describe("DBMiddleware - crypto assets cache branch", () => {
   });
 
   it("persists the CAL token cache on actions of the registered CAL api", () => {
-    const persisted: PersistedCAL = { version: 2, tokens: [{ data: usdcToken, timestamp: 0 }] };
+    const persisted: PersistedCAL = { version: 4, tokens: [{ data: usdcToken, timestamp: 0 }] };
     jest.mocked(extractPersistedCALFromState).mockReturnValueOnce(persisted);
     jest.mocked(persistedCALContentEqual).mockReturnValueOnce(false);
     const state = baseState();
@@ -419,11 +484,11 @@ describe("DBMiddleware - crypto assets cache branch", () => {
   it("replaces stale tokens on disk when a changed hash evicts every token", () => {
     // A changed hash enters the cache before its eviction removes the tokens
     const staleTokens: PersistedCAL = {
-      version: 2,
+      version: 4,
       tokens: [{ data: usdcToken, timestamp: 0 }],
       hashes: { ethereum: "new-hash" },
     };
-    const evicted: PersistedCAL = { version: 2, tokens: [], hashes: { ethereum: "new-hash" } };
+    const evicted: PersistedCAL = { version: 4, tokens: [], hashes: { ethereum: "new-hash" } };
     jest
       .mocked(extractPersistedCALFromState)
       .mockReturnValueOnce(staleTokens)
@@ -437,11 +502,192 @@ describe("DBMiddleware - crypto assets cache branch", () => {
   });
 
   it("does not persist a CAL cache with neither tokens nor hashes", () => {
-    jest.mocked(extractPersistedCALFromState).mockReturnValueOnce({ version: 2, tokens: [] });
+    jest.mocked(extractPersistedCALFromState).mockReturnValueOnce({ version: 4, tokens: [] });
     const state = baseState();
 
     runMiddleware([state, state], cryptoAssetsApi.util.upsertQueryEntries([]));
 
     expect(mockedSetKey).not.toHaveBeenCalled();
+  });
+});
+
+describe("DBMiddleware - Analytics introduction", () => {
+  beforeEach(() => mockedSetKey.mockReset());
+
+  it("should persist the installation-wide dismissal when the introduction is consumed", () => {
+    const before = baseState();
+    const action = dismissAccountAnalyticsIntroduction();
+    const after: FakeState = {
+      ...before,
+      accountAnalyticsIntroduction: accountAnalyticsIntroductionSlice.reducer(
+        before.accountAnalyticsIntroduction,
+        action,
+      ),
+    };
+
+    runMiddleware([before, after], action);
+
+    expect(mockedSetKey).toHaveBeenCalledWith("app", "accountAnalyticsIntroduction", {
+      hasDismissed: true,
+      isEligible: null,
+    });
+  });
+
+  it("should avoid rewriting storage when dismissal is already consumed", () => {
+    const state: FakeState = {
+      ...baseState(),
+      accountAnalyticsIntroduction: { hasDismissed: true, isEligible: null },
+    };
+
+    runMiddleware([state, state], dismissAccountAnalyticsIntroduction());
+
+    expect(mockedSetKey).not.toHaveBeenCalled();
+  });
+
+  it("should persist the reset so the introduction shows again after a restart", () => {
+    const before: FakeState = {
+      ...baseState(),
+      accountAnalyticsIntroduction: { hasDismissed: true, isEligible: null },
+    };
+    const action = resetAccountAnalyticsIntroduction();
+    const after: FakeState = {
+      ...before,
+      accountAnalyticsIntroduction: accountAnalyticsIntroductionSlice.reducer(
+        before.accountAnalyticsIntroduction,
+        action,
+      ),
+    };
+
+    runMiddleware([before, after], action);
+
+    expect(mockedSetKey).toHaveBeenCalledWith("app", "accountAnalyticsIntroduction", {
+      hasDismissed: false,
+      isEligible: null,
+    });
+  });
+
+  it("should avoid rewriting storage when resetting an introduction never dismissed", () => {
+    const state = baseState();
+
+    runMiddleware([state, state], resetAccountAnalyticsIntroduction());
+
+    expect(mockedSetKey).not.toHaveBeenCalled();
+  });
+
+  it("should persist the eligibility snapshot when it is recorded", () => {
+    const before = baseState();
+    const action = recordAccountAnalyticsIntroductionEligibility(true);
+    const after: FakeState = {
+      ...before,
+      accountAnalyticsIntroduction: accountAnalyticsIntroductionSlice.reducer(
+        before.accountAnalyticsIntroduction,
+        action,
+      ),
+    };
+
+    runMiddleware([before, after], action);
+
+    expect(mockedSetKey).toHaveBeenCalledWith("app", "accountAnalyticsIntroduction", {
+      hasDismissed: false,
+      isEligible: true,
+    });
+  });
+
+  it("should persist an eligibility forced from the DevTools", () => {
+    const before: FakeState = {
+      ...baseState(),
+      accountAnalyticsIntroduction: { hasDismissed: false, isEligible: true },
+    };
+    const action = overrideAccountAnalyticsIntroductionEligibility(false);
+    const after: FakeState = {
+      ...before,
+      accountAnalyticsIntroduction: accountAnalyticsIntroductionSlice.reducer(
+        before.accountAnalyticsIntroduction,
+        action,
+      ),
+    };
+
+    runMiddleware([before, after], action);
+
+    expect(mockedSetKey).toHaveBeenCalledWith("app", "accountAnalyticsIntroduction", {
+      hasDismissed: false,
+      isEligible: false,
+    });
+  });
+
+  it("should avoid rewriting storage when the eligibility snapshot already exists", () => {
+    const state: FakeState = {
+      ...baseState(),
+      accountAnalyticsIntroduction: { hasDismissed: false, isEligible: false },
+    };
+
+    runMiddleware([state, state], recordAccountAnalyticsIntroductionEligibility(true));
+
+    expect(mockedSetKey).not.toHaveBeenCalled();
+  });
+
+  it("should not write restored state back during startup", () => {
+    const before = baseState();
+    const action = restoreAccountAnalyticsIntroduction({ hasDismissed: true });
+    const after: FakeState = {
+      ...before,
+      accountAnalyticsIntroduction: accountAnalyticsIntroductionSlice.reducer(
+        before.accountAnalyticsIntroduction,
+        action,
+      ),
+    };
+
+    runMiddleware([before, after], action);
+
+    expect(mockedSetKey).not.toHaveBeenCalled();
+  });
+});
+
+const lockedState = (): FakeState => ({ ...baseState(), application: { isLocked: true } });
+
+describe("DBMiddleware - lock gate on encrypted records", () => {
+  beforeEach(() => {
+    mockedSetKey.mockReset();
+    jest.mocked(walletStateExportShouldDiffer).mockReturnValue(true);
+    jest.mocked(accountsPersistedStateChanged).mockReturnValue(true);
+  });
+
+  afterEach(() => {
+    jest.mocked(walletStateExportShouldDiffer).mockReturnValue(false);
+    jest.mocked(accountsPersistedStateChanged).mockReturnValue(false);
+  });
+
+  it("does not write wallet or accounts while the app is locked", () => {
+    const before = lockedState();
+    const after: FakeState = { ...before, wallet: { changed: true }, accounts: [] };
+
+    runMiddleware([before, after], { type: "ACCOUNTS_UPDATE" });
+
+    expect(mockedSetKey).not.toHaveBeenCalledWith("app", "wallet", expect.anything());
+    expect(mockedSetKey).not.toHaveBeenCalledWith("app", "accounts", expect.anything());
+  });
+
+  it("writes wallet and accounts when the app is unlocked", () => {
+    const before = baseState();
+    const after: FakeState = { ...before, wallet: { changed: true } };
+
+    runMiddleware([before, after], { type: "ACCOUNTS_UPDATE" });
+
+    expect(mockedSetKey).toHaveBeenCalledWith("app", "wallet", after);
+    expect(mockedSetKey).toHaveBeenCalledWith("app", "accounts", []);
+  });
+
+  it("writes wallet and accounts on the APPLICATION_SET_DATA action that unlocks the app", () => {
+    const before = lockedState();
+    const after: FakeState = {
+      ...before,
+      application: { isLocked: false },
+      wallet: { changed: true },
+    };
+
+    runMiddleware([before, after], { type: "APPLICATION_SET_DATA", payload: { isLocked: false } });
+
+    expect(mockedSetKey).toHaveBeenCalledWith("app", "wallet", after);
+    expect(mockedSetKey).toHaveBeenCalledWith("app", "accounts", []);
   });
 });

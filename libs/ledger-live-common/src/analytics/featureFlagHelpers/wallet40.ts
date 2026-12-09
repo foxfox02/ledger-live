@@ -19,13 +19,8 @@ export const getWallet40Attributes = (
   return {
     isEnabled,
     lazyOnboarding: params?.lazyOnboarding ?? false,
-    assetSection: params?.assetSection ?? false,
     brazePlacement: params?.brazePlacement ?? false,
-    operationsList:
-      platform === "lwd" || Boolean(params && "operationsList" in params && params.operationsList),
-    myWallet: platform === "lwd" || Boolean(params && "myWallet" in params && params.myWallet),
-    assetDiscoverability: params?.assetDiscoverability ?? false,
-    aggregatedAssets: params?.aggregatedAssets ?? false,
+    assetDiscoverability: true,
     earnUpselling: params?.earnUpselling ?? false,
     earnSimulator: params?.earnSimulator ?? false,
   };

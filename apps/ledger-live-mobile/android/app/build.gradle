@@ -63,8 +63,13 @@ react {
     // extraPackagerArgs = []
 
     /* Hermes Commands */
-    //   The hermes compiler command to run. By default it is 'hermesc'
-    // hermesCommand = "$rootDir/my-custom-hermesc/bin/hermesc"
+    //   pnpm keeps hermes-compiler next to react-native, not in the app's node_modules where RN looks by default
+    def hermesCompilerPackageJson = ["node", "--print", "require.resolve('hermes-compiler/package.json', { paths: [require.resolve('react-native/package.json')] })"].execute(null, rootDir).text.trim()
+    if (!hermesCompilerPackageJson) {
+        throw new GradleException("Cannot resolve hermes-compiler from react-native: run pnpm install")
+    }
+    def hermesCompilerDir = new File(hermesCompilerPackageJson).getParentFile()
+    hermesCommand = "${hermesCompilerDir}/hermesc/%OS-BIN%/hermesc".toString()
     //
     //   The list of flags to pass to the Hermes compiler. By default is "-O", "-output-source-map"
     // hermesFlags = ["-O", "-output-source-map"]
@@ -139,10 +144,6 @@ android {
     }
 
     configurations.all {
-        resolutionStrategy {
-            // Needed for Braze
-            force 'androidx.fragment:fragment:1.3.6'
-        }
         // Keep Robolectric off app/androidTest classpaths: causes crashe on Detox debug mode.
         exclude group: 'org.robolectric'
     }
@@ -202,6 +203,19 @@ android {
             proguardFile "proguard-rules-detox.pro"
             matchingFallbacks = ['release']
         }
+        // e2e-v2 (WebdriverIO) builds: no Detox dependency. Firebase project comes from src/<buildType>/google-services.json.
+        // Testing Firebase project (app id com.ledger.live.testing is registered in it).
+        e2e {
+            initWith(buildTypes.stagingRelease)
+            applicationIdSuffix ".testing"
+            matchingFallbacks = ['stagingRelease', 'release']
+        }
+        // Production Firebase project.
+        e2ePreRelease {
+            initWith(buildTypes.release)
+            signingConfig signingConfigs.stagingRelease
+            matchingFallbacks = ['release']
+        }
     }
 }
 
@@ -214,7 +228,8 @@ dependencies {
     implementation("androidx.multidex:multidex:2.0.1")
     implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.0.0")
 
-    implementation platform('com.google.firebase:firebase-bom:29.0.3')
+    // Keep in sync with sdkVersions.android.firebase of @react-native-firebase/app
+    implementation platform('com.google.firebase:firebase-bom:34.18.0')
 
     implementation 'com.google.firebase:firebase-analytics'
 

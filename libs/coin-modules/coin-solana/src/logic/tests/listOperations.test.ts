@@ -8,10 +8,14 @@ import {
   createTestChainApi,
   TEST_ENDPOINT,
 } from "./helpers/msw-rpc.mock";
+import { TEST_CONFIG } from "../../test/coinConfig";
+
+// listOperations caps its walk at the slot of the token account read: above every fixture signature.
+const TOKEN_ACCOUNTS_READ_SLOT = 1_000_000;
 
 const rpcHandler: typeof baseRpcHandler = handlers =>
   baseRpcHandler({
-    getTokenAccountsByOwner: () => ({ context: { slot: 0 }, value: [] }),
+    getTokenAccountsByOwner: () => ({ context: { slot: TOKEN_ACCOUNTS_READ_SLOT }, value: [] }),
     ...handlers,
   });
 
@@ -85,7 +89,10 @@ describe("listOperations (MSW integration)", () => {
       }),
     );
 
-    const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+    const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+      minHeight: 0,
+      order: "desc",
+    });
 
     expect(result.items).toEqual([]);
     expect(result.next).toBeUndefined();
@@ -106,13 +113,16 @@ describe("listOperations (MSW integration)", () => {
         }
         return HttpResponse.json({
           jsonrpc: "2.0",
-          result: { context: { slot: 0 }, value: [] },
+          result: { context: { slot: TOKEN_ACCOUNTS_READ_SLOT }, value: [] },
           id: "1",
         });
       }),
     );
 
-    const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+    const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+      minHeight: 0,
+      order: "desc",
+    });
 
     expect(result).toEqual({ items: [] });
   });
@@ -148,7 +158,10 @@ describe("listOperations (MSW integration)", () => {
       }),
     );
 
-    const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+    const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+      minHeight: 0,
+      order: "desc",
+    });
 
     expect(result.items).toHaveLength(1);
     const op = result.items[0];
@@ -197,7 +210,10 @@ describe("listOperations (MSW integration)", () => {
       }),
     );
 
-    const result = await listOperations(api, TEST_ADDRESS, { minHeight: 100, order: "desc" });
+    const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+      minHeight: 100,
+      order: "desc",
+    });
 
     expect(result.items).toHaveLength(1);
     expect(result.items[0].tx.block.height).toBe(200);
@@ -232,7 +248,7 @@ describe("listOperations (MSW integration)", () => {
         if (!Array.isArray(body) && body.method === "getTokenAccountsByOwner") {
           return HttpResponse.json({
             jsonrpc: "2.0",
-            result: { context: { slot: 0 }, value: [] },
+            result: { context: { slot: TOKEN_ACCOUNTS_READ_SLOT }, value: [] },
             id: body.id,
           });
         }
@@ -284,7 +300,10 @@ describe("listOperations (MSW integration)", () => {
       }),
     );
 
-    const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+    const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+      minHeight: 0,
+      order: "desc",
+    });
 
     expect(result.items).toHaveLength(2);
     expect(result.items[0]).toMatchObject({
@@ -300,9 +319,9 @@ describe("listOperations (MSW integration)", () => {
   });
 
   it("should throw when order is asc", async () => {
-    await expect(listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "asc" })).rejects.toThrow(
-      "ascending order is not supported",
-    );
+    await expect(
+      listOperations(api, TEST_CONFIG, TEST_ADDRESS, { minHeight: 0, order: "asc" }),
+    ).rejects.toThrow("ascending order is not supported");
   });
 
   describe("SPL Token operations", () => {
@@ -384,7 +403,10 @@ describe("listOperations (MSW integration)", () => {
         }),
       );
 
-      const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+      const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+        minHeight: 0,
+        order: "desc",
+      });
 
       const tokenOps = result.items.filter(op => op.asset.type !== "native");
       expect(tokenOps).toHaveLength(1);
@@ -494,7 +516,10 @@ describe("listOperations (MSW integration)", () => {
         }),
       );
 
-      const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+      const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+        minHeight: 0,
+        order: "desc",
+      });
 
       const tokenOps = result.items.filter(op => op.asset.type !== "native");
       expect(tokenOps).toHaveLength(1);
@@ -618,7 +643,10 @@ describe("listOperations (MSW integration)", () => {
         }),
       );
 
-      const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+      const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+        minHeight: 0,
+        order: "desc",
+      });
       items = result.items;
     });
 
@@ -770,7 +798,10 @@ describe("listOperations (MSW integration)", () => {
         }),
       );
 
-      const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+      const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+        minHeight: 0,
+        order: "desc",
+      });
 
       const tokenOps = result.items.filter(op => op.asset.type !== "native");
       expect(tokenOps).toHaveLength(1);
@@ -837,7 +868,10 @@ describe("listOperations (MSW integration)", () => {
         }),
       );
 
-      const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+      const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+        minHeight: 0,
+        order: "desc",
+      });
 
       const tokenOps = result.items.filter(op => op.asset.type !== "native");
       expect(tokenOps).toHaveLength(1);

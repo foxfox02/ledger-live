@@ -162,6 +162,14 @@ const withRozeniteUrlFix = rozeniteConfig => {
 
 const isDetoxBuild = process.env.DETOX === "1" || (process.env.ENVFILE || "").includes("mock");
 
+const appVersion = JSON.parse(readFileSync(path.join(__dirname, "package.json"), "utf8")).version;
+
+// Detox reuses cached native builds and only swaps the JS bundle, so the native version can be stale
+const defineDetoxAppVersion = platform => {
+  if (!isDetoxBuild) return "undefined";
+  return JSON.stringify(platform === "ios" ? appVersion.split(/[+-]/)[0] : appVersion);
+};
+
 const detoxAliases = isDetoxBuild
   ? {
       "@sbaiahmed1/react-native-blur": path.resolve(__dirname, "e2e/mocks/react-native-blur.js"),
@@ -215,7 +223,7 @@ export default withRozeniteUrlFix(
         optimization: {
           minimizer: [
             new rspack.SwcJsMinimizerRspackPlugin({
-              test: /\.(js)?bundle(\?.*)?$/i,
+              test: /\.(js|(js)?bundle)(\?.*)?$/i,
               extractComments: false,
               minimizerOptions: {
                 format: {
@@ -247,9 +255,23 @@ export default withRozeniteUrlFix(
               __dirname,
               "src/getRandomValuesPolyfill.ts",
             ),
+            // RNFB modules import it through `exports`, whose `*.js` target skips platform
+            // resolution and pulls in the web build, which needs the uninstalled `firebase` SDK.
+            // Tools that load this config without a platform (knip) skip it.
+            ...(platform && {
+              "@react-native-firebase/app/dist/module/internal/nativeModule$": resolvePackageFile(
+                "@react-native-firebase/app",
+                "dist",
+                "module",
+                "internal",
+                `nativeModule.${platform}.js`,
+              ),
+            }),
           },
           fallback: {
             ...require("node-libs-react-native"),
+            // react-native-crypto needs the RNRandomBytes native module; crypto-browserify uses crypto.getRandomValues (LIVE-21311)
+            crypto: require.resolve("crypto-browserify"),
             fs: false,
             net: require.resolve("react-native-tcp-socket"),
             tls: false,
@@ -334,6 +356,11 @@ export default withRozeniteUrlFix(
             TextDecoder: ["text-encoding-polyfill", "TextDecoder"],
           }),
           ...getRsdoctorPlugin(),
+          new rspack.DefinePlugin({
+            "process.env.DETOX_APP_VERSION": defineDetoxAppVersion(platform),
+            // expo/fetch needs ReadableStream, which Hermes lacks, and breaks Detox sync (wix/Detox#4973)
+            "process.env.EXPO_PUBLIC_USE_RN_FETCH": JSON.stringify("1"),
+          }),
         ],
         stats: "errors-warnings",
         infrastructureLogging: { level: "warn" },

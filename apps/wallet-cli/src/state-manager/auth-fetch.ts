@@ -1,18 +1,17 @@
 import axios from "axios";
 import makeFetchCookie from "fetch-cookie";
-import type { FetchFn } from "@ledgerhq/auth";
+import type { FetchFn, IdentityProvider } from "@ledgerhq/auth";
+import { createTestSeam } from "../shared/test-seam";
 
 // A stalled token fetch must fail fast, so the shared base query can still send the quote.
 const AUTH_REQUEST_TIMEOUT_MS = 10_000;
-let authRequestTimeoutMs = AUTH_REQUEST_TIMEOUT_MS;
+const authRequestTimeoutMs = createTestSeam<number>(AUTH_REQUEST_TIMEOUT_MS);
 // Deadline of the current token fetch on the `performance.now()` clock, which system clock changes do
 // not move. Shared by the Keycloak and LKRP calls.
 let authDeadlineAt: number | undefined;
 
 /** @internal Test seam — shortens the auth timeout; `null` restores it. */
-export function _setTestAuthRequestTimeoutMs(ms: number | null): void {
-  authRequestTimeoutMs = ms ?? AUTH_REQUEST_TIMEOUT_MS;
-}
+export const _setTestAuthRequestTimeoutMs = authRequestTimeoutMs.set;
 
 function untilAuthDeadline(deadlineAt: number): AbortSignal {
   return AbortSignal.timeout(Math.max(0, deadlineAt - performance.now()));
@@ -37,6 +36,29 @@ export function excludeFromAuthDeadline<T>(load: () => T & NotPromise<T>): () =>
   };
 }
 
+function startAuthDeadline(): number {
+  authDeadlineAt = performance.now() + authRequestTimeoutMs.get();
+  return authDeadlineAt;
+}
+
+/**
+ * Starts the deadline for each token refresh too: a refresh sends no Keycloak challenge and runs once
+ * the token expires, long after the deadline of the login. Once per refresh, not per request, so
+ * live-network's retries of the refresh GET share it.
+ */
+export function withAuthDeadlineOnRefresh(provider: IdentityProvider): IdentityProvider {
+  const { refresh } = provider;
+  if (refresh === undefined) return provider;
+  return {
+    brokerId: provider.brokerId,
+    authenticate: request => provider.authenticate(request),
+    refresh: request => {
+      startAuthDeadline();
+      return refresh.call(provider, request);
+    },
+  };
+}
+
 // LKRP sends its OIDC calls through live-network's axios, which only times out GETs.
 axios.interceptors.request.use(config => {
   if (config.url?.includes("/openid/v1/") && authDeadlineAt !== undefined) {
@@ -55,10 +77,8 @@ export function createAuthFetch(): FetchFn {
     globalThis.fetch(input, init),
   );
   authDeadlineAt = undefined;
-  // Every token fetch starts with this challenge request, so its deadline also bounds the redirect
-  // hops and the LKRP calls after it.
-  return (input, init) => {
-    authDeadlineAt = performance.now() + authRequestTimeoutMs;
-    return cookieFetch(input, { ...init, signal: untilAuthDeadline(authDeadlineAt) });
-  };
+  // Every login starts with this challenge request, so its deadline also bounds the redirect hops
+  // and the LKRP calls after it.
+  return (input, init) =>
+    cookieFetch(input, { ...init, signal: untilAuthDeadline(startAuthDeadline()) });
 }

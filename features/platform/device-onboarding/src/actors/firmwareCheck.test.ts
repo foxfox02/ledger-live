@@ -1,6 +1,7 @@
 import {
   GetDeviceMetadataDeviceAction,
   UnknownDAError,
+  UserInteractionRequired,
   type GetDeviceMetadataDAError,
   type GetDeviceMetadataDAIntermediateValue,
   type GetDeviceMetadataDAOutput,
@@ -8,7 +9,7 @@ import {
 import { DeviceActionStoppedError } from "../device/deviceAction";
 import { isCatalogueUnreachable } from "../device/errors";
 import { createRetryPolicy } from "../retry";
-import { runActor, settle } from "../tests/actorHarness";
+import { runActor, settle } from "../__tests__/actorHarness";
 import { createFakeDeviceActionDmk, type FakeDeviceActionDmk } from "../tests/fakeDmk";
 import type { AvailableFirmwareUpdate } from "../types";
 import { firmwareCheck, mapFirmwareMetadata, type FirmwareCheckEvent } from "./firmwareCheck";
@@ -146,6 +147,19 @@ describe("firmwareCheck", () => {
 
     expect(fake.executions).toHaveLength(3);
     expect(received).toEqual([{ type: "FIRMWARE_CHECK_FAILED", output: catalogueUnreachable }]);
+    stop();
+  });
+
+  it("should report a lock when the device asks to be unlocked", async () => {
+    const fake = createFake();
+    const { received, stop } = start(fake);
+
+    fake.lastExecution().pending({
+      requiredUserInteraction: UserInteractionRequired.UnlockDevice,
+    } as GetDeviceMetadataDAIntermediateValue);
+    await settle();
+
+    expect(received).toEqual([{ type: "LOCKED" }]);
     stop();
   });
 

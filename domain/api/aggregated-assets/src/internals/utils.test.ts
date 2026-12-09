@@ -1,4 +1,5 @@
-import type { CryptoAssetMeta } from "@domain/entity-aggregated-asset";
+import { AggregatedAssetIdSchema, type CryptoAssetMeta } from "@domain/entity-aggregated-asset";
+import { mockCryptoAssetMeta } from "@domain/entity-aggregated-asset/schema.mock";
 import {
   allSettled,
   assertDadaApiHost,
@@ -53,12 +54,8 @@ describe("chunkCurrencyIds", () => {
 
 type MetaMap = Record<string, CryptoAssetMeta>;
 
-const makeMeta = (id: string, assetsIds: Record<string, string>): CryptoAssetMeta => ({
-  id,
-  ticker: id.toUpperCase(),
-  name: id,
-  assetsIds,
-});
+const makeMeta = (id: string, assetsIds: Record<string, string>): CryptoAssetMeta =>
+  mockCryptoAssetMeta({ id, ticker: id.toUpperCase(), name: id, assetsIds });
 
 describe("deepMergeCryptoAssets", () => {
   it("should add new meta-currencies from source", () => {
@@ -145,8 +142,9 @@ describe("emptyAssetsData", () => {
 
   it("is not affected by mutating a previous result", () => {
     const first = emptyAssetsData();
-    first.cryptoAssets.btc = { id: "btc", ticker: "BTC", name: "Bitcoin", assetsIds: {} };
-    first.currenciesOrder.metaCurrencyIds.push("btc");
+    const btc = AggregatedAssetIdSchema.parse("btc");
+    first.cryptoAssets[btc] = { id: btc, ticker: "BTC", name: "Bitcoin", assetsIds: {} };
+    first.currenciesOrder.metaCurrencyIds.push(btc);
 
     expect(emptyAssetsData().cryptoAssets).toEqual({});
     expect(emptyAssetsData().currenciesOrder.metaCurrencyIds).toEqual([]);

@@ -8,7 +8,7 @@ import {
 } from "~/bridge/contract";
 import { expose } from "./expose";
 import { db } from "./db";
-import { deeplink, updater } from "./push";
+import { deeplink, updater, webview } from "./push";
 import { app, files, power, store } from "./shell";
 import { shell, system } from "./system";
 import { zcash } from "./zcash";
@@ -21,7 +21,7 @@ const deepFreeze = <T>(value: T): T => {
   return value;
 };
 
-export function installBridge(): void {
+export function installBridge(): Bootstrap {
   const bootstrap = ipcRenderer.sendSync(CHANNELS.bootstrap) as Bootstrap;
 
   let cardSessionTaken = false;
@@ -39,6 +39,7 @@ export function installBridge(): void {
     db,
     updater,
     deeplink,
+    webview,
     app,
     files,
     power,
@@ -51,4 +52,5 @@ export function installBridge(): void {
 
   // Not `ledger`: the E2E suites already use `window.ledger`.
   expose("lld", bridge);
+  return bridge.bootstrap;
 }

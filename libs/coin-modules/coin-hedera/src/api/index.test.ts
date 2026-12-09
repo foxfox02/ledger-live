@@ -21,7 +21,7 @@ jest.mock("../network/utils");
 jest.mock("../network/api");
 
 const mockExtractInitiator = jest.mocked(logicUtils.extractInitiator);
-const mockGetOperationValue = jest.mocked(logicUtils.getOperationValue);
+const mockGetOperationFields = jest.mocked(logicUtils.getOperationFields);
 const mockGetDateRangeFromBlockHeight = jest.mocked(logicUtils.getDateRangeFromBlockHeight);
 const mockMapIntentToSDKOperation = jest.mocked(mapIntentToSDKOperation);
 const mockGetAccount = jest.mocked(apiClient.getAccount);
@@ -60,7 +60,15 @@ describe("createApi", () => {
   // `toEqual` on purpose: the list of unsupported capabilities is exhaustive.
   it("omits the capabilities the chain has none of", async () => {
     await expect(capabilityReport(createApi(mockCurrency.id), mockContext)).resolves.toEqual({
-      unsupported: ["call", "craftRawTransaction", "getNextSequence", "register"],
+      supported: [
+        "getBlock",
+        "getBlockInfo",
+        "getRewards",
+        "getStakes",
+        "getValidators",
+        "validateAddress",
+        "validateIntent",
+      ],
       inconsistent: [],
     });
   });
@@ -366,7 +374,12 @@ describe("createApi", () => {
 
     beforeEach(() => {
       mockExtractInitiator.mockReturnValue(mockFeesPayer);
-      mockGetOperationValue.mockReturnValue(100n);
+      mockGetOperationFields.mockImplementation(({ operation }) => ({
+        type: operation.type,
+        value: 100n,
+        senders: operation.senders,
+        recipients: operation.recipients,
+      }));
       mockGetAccount.mockResolvedValue(getMockedMirrorAccount({ evm_address: "0xabc" }));
       mockGetAccountTokens.mockResolvedValue([]);
       mockGetERC20BalancesForAccountV2.mockResolvedValue([]);
@@ -536,6 +549,7 @@ describe("createApi", () => {
           tx: expect.objectContaining({
             hash: mockOperation.hash,
             fees: BigInt(mockOperation.fee.toString()),
+            feesAsset: { type: "native" },
             feesPayer: mockFeesPayer,
             failed: false,
           }),
@@ -560,6 +574,7 @@ describe("createApi", () => {
         assetReference: mockTokenOperation.contract,
         assetOwner: mockAddress,
       });
+      expect(result.items[0].tx.feesAsset).toEqual({ type: "native" });
     });
 
     it("nests pagingToken under details.familyExtra instead of leaving it flat", async () => {
@@ -678,7 +693,7 @@ describe("createApi", () => {
 
       await api.listOperations(mockContext, accountAddress, mockOptions);
 
-      expect(mockGetOperationValue).toHaveBeenCalledWith({
+      expect(mockGetOperationFields).toHaveBeenCalledWith({
         asset: { type: "native" },
         operation,
         accountAddress,

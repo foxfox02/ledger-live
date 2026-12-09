@@ -86,6 +86,7 @@ describe("useAddressValidation", () => {
     });
     mockedUseMaybeAccountName.mockReturnValue("My Account");
     mockedSendFeatures.getSelfTransferPolicy.mockReturnValue("impossible");
+    mockedSendFeatures.getBalanceTypeConfig.mockReturnValue(null);
     mockedFindMatchedContact.mockReturnValue(undefined);
   });
 
@@ -286,7 +287,7 @@ describe("useAddressValidation", () => {
 
     const { result } = renderHook(() =>
       useAddressValidation({
-        searchValue: "recent_matching",
+        searchValue: "RECENT_matching_address",
         currency: mockAccount.currency,
         account: mockAccount,
       }),
@@ -294,6 +295,25 @@ describe("useAddressValidation", () => {
 
     expect(result.current.result.matchedRecentAddress).toBeDefined();
     expect(result.current.result.matchedRecentAddress?.address).toBe("recent_matching_address");
+  });
+
+  it("does not match a recent address from a partial search", () => {
+    mockRecentAddressesStore.getAddresses.mockReturnValue([
+      {
+        address: "recent_matching_address",
+        lastUsed: Date.now(),
+      } as never,
+    ]);
+
+    const { result } = renderHook(() =>
+      useAddressValidation({
+        searchValue: "re",
+        currency: mockAccount.currency,
+        account: mockAccount,
+      }),
+    );
+
+    expect(result.current.result.matchedRecentAddress).toBeUndefined();
   });
 
   it("matches a saved contact by resolved address", () => {
@@ -407,6 +427,44 @@ describe("useAddressValidation", () => {
 
     const matchedIds = result.current.result.matchedAccounts?.map(m => m.account.id) || [];
     expect(matchedIds).not.toContain(mockAccount.id);
+  });
+
+  it.each([
+    [mockAccount.freshAddress, "convert_public_to_private"],
+    ["other_address", "transfer_public"],
+  ])("validates %s with the %s transaction mode", (searchValue, expectedMode) => {
+    mockedSendFeatures.getSelfTransferPolicy.mockReturnValue("free");
+    mockedSendFeatures.getBalanceTypeConfig.mockReturnValue({
+      getSelfTransferTarget: () => {
+        return {
+          address: mockAccount.freshAddress,
+          translationKey: "recipient.selfTransfer.toPrivate",
+          isDestinationPublic: false,
+        };
+      },
+      buildSelfTransferPatch: ({ isSelfTransfer }: { isSelfTransfer: boolean }) => {
+        return { mode: isSelfTransfer ? "convert_public_to_private" : "transfer_public" };
+      },
+    } as never);
+
+    const transaction = { family: "aleo", mode: "transfer_public" } as unknown as Transaction;
+
+    renderHook(() =>
+      useAddressValidation({
+        searchValue,
+        transaction,
+        currency: mockAccount.currency,
+        account: mockAccount,
+        currentAccountId: mockAccount.id,
+      }),
+    );
+
+    expect(mockedUseBridgeRecipientValidation).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        recipient: searchValue,
+        transaction: { family: "aleo", mode: expectedMode },
+      }),
+    );
   });
 
   it("includes current account match when self-transfer is allowed", () => {
@@ -621,7 +679,7 @@ describe("useAddressValidation", () => {
 
     const { result } = renderHook(() =>
       useAddressValidation({
-        searchValue: "known",
+        searchValue: "known_address",
         currency: mockAccount.currency,
         account: mockAccount,
       }),

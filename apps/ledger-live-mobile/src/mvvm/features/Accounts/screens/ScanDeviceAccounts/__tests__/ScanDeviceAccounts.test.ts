@@ -1,7 +1,7 @@
 import { setupScanDeviceTests } from "./shared";
 import BigNumber from "bignumber.js";
 import { of, EMPTY, Observable } from "rxjs";
-import type { Account, ScanAccountEvent } from "@ledgerhq/types-live";
+import type { ScanAccountEvent } from "@ledgerhq/types-live";
 import { renderHook, waitFor } from "@tests/test-renderer";
 import { ScreenName } from "~/const";
 import useScanDeviceAccountsViewModel from "../useScanDeviceAccountsViewModel";
@@ -12,39 +12,8 @@ const {
   setScanObservable,
   makeDiscoveredEvent,
   resetSpies,
-  getCurrentCurrency,
+  createAccount,
 } = setupScanDeviceTests();
-
-const createAccount = (overrides?: Partial<Account>): Account => {
-  const balance = overrides?.balance ?? new BigNumber(0);
-  return {
-    type: "Account",
-    id: overrides?.id ?? "js:eth:0:eth",
-    seedIdentifier: "seed",
-    derivationMode: "",
-    index: 0,
-    freshAddress: "0xabc",
-    freshAddressPath: "44/60",
-    used: overrides?.used ?? false,
-    balance,
-    spendableBalance: balance,
-    creationDate: new Date(),
-    blockHeight: 0,
-    currency: getCurrentCurrency(),
-    operationsCount: 0,
-    operations: [],
-    pendingOperations: [],
-    lastSyncDate: new Date(),
-    balanceHistoryCache: {
-      HOUR: { latestDate: null, balances: [] },
-      DAY: { latestDate: null, balances: [] },
-      WEEK: { latestDate: null, balances: [] },
-    },
-    swapHistory: [],
-    subAccounts: [],
-    ...overrides,
-  };
-};
 
 describe("ScanDeviceAccounts (common coins)", () => {
   beforeEach(() => {
@@ -149,6 +118,80 @@ describe("ScanDeviceAccounts (common coins)", () => {
 
     // Treated as a new, not-yet-imported account, so it gets auto-selected.
     expect(result.current.selectedIds).toEqual([rescannedAccount.id]);
+  });
+
+  it("keeps other Bitcoin address types selectable when an empty native segwit account is already imported", async () => {
+    setRouteParams("bitcoin");
+    const nativeSegwit = createAccount({
+      id: "js:2:bitcoin:xpub-native_segwit:native_segwit",
+      derivationMode: "native_segwit",
+      freshAddress: "bc1qempty",
+      freshAddressPath: "84'/0'/0'",
+      used: false,
+      balance: new BigNumber(0),
+    });
+    const taproot = createAccount({
+      id: "js:2:bitcoin:xpub-taproot:taproot",
+      derivationMode: "taproot",
+      freshAddress: "bc1pnew",
+      freshAddressPath: "86'/0'/0'",
+      used: false,
+      balance: new BigNumber(0),
+    });
+
+    setScanObservable(
+      new Observable<ScanAccountEvent>(subscriber => {
+        subscriber.next(makeDiscoveredEvent(nativeSegwit));
+        setTimeout(() => {
+          subscriber.next(makeDiscoveredEvent(taproot));
+          subscriber.complete();
+        }, 0);
+      }),
+    );
+
+    const { result } = renderHook(() =>
+      useScanDeviceAccountsViewModel({
+        existingAccounts: [nativeSegwit],
+        blacklistedTokenIds: [],
+        analyticsMetadata: {},
+      }),
+    );
+
+    await waitFor(() => expect(result.current.scannedAccounts).toHaveLength(2));
+    await waitFor(() => expect(result.current.scanning).toBe(false));
+
+    expect(replace).not.toHaveBeenCalled();
+    expect(result.current.newAccountSchemes).toEqual(["taproot"]);
+    expect(
+      result.current.sections
+        .find(section => section.id === "creatable")
+        ?.data.map(account => account.id),
+    ).toContain(taproot.id);
+  });
+
+  it("opens the empty-account warning when the only scanned Bitcoin account is already an empty import", async () => {
+    setRouteParams("bitcoin");
+    const nativeSegwit = createAccount({
+      id: "js:2:bitcoin:xpub-native_segwit:native_segwit",
+      derivationMode: "native_segwit",
+      freshAddress: "bc1qempty",
+      freshAddressPath: "84'/0'/0'",
+      used: false,
+      balance: new BigNumber(0),
+    });
+    setScanObservable(of(makeDiscoveredEvent(nativeSegwit)));
+
+    renderHook(() =>
+      useScanDeviceAccountsViewModel({
+        existingAccounts: [nativeSegwit],
+        blacklistedTokenIds: [],
+        analyticsMetadata: {},
+      }),
+    );
+
+    await waitFor(() =>
+      expect(replace).toHaveBeenCalledWith(ScreenName.AddAccountsWarning, expect.anything()),
+    );
   });
 
   it("does not navigate to NoAssociatedAccounts when no accounts found for ETH", async () => {

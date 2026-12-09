@@ -1,4 +1,4 @@
-import { renderHook, withFlagOverrides } from "tests/testSetup";
+import { renderHook } from "tests/testSetup";
 import {
   usePerformersBannerItems,
   useFavoritesBannerItems,
@@ -26,13 +26,10 @@ jest.mock("@ledgerhq/live-common/market/hooks/useMarketDataProvider");
 jest.mock("@ledgerhq/live-common/platform/providers/RampCatalogProvider/useRampCatalog");
 jest.mock("@ledgerhq/live-common/exchange/swap/hooks/index");
 
-const assetDiscoverabilityOn = withFlagOverrides({
-  lwdWallet40: { enabled: true, params: { assetDiscoverability: true } },
-});
-
-const assetDiscoverabilityOff = withFlagOverrides({
-  lwdWallet40: { enabled: false },
-});
+const mockHeldDayChange = { current: new Map<string, number>() };
+jest.mock("LLD/hooks/useMarketDayChange", () => ({
+  useMarketDayChange: () => ({ byLedgerId: new Map(), byMarketId: mockHeldDayChange.current }),
+}));
 
 const mockedUseMarketPerformers = jest.mocked(useMarketPerformers);
 const mockedUseTrendingPerformers = jest.mocked(useTrendingPerformers);
@@ -86,6 +83,7 @@ function mockMarketDataQuery(
 describe("MarketBanner view models", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockHeldDayChange.current = new Map();
 
     // The view model always calls every ranking hook (skipping the inactive ones), so provide a
     // safe default for trending to avoid destructuring an undefined query result.
@@ -290,13 +288,28 @@ describe("MarketBanner view models", () => {
   });
 
   describe("useMarketBannerViewModel", () => {
+    it("should show the held coin's shared 24h change so it matches the asset tables", () => {
+      mockPerformersQuery({ data: MOCK_MARKET_PERFORMERS });
+      mockMarketDataQuery({});
+      mockHeldDayChange.current = new Map([["ethereum", -5.41]]);
+
+      const { result } = renderHook(() => useMarketBannerViewModel(), {
+        initialState: { marketBanner: { ranking: "losers" } },
+      });
+
+      const items = result.current.items;
+      expect(items.find(item => item.id === "ethereum")?.priceChangePercentage24h).toBe(-5.41);
+      expect(items.find(item => item.id === "bitcoin")?.priceChangePercentage24h).toBe(
+        MOCK_MARKET_PERFORMERS.find(item => item.id === "bitcoin")?.priceChangePercentage24h,
+      );
+    });
+
     it("returns favorites data and skips the performers query when ranking is favorites", () => {
       mockPerformersQuery({ data: MOCK_MARKET_PERFORMERS });
       mockMarketDataQuery({ data: [createMockMarketCurrencyData({ id: "bitcoin" })] });
 
       const { result } = renderHook(() => useMarketBannerViewModel(), {
         initialState: {
-          ...assetDiscoverabilityOn,
           marketBanner: { ranking: "favorites" },
           settings: { starredMarketCoins: ["bitcoin"] },
         },
@@ -313,7 +326,6 @@ describe("MarketBanner view models", () => {
 
       const { result, store } = renderHook(() => useMarketBannerViewModel(), {
         initialState: {
-          ...assetDiscoverabilityOn,
           marketBanner: { ranking: "favorites" },
           settings: { starredMarketCoins: [] },
         },
@@ -336,7 +348,6 @@ describe("MarketBanner view models", () => {
 
       const { result } = renderHook(() => useMarketBannerViewModel(), {
         initialState: {
-          ...assetDiscoverabilityOn,
           marketBanner: { ranking: "trending" },
         },
       });
@@ -357,7 +368,6 @@ describe("MarketBanner view models", () => {
 
       const { result } = renderHook(() => useMarketBannerViewModel(), {
         initialState: {
-          ...assetDiscoverabilityOn,
           marketBanner: { ranking: "trending" },
         },
       });
@@ -376,7 +386,6 @@ describe("MarketBanner view models", () => {
 
       const { store } = renderHook(() => useMarketBannerViewModel(), {
         initialState: {
-          ...assetDiscoverabilityOn,
           marketBanner: { ranking: "favorites" },
           settings: { starredMarketCoins: ["bitcoin"] },
         },
@@ -391,7 +400,6 @@ describe("MarketBanner view models", () => {
 
       const { result } = renderHook(() => useMarketBannerViewModel(), {
         initialState: {
-          ...assetDiscoverabilityOn,
           marketBanner: { ranking: "losers" },
         },
       });
@@ -405,51 +413,6 @@ describe("MarketBanner view models", () => {
         { skip: false },
       );
       expect(result.current.items.length).toBeGreaterThan(0);
-    });
-
-    describe("asset discoverability feature flag", () => {
-      it("uses the persisted ranking when the flag is enabled", () => {
-        mockPerformersQuery({ data: MOCK_MARKET_PERFORMERS });
-        mockMarketDataQuery({ data: [createMockMarketCurrencyData({ id: "bitcoin" })] });
-
-        renderHook(() => useMarketBannerViewModel(), {
-          initialState: {
-            ...assetDiscoverabilityOn,
-            marketBanner: { ranking: "favorites" },
-            settings: { starredMarketCoins: ["bitcoin"] },
-          },
-        });
-
-        // favorites ranking is honored: performers query is skipped, favorites query runs
-        expect(mockedUseMarketPerformers).toHaveBeenCalledWith(expect.anything(), { skip: true });
-        expect(mockedUseMarketData).toHaveBeenCalledWith(
-          expect.anything(),
-          expect.objectContaining({ enabled: true }),
-        );
-      });
-
-      it("falls back to the default ranking and ignores the persisted ranking when the flag is disabled", () => {
-        mockPerformersQuery({ data: MOCK_MARKET_PERFORMERS });
-        mockMarketDataQuery({ data: [createMockMarketCurrencyData({ id: "bitcoin" })] });
-
-        const { result } = renderHook(() => useMarketBannerViewModel(), {
-          initialState: {
-            ...assetDiscoverabilityOff,
-            marketBanner: { ranking: "favorites" },
-            settings: { starredMarketCoins: ["bitcoin"] },
-          },
-        });
-
-        expect(mockedUseMarketPerformers).toHaveBeenCalledWith(
-          expect.objectContaining({ sort: "asc" }),
-          { skip: false },
-        );
-        expect(mockedUseMarketData).toHaveBeenCalledWith(
-          expect.anything(),
-          expect.objectContaining({ enabled: false }),
-        );
-        expect(result.current.items.length).toBeGreaterThan(0);
-      });
     });
   });
 });

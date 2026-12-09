@@ -97,6 +97,28 @@ describe("SideBar", () => {
       expect(screen.queryByText("Card")).not.toBeInTheDocument();
     });
 
+    it("should render Agents when the agentIntent nav bar entry point is on", () => {
+      renderSideBarWithRoute(
+        "/",
+        withFeatureFlags({
+          agentIntent: { enabled: true, params: { navBar: true, profile: false } },
+        }),
+      );
+
+      expect(screen.getByText("Agents")).toBeVisible();
+    });
+
+    it("should not render Agents when only the profile entry point is on", () => {
+      renderSideBarWithRoute(
+        "/",
+        withFeatureFlags({
+          agentIntent: { enabled: true, params: { navBar: false, profile: true } },
+        }),
+      );
+
+      expect(screen.queryByText("Agents")).not.toBeInTheDocument();
+    });
+
     it("should render Card instead of Pay when lwdPayTab is disabled", () => {
       renderSideBarWithRoute("/");
 
@@ -118,21 +140,8 @@ describe("SideBar", () => {
   });
 
   describe("Navigation", () => {
-    it("should navigate to accounts when clicking Accounts item", async () => {
+    it("should navigate to cryptos when clicking Accounts item", async () => {
       const { user } = renderSideBarWithRoute("/");
-
-      await user.click(screen.getByText("Accounts"));
-
-      expect(mockNavigate).toHaveBeenCalledWith("/accounts");
-    });
-
-    it("should navigate to cryptos when clicking Accounts item when asset section is enabled", async () => {
-      const { user } = renderSideBarWithRoute(
-        "/",
-        withFeatureFlags({
-          lwdWallet40: { enabled: true, params: { assetSection: true } },
-        }),
-      );
 
       await user.click(screen.getByText("Accounts"));
 
@@ -202,20 +211,15 @@ describe("SideBar", () => {
       expect(homeButton).toHaveAttribute("aria-current", "page");
     });
 
-    it("should set accounts as active when on accounts path", () => {
-      renderSideBarWithRoute("/accounts");
+    it("should set accounts as active when on an account detail path", () => {
+      renderSideBarWithRoute("/account/mock-account-id");
 
       const accountsButton = screen.getByText("Accounts").closest("button");
       expect(accountsButton).toHaveAttribute("aria-current", "page");
     });
 
-    it("should set accounts as active when on cryptos path and asset section is enabled", () => {
-      renderSideBarWithRoute(
-        "/cryptos",
-        withFeatureFlags({
-          lwdWallet40: { enabled: true, params: { assetSection: true } },
-        }),
-      );
+    it("should set accounts as active when on cryptos path", () => {
+      renderSideBarWithRoute("/cryptos");
 
       const accountsButton = screen.getByText("Accounts").closest("button");
       expect(accountsButton).toHaveAttribute("aria-current", "page");
@@ -269,7 +273,7 @@ describe("SideBar", () => {
     });
 
     it("should not set non-active items as current page", () => {
-      renderSideBarWithRoute("/accounts");
+      renderSideBarWithRoute("/account/mock-account-id");
 
       const homeButton = screen.getByText("Home").closest("button");
       expect(homeButton).not.toHaveAttribute("aria-current");

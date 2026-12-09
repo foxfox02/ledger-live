@@ -1,6 +1,6 @@
 import { getDeviceModel } from "@ledgerhq/devices";
 import { DeviceModelId } from "@ledgerhq/types-devices";
-import { useNavigation, useRoute } from "@react-navigation/native";
+import { CommonActions, useNavigation, useRoute } from "@react-navigation/native";
 import React, { useState } from "react";
 import { useTranslation } from "~/context/Locale";
 import { Linking, Platform } from "react-native";
@@ -11,13 +11,12 @@ import {
   RootNavigationComposite,
   StackNavigatorProps,
 } from "~/components/RootNavigator/types/helpers";
-import { ScreenName } from "~/const";
+import { NavigatorName, ScreenName } from "~/const";
 import { useLocalizedUrl } from "LLM/hooks/useLocalizedUrls";
 import { urls } from "~/utils/urls";
 import { DeviceCards } from "./Cards/DeviceCard";
 import OnboardingView from "./OnboardingView";
 import { NotCompatibleModal } from "./setupDevice/drawers/NotCompatibleModal";
-import { useFeature } from "@features/platform-feature-flags";
 
 type ScreenProps = StackNavigatorProps<
   OnboardingNavigatorParamList,
@@ -68,11 +67,10 @@ function OnboardingStepDeviceSelection() {
   const missingDevice = route.params?.missingDevice === true;
   const pairingIssuesUrl = useLocalizedUrl(urls.pairingIssues);
 
-  const isApexSupported = useFeature("supportDeviceApex")?.enabled ?? false;
   const availableDevices = [
     devices.stax,
     devices.europa,
-    ...(isApexSupported ? [devices.apex] : []),
+    devices.apex,
     devices.nanoX,
     devices.nanoSP,
     devices.nanoS,
@@ -90,6 +88,7 @@ function OnboardingStepDeviceSelection() {
         Linking.openURL(pairingIssuesUrl).catch(() => undefined);
         return;
       }
+      removeDeviceOnboardingFlow();
       navigation.navigate(ScreenName.OnboardingUseCase, { deviceModelId });
       return;
     }
@@ -106,6 +105,18 @@ function OnboardingStepDeviceSelection() {
         deviceModelId,
       });
     }
+  };
+
+  // The device flow stays under this list so back returns to it. Once the user picks a Nano, the
+  // old onboarding takes over: without this, back from the portfolio would reopen the flow.
+  const removeDeviceOnboardingFlow = () => {
+    navigation
+      .getParent()
+      ?.getParent()
+      ?.dispatch(state => {
+        const routes = state.routes.filter(r => r.name !== NavigatorName.DeviceOnboarding);
+        return CommonActions.reset({ ...state, routes, index: routes.length - 1 });
+      });
   };
 
   const closeDrawer = () => {

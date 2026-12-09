@@ -2,15 +2,20 @@ import BigNumber from "bignumber.js";
 import {
   encodeOperationId,
   encodeSubOperationId,
+  OPERATION_TYPE_OUT_FAMILY,
 } from "@ledgerhq/ledger-wallet-framework/operation";
 import type { Operation, OperationType } from "@ledgerhq/types-live";
 import type { AssetInfo } from "@ledgerhq/coin-module-framework/api/types";
-import { isOperationType, isStringArray, readFamilyExtra } from "../../utils";
+import { type FeesPayerRule, isOperationType, isStringArray, readFamilyExtra } from "../../utils";
+import type { AccountRawAssignHooks } from "../../types";
 import { paginateOperations } from "../../paginateOperations";
-import { toA4HttpError } from "./errors";
+import { A4NonNativeFeeError, toA4HttpError } from "./errors";
 import { logA4 } from "../log";
 import { clearA4RegistrationCache, ensureA4Registered } from "./registration";
 import type { A4OperationView } from "./types";
+import { findCoinFrameworkOperations } from "./coinFrameworkOperations";
+import { fromCoinFrameworkOperations } from "./fromCoinFrameworkOperations";
+import { normalizeAccountKey } from "./utils";
 import type { A4Client } from "./index";
 
 export function parseA4Asset(assetPath: string, owner: string): AssetInfo {
@@ -29,6 +34,12 @@ export function parseA4Asset(assetPath: string, owner: string): AssetInfo {
   }
 
   return { type };
+}
+
+const NFT_ASSET_TYPES: ReadonlySet<string> = new Set(["erc721", "erc1155"]);
+
+function isNftAsset(assetPath: string): boolean {
+  return NFT_ASSET_TYPES.has(assetPath.split(".")[0]);
 }
 
 function deriveType(delta: BigNumber, ledgerOpType: string | undefined): OperationType {
@@ -140,6 +151,25 @@ function buildExtra(
 
 type MakeOp = (type: OperationType, value: BigNumber, assetPath?: string) => Operation;
 
+/** A transaction that moves no funds of the account, but still charged it a fee (or refunded one). */
+function feeOnlyOperations(
+  parts: NonNullable<A4OperationView["parts"]>,
+  address: string,
+  makeOp: MakeOp,
+): Operation[] {
+  const accountKey = normalizeAccountKey(address);
+  const net = parts.reduce(
+    (sum, part) =>
+      part.type === "fee" &&
+      part.asset === "native" &&
+      normalizeAccountKey(part.address) === accountKey
+        ? sum.plus(part.amount)
+        : sum,
+    new BigNumber(0),
+  );
+  return net.isNaN() || net.isZero() ? [] : [makeOp("FEES", net.negated())];
+}
+
 function buildOpsFromParts(
   parts: NonNullable<A4OperationView["parts"]>,
   address: string,
@@ -149,8 +179,14 @@ function buildOpsFromParts(
   makeOp: MakeOp,
 ): Operation[] {
   const results: Operation[] = [];
+  const accountKey = normalizeAccountKey(address);
   for (const part of parts) {
-    if (part.address !== address || part.type === "event" || part.type === "fee") {
+    if (
+      normalizeAccountKey(part.address) !== accountKey ||
+      part.type === "event" ||
+      part.type === "fee" ||
+      isNftAsset(part.asset)
+    ) {
       continue;
     }
     const delta = new BigNumber(part.amount);
@@ -163,12 +199,16 @@ function buildOpsFromParts(
       value = bnFees;
     } else if (part.asset === "native" && delta.isNegative()) {
       value = delta.abs().plus(bnFees);
+    } else if (part.asset === "native" && OPERATION_TYPE_OUT_FAMILY.includes(type)) {
+      // an outgoing-like operation that credited the account, e.g. a contract call paying back
+      // more than its fee: a negative value, which Live negates into a credit
+      value = bnFees.minus(delta);
     } else {
       value = delta.abs();
     }
     results.push(makeOp(type, value, part.type === "transfer" ? part.asset : undefined));
   }
-  return results;
+  return results.length > 0 ? results : feeOnlyOperations(parts, address, makeOp);
 }
 
 function buildOpsFromAssets(
@@ -180,6 +220,9 @@ function buildOpsFromAssets(
 ): Operation[] {
   const results: Operation[] = [];
   for (const [assetPath, deltaStr] of Object.entries(assets)) {
+    if (isNftAsset(assetPath)) {
+      continue;
+    }
     const delta = new BigNumber(deltaStr);
     const type = deriveType(delta, ledgerOpType);
     if (failed && type === "IN") {
@@ -191,17 +234,39 @@ function buildOpsFromAssets(
   return results;
 }
 
+export type A4EventContext = {
+  chain: string;
+  reviveFamilyExtra?: AccountRawAssignHooks["fromOperationExtraRaw"];
+  feesPayerRule?: FeesPayerRule;
+};
+
 export function adaptA4OperationToLiveOperation(
   accountId: string,
   address: string,
   a4Op: A4OperationView,
+  eventContext?: A4EventContext,
 ): Operation[] {
+  if (eventContext) {
+    const coinFrameworkOperations = findCoinFrameworkOperations(a4Op, address, eventContext.chain);
+    if (coinFrameworkOperations) {
+      return fromCoinFrameworkOperations(
+        accountId,
+        a4Op,
+        coinFrameworkOperations,
+        eventContext.reviveFamilyExtra,
+        eventContext.feesPayerRule,
+      );
+    }
+  }
+  // Checked first: an NFT transaction still pays its fee
+  if (a4Op.feeAsset && a4Op.feeAsset !== "native") {
+    throw new A4NonNativeFeeError(
+      `A4 transaction ${a4Op.tx.hash} pays its fee in ${a4Op.feeAsset}`,
+    );
+  }
+
   const details = a4Op.tx.details;
   const ledgerOpType = typeof details?.ledgerOpType === "string" ? details.ledgerOpType : undefined;
-
-  if (ledgerOpType === "NFT_IN" || ledgerOpType === "NFT_OUT") {
-    return [];
-  }
 
   const bnFees = new BigNumber(a4Op.fees);
   const blockHash = a4Op.block?.hash ?? null;
@@ -247,6 +312,9 @@ export function adaptA4OperationToLiveOperation(
   });
 
   const parts = a4Op.parts;
+  if (ledgerOpType === "NFT_IN" || ledgerOpType === "NFT_OUT") {
+    return parts?.length ? feeOnlyOperations(parts, address, makeOp) : [];
+  }
   if (parts?.length) {
     return buildOpsFromParts(parts, address, ledgerOpType, bnFees, a4Op.failed, makeOp);
   }
@@ -340,6 +408,7 @@ export interface FetchA4OperationsOptions {
   maxDcRoamRetries: number;
   maxOperations?: number;
   pageSize?: number;
+  loadEventContext: () => Promise<A4EventContext>;
 }
 
 export async function fetchA4Operations(
@@ -347,8 +416,17 @@ export async function fetchA4Operations(
   a4AccountId: string,
   options: FetchA4OperationsOptions,
 ): Promise<FetchA4OperationsResult> {
-  const { liveAccountId, address, chain, minHeight, maxDcRoamRetries, maxOperations, pageSize } =
-    options;
+  const {
+    liveAccountId,
+    address,
+    chain,
+    minHeight,
+    maxDcRoamRetries,
+    maxOperations,
+    pageSize,
+    loadEventContext,
+  } = options;
+  const eventContext = await loadEventContext();
   // `size` is what bounds one response, `maxOperations` what bounds the walk -- the same two
   // gates the delegate path has, and only the first protects against a single huge response
   // materialising before the walk gets a say. Omitted when unset, which is A4's own default.
@@ -362,7 +440,7 @@ export async function fetchA4Operations(
       })
       .then(r => ({
         items: (r.data?.items ?? []).flatMap(a4Op =>
-          adaptA4OperationToLiveOperation(liveAccountId, address, a4Op),
+          adaptA4OperationToLiveOperation(liveAccountId, address, a4Op, eventContext),
         ),
         next: r.data?.nextToken,
       }));

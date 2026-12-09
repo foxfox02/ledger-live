@@ -5,6 +5,8 @@ import pkg from "../../package.json" with { type: "json" };
 
 export const WALLET_CLI_USER_ID = "f3c373cd-c661-46bb-8577-3bc2bce98b5b";
 const WALLET_CLI_WRITE_KEY = process.env.SEGMENT_WRITE_KEY || "70VZSoB5kr9tiTHJMqKwxUjvZEPbrnBO";
+// Segment's default closeAndFlush timeout is 75 s, spent retrying while its API is unreachable.
+export const ANALYTICS_FLUSH_TIMEOUT_MS = 2_500;
 
 const osType = os.type();
 const osVersion = os.release();
@@ -20,6 +22,17 @@ const extraProperties = () => ({
   osVersion,
 });
 
+/** The part of the Segment client wallet-cli uses. */
+type SegmentClient = Pick<Analytics, "identify" | "track" | "closeAndFlush">;
+
+export const createSegmentClient = (writeKey: string, host?: string): SegmentClient =>
+  new Analytics({
+    writeKey,
+    // The flush timeout does not abort an in-flight request; this caps every request, so slow mid-run batches get retried.
+    httpRequestTimeout: ANALYTICS_FLUSH_TIMEOUT_MS,
+    ...(host ? { host } : {}),
+  });
+
 let client: unknown | null = null;
 
 const unregisterAnalytics = (): void => {
@@ -28,11 +41,14 @@ const unregisterAnalytics = (): void => {
   setEnabledFn(undefined);
 };
 
-export const startAnalytics = (): void => {
-  if (client) return;
+/** `createClient` lets tests record what reaches Segment instead of sending it. */
+export const startAnalytics = (createClient = createSegmentClient): void => {
+  // The cross-tool opt-out convention (consoledonottrack.com): any value but 0 turns it off.
+  const optedOut = Boolean(process.env.DO_NOT_TRACK) && process.env.DO_NOT_TRACK !== "0";
+  if (client || optedOut) return;
 
   try {
-    const segmentClient = new Analytics({ writeKey: WALLET_CLI_WRITE_KEY });
+    const segmentClient = createClient(WALLET_CLI_WRITE_KEY);
     client = segmentClient;
     setEnabledFn(() => true);
     setAnalytics({
@@ -47,7 +63,7 @@ export const startAnalytics = (): void => {
           context: getContext(),
         }),
       closeAndFlush: async () => {
-        await segmentClient.closeAndFlush();
+        await segmentClient.closeAndFlush({ timeout: ANALYTICS_FLUSH_TIMEOUT_MS });
       },
     });
     segmentClient.identify({

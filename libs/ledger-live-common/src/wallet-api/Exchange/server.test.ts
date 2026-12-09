@@ -12,8 +12,18 @@ import { WalletContext, WalletHandlers } from "@ledgerhq/wallet-api-server";
 import BigNumber from "bignumber.js";
 import { genAccount } from "../../mock/account";
 import { AppBranch, AppPlatform, Visibility } from "../types";
+import {
+  EthAppPleaseEnableContractData,
+  EthAppTransactionSigningFailed,
+} from "@ledgerhq/live-signer-evm";
 import { CompleteExchangeError } from "../../exchange/error";
 import { handlers } from "./server";
+
+const ethAppDataRejection = {
+  _tag: "EthAppCommandError",
+  errorCode: "6a80",
+  message: "Invalid data",
+};
 
 const mockTracking = {
   startExchangeRequested: jest.fn(),
@@ -202,6 +212,8 @@ describe("handlers", () => {
       // Then
       expect(result).toEqual({ transactionId: "NONCE" });
       expect(mockUiStartExchange).toHaveBeenCalledTimes(1);
+      // The live app has its own steps before it completes: the host must not hold the device.
+      expect(mockUiStartExchange.mock.calls[0][0].continuesOnDevice).toBeUndefined();
       const receivedParams = mockUiStartExchange.mock.calls[0][0].exchangeParams;
       expect(receivedParams.exchangeType).toBe("SWAP");
       expect(receivedParams.provider).toBe("TestProvider");
@@ -349,6 +361,8 @@ describe("handlers", () => {
       const result = await handler["custom.exchange.swap"](request, context, {});
 
       expect(result).toEqual({ operationHash: "0xhash", swapId: "swap-123" });
+      // The swap goes straight on to the device confirmation, so a host can keep its session open.
+      expect(mockUiStartExchange.mock.calls[0][0].continuesOnDevice).toBe(true);
 
       const networkCall = mockedNetwork.mock.calls.find(([req]) =>
         (req as { url?: string }).url?.includes("/swap/accepted"),
@@ -438,6 +452,93 @@ describe("handlers", () => {
       expect(data.errorMessage).toContain("payin_extra_id");
       expect(data.swapId).toBe("swap-123");
     });
+
+    it.each([
+      [
+        "EthAppTransactionSigningFailed",
+        new EthAppTransactionSigningFailed(
+          "The Ethereum app couldn't sign this transaction (code: 0x6a80, blind signing: on)",
+          { statusWord: 0x6a80, blindSigningEnabled: true, cause: ethAppDataRejection },
+        ),
+        "(code: 0x6a80, blind signing: on)",
+      ],
+      [
+        "EthAppPleaseEnableContractData",
+        new EthAppPleaseEnableContractData(
+          "Please enable Blind signing or Contract data in the Ethereum app Settings (code: 0x6a80, blind signing: off)",
+          ethAppDataRejection,
+        ),
+        "(code: 0x6a80, blind signing: off)",
+      ],
+    ])(
+      "reports the status word and setting of a %s signing error to /swap/cancelled",
+      async (errorName, signingError, diagnostics) => {
+        const accounts = [genAccount("accountId1"), genAccount("accountId2")];
+        const [fromAccount, toAccount] = accounts;
+
+        const { getMainAccount } = jest.requireMock(
+          "@ledgerhq/ledger-wallet-framework/account/index",
+        );
+        getMainAccount.mockReturnValue(fromAccount);
+
+        const { getAccountBridge } = jest.requireMock("../../bridge");
+        getAccountBridge.mockResolvedValue({
+          createTransaction: jest.fn().mockReturnValue({ family: "bitcoin", recipient: "" }),
+          updateTransaction: jest.fn().mockImplementation((tx: object, upd: object) => ({
+            ...tx,
+            ...upd,
+            amount: new BigNumber("1000000"),
+          })),
+        });
+
+        mockUiStartExchange.mockImplementation(({ onSuccess }) => {
+          onSuccess("NONCE", { modelId: "nanoX", deviceId: "device-1" });
+        });
+        // The host hands over the coin signer's error as is: see hw/actions/transaction.ts.
+        mockUiSwap.mockImplementation(({ onCancel }) => {
+          onCancel(signingError);
+        });
+
+        const handler = handlers({
+          accounts,
+          locale: "en",
+          counterValueCurrency: "USD",
+          tracking: mockTracking,
+          manifest: testAppManifest,
+          uiHooks: mockUiHooks,
+        });
+        const request = {
+          jsonrpc: "2.0",
+          method: "custom.exchange.swap",
+          params: {
+            exchangeType: "SWAP",
+            provider: "TestProvider",
+            fromAccountId: fromAccount.id,
+            toAccountId: toAccount.id,
+            tokenCurrency: undefined,
+            fromAmount: "1000000",
+            fromAmountAtomic: new BigNumber("1000000"),
+            feeStrategy: "medium",
+          },
+          id: "test",
+        } as unknown as RpcRequest<string, ExchangeSwapParams>;
+        const context = {
+          config: { userId: "u", tracking: false, wallet: { name: "w", version: "2" }, appId: "a" },
+        };
+
+        await expect(handler["custom.exchange.swap"](request, context, {})).rejects.toBeDefined();
+
+        const cancelledCall = mockedNetwork.mock.calls.find(([req]) =>
+          (req as { url?: string }).url?.includes("/swap/cancelled"),
+        );
+        const { data } = cancelledCall![0] as {
+          data: { statusCode: string; errorMessage: string };
+        };
+        expect(data.statusCode).toBe(errorName);
+        expect(data.errorMessage).toContain(diagnostics);
+        expect(data.errorMessage).toContain("Invalid data");
+      },
+    );
 
     describe("when the device rejects the payload signature", () => {
       type UiSwapCall = {

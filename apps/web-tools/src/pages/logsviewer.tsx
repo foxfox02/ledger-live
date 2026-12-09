@@ -144,7 +144,7 @@ async function copyText(text: string) {
   document.body.removeChild(input);
 }
 
-// react-inspector (v4) supports a `theme` prop; follow Lumen's resolved color
+// react-inspector supports a `theme` prop; follow Lumen's resolved color
 // scheme via a single context so the many inspector instances in the
 // virtualized table don't each call useTheme.
 const InspectorThemeContext = React.createContext<"chromeLight" | "chromeDark">("chromeLight");
@@ -545,7 +545,7 @@ const RawLogsTable = ({ logs }: { logs: Log[] }) => {
       <div className="sticky top-0 z-10 border-b border-base bg-canvas">
         <div className="grid" style={{ gridTemplateColumns }}>
           {table.getFlatHeaders().map(header => (
-            <div key={header.id} className="px-8 py-4 body-4 font-medium text-muted">
+            <div key={header.id} className="px-8 py-4 body-4 text-muted">
               {String(header.column.columnDef.header)}
             </div>
           ))}
@@ -708,7 +708,6 @@ function LogsDashboard({
             freshAddress: xpubOrAddress,
             freshAddressPath: "0'/0'/0'/0/0", // intentionally wrong, account not in possession
             name: currencyId + " " + shortAddressPreview(xpubOrAddress),
-            starred: true,
             balance: "0",
             blockHeight: 0,
             currencyId,
@@ -818,7 +817,7 @@ function LogsDashboard({
               {deviceLog ? (
                 <Section title="Device">
                   <div className="body-2 text-base">
-                    Last connected: <span className="font-medium">{deviceModel}</span>
+                    Last connected: <span>{deviceModel}</span>
                     {deviceVersion ? <span className="text-muted"> · {deviceVersion}</span> : null}
                   </div>
                   {deviceLog.modelIdList && deviceLog.modelIdList.length > 0 ? (

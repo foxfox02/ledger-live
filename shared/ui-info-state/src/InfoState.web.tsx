@@ -1,11 +1,12 @@
 import React from "react";
 import { Banner } from "@ledgerhq/lumen-ui-react";
-import { cn } from "./internals/cn.web";
-import type { InfoStateProps } from "./types.web";
-import { InfoStateButton } from "./components/InfoStateButton.web";
-import { PresetVisual } from "./components/PresetVisual.web";
-import { getInfoStateDialogTone } from "./utils/getInfoStateDialogTone.web";
-import { useDialogBackgroundTone } from "./background/useDialogBackgroundTone.web";
+import { cn } from "./internals/cn";
+import type { InfoStateProps } from "./InfoState.types";
+import { InfoStateButton } from "./components/InfoStateButton";
+import { PresetVisual } from "./components/PresetVisual";
+import { getInfoStateDialogTone } from "./utils/getInfoStateDialogTone";
+import { useDialogBackgroundTone } from "./background/useDialogBackgroundTone";
+import { useDialogTitleId } from "./title/DialogTitleId";
 
 /**
  * Shared web state layout for informational, success, and error screens.
@@ -24,6 +25,7 @@ export function InfoState(props: InfoStateProps) {
   const isTextPreset = props.preset === "text";
   const isFullHeight = size === "full-height";
   useDialogBackgroundTone(getInfoStateDialogTone(props));
+  const titleId = useDialogTitleId();
 
   return (
     <div className={cn("w-full", isFullHeight && "flex flex-1")} data-testid={testID}>
@@ -43,8 +45,19 @@ export function InfoState(props: InfoStateProps) {
           <PresetVisual {...props} />
           {title || description ? (
             <div className="flex w-full flex-col items-center gap-8 text-center">
-              {title ? <h3 className="heading-4-semi-bold text-base">{title}</h3> : null}
-              {description ? <p className="body-2 text-muted">{description}</p> : null}
+              {title ? (
+                <h3 id={titleId} className="heading-4-semi-bold text-base">
+                  {title}
+                </h3>
+              ) : null}
+              {description ? (
+                <p
+                  className="body-2 text-muted"
+                  data-testid={testID ? `${testID}-description` : undefined}
+                >
+                  {description}
+                </p>
+              ) : null}
             </div>
           ) : null}
         </div>

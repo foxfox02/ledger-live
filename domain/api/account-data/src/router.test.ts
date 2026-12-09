@@ -1,5 +1,5 @@
 import type { AccountDescriptor } from "@domain/entity-account-descriptor";
-import { NoAccountDataSourceError } from "./errors";
+import { AccountDataNotServedError, NoAccountDataSourceError } from "./errors";
 import {
   createAccountDataRouter,
   type AccountDataReadOptions,
@@ -478,6 +478,65 @@ describe("addSource", () => {
     await expect(ranked.read("counter", descriptor)).resolves.toMatchObject({ data: 0 });
   });
 
+  it("ranks a source added first ahead of the app's, until removed", async () => {
+    const router = createAccountDataRouter([constant("app", 0)]);
+    const remove = router.addSource(constant("takeover", 1), { first: true });
+    await expect(router.read("counter", descriptor)).resolves.toMatchObject({ data: 1 });
+    remove();
+    await expect(router.read("counter", descriptor)).resolves.toMatchObject({ data: 0 });
+  });
+
+  it("moves a source added first ahead, even in place of one sharing its id", async () => {
+    const router = createAccountDataRouter([constant("app", 0), constant("dev", 1)]);
+    router.addSource(constant("dev", 2), { first: true });
+    await expect(router.read("counter", descriptor)).resolves.toMatchObject({ data: 2 });
+  });
+
+  it("puts a source replaced by one added first back at its rank once removed", async () => {
+    const router = createAccountDataRouter([constant("app", 0), constant("dev", 1)]);
+    const remove = router.addSource(constant("dev", 2), { first: true });
+    remove();
+    await expect(router.read("counter", descriptor)).resolves.toMatchObject({ data: 0 });
+  });
+
+  it("puts back a runtime source a first one replaced at its own rank", async () => {
+    const router = createAccountDataRouter([constant("app", 0)]);
+    router.addSource(constant("dev", 1));
+    const removeReplacement = router.addSource(constant("dev", 2), { first: true });
+    await expect(router.read("counter", descriptor)).resolves.toMatchObject({ data: 2 });
+    removeReplacement();
+    await expect(router.read("counter", descriptor)).resolves.toMatchObject({ data: 0 });
+  });
+
+  it("leaves the ranking alone when removing a registration that no longer answers", async () => {
+    const router = createAccountDataRouter([constant("app", 0)]);
+    const removeShadowed = router.addSource(constant("a", 1), { first: true });
+    router.addSource(constant("a", 2), { first: true });
+    router.addSource(constant("b", 3), { first: true });
+    removeShadowed();
+    await expect(router.read("counter", descriptor)).resolves.toMatchObject({ data: 3 });
+  });
+
+  it("keeps the app's order once first replacements of two of its sources are removed", async () => {
+    const router = createAccountDataRouter([constant("app", 0), constant("dev", 1)]);
+    const removeDev = router.addSource(constant("dev", 2), { first: true });
+    const removeApp = router.addSource(constant("app", 3), { first: true });
+    removeDev();
+    await expect(router.read("counter", descriptor)).resolves.toMatchObject({ data: 3 });
+    removeApp();
+    await expect(router.read("counter", descriptor)).resolves.toMatchObject({ data: 0 });
+  });
+
+  it("restores the app's order whatever order the first sources are removed in", async () => {
+    const router = createAccountDataRouter([constant("app", 0), constant("dev", 1)]);
+    const removeReplacement = router.addSource(constant("dev", 2), { first: true });
+    const removeOverlay = router.addSource(constant("overlay", 3), { first: true });
+    removeReplacement();
+    await expect(router.read("counter", descriptor)).resolves.toMatchObject({ data: 3 });
+    removeOverlay();
+    await expect(router.read("counter", descriptor)).resolves.toMatchObject({ data: 0 });
+  });
+
   it("replaces the source sharing its id, and its remover puts it back", async () => {
     const router = createAccountDataRouter([constant("dev", 0)]);
     const remove = router.addSource(constant("dev", 1));
@@ -520,11 +579,206 @@ describe("addSource", () => {
   });
 
   it("routes a descriptor only to the sources serving its purpose, account by default", async () => {
-    const router = createAccountDataRouter([{ ...constant("none", 0), purposes: [] }]);
-    await expect(router.read("counter", descriptor)).rejects.toBeInstanceOf(
-      NoAccountDataSourceError,
+    const mock = { ...descriptor, purpose: "mock" as const };
+    const router = createAccountDataRouter([constant("real", 0)]);
+    await expect(router.read("counter", mock)).rejects.toBeInstanceOf(NoAccountDataSourceError);
+    router.addSource({ ...constant("mock", 1), purposes: ["mock"] });
+    await expect(router.read("counter", mock)).resolves.toMatchObject({ data: 1 });
+    await expect(router.read("counter", descriptor)).resolves.toMatchObject({ data: 0 });
+  });
+
+  it("lists, in rank order, only the sources serving a descriptor's purpose", () => {
+    const mock = { ...descriptor, purpose: "mock" as const };
+    const router = createAccountDataRouter([constant("real", 0), constant("other", 1)]);
+    const remove = router.addSource(
+      { ...constant("mock", 2), purposes: ["mock", "account"] },
+      { first: true },
     );
-    router.addSource(constant("real", 1));
-    await expect(router.read("counter", descriptor)).resolves.toMatchObject({ data: 1 });
+    expect(router.sourcesFor(descriptor).map(source => source.id)).toEqual([
+      "mock",
+      "real",
+      "other",
+    ]);
+    expect(router.sourcesFor(mock).map(source => source.id)).toEqual(["mock"]);
+    remove();
+    expect(router.sourcesFor(mock)).toEqual([]);
+  });
+});
+
+describe("fall-through", () => {
+  const notServed = () => new AccountDataNotServedError("not here");
+  const fallback = (value: number): AccountDataSource => ({
+    id: sourceIdOf("fallback"),
+    supports: () => true,
+    read: { counter: async () => value },
+  });
+  /** Serves even accounts, hands the odd ones to the next source. */
+  const evenOnly: AccountDataSource = {
+    id: sourceIdOf("even"),
+    supports: () => true,
+    readBatch: {
+      counter: async targets =>
+        targets.map(target =>
+          indexOf(target) % 2 === 0
+            ? { status: "fulfilled", value: indexOf(target) }
+            : { status: "rejected", reason: notServed() },
+        ),
+    },
+  };
+
+  it("hands an account a source did not serve to the next ranked source", async () => {
+    const router = createAccountDataRouter([evenOnly, fallback(-1)]);
+    const [even, odd] = await readAll(router, descriptors(2));
+    expect(even).toMatchObject({ status: "fulfilled", value: { data: 0, sourceId: "even" } });
+    expect(odd).toMatchObject({ status: "fulfilled", value: { data: -1, sourceId: "fallback" } });
+  });
+
+  it("rejects with the last refusal when no source is left", async () => {
+    const router = createAccountDataRouter([evenOnly]);
+    await expect(router.read("counter", descriptorOf(1))).rejects.toMatchObject({
+      name: "AccountDataNotServedError",
+    });
+  });
+
+  it("asks each source once, however many refuse", async () => {
+    const refusing = (id: string): AccountDataSource => ({
+      id: sourceIdOf(id),
+      supports: () => true,
+      read: { counter: jest.fn(async () => Promise.reject(notServed())) },
+    });
+    const first = refusing("first");
+    const second = refusing("second");
+    const router = createAccountDataRouter([first, second]);
+    await expect(router.read("counter", descriptor)).rejects.toBeInstanceOf(
+      AccountDataNotServedError,
+    );
+    expect(first.read?.counter).toHaveBeenCalledTimes(1);
+    expect(second.read?.counter).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a next page on the source that handed out its cursor", async () => {
+    const router = createAccountDataRouter([evenOnly, fallback(-1)]);
+    await expect(
+      router.read("counter", descriptorOf(1), { sourceId: sourceIdOf("even"), cursor: "c" }),
+    ).rejects.toBeInstanceOf(AccountDataNotServedError);
+  });
+
+  it.each(["c", ""])(
+    "keeps a cursor %p on its source even when no source is pinned",
+    async cursor => {
+      const router = createAccountDataRouter([evenOnly, fallback(-1)]);
+      await expect(router.read("counter", descriptorOf(1), { cursor })).rejects.toBeInstanceOf(
+        AccountDataNotServedError,
+      );
+    },
+  );
+
+  it("does not fall through on any other failure", async () => {
+    const failing: AccountDataSource = {
+      id: sourceIdOf("failing"),
+      supports: () => true,
+      read: { counter: async () => Promise.reject(new Error("down")) },
+    };
+    const router = createAccountDataRouter([failing, fallback(-1)]);
+    await expect(router.read("counter", descriptor)).rejects.toThrow("down");
+  });
+});
+
+describe("cancellation", () => {
+  const aborted = () => {
+    const controller = new AbortController();
+    controller.abort();
+    return controller.signal;
+  };
+
+  it("rejects an already aborted read without asking any source", async () => {
+    const counter = jest.fn(async () => 1);
+    const router = createAccountDataRouter([
+      { id: sourceIdOf("a"), supports: () => true, read: { counter } },
+    ]);
+    await expect(router.read("counter", descriptor, { signal: aborted() })).rejects.toMatchObject({
+      name: "AbortError",
+    });
+    await settle();
+    expect(counter).not.toHaveBeenCalled();
+  });
+
+  it("rejects the read as soon as it aborts, and tells the source through the target", async () => {
+    const single = singleSource();
+    const router = createAccountDataRouter([single.source]);
+    const controller = new AbortController();
+    const read = router.read("counter", descriptor, { signal: controller.signal });
+    await settle();
+    controller.abort();
+    await expect(read).rejects.toMatchObject({ name: "AbortError" });
+    expect(single.counter.mock.calls[0][0].signal?.aborted).toBe(true);
+    single.release();
+  });
+
+  it("never starts a read queued behind the concurrency limit once aborted", async () => {
+    const single = singleSource("single", { concurrency: 1 });
+    const router = createAccountDataRouter([single.source]);
+    const controller = new AbortController();
+    const first = router.read("counter", descriptorOf(0));
+    const second = router.read("counter", descriptorOf(1), { signal: controller.signal });
+    await settle();
+    controller.abort();
+    single.release();
+    await expect(first).resolves.toMatchObject({ data: 0 });
+    await expect(second).rejects.toMatchObject({ name: "AbortError" });
+    expect(single.counter).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a coalesced account's work alive while another read still waits for it", async () => {
+    const single = singleSource();
+    const router = createAccountDataRouter([single.source]);
+    const controller = new AbortController();
+    const dropped = router.read("counter", descriptor, { signal: controller.signal });
+    const kept = router.read("counter", descriptor, { signal: new AbortController().signal });
+    await settle();
+    controller.abort();
+    expect(single.counter.mock.calls[0][0].signal?.aborted).toBe(false);
+    single.release();
+    await expect(dropped).rejects.toMatchObject({ name: "AbortError" });
+    await expect(kept).resolves.toMatchObject({ data: 0 });
+  });
+
+  it("never aborts the source's work when one coalesced read has no signal", async () => {
+    const single = singleSource();
+    const router = createAccountDataRouter([single.source]);
+    const controller = new AbortController();
+    const dropped = router.read("counter", descriptor, { signal: controller.signal });
+    const kept = router.read("counter", descriptor);
+    await settle();
+    expect(single.counter.mock.calls[0][0].signal).toBeUndefined();
+    controller.abort();
+    single.release();
+    await expect(dropped).rejects.toMatchObject({ name: "AbortError" });
+    await expect(kept).resolves.toMatchObject({ data: 0 });
+  });
+
+  it("skips a batch chunk whose reads all aborted before it started", async () => {
+    const { source, calls } = batchSource();
+    const router = createAccountDataRouter([source]);
+    const controller = new AbortController();
+    const reads = readAll(router, descriptors(2), { signal: controller.signal });
+    controller.abort();
+    expect((await reads).map(read => read.status)).toEqual(["rejected", "rejected"]);
+    await settle();
+    expect(calls).toHaveLength(0);
+  });
+
+  it("hands the source the caller's own signal when every read shares it", async () => {
+    const single = singleSource();
+    const router = createAccountDataRouter([single.source]);
+    const { signal } = new AbortController();
+    const reads = [
+      router.read("counter", descriptor, { signal }),
+      router.read("counter", descriptor, { signal }),
+    ];
+    await settle();
+    expect(single.counter.mock.calls[0][0].signal).toBe(signal);
+    single.release();
+    await Promise.all(reads);
   });
 });

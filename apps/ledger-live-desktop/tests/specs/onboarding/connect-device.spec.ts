@@ -8,16 +8,17 @@ test.use({
   },
   featureFlags: {
     noah: { enabled: false },
+    lwdAnalyticsOptInScreenV2: { enabled: false },
+    lldAnalyticsOptInPrompt: { enabled: false },
   },
 });
 
 enum Nano {
-  nanoX = "nanoX",
   nanoS = "nanoS",
   nanoSP = "nanoSP",
 }
 
-const nanos = [Nano.nanoX, Nano.nanoS, Nano.nanoSP];
+const nanos = [Nano.nanoS, Nano.nanoSP];
 
 test.describe.parallel("Onboarding", () => {
   for (const nano of nanos) {

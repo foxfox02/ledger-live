@@ -10,12 +10,13 @@ MUST and MUST NOT are required. SHOULD is the default, and the same section stat
 
 Tests MUST wait for an element or a navigation instead.
 
-### A timeout MUST be a `TIMEOUT` bucket
+### A timeout or a poll interval MUST be a bucket
 
-A wait SHOULD omit a timeout so the page and `expect` defaults apply. A passed timeout MUST be a `TIMEOUT` bucket from [`@ledgerhq/live-e2e-shared/timeouts`](../../../libs/live-e2e-shared/src/timeouts.ts), not a bare number. A named constant in the file MUST NOT be added unless no bucket fits or the value needs its reason written down. The page default in `tests/fixtures/common.ts` and the `expect` default in `playwright.config.ts` MUST be buckets too. A budget no bucket covers, such as the test timeout, MAY stay a literal in `playwright.config.ts`, since the key already names it.
+A wait SHOULD omit a timeout so the page and `expect` defaults apply. A passed timeout MUST be a `TIMEOUT` bucket from [`@ledgerhq/live-e2e-shared/timeouts`](../../../libs/live-e2e-shared/src/timeouts.ts), not a bare number. A poll interval or a pause between attempts (`expect.poll` `intervals`, a `setTimeout` in a polling loop) MUST be an `INTERVAL` bucket from the same file. A named constant in the file MUST NOT be added unless no bucket fits, such as a per-test budget (`test.setTimeout`) above the largest bucket, and it MUST state its reason. Feature-flag params such as `pollingInterval` or `searchDebounceTime` configure the app, not a wait, so this rule does not apply to them. The page default in `tests/fixtures/common.ts` and the `expect` default in `playwright.config.ts` MUST be buckets too. A budget no bucket covers, such as the test timeout, MAY stay a literal in `playwright.config.ts`, since the key already names it.
 
 ```ts
 await expect(this.walletSyncRow).toBeVisible({ timeout: TIMEOUT.xxlarge }); // not 60_000
+await expect.poll(countEnvs, { intervals: [INTERVAL.medium] }).toBeGreaterThan(0); // not [1_000]
 ```
 
 ## Specs
@@ -34,7 +35,25 @@ Assertions MUST be named methods on the relevant page object.
 
 ### Fixture configuration MUST use test.use()
 
-`userdata`, `teamOwner`, `speculosApp`, `featureFlags`, and `cliCommands` MUST be declared with `test.use()` at the describe level. They MUST NOT be inlined inside the test body.
+`userdata`, `appState`, `settings`, `teamOwner`, `speculosApp`, `featureFlags`, and `cliCommands` MUST be declared with `test.use()` at the describe level. They MUST NOT be inlined inside the test body.
+
+### Every describe MUST declare its team
+
+A describe whose team is on the Allure tree MUST pass `ownedBy(team, { folder, scenario? })` from `tests/utils/allureUtils.ts` as its details and MUST NOT also set `teamOwner`. Static annotations reach tests skipped before any fixture runs. A describe of any other team MUST set `teamOwner` with `test.use()` until its team moves to the tree. Either one MUST be passed once, on the outermost describe that shares the owner: nested describes inherit it. Placement rules: [Allure tree](../../docs/e2e-conventions.md#tests-must-declare-their-place-in-the-allure-tree).
+
+```typescript
+const owner = ownedBy(coinTeamOwner(account.currency.id), { folder: TestFolder.RECEIVE });
+test.describe("Receive", owner, () => {
+  // ...
+});
+
+const sendOwner = ownedBy(coinTeamOwner(tx.accountToDebit.currency.id), {
+  folder: sendFolder(tx.accountToDebit),
+  scenario: SendScenario.INVALID_ADDRESS,
+});
+```
+
+New Send Flow entries get their owner from the registrar (`tests/utils/newSendFlowUtils.ts`): `SendScenario.MEMO` when the transaction has a memo, `SendScenario.TRANSACTION` otherwise. An entry declares no owner.
 
 ## Page objects
 
@@ -89,3 +108,16 @@ test(
 ### Journey gates MUST use hard assertions
 
 Supplementary checks (copy, extra UI state) MAY use [soft assertions](soft-expect.md). Journey gates MUST stay hard `expect(...)` so they fail fast and stop the test when a critical condition is not met.
+
+## Tests that broadcast or change shared state MUST lock with `exclusiveLockFor`
+
+Use `exclusiveLockFor` ([`tests/utils/exclusiveLock.ts`](../tests/utils/exclusiveLock.ts)), with its `names` on the `lock` detail and its `fixtures` in `test.use`:
+
+```ts
+const delegateLock = exclusiveLockFor({ broadcastAccounts: [delegate.account] });
+
+test.describe("Delegate", { lock: delegateLock.names }, () => {
+  test.use(delegateLock.fixtures);
+```
+
+Use both: `names` keeps this run's workers apart, and `fixtures` keeps other CI machines away. A test that no longer needs its lock part way through hands it back with the `exclusiveLock` fixture's `release()`. The `lock` detail still holds until the test ends.

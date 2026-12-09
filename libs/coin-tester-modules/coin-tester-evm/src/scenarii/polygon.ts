@@ -1,4 +1,4 @@
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { ethers } from "ethers";
 import { Account } from "@ledgerhq/types-live";
 import { Scenario, ScenarioTransaction } from "@ledgerhq/coin-tester/main";
@@ -6,6 +6,7 @@ import { encodeTokenAccountId } from "@ledgerhq/ledger-wallet-framework/account/
 import { forbidRemoteRequests } from "@ledgerhq/coin-tester/localOnly";
 import { startSandbox } from "@ledgerhq/coin-tester/sandbox";
 import type { Sandbox } from "@ledgerhq/coin-tester/sandbox";
+import { sandboxVersions } from "@ledgerhq/coin-tester/versions";
 import type { EvmConfigInfo } from "@ledgerhq/coin-evm/config";
 import { makeAccount } from "../fixtures";
 import { atlasOf, swapTokens } from "../sandboxEvm";
@@ -88,20 +89,14 @@ let provider: ethers.JsonRpcProvider;
 let atlas: ReturnType<typeof atlasOf>;
 
 /** Whole units airdropped to the scenario's account: the chain starts with the dealer only. */
-const POL_AIRDROP = 10_000;
-const USDC_AIRDROP = 100;
+const POL_AIRDROP = "10000";
+const USDC_AIRDROP = "100";
 
 export const scenarioPolygon: Scenario<GenericTransaction, Account> = {
   name: "Ledger Live Basic Polygon Transactions",
   setup: async () => {
     const signer = await buildSigner();
-    sandbox = await startSandbox(
-      { family: "evm", network: "polygon" },
-      {
-        node: { provider: "bor", version: "2.10.2" },
-        indexer: { provider: "atlas", version: "2.38.16" },
-      },
-    );
+    sandbox = await startSandbox({ family: "evm", network: "polygon" }, sandboxVersions("polygon"));
     const { node: rpc, indexer: explorer } = sandbox.endpoints;
     if (rpc === undefined || explorer === undefined) {
       throw new Error("the sandbox instance has no node or indexer endpoint");
@@ -121,6 +116,7 @@ export const scenarioPolygon: Scenario<GenericTransaction, Account> = {
       },
       gasTracker: {
         type: "ledger",
+        compatibility: { eip1559: true },
         explorerId: "matic",
       },
       explorer: {

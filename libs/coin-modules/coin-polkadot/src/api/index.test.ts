@@ -18,6 +18,8 @@ const mockCraftTransaction = jest.fn();
 const mockEstimateFees = jest.fn();
 const mockCraftEstimationTransaction = jest.fn();
 const mockListOperations = jest.fn();
+const mockGetBlock = jest.fn();
+const mockGetBlockInfo = jest.fn();
 
 jest.mock("../logic", () => ({
   ...jest.requireActual("../logic"),
@@ -26,6 +28,8 @@ jest.mock("../logic", () => ({
   estimateFees: (...args: unknown[]) => mockEstimateFees(...args),
   craftEstimationTransaction: (...args: unknown[]) => mockCraftEstimationTransaction(...args),
   listOperations: (...args: unknown[]) => mockListOperations(...args),
+  getBlock: (...args: unknown[]) => mockGetBlock(...args),
+  getBlockInfo: (...args: unknown[]) => mockGetBlockInfo(...args),
 }));
 
 function generateApi() {
@@ -36,18 +40,7 @@ describe("index", () => {
   // Absent, raising "<name> is not supported" through the resolver — exhaustive by `toEqual`.
   it("omits the capabilities the chain has none of", async () => {
     await expect(capabilityReport(generateApi(), context)).resolves.toEqual({
-      unsupported: [
-        "call",
-        "craftRawTransaction",
-        "getBlock",
-        "getBlockInfo",
-        "getNextSequence",
-        "getRewards",
-        "getStakes",
-        "getValidators",
-        "register",
-        "validateIntent",
-      ],
+      supported: ["getBlock", "getBlockInfo", "validateAddress"],
       inconsistent: [],
     });
   });
@@ -64,6 +57,8 @@ describe("index", () => {
         craftTransaction: expect.any(Function),
         estimateFees: expect.any(Function),
         getBalance: expect.any(Function),
+        getBlock: expect.any(Function),
+        getBlockInfo: expect.any(Function),
         listOperations: expect.any(Function),
         validateAddress: expect.any(Function),
         craftTransactionData: expect.any(Function),
@@ -195,12 +190,21 @@ describe("index", () => {
   });
 
   describe("listOperations", () => {
-    it("should return operations", async () => {
+    it("returns every operation in a single page", async () => {
       const api = generateApi();
 
       mockListOperations.mockResolvedValue([[], 2]);
       const result = await api.listOperations(context, "some random address", { minHeight: 0 });
-      expect(result).toEqual({ items: [], next: "2" });
+      expect(result).toEqual({ items: [] });
+    });
+
+    it("lets the indexer client choose the page size, as the indexer rejects zero", async () => {
+      const api = generateApi();
+      mockListOperations.mockResolvedValue([[], 0]);
+
+      await api.listOperations(context, "some random address", { minHeight: 42, limit: 0 });
+
+      expect(mockListOperations.mock.lastCall[3]).toEqual({ startAt: 42 });
     });
 
     it("passes the context logger to the logic layer", async () => {
@@ -215,6 +219,26 @@ describe("index", () => {
       );
 
       expect(mockListOperations.mock.lastCall[0]).toBe(logger);
+    });
+  });
+
+  describe("getBlock", () => {
+    it("returns the block of the logic layer for the given height", async () => {
+      const block = { info: { height: 42, hash: "0x42", time: new Date(0) }, transactions: [] };
+      mockGetBlock.mockResolvedValueOnce(block);
+
+      await expect(generateApi().getBlock(context, 42)).resolves.toBe(block);
+      expect(mockGetBlock).toHaveBeenCalledWith(polkadotMainnetConfigValue, 42);
+    });
+  });
+
+  describe("getBlockInfo", () => {
+    it("returns the block info of the logic layer for the given height", async () => {
+      const info = { height: 42, hash: "0x42", time: new Date(0) };
+      mockGetBlockInfo.mockResolvedValueOnce(info);
+
+      await expect(generateApi().getBlockInfo(context, 42)).resolves.toBe(info);
+      expect(mockGetBlockInfo).toHaveBeenCalledWith(polkadotMainnetConfigValue, 42);
     });
   });
 

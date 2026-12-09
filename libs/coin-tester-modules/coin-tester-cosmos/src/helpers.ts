@@ -8,6 +8,7 @@ import type { BridgeStrategy } from "@ledgerhq/coin-tester/types";
 import { getCoinFrameworkAccountBridge } from "@ledgerhq/live-common/bridge/generic-coin-framework/accountBridge";
 import { getCoinFrameworkCurrencyBridge } from "@ledgerhq/live-common/bridge/generic-coin-framework/currencyBridge";
 import type { GenericTransaction } from "@ledgerhq/live-common/bridge/generic-coin-framework/types";
+import { cosmosMemoPatch } from "@ledgerhq/live-common/bridge/descriptor/send/memo";
 import { registerCoinModules } from "@ledgerhq/live-common/coin-modules/registry";
 import { coinModuleLoaders } from "@ledgerhq/live-common/coin-modules/loaders";
 import { createBridges } from "@ledgerhq/coin-cosmos/bridge/index";
@@ -37,17 +38,15 @@ export interface CosmosBridges {
 /**
  * Map a GenericTransaction onto the legacy Cosmos transaction.
  *
- * The legacy `delegate` build path reads `transaction.amount`, but undelegate/
- * redelegate/claimReward/compoundReward read `validators[0].amount` — so both are
- * set to the stake amount. Redelegate: `sourceValidator` = source (`valAddress`),
- * `validators[0].address` = destination (`dstValAddress`).
+ * Staking modes carry the validator in `valAddress`; redelegate also carries the
+ * destination in `dstValAddress`.
  */
 export function genericToCosmosTransaction(gt: GenericTransaction): CosmosTransaction {
   const amount = gt.amount ?? new BigNumber(0);
   const base = {
     family: "cosmos" as const,
     amount,
-    memo: gt.memoValue ?? "",
+    ...cosmosMemoPatch(gt.memoValue),
     useAllAmount: gt.useAllAmount ?? false,
     fees: null,
     gas: null,
@@ -60,7 +59,6 @@ export function genericToCosmosTransaction(gt: GenericTransaction): CosmosTransa
       ...base,
       mode: "send",
       recipient: gt.recipient,
-      validators: [],
     } as unknown as CosmosTransaction;
 
   if (mode === "redelegate")
@@ -68,8 +66,8 @@ export function genericToCosmosTransaction(gt: GenericTransaction): CosmosTransa
       ...base,
       mode,
       recipient: "",
-      sourceValidator: gt.valAddress,
-      validators: [{ address: gt.dstValAddress ?? "", amount }],
+      valAddress: gt.valAddress ?? "",
+      dstValAddress: gt.dstValAddress ?? "",
     } as unknown as CosmosTransaction;
 
   // delegate / undelegate / claimReward / compoundReward
@@ -77,8 +75,7 @@ export function genericToCosmosTransaction(gt: GenericTransaction): CosmosTransa
     ...base,
     mode,
     recipient: "",
-    sourceValidator: undefined,
-    validators: [{ address: gt.valAddress ?? "", amount }],
+    valAddress: gt.valAddress ?? "",
   } as unknown as CosmosTransaction;
 }
 

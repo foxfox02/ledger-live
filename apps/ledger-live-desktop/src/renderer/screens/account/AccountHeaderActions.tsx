@@ -3,6 +3,7 @@ import {
   canSend,
   getAccountCurrency,
   getMainAccount,
+  isSwapDisabledForFamily,
 } from "@ledgerhq/live-common/account/index";
 import { useAccountBridge } from "@ledgerhq/live-common/bridge/useAccountBridge";
 import { useRampCatalog } from "@ledgerhq/live-common/platform/providers/RampCatalogProvider/useRampCatalog";
@@ -20,8 +21,6 @@ import { openModal } from "~/renderer/actions/modals";
 import { setTrackingSource, track } from "@shared/analytics";
 import { RECEIVE_SOURCE_PAGE } from "LLD/features/Receive/types";
 import Box, { Tabbable } from "~/renderer/components/Box";
-import Star from "~/renderer/components/Stars/Star";
-import { useWalletFeaturesConfig } from "@features/platform-feature-flags";
 import Tooltip from "~/renderer/components/Tooltip";
 import useTheme from "~/renderer/hooks/useTheme";
 import IconAccountSettings from "~/renderer/icons/AccountSettings";
@@ -52,6 +51,7 @@ import { useNewSendFlowFeature } from "LLD/features/Send/hooks/useNewSendFlowFea
 import { getSendFlowTrackingProperties } from "LLD/features/Send/utils/tracking";
 import { buildSwapNavigationState } from "LLD/features/Market/utils/swapNavigation";
 
+import { useOpenReceiveFlow } from "LLD/features/Receive";
 type RenderActionParams = {
   label: React.ReactNode;
   onClick: () => void;
@@ -143,7 +143,6 @@ const AccountHeaderSettingsButtonComponent = ({ account, parentAccount, openModa
   const mainAccount = getMainAccount(account, parentAccount);
   const currency = getAccountCurrency(account);
   const navigate = useNavigate();
-  const { shouldDisplayAssetDiscoverability } = useWalletFeaturesConfig("desktop");
   const onWalletConnectLiveApp = useCallback(() => {
     setTrackingSource("account header actions");
     const params = {
@@ -158,11 +157,6 @@ const AccountHeaderSettingsButtonComponent = ({ account, parentAccount, openModa
 
   return (
     <Box horizontal alignItems="center" justifyContent="flex-end" flow={2}>
-      {!shouldDisplayAssetDiscoverability && (
-        <Tooltip content={t("stars.tooltip")}>
-          <Star accountId={account.id} yellow rounded />
-        </Tooltip>
-      )}
       {isWalletConnectActionDisplayable ? (
         <Tooltip content={t("walletconnect.titleAccount")}>
           <ButtonSettings onClick={onWalletConnectLiveApp}>
@@ -195,7 +189,8 @@ const AccountHeaderSettingsButtonComponent = ({ account, parentAccount, openModa
 
 const pageName = "Page Account";
 
-const AccountHeaderActions = ({ account, parentAccount, openModal }: Props) => {
+const AccountHeaderActions = ({ account, parentAccount }: Props) => {
+  const openReceiveFlow = useOpenReceiveFlow();
   const { data: currenciesAll } = useFetchCurrencyAll();
   const bridge = useAccountBridge(account, parentAccount);
   const mainAccount = getMainAccount(account, parentAccount);
@@ -208,12 +203,8 @@ const AccountHeaderActions = ({ account, parentAccount, openModal }: Props) => {
   const { isEnabledForFamily, getFamilyFromAccount, getCurrencyIdFromAccount } =
     useNewSendFlowFeature();
 
-  const manage = specific?.accountHeaderManageActions;
-  let manageList: ManageAction[] = [];
-  if (manage) {
-    const familyManageActions = manage({ account, parentAccount });
-    manageList = familyManageActions && familyManageActions.length > 0 ? familyManageActions : [];
-  }
+  const manageList: ManageAction[] =
+    specific?.accountHeaderManageActions?.({ account, parentAccount }) ?? [];
 
   const SendAction = specific?.accountActions?.SendAction || SendActionDefault;
   const ReceiveAction = specific?.accountActions?.ReceiveAction || ReceiveActionDefault;
@@ -250,7 +241,8 @@ const AccountHeaderActions = ({ account, parentAccount, openModal }: Props) => {
 
   // don't show buttons until we know whether or not we can show swap button, otherwise possible click jacking
   const showButtons = !!getAvailableProviders();
-  const availableOnSwap = currenciesAll.includes(currency.id);
+  const availableOnSwap =
+    !isSwapDisabledForFamily(mainAccount.currency.family) && currenciesAll.includes(currency.id);
 
   const buttonSharedTrackingFields = useMemo(
     () => ({
@@ -359,13 +351,21 @@ const AccountHeaderActions = ({ account, parentAccount, openModal }: Props) => {
     track("button_clicked2", {
       button: "receive",
       ...buttonSharedTrackingFields,
+      flow: "receive",
+      source: RECEIVE_SOURCE_PAGE.ACCOUNT_PAGE,
     });
-    openModal("MODAL_RECEIVE", {
+    track("button_clicked", {
+      button: "receive",
+      page: "Account",
+      flow: "receive",
+      source: RECEIVE_SOURCE_PAGE.ACCOUNT_PAGE,
+    });
+    openReceiveFlow({
       parentAccount,
       account,
       sourcePage: RECEIVE_SOURCE_PAGE.ACCOUNT_PAGE,
     });
-  }, [openModal, parentAccount, account, buttonSharedTrackingFields]);
+  }, [openReceiveFlow, parentAccount, account, buttonSharedTrackingFields]);
 
   const manageActions: RenderActionParams[] = manageList
     .filter(item => (canOnlyStakeUsingLedgerLive && item.key === "Stake") || item.key !== "Stake")

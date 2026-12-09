@@ -11,6 +11,8 @@ import {
   throwIfLedgerTransferRefused,
 } from "./api";
 import { getCanisterIdlFunc, governanceIdlFactory, ledgerIdlFactory } from "./candid";
+import { getAgent } from "./agent";
+import { DEFAULT_BROADCAST_RETRIES, DEFAULT_BROADCAST_RETRY_DELAY_MS } from "../tuning";
 
 // Encode a governance canister *reply* (return value) using the real vendored IDL, so the decode
 // functions run against genuine candid bytes rather than a hand-rolled buffer.
@@ -32,8 +34,10 @@ jest.mock("./agent", () => ({
   getAgent: jest.fn().mockResolvedValue({ rootKey: new Uint8Array(0) }),
 }));
 
+const LOCAL_NODE = "http://127.0.0.1:4943";
 const CANISTER = "rrkah-fqaaa-aaaaa-aaaaq-cai";
 const REQ_ID_HEX = "ab".repeat(32); // 32-byte request id
+const POLL = { retries: DEFAULT_BROADCAST_RETRIES, retryDelayMs: DEFAULT_BROADCAST_RETRY_DELAY_MS };
 
 const encStr = (s: string): Uint8Array => new TextEncoder().encode(s);
 const FOUND = (value: Uint8Array) => ({ status: LookupPathStatus.Found, value });
@@ -64,6 +68,76 @@ const respondingWith = (...bodies: unknown[]) => {
   return fetchMock;
 };
 
+describe("readReplyFromCanister polling", () => {
+  const originalFetch = global.fetch;
+  const read = (poll: { retries: number; retryDelayMs: number }) =>
+    readReplyFromCanister(
+      LOCAL_NODE,
+      Buffer.from("00", "hex"),
+      Buffer.from("01", "hex"),
+      CANISTER,
+      REQ_ID_HEX,
+      poll,
+    );
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+    jest.useRealTimers();
+    jest.clearAllMocks();
+  });
+
+  it("reads the state once per configured retry, waiting the configured delay between reads", async () => {
+    jest.useFakeTimers();
+    const fetchMock = respondingWith({ status: "processing" });
+
+    const outcome = read({ retries: 3, retryDelayMs: 50 });
+    await jest.advanceTimersByTimeAsync(0);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(49);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await jest.advanceTimersByTimeAsync(100);
+    await expect(outcome).resolves.toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it("gives up after the configured retries, however long the delay", async () => {
+    jest.useFakeTimers();
+    const fetchMock = respondingWith({ status: "processing" });
+
+    const outcome = read({ retries: 2, retryDelayMs: 60_000 });
+    await jest.advanceTimersByTimeAsync(120_000);
+
+    await expect(outcome).resolves.toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("accepts a retry delay of zero", async () => {
+    const fetchMock = respondingWith({ status: "processing" });
+
+    await expect(read({ retries: 2, retryDelayMs: 0 })).resolves.toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("returns a reply found on a retry without reading further", async () => {
+    jest.useFakeTimers();
+    (Certificate.create as jest.Mock).mockResolvedValue(certWith("replied", encStr("LATE")));
+    const fetchMock = respondingWith(
+      { status: "processing" },
+      { certificate: new Uint8Array([2]) },
+    );
+
+    const outcome = read({ retries: 10, retryDelayMs: 50 });
+    await jest.advanceTimersByTimeAsync(50);
+
+    const reply = await outcome;
+    expect(reply && new TextDecoder().decode(reply)).toBe("LATE");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("readReplyFromCanister", () => {
   const originalFetch = global.fetch;
   afterEach(() => {
@@ -76,10 +150,12 @@ describe("readReplyFromCanister", () => {
     const fetchMock = respondingWith({ status: "replied", certificate: new Uint8Array([1, 2, 3]) });
 
     const out = await readReplyFromCanister(
+      LOCAL_NODE,
       Buffer.from("00", "hex"),
       undefined,
       CANISTER,
       REQ_ID_HEX,
+      POLL,
     );
 
     expect(out && new TextDecoder().decode(out)).toBe("REPLY");
@@ -91,17 +167,26 @@ describe("readReplyFromCanister", () => {
     respondingWith({ status: "rejected", certificate: new Uint8Array([1]) });
 
     await expect(
-      readReplyFromCanister(Buffer.from("00", "hex"), undefined, CANISTER, REQ_ID_HEX),
+      readReplyFromCanister(
+        LOCAL_NODE,
+        Buffer.from("00", "hex"),
+        undefined,
+        CANISTER,
+        REQ_ID_HEX,
+        POLL,
+      ),
     ).rejects.toThrow(/call rejected: boom/);
   });
 
   it("returns null (indeterminate) when there is no certificate and no read-state envelope", async () => {
     respondingWith({ status: "processing" }); // no certificate field
     const out = await readReplyFromCanister(
+      LOCAL_NODE,
       Buffer.from("00", "hex"),
       undefined,
       CANISTER,
       REQ_ID_HEX,
+      POLL,
     );
     expect(out).toBeNull();
   });
@@ -120,14 +205,18 @@ describe("readReplyFromCanister", () => {
     (global as unknown as { fetch: unknown }).fetch = fetchMock;
 
     const out = await readReplyFromCanister(
+      LOCAL_NODE,
       Buffer.from("00", "hex"),
       Buffer.from("01", "hex"),
       CANISTER,
       REQ_ID_HEX,
+      POLL,
     );
 
     expect(out && new TextDecoder().decode(out)).toBe("LATE");
-    expect(fetchMock.mock.calls[1][0]).toContain("read_state");
+    expect(fetchMock.mock.calls[0][0]).toBe(`${LOCAL_NODE}/api/v3/canister/${CANISTER}/call`);
+    expect(fetchMock.mock.calls[1][0]).toBe(`${LOCAL_NODE}/api/v2/canister/${CANISTER}/read_state`);
+    expect(getAgent).toHaveBeenCalledWith(LOCAL_NODE);
   }, 10000);
 
   it("polls the read-state envelope until a terminal reply arrives", async () => {
@@ -140,10 +229,12 @@ describe("readReplyFromCanister", () => {
     );
 
     const out = await readReplyFromCanister(
+      LOCAL_NODE,
       Buffer.from("00", "hex"),
       Buffer.from("01", "hex"),
       CANISTER,
       REQ_ID_HEX,
+      POLL,
     );
     expect(out && new TextDecoder().decode(out)).toBe("POLLED");
   }, 10000);
@@ -160,10 +251,12 @@ describe("readReplyFromCanister", () => {
     });
 
     const attempt = readReplyFromCanister(
+      LOCAL_NODE,
       Buffer.from("00", "hex"),
       Buffer.from("01", "hex"),
       CANISTER,
       REQ_ID_HEX,
+      POLL,
     );
 
     await expect(attempt).rejects.toThrow(ICPCallRejected);
@@ -186,10 +279,12 @@ describe("readReplyFromCanister", () => {
     (global as unknown as { fetch: unknown }).fetch = fetchMock;
 
     const out = await readReplyFromCanister(
+      LOCAL_NODE,
       Buffer.from("00", "hex"),
       Buffer.from("01", "hex"),
       CANISTER,
       REQ_ID_HEX,
+      POLL,
     );
 
     expect(out && new TextDecoder().decode(out)).toBe("LATE");
@@ -266,7 +361,7 @@ describe("claimOrRefreshNeuronFromAccount", () => {
     driveWith(
       encodeReply("claim_or_refresh_neuron_from_account", { result: [{ NeuronId: { id: 123n } }] }),
     );
-    const id = await claimOrRefreshNeuronFromAccount(Principal.anonymous(), 5n);
+    const id = await claimOrRefreshNeuronFromAccount(LOCAL_NODE, Principal.anonymous(), 5n, POLL);
     expect(id).toBe(123n);
   });
 
@@ -278,7 +373,7 @@ describe("claimOrRefreshNeuronFromAccount", () => {
         result: [{ Error: { error_type: 0, error_message: "denied" } }],
       }),
     );
-    const attempt = claimOrRefreshNeuronFromAccount(Principal.anonymous(), 5n);
+    const attempt = claimOrRefreshNeuronFromAccount(LOCAL_NODE, Principal.anonymous(), 5n, POLL);
     await expect(attempt).rejects.toThrow(ICPStakeNotRefreshed);
     await expect(attempt).rejects.toMatchObject({ reason: "denied" });
   });
@@ -290,7 +385,7 @@ describe("claimOrRefreshNeuronFromAccount", () => {
     (Certificate.create as jest.Mock).mockResolvedValue(certWith("rejected"));
     respondingWith({ status: "rejected", certificate: new Uint8Array([1]) });
 
-    const attempt = claimOrRefreshNeuronFromAccount(Principal.anonymous(), 5n);
+    const attempt = claimOrRefreshNeuronFromAccount(LOCAL_NODE, Principal.anonymous(), 5n, POLL);
     await expect(attempt).rejects.toThrow(ICPStakeNotRefreshed);
     await expect(attempt).rejects.toMatchObject({ reason: "boom" });
   });
@@ -300,9 +395,11 @@ describe("claimOrRefreshNeuronFromAccount", () => {
     try {
       // Neither the sync /call nor any read-state poll ever yields a certificate → poll exhausts → null.
       respondingWith({ status: "processing" });
-      const promise = claimOrRefreshNeuronFromAccount(Principal.anonymous(), 5n);
+      const promise = claimOrRefreshNeuronFromAccount(LOCAL_NODE, Principal.anonymous(), 5n, POLL);
       // Fast-forward past all read-state poll attempts without waiting in real time.
-      for (let i = 0; i < 21; i += 1) await jest.advanceTimersByTimeAsync(1000);
+      for (let i = 0; i < DEFAULT_BROADCAST_RETRIES + 1; i += 1) {
+        await jest.advanceTimersByTimeAsync(DEFAULT_BROADCAST_RETRY_DELAY_MS);
+      }
       await expect(promise).resolves.toBeUndefined();
     } finally {
       jest.useRealTimers();
@@ -321,14 +418,16 @@ describe("readTransferOutcome", () => {
     (Certificate.create as jest.Mock).mockResolvedValue(
       certWith("replied", encodeLedgerReply({ Ok: 42n })),
     );
-    await expect(readTransferOutcome(syncReplied(), REQ_ID_HEX)).resolves.toEqual({ Ok: 42n });
+    await expect(readTransferOutcome(LOCAL_NODE, syncReplied(), REQ_ID_HEX)).resolves.toEqual({
+      Ok: 42n,
+    });
   });
 
   it("returns a refusal the ledger replied with, for the caller to report", async () => {
     (Certificate.create as jest.Mock).mockResolvedValue(
       certWith("replied", encodeLedgerReply({ Err: { TxTooOld: { allowed_window_nanos: 1n } } })),
     );
-    await expect(readTransferOutcome(syncReplied(), REQ_ID_HEX)).resolves.toEqual({
+    await expect(readTransferOutcome(LOCAL_NODE, syncReplied(), REQ_ID_HEX)).resolves.toEqual({
       Err: { TxTooOld: { allowed_window_nanos: 1n } },
     });
   });
@@ -339,7 +438,7 @@ describe("readTransferOutcome", () => {
   it("reports a certified rejection as a rejected call", async () => {
     (Certificate.create as jest.Mock).mockResolvedValue(certWith("rejected"));
 
-    const attempt = readTransferOutcome(syncReplied(), REQ_ID_HEX);
+    const attempt = readTransferOutcome(LOCAL_NODE, syncReplied(), REQ_ID_HEX);
 
     await expect(attempt).rejects.toThrow(ICPCallRejected);
     await expect(attempt).rejects.toMatchObject({ reason: "boom" });
@@ -355,7 +454,7 @@ describe("readTransferOutcome", () => {
       }),
     );
 
-    const attempt = readTransferOutcome(refused, REQ_ID_HEX);
+    const attempt = readTransferOutcome(LOCAL_NODE, refused, REQ_ID_HEX);
 
     await expect(attempt).rejects.toThrow(ICPCallRejected);
     await expect(attempt).rejects.toMatchObject({ reason: "boom" });
@@ -367,7 +466,7 @@ describe("readTransferOutcome", () => {
   it("fails plainly when the certified status is not terminal", async () => {
     (Certificate.create as jest.Mock).mockResolvedValue(certWith("processing"));
 
-    const attempt = readTransferOutcome(syncReplied(), REQ_ID_HEX);
+    const attempt = readTransferOutcome(LOCAL_NODE, syncReplied(), REQ_ID_HEX);
 
     await expect(attempt).rejects.toThrow(/Reply status not found/);
     await expect(attempt).rejects.not.toBeInstanceOf(ICPCallRejected);
@@ -376,7 +475,7 @@ describe("readTransferOutcome", () => {
   it("fails plainly when the certificate does not verify", async () => {
     (Certificate.create as jest.Mock).mockRejectedValue(new Error("Invalid certificate"));
 
-    const attempt = readTransferOutcome(syncReplied(), REQ_ID_HEX);
+    const attempt = readTransferOutcome(LOCAL_NODE, syncReplied(), REQ_ID_HEX);
 
     await expect(attempt).rejects.toThrow(/Invalid certificate/);
     await expect(attempt).rejects.not.toBeInstanceOf(ICPCallRejected);

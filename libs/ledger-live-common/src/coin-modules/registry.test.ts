@@ -3,6 +3,8 @@ import { getCryptoCurrencyById } from "@domain/entity-currency-crypto";
 import {
   registerCoinModules,
   getRegisteredFamilies,
+  hasLocalApi,
+  localApiServesAccountData,
   isCurrencySupported,
   listSupportedCurrencies,
   resetCoinModulesForTests,
@@ -17,6 +19,7 @@ import {
   loadMockAccountForFamily,
   getLoadedMockAccountForFamily,
   loadSignerForFamily,
+  loadStakeDepositEstimateForFamily,
   loadBridgeExtensionsForFamily,
 } from "./registry";
 import type { CoinModuleLoader, FamilySetup, MockAccountModule, TransactionModule } from "./types";
@@ -58,6 +61,50 @@ describe("supported currencies", () => {
     expect(isCurrencySupported(getCryptoCurrencyById("bitcoin"))).toBe(true);
     expect(isCurrencySupported(getCryptoCurrencyById("litecoin"))).toBe(true);
     expect(isCurrencySupported(getCryptoCurrencyById("ethereum"))).toBe(false);
+  });
+
+  it("hasLocalApi holds only for a supported currency whose loader ships a local api", () => {
+    registerCoinModules([
+      makeLoader("bitcoin", {
+        supportedCoins: ["bitcoin"],
+        loadLocalApi: () => Promise.reject(new Error("not loaded")),
+      }),
+      makeLoader("evm", { supportedCoins: ["ethereum"] }),
+    ]);
+    expect(hasLocalApi(getCryptoCurrencyById("bitcoin"))).toBe(true);
+    expect(hasLocalApi(getCryptoCurrencyById("ethereum"))).toBe(false);
+    expect(hasLocalApi(getCryptoCurrencyById("litecoin"))).toBe(false);
+  });
+
+  it("hasLocalApi is false for a currency whose own family's loader has no local api", () => {
+    registerCoinModules([
+      makeLoader("bitcoin", {
+        supportedCoins: ["bitcoin"],
+        loadLocalApi: () => Promise.reject(new Error("not loaded")),
+      }),
+      makeLoader("zcash", { supportedCoins: ["zcash"] }),
+    ]);
+    expect(getCryptoCurrencyById("zcash").family).toBe("zcash");
+    expect(hasLocalApi(getCryptoCurrencyById("zcash"))).toBe(false);
+  });
+
+  it("localApiServesAccountData holds for a local api unless its loader opts out", () => {
+    registerCoinModules([
+      makeLoader("bitcoin", {
+        supportedCoins: ["bitcoin"],
+        loadLocalApi: () => Promise.reject(new Error("not loaded")),
+      }),
+      makeLoader("filecoin", {
+        supportedCoins: ["filecoin"],
+        loadLocalApi: () => Promise.reject(new Error("not loaded")),
+        localApiServesAccountData: false,
+      }),
+      makeLoader("evm", { supportedCoins: ["ethereum"] }),
+    ]);
+    expect(localApiServesAccountData(getCryptoCurrencyById("bitcoin"))).toBe(true);
+    expect(hasLocalApi(getCryptoCurrencyById("filecoin"))).toBe(true);
+    expect(localApiServesAccountData(getCryptoCurrencyById("filecoin"))).toBe(false);
+    expect(localApiServesAccountData(getCryptoCurrencyById("ethereum"))).toBe(false);
   });
 
   it("listSupportedCurrencies unions all registered loaders", () => {
@@ -121,6 +168,7 @@ const allLoaders: LoaderEntry[] = [
   { loaderKey: "loadMockBridge", fn: loadMockBridgeForFamily },
   { loaderKey: "loadMockAccount", fn: loadMockAccountForFamily },
   { loaderKey: "loadSigner", fn: loadSignerForFamily },
+  { loaderKey: "loadStakeDepositEstimate", fn: loadStakeDepositEstimateForFamily },
 ];
 
 describe.each(allLoaders)("$fn.name", ({ loaderKey, fn, required }) => {

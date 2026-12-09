@@ -1,5 +1,125 @@
 # @features/flow-fear-and-greed
 
+## 0.7.1
+
+### Patch Changes
+
+- Updated dependencies [[`acf3c7e`](https://github.com/LedgerHQ/ledger-live/commit/acf3c7e2e5bfa2fd9474df8a0d68a3fb2bd5f8cd)]:
+  - @shared/ui-queued-bottom-sheet@0.9.0
+  - @domain/api-market-index-fear-and-greed@0.5.2
+
+## 0.7.1-next.0
+
+### Patch Changes
+
+- Updated dependencies [[`acf3c7e`](https://github.com/LedgerHQ/ledger-live/commit/acf3c7e2e5bfa2fd9474df8a0d68a3fb2bd5f8cd)]:
+  - @shared/ui-queued-bottom-sheet@0.9.0-next.0
+  - @domain/api-market-index-fear-and-greed@0.5.2-next.0
+
+## 0.7.0
+
+### Minor Changes
+
+- [#25448](https://github.com/LedgerHQ/ledger-live/pull/25448) [`2477ff0`](https://github.com/LedgerHQ/ledger-live/commit/2477ff061ff3c13393d4fec2f609602b08813a71) Thanks [@gre-ledger](https://github.com/gre-ledger)! - Build fear-and-greed and contacts introduction wording keys from their literal unions
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @domain/api-market-index-fear-and-greed@0.5.1
+
+## 0.7.0-next.0
+
+### Minor Changes
+
+- [#25448](https://github.com/LedgerHQ/ledger-live/pull/25448) [`2477ff0`](https://github.com/LedgerHQ/ledger-live/commit/2477ff061ff3c13393d4fec2f609602b08813a71) Thanks [@gre-ledger](https://github.com/gre-ledger)! - Build fear-and-greed and contacts introduction wording keys from their literal unions
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @domain/api-market-index-fear-and-greed@0.5.1-next.0
+
+## 0.6.1
+
+### Patch Changes
+
+- Updated dependencies [[`74c967e`](https://github.com/LedgerHQ/ledger-live/commit/74c967eb7dda848648df0db683910140b5d6e906)]:
+  - @shared/analytics@0.5.0
+
+## 0.6.1-next.0
+
+### Patch Changes
+
+- Updated dependencies [[`74c967e`](https://github.com/LedgerHQ/ledger-live/commit/74c967eb7dda848648df0db683910140b5d6e906)]:
+  - @shared/analytics@0.5.0-next.0
+
+## 0.6.0
+
+### Minor Changes
+
+- [#24616](https://github.com/LedgerHQ/ledger-live/pull/24616) [`0413ec3`](https://github.com/LedgerHQ/ledger-live/commit/0413ec3d26b430e0e39a49c3f19cbead2317f855) Thanks [@ysitbon](https://github.com/ysitbon)! - Import the web view by its platform-neutral specifier and drop the package's platform suffix waiver.
+
+## 0.6.0-next.0
+
+### Minor Changes
+
+- [#24616](https://github.com/LedgerHQ/ledger-live/pull/24616) [`0413ec3`](https://github.com/LedgerHQ/ledger-live/commit/0413ec3d26b430e0e39a49c3f19cbead2317f855) Thanks [@ysitbon](https://github.com/ysitbon)! - Import the web view by its platform-neutral specifier and drop the package's platform suffix waiver.
+
+## 0.5.2
+
+### Patch Changes
+
+- Updated dependencies [[`934970a`](https://github.com/LedgerHQ/ledger-live/commit/934970adec67ed88f1d546d03b1bb555cbfd128f)]:
+  - @domain/api-market-index-fear-and-greed@0.5.0
+
+## 0.5.2-next.0
+
+### Patch Changes
+
+- Updated dependencies [[`934970a`](https://github.com/LedgerHQ/ledger-live/commit/934970adec67ed88f1d546d03b1bb555cbfd128f)]:
+  - @domain/api-market-index-fear-and-greed@0.5.0-next.0
+
+## 0.5.1
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @domain/api-market-index-fear-and-greed@0.4.4
+
+## 0.5.1-next.0
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @domain/api-market-index-fear-and-greed@0.4.4-next.0
+
+## 0.5.0
+
+### Minor Changes
+
+- [#23792](https://github.com/LedgerHQ/ledger-live/pull/23792) [`3ef486e`](https://github.com/LedgerHQ/ledger-live/commit/3ef486ee49b8dd3dfa5beec224f3baa3afdffd5a) Thanks [@LucasWerey](https://github.com/LucasWerey)! - fix(fear-and-greed): round the expanded card skeleton with Lumen's 12px radius (`rounded-md`); `rounded-12` is not a Lumen class, so the skeleton rendered with square corners
+
+### Patch Changes
+
+- Updated dependencies [[`9092dc3`](https://github.com/LedgerHQ/ledger-live/commit/9092dc350ccb833de3bd9b4254408a98cd264645), [`5eed48e`](https://github.com/LedgerHQ/ledger-live/commit/5eed48ed200b672ba41afb663c6b648628ebaf3e)]:
+  - @shared/ui-queued-bottom-sheet@0.8.0
+  - @shared/analytics@0.4.0
+  - @shared/i18n@0.2.0
+  - @domain/api-market-index-fear-and-greed@0.4.3
+
+## 0.5.0-next.0
+
+### Minor Changes
+
+- [#23792](https://github.com/LedgerHQ/ledger-live/pull/23792) [`3ef486e`](https://github.com/LedgerHQ/ledger-live/commit/3ef486ee49b8dd3dfa5beec224f3baa3afdffd5a) Thanks [@LucasWerey](https://github.com/LucasWerey)! - fix(fear-and-greed): round the expanded card skeleton with Lumen's 12px radius (`rounded-md`); `rounded-12` is not a Lumen class, so the skeleton rendered with square corners
+
+### Patch Changes
+
+- Updated dependencies [[`9092dc3`](https://github.com/LedgerHQ/ledger-live/commit/9092dc350ccb833de3bd9b4254408a98cd264645), [`5eed48e`](https://github.com/LedgerHQ/ledger-live/commit/5eed48ed200b672ba41afb663c6b648628ebaf3e)]:
+  - @shared/ui-queued-bottom-sheet@0.8.0-next.0
+  - @shared/analytics@0.4.0
+  - @shared/i18n@0.2.0
+  - @domain/api-market-index-fear-and-greed@0.4.3-next.0
+
 ## 0.4.0
 
 ### Minor Changes

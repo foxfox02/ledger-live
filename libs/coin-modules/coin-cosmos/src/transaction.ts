@@ -8,17 +8,18 @@ import {
   toTransactionStatusRawCommon as toTransactionStatusRaw,
 } from "@ledgerhq/ledger-wallet-framework/serialization";
 import { Account } from "@ledgerhq/types-live";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import {
   getDstValAddress,
   getValAddress,
   resolveSourceValidator,
   resolveTransactionValidators,
 } from "./buildTransaction";
+import { COSMOS_MEMO_TYPE } from "./logic/transaction/intentAdapter";
 import type { Transaction, TransactionRaw } from "./types";
 
 export const formatTransaction = (transaction: Transaction, account: Account): string => {
-  const { mode, amount, fees, recipient, memo, useAllAmount } = transaction;
+  const { mode, amount, fees, recipient, memoValue, useAllAmount } = transaction;
   const validators = resolveTransactionValidators(transaction);
   const sourceValidator = resolveSourceValidator(transaction);
   return `
@@ -46,7 +47,7 @@ ${validators
   )
   .join("\n")}${!sourceValidator ? "" : "\n  source validator=" + sourceValidator}
 with fees=${fees ? formatCurrencyUnit(getAccountCurrency(account).units[0], fees) : "?"}${
-    !memo ? "" : `\n  memo=${memo}`
+    !memoValue ? "" : `\n  memo=${memoValue}`
   }`;
 };
 
@@ -80,6 +81,17 @@ function effectiveAmount(t: Transaction): BigNumber {
   return t.amount.isZero() && validator ? validator.amount : t.amount;
 }
 
+/** `undefined` (never estimated) is kept apart from `null` (cleared): a round trip must keep both. */
+function gasFromRaw(gas: TransactionRaw["gas"]): Transaction["gas"] {
+  if (gas === undefined) return undefined;
+  return gas ? new BigNumber(gas) : null;
+}
+
+function gasToRaw(gas: Transaction["gas"]): TransactionRaw["gas"] {
+  if (gas === undefined) return undefined;
+  return gas ? gas.toString() : null;
+}
+
 export const fromTransactionRaw = (tr: TransactionRaw): Transaction => {
   const legacyAmount = legacyAmountRaw(tr);
   const common = fromTransactionCommonRaw(legacyAmount ? { ...tr, amount: legacyAmount } : tr);
@@ -102,7 +114,7 @@ export const fromTransactionRaw = (tr: TransactionRaw): Transaction => {
     memoValue !== undefined &&
     memoValue !== null
   ) {
-    memoType = "text";
+    memoType = COSMOS_MEMO_TYPE;
   }
 
   return {
@@ -113,8 +125,7 @@ export const fromTransactionRaw = (tr: TransactionRaw): Transaction => {
       fees: new BigNumber(networkInfo.fees),
     },
     fees: tr.fees ? new BigNumber(tr.fees) : null,
-    gas: tr.gas === undefined ? undefined : tr.gas ? new BigNumber(tr.gas) : null,
-    memo: tr.memo,
+    gas: gasFromRaw(tr.gas),
     ...(memoType !== undefined ? { memoType } : {}),
     ...(memoValue !== undefined ? { memoValue } : {}),
     mode: tr.mode,
@@ -134,8 +145,7 @@ export const toTransactionRaw = (t: Transaction): TransactionRaw => {
       fees: networkInfo.fees.toString(),
     },
     fees: t.fees ? t.fees.toString() : null,
-    gas: t.gas === undefined ? undefined : t.gas ? t.gas.toString() : null,
-    memo: t.memo,
+    gas: gasToRaw(t.gas),
     ...(t.memoType !== undefined ? { memoType: t.memoType } : {}),
     ...(t.memoValue !== undefined ? { memoValue: t.memoValue } : {}),
     ...(t.mode !== "send" ? { valAddress: getValAddress(t) } : {}),

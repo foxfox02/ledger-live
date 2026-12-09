@@ -1,5 +1,8 @@
 # @shared/ui-queued-bottom-sheet
 
+> [!CAUTION]
+> **Status: UNSTABLE.** In active development; API may change.
+
 Shared queue-aware Lumen bottom sheet for React Native. Provides a single global FIFO queue so that only one sheet is ever open at a time, plus the Lumen `QueuedBottomSheet` UI that consumes it.
 
 `QueuedBottomSheet` is the new Lumen-based component. The legacy `QueuedDrawer` (Flex/`react-native-modal`) stays in the app under `apps/ledger-live-mobile/src/mvvm/components/QueuedDrawer/` and is not part of this package.
@@ -58,6 +61,7 @@ A sheet whose screen loses focus is closed and reported through `onClose`, like 
 | `IsInBottomSheetContext` / `IsInBottomSheetProvider`             | Know whether a subtree is inside a bottom sheet                     |
 | `BottomSheetBackgroundContext`                                   | Descendants request a status-tone background                        |
 | `useBottomSheetBackgroundTone`                                   | Descendants request a status-tone background on the enclosing sheet |
+| `useAreBottomSheetsLocked`                                       | Whether the app locks its sheets, as during a device action         |
 | `useBottomSheetFooterInset`                                      | Reserve space occupied by a sticky sheet footer                     |
 | `@shared/ui-queued-bottom-sheet/keyboard`                        | Keyboard hook entry                                                 |
 | `useBottomSheetKeyboardAwareInput` (from `/keyboard`)            | A plain `TextInput` lets the enclosing sheet react to the keyboard  |
@@ -133,7 +137,8 @@ consumer's decision, and the test should be able to assert it. It exposes open s
 `accessibilityState.expanded` (either `isRequestingToBeOpened` or `isForcingToBeOpened`), fires
 `onOpened` when the sheet becomes open, and wires each close/back callback to a pressable derived
 from the sheet `testID`: `-dismiss` → `onClose`, `-header-close` → `onHeaderClosePressed`,
-`-backdrop` → `onBackdropPress`, `-back` → `onBack`. Sheets that pass no `testID` fall back to
+`-backdrop` → `onBackdropPress`, `-back` → `onBack`, `-hidden` → `onModalHide` (available while
+closed, because the real sheet fires it after the close animation). Sheets that pass no `testID` fall back to
 `QUEUED_BOTTOM_SHEET_MOCK_TEST_ID`.
 
 ```tsx
@@ -145,3 +150,7 @@ fireEvent.press(screen.getByTestId("card-more-sheet-dismiss"));
 
 Only the sheet is replaced. A test that needs `QueuedBottomSheetsProvider`, the adapters or the
 queue hooks — an app-level concern — should `jest.mock` the module itself.
+
+`useAreBottomSheetsLocked` stays the real hook, which reads the default adapters and so never
+reports a lock: a test of a consumer that holds something back while the app locks its sheets mocks
+that export.

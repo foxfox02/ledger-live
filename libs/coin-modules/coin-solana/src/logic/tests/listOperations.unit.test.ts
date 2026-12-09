@@ -1,8 +1,13 @@
 import type { DeepPartialReturn } from "@ledgerhq/coin-module-framework/test/utils";
-import { getAssociatedTokenAddressSync, TOKEN_PROGRAM_ID } from "@solana/spl-token";
+import {
+  getAssociatedTokenAddressSync,
+  TOKEN_2022_PROGRAM_ID,
+  TOKEN_PROGRAM_ID,
+} from "@solana/spl-token";
 import { PublicKey } from "@solana/web3.js";
 import type { ChainAPI } from "../../network";
 import { dropMemoLengthPrefixIfAny, listOperations } from "../listOperations";
+import { TEST_CONFIG } from "../../test/coinConfig";
 
 const TEST_ADDRESS = "HxCvgjSbF8HMt3fj8P3j49jmajNCMwKAqBu79HUDPtkM";
 const TEST_RECIPIENT = "AjmMiagw33Ad4WdPR3y2QWsDXaLxmsiSZEpMfpT1Q9uZ";
@@ -55,10 +60,193 @@ describe("listOperations", () => {
     mockGetParsedToken2022AccountsByOwner.mockResolvedValue({ value: [] });
   });
 
+  describe("signature sources", () => {
+    const token2022Ata = () => ({
+      pubkey: getAssociatedTokenAddressSync(
+        new PublicKey(USDC_MINT_FIXTURE),
+        new PublicKey(TEST_ADDRESS),
+        undefined,
+        TOKEN_2022_PROGRAM_ID,
+      ),
+      account: { data: { parsed: { info: { mint: USDC_MINT_FIXTURE } } } },
+    });
+
+    it("skips the Token-2022 accounts when Token-2022 is disabled, as getBalance does", async () => {
+      mockGetSignaturesForAddress.mockResolvedValue([]);
+      mockGetParsedToken2022AccountsByOwner.mockResolvedValue({ value: [token2022Ata()] });
+
+      await listOperations(api, { ...TEST_CONFIG, token2022Enabled: false }, TEST_ADDRESS, {
+        minHeight: 0,
+        order: "desc",
+      });
+
+      expect(mockGetParsedTokenAccountsByOwner).toHaveBeenCalledTimes(1);
+      expect(mockGetParsedToken2022AccountsByOwner).not.toHaveBeenCalled();
+      expect(mockGetSignaturesForAddress.mock.calls.map(([source]) => source)).toEqual([
+        TEST_ADDRESS,
+      ]);
+    });
+
+    it("walks the Token-2022 associated accounts when Token-2022 is enabled", async () => {
+      mockGetSignaturesForAddress.mockResolvedValue([]);
+      mockGetParsedToken2022AccountsByOwner.mockResolvedValue({ value: [token2022Ata()] });
+
+      await listOperations(api, { ...TEST_CONFIG, token2022Enabled: true }, TEST_ADDRESS, {
+        minHeight: 0,
+        order: "desc",
+      });
+
+      expect(mockGetParsedToken2022AccountsByOwner).toHaveBeenCalledTimes(1);
+      expect(mockGetSignaturesForAddress.mock.calls.map(([source]) => source)).toEqual([
+        TEST_ADDRESS,
+        token2022Ata().pubkey.toBase58(),
+      ]);
+    });
+  });
+
+  describe("token account read slot", () => {
+    const encode = (payload: unknown) =>
+      Buffer.from(JSON.stringify(payload), "utf8").toString("base64");
+    const decode = (cursor: string | undefined) =>
+      JSON.parse(Buffer.from(cursor as string, "base64").toString("utf8"));
+
+    it("leaves the signatures above the token account read to the next sync", async () => {
+      mockGetParsedTokenAccountsByOwner.mockResolvedValue({ context: { slot: 100 }, value: [] });
+      mockGetSignaturesForAddress.mockResolvedValue([
+        { signature: "newer", slot: 120, blockTime: 1700000000, err: null },
+        { signature: "older", slot: 90, blockTime: 1700000000, err: null },
+      ]);
+      mockGetParsedTransactions.mockResolvedValue([]);
+
+      await listOperations(api, { ...TEST_CONFIG, token2022Enabled: false }, TEST_ADDRESS, {
+        minHeight: 0,
+        order: "desc",
+      });
+
+      expect(mockGetParsedTransactions.mock.calls).toEqual([[["older"]]]);
+    });
+
+    it("caps at the older of the two token program reads", async () => {
+      mockGetParsedTokenAccountsByOwner.mockResolvedValue({ context: { slot: 100 }, value: [] });
+      mockGetParsedToken2022AccountsByOwner.mockResolvedValue({
+        context: { slot: 95 },
+        value: [],
+      });
+      mockGetSignaturesForAddress.mockResolvedValue([
+        { signature: "between", slot: 98, blockTime: 1700000000, err: null },
+        { signature: "older", slot: 90, blockTime: 1700000000, err: null },
+      ]);
+      mockGetParsedTransactions.mockResolvedValue([]);
+
+      await listOperations(api, { ...TEST_CONFIG, token2022Enabled: true }, TEST_ADDRESS, {
+        minHeight: 0,
+        order: "desc",
+      });
+
+      expect(mockGetParsedTransactions.mock.calls).toEqual([[["older"]]]);
+    });
+
+    it("does not cap when a token account read reports no slot", async () => {
+      mockGetSignaturesForAddress.mockResolvedValue([
+        { signature: "newer", slot: 120, blockTime: 1700000000, err: null },
+      ]);
+      mockGetParsedTransactions.mockResolvedValue([]);
+
+      await listOperations(api, TEST_CONFIG, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+
+      expect(mockGetParsedTransactions.mock.calls).toEqual([[["newer"]]]);
+    });
+
+    it("keeps the cap of a capped cursor on the next page, without reading the token accounts", async () => {
+      mockGetSignaturesForAddress.mockImplementation(async (_source, options) =>
+        options?.before === "prev"
+          ? [
+              { signature: "newer", slot: 120, blockTime: 1700000000, err: null },
+              { signature: "older", slot: 90, blockTime: 1700000000, err: null },
+            ]
+          : [],
+      );
+      mockGetParsedTransactions.mockResolvedValue([]);
+
+      await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+        minHeight: 0,
+        order: "desc",
+        cursor: encode({ v: 2, sources: { [TEST_ADDRESS]: "prev" }, maxSlot: 100 }),
+      });
+
+      expect(mockGetParsedTokenAccountsByOwner).not.toHaveBeenCalled();
+      expect(mockGetParsedTransactions.mock.calls).toEqual([[["older"]]]);
+    });
+
+    it("writes the cap back into the next cursor", async () => {
+      // A page that moves no cursor returns it as is: here, through the capped shape.
+      mockGetSignaturesForAddress.mockResolvedValue([
+        { signature: "prev", slot: 90, blockTime: null, err: null },
+      ]);
+      mockGetParsedTransactions.mockResolvedValue([]);
+
+      const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+        minHeight: 0,
+        order: "desc",
+        limit: 1,
+        cursor: encode({ v: 2, sources: { [TEST_ADDRESS]: "prev" }, maxSlot: 100 }),
+      });
+
+      expect(decode(result.next)).toEqual({
+        v: 2,
+        sources: { [TEST_ADDRESS]: "prev" },
+        maxSlot: 100,
+      });
+    });
+
+    it("reads a plain source map cursor, from before the cap, without a cap", async () => {
+      mockGetSignaturesForAddress.mockImplementation(async (_source, options) =>
+        options?.before === "prev"
+          ? [{ signature: "newer", slot: 10_000, blockTime: 1700000000, err: null }]
+          : [],
+      );
+      mockGetParsedTransactions.mockResolvedValue([]);
+
+      await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+        minHeight: 0,
+        order: "desc",
+        cursor: encode({ [TEST_ADDRESS]: "prev" }),
+      });
+
+      expect(mockGetParsedTokenAccountsByOwner).not.toHaveBeenCalled();
+      expect(mockGetParsedTransactions.mock.calls).toEqual([[["newer"]]]);
+    });
+
+    it("reads a bare owner signature cursor, and caps from a new token account read", async () => {
+      mockGetParsedTokenAccountsByOwner.mockResolvedValue({ context: { slot: 100 }, value: [] });
+      mockGetSignaturesForAddress.mockImplementation(async (_source, options) =>
+        options?.before === "bareSig"
+          ? [
+              { signature: "newer", slot: 120, blockTime: 1700000000, err: null },
+              { signature: "older", slot: 90, blockTime: 1700000000, err: null },
+            ]
+          : [],
+      );
+      mockGetParsedTransactions.mockResolvedValue([]);
+
+      await listOperations(api, { ...TEST_CONFIG, token2022Enabled: false }, TEST_ADDRESS, {
+        minHeight: 0,
+        order: "desc",
+        cursor: "bareSig",
+      });
+
+      expect(mockGetParsedTokenAccountsByOwner).toHaveBeenCalledTimes(1);
+      expect(mockGetParsedTransactions.mock.calls).toEqual([[["older"]]]);
+    });
+  });
+
   it("should return empty list when no signatures found", async () => {
     mockGetSignaturesForAddress.mockResolvedValue([]);
 
-    const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+    const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+      minHeight: 0,
+      order: "desc",
+    });
 
     expect(result.items).toEqual([]);
     expect(result.next).toBeUndefined();
@@ -88,7 +276,7 @@ describe("listOperations", () => {
       },
     ] as never);
 
-    const result = await listOperations(api, TEST_ADDRESS, {
+    const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
       minHeight: 0,
       order: "desc",
       cursor,
@@ -103,7 +291,10 @@ describe("listOperations", () => {
     ]);
     mockGetParsedTransactions.mockResolvedValue([]);
 
-    const result = await listOperations(api, TEST_ADDRESS, { minHeight: 100, order: "desc" });
+    const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+      minHeight: 100,
+      order: "desc",
+    });
 
     expect(result.items).toEqual([]);
     expect(mockGetParsedTransactions).not.toHaveBeenCalled();
@@ -122,7 +313,7 @@ describe("listOperations", () => {
     );
     mockGetParsedTransactions.mockResolvedValue([]);
 
-    const result = await listOperations(api, TEST_ADDRESS, {
+    const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
       minHeight: 0,
       order: "desc",
       cursor,
@@ -161,7 +352,10 @@ describe("listOperations", () => {
       },
     ]);
 
-    const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+    const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+      minHeight: 0,
+      order: "desc",
+    });
 
     expect(result.items[0]).toMatchObject({
       type: "OUT",
@@ -200,7 +394,10 @@ describe("listOperations", () => {
     ])("types a lone %s/%s instruction as %s", async (program, type, expected) => {
       singleInstruction(program, type);
 
-      const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+      const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+        minHeight: 0,
+        order: "desc",
+      });
 
       expect(result.items[0]).toMatchObject({ type: expected, value: 5000n });
     });
@@ -208,7 +405,10 @@ describe("listOperations", () => {
     it("leaves a transfer alone", async () => {
       singleInstruction("system", "transfer");
 
-      const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+      const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+        minHeight: 0,
+        order: "desc",
+      });
 
       expect(result.items[0]).toMatchObject({ type: "FEES" });
     });
@@ -236,7 +436,10 @@ describe("listOperations", () => {
         },
       ]);
 
-      const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+      const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+        minHeight: 0,
+        order: "desc",
+      });
 
       expect(result.items[0]).toMatchObject({ type: "FEES", value: 0n });
     });
@@ -262,7 +465,10 @@ describe("listOperations", () => {
         },
       ]);
 
-      const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+      const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+        minHeight: 0,
+        order: "desc",
+      });
 
       expect(result.items[0]).toMatchObject({ type: "FREEZE" });
     });
@@ -295,7 +501,10 @@ describe("listOperations", () => {
       },
     ]);
 
-    const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+    const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+      minHeight: 0,
+      order: "desc",
+    });
 
     expect(result.items).toHaveLength(1);
     expect(result.items[0]).toEqual({
@@ -313,6 +522,7 @@ describe("listOperations", () => {
           time: new Date(blockTime * 1000),
         },
         fees: 5000n,
+        feesAsset: { type: "native" },
         feesPayer: TEST_ADDRESS,
         date: new Date(blockTime * 1000),
         failed: false,
@@ -347,7 +557,10 @@ describe("listOperations", () => {
       },
     ]);
 
-    const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+    const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+      minHeight: 0,
+      order: "desc",
+    });
 
     expect(result.items).toHaveLength(1);
     expect(result.items[0].type).toBe("IN");
@@ -405,7 +618,10 @@ describe("listOperations", () => {
       },
     ]);
 
-    const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+    const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+      minHeight: 0,
+      order: "desc",
+    });
 
     expect(result.items).toHaveLength(1);
     expect(result.items[0].type).toBe("IN");
@@ -436,7 +652,10 @@ describe("listOperations", () => {
       },
     ]);
 
-    const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+    const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+      minHeight: 0,
+      order: "desc",
+    });
 
     expect(result.items).toHaveLength(1);
   });
@@ -465,7 +684,10 @@ describe("listOperations", () => {
       },
     ]);
 
-    const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+    const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+      minHeight: 0,
+      order: "desc",
+    });
 
     expect(result.items).toHaveLength(1);
     expect(result.items[0]).toMatchObject({ type: "FEES", value: 0n });
@@ -474,7 +696,7 @@ describe("listOperations", () => {
   it("should pass cursor as before parameter", async () => {
     mockGetSignaturesForAddress.mockResolvedValue([]);
 
-    await listOperations(api, TEST_ADDRESS, {
+    await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
       minHeight: 0,
       cursor: "prev-sig-hash",
       order: "desc",
@@ -509,10 +731,17 @@ describe("listOperations", () => {
     }));
     mockGetParsedTransactions.mockResolvedValue(txs);
 
-    const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+    const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+      minHeight: 0,
+      order: "desc",
+    });
 
     mockGetSignaturesForAddress.mockClear();
-    await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc", cursor: result.next });
+    await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+      minHeight: 0,
+      order: "desc",
+      cursor: result.next,
+    });
     expect(mockGetSignaturesForAddress).toHaveBeenCalledWith(
       TEST_ADDRESS,
       expect.objectContaining({ before: "sig-99" }),
@@ -530,10 +759,17 @@ describe("listOperations", () => {
     mockGetSignaturesForAddress.mockResolvedValue(sigs);
     mockGetParsedTransactions.mockResolvedValue(sigs.map(() => null));
 
-    const first = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+    const first = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+      minHeight: 0,
+      order: "desc",
+    });
     expect(mockGetParsedTokenAccountsByOwner).toHaveBeenCalledTimes(1);
 
-    await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc", cursor: first.next });
+    await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+      minHeight: 0,
+      order: "desc",
+      cursor: first.next,
+    });
 
     expect(mockGetParsedTokenAccountsByOwner).toHaveBeenCalledTimes(1);
   });
@@ -556,7 +792,10 @@ describe("listOperations", () => {
       },
     ]);
 
-    const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+    const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+      minHeight: 0,
+      order: "desc",
+    });
 
     expect(result.next).toBeUndefined();
   });
@@ -593,7 +832,10 @@ describe("listOperations", () => {
       },
     ]);
 
-    const result = await listOperations(api, TEST_ADDRESS, { minHeight: 100, order: "desc" });
+    const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+      minHeight: 100,
+      order: "desc",
+    });
 
     expect(result.items).toHaveLength(1);
     expect(result.items[0].tx.block.height).toBe(200);
@@ -622,7 +864,10 @@ describe("listOperations", () => {
     }));
     mockGetParsedTransactions.mockResolvedValue(txs);
 
-    const result = await listOperations(api, TEST_ADDRESS, { minHeight: 99999, order: "desc" });
+    const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+      minHeight: 99999,
+      order: "desc",
+    });
 
     expect(result.items).toHaveLength(0);
     expect(result.next).toBeUndefined();
@@ -648,7 +893,10 @@ describe("listOperations", () => {
       },
     ]);
 
-    const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+    const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+      minHeight: 0,
+      order: "desc",
+    });
 
     expect(result.items).toHaveLength(1);
     expect(result.items[0].tx.failed).toBe(true);
@@ -676,36 +924,120 @@ describe("listOperations", () => {
       },
     ]);
 
-    const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+    const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+      minHeight: 0,
+      order: "desc",
+    });
 
     expect(result.items).toHaveLength(1);
     expect(result.items[0].tx.hash).toBe("sig2");
   });
 
-  it("should skip transactions where address is not in accountKeys", async () => {
+  describe("a transaction that changes nothing the address holds", () => {
     const blockTime = 1700000000;
-    const OTHER_ADDRESS = "9ZNTfG4NyQgxy2SWjSiQoUyBPEvXT2xo7fKc5hPYYJ7b";
-    mockGetSignaturesForAddress.mockResolvedValue([
-      { signature: "sig1", slot: 100, blockTime, err: null },
-    ]);
+    const SPAMMER = "9ZNTfG4NyQgxy2SWjSiQoUyBPEvXT2xo7fKc5hPYYJ7b";
+    const TOKEN_PROGRAM_ID_STR = TOKEN_PROGRAM_ID.toBase58();
 
-    mockGetParsedTransactions.mockResolvedValue([
-      {
-        transaction: {
-          signatures: ["sig1"],
-          message: {
-            accountKeys: [{ pubkey: new PublicKey(OTHER_ADDRESS) }],
-            recentBlockhash: TEST_BLOCKHASH,
-            instructions: [],
+    // A transfer reaching the owner's USDC account only, the owner absent from the account keys:
+    // the shape of a 0-token address-poisoning transfer, or of a failed one.
+    function transferToOwnerAta(amountAfter: string, err: string | object | null = null) {
+      const ata = ataAddressOf(USDC_MINT_FIXTURE);
+      mockGetParsedTokenAccountsByOwner.mockResolvedValue({
+        value: [ataFixture(USDC_MINT_FIXTURE)],
+      });
+      mockGetSignaturesForAddress.mockImplementation(async address =>
+        address === ata ? [{ signature: "spam1", slot: 100, blockTime, err }] : [],
+      );
+      const usdcBalance = (amount: string) => ({
+        accountIndex: 1,
+        mint: USDC_MINT_FIXTURE,
+        owner: TEST_ADDRESS,
+        programId: TOKEN_PROGRAM_ID_STR,
+        uiTokenAmount: { amount },
+      });
+      mockGetParsedTransactions.mockResolvedValue([
+        {
+          transaction: {
+            signatures: ["spam1"],
+            message: {
+              accountKeys: [{ pubkey: new PublicKey(SPAMMER) }, { pubkey: new PublicKey(ata) }],
+              recentBlockhash: TEST_BLOCKHASH,
+              instructions: [],
+            },
+          },
+          meta: {
+            fee: 5000,
+            err,
+            preBalances: [1_000_000, 2_039_280],
+            postBalances: [995_000, 2_039_280],
+            preTokenBalances: [usdcBalance("1000")],
+            postTokenBalances: [usdcBalance(amountAfter)],
           },
         },
-        meta: { fee: 5000, preBalances: [1000000], postBalances: [995000] },
+      ]);
+    }
+
+    it.each([
+      ["a transfer of 0 tokens", "1000", null],
+      ["a failed transfer", "1000", { InstructionError: [0, "Custom"] }],
+    ])(
+      "records %s as a hidden NONE row, so a caller resuming from its newest row does not fetch it again",
+      async (_, amountAfter, err) => {
+        transferToOwnerAta(amountAfter, err);
+
+        const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+          minHeight: 0,
+          order: "desc",
+        });
+
+        expect(result.items).toEqual([
+          expect.objectContaining({
+            type: "NONE",
+            value: 0n,
+            asset: { type: "native" },
+            senders: [],
+            recipients: [],
+            tx: expect.objectContaining({
+              hash: "spam1",
+              block: expect.objectContaining({ height: 100 }),
+              failed: err !== null,
+            }),
+          }),
+        ]);
       },
-    ]);
+    );
 
-    const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+    it("adds no NONE row next to a real change", async () => {
+      transferToOwnerAta("1500");
 
-    expect(result.items).toHaveLength(0);
+      const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+        minHeight: 0,
+        order: "desc",
+      });
+
+      expect(result.items).toEqual([
+        expect.objectContaining({ type: "IN", value: 500n, asset: expect.anything() }),
+      ]);
+      expect(result.items[0].asset.type).not.toBe("native");
+    });
+
+    it("keeps the resume point moving: the next walk from above it fetches nothing", async () => {
+      transferToOwnerAta("1000");
+      const first = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+        minHeight: 0,
+        order: "desc",
+      });
+      const newestHeight = Math.max(...first.items.map(op => op.tx.block.height));
+      mockGetParsedTransactions.mockClear();
+
+      const second = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+        minHeight: newestHeight + 1,
+        order: "desc",
+      });
+
+      expect(second.items).toEqual([]);
+      expect(mockGetParsedTransactions).not.toHaveBeenCalled();
+    });
   });
 
   it("should detect NONE type for non-fee-payer with zero balance delta", async () => {
@@ -735,7 +1067,10 @@ describe("listOperations", () => {
       },
     ]);
 
-    const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+    const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+      minHeight: 0,
+      order: "desc",
+    });
 
     expect(result.items).toHaveLength(1);
     expect(result.items[0].type).toBe("NONE");
@@ -770,7 +1105,10 @@ describe("listOperations", () => {
       },
     ]);
 
-    const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+    const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+      minHeight: 0,
+      order: "desc",
+    });
 
     expect(result.items).toHaveLength(1);
     expect(result.items[0].type).toBe("IN");
@@ -806,7 +1144,10 @@ describe("listOperations", () => {
       },
     ]);
 
-    const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+    const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+      minHeight: 0,
+      order: "desc",
+    });
 
     expect(result.items).toHaveLength(1);
     expect(result.items[0].type).toBe("OUT");
@@ -842,7 +1183,10 @@ describe("listOperations", () => {
       },
     ]);
 
-    const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+    const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+      minHeight: 0,
+      order: "desc",
+    });
 
     expect(result.items).toHaveLength(1);
     expect(result.items[0].type).toBe("OUT");
@@ -869,7 +1213,10 @@ describe("listOperations", () => {
       },
     ]);
 
-    const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+    const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+      minHeight: 0,
+      order: "desc",
+    });
 
     expect(result.items).toHaveLength(0);
   });
@@ -878,7 +1225,7 @@ describe("listOperations", () => {
     mockGetSignaturesForAddress.mockRejectedValue(new Error("RPC error"));
 
     await expect(
-      listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" }),
+      listOperations(api, TEST_CONFIG, TEST_ADDRESS, { minHeight: 0, order: "desc" }),
     ).rejects.toThrow("RPC error");
   });
 
@@ -926,7 +1273,10 @@ describe("listOperations", () => {
     // JSON-RPC batch responses are not order-guaranteed: return them swapped.
     mockGetParsedTransactions.mockResolvedValue([txSig2, txSig1]);
 
-    const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+    const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+      minHeight: 0,
+      order: "desc",
+    });
 
     expect(result.items).toHaveLength(2);
     expect(result.items[0]).toMatchObject({
@@ -962,7 +1312,10 @@ describe("listOperations", () => {
       },
     ]);
 
-    const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+    const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+      minHeight: 0,
+      order: "desc",
+    });
 
     expect(result.items).toHaveLength(1);
     expect(result.items[0].tx.hash).toBe("sig2");
@@ -979,11 +1332,18 @@ describe("listOperations", () => {
     mockGetSignaturesForAddress.mockResolvedValue(sigs);
     mockGetParsedTransactions.mockResolvedValue(sigs.map(() => null));
 
-    const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+    const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+      minHeight: 0,
+      order: "desc",
+    });
 
     expect(result.items).toEqual([]);
     mockGetSignaturesForAddress.mockClear();
-    await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc", cursor: result.next });
+    await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+      minHeight: 0,
+      order: "desc",
+      cursor: result.next,
+    });
     expect(mockGetSignaturesForAddress).toHaveBeenCalledWith(
       TEST_ADDRESS,
       expect.objectContaining({ before: "sig-99" }),
@@ -991,9 +1351,9 @@ describe("listOperations", () => {
   });
 
   it("should throw when order is asc", async () => {
-    await expect(listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "asc" })).rejects.toThrow(
-      "ascending order is not supported",
-    );
+    await expect(
+      listOperations(api, TEST_CONFIG, TEST_ADDRESS, { minHeight: 0, order: "asc" }),
+    ).rejects.toThrow("ascending order is not supported");
   });
 
   describe("staking operations", () => {
@@ -1046,7 +1406,10 @@ describe("listOperations", () => {
         ),
       ]);
 
-      const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+      const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+        minHeight: 0,
+        order: "desc",
+      });
 
       expect(result.items).toHaveLength(1);
       const op = result.items[0];
@@ -1070,7 +1433,10 @@ describe("listOperations", () => {
         }),
       ]);
 
-      const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+      const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+        minHeight: 0,
+        order: "desc",
+      });
 
       expect(result.items).toHaveLength(1);
       const op = result.items[0];
@@ -1094,7 +1460,10 @@ describe("listOperations", () => {
         }),
       ]);
 
-      const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+      const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+        minHeight: 0,
+        order: "desc",
+      });
 
       expect(result.items).toHaveLength(1);
       const op = result.items[0];
@@ -1126,7 +1495,10 @@ describe("listOperations", () => {
         ),
       ]);
 
-      const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+      const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+        minHeight: 0,
+        order: "desc",
+      });
 
       expect(result.items).toHaveLength(1);
       const op = result.items[0];
@@ -1153,7 +1525,10 @@ describe("listOperations", () => {
         ),
       ]);
 
-      const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+      const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+        minHeight: 0,
+        order: "desc",
+      });
 
       expect(result.items).toHaveLength(1);
       expect(result.items[0].type).toBe("DELEGATE");
@@ -1170,7 +1545,10 @@ describe("listOperations", () => {
         }),
       ]);
 
-      const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+      const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+        minHeight: 0,
+        order: "desc",
+      });
 
       expect(result.items[0].type).toBe("DELEGATE");
       expect(result.items[0].tx.feesPayer).toBeUndefined();
@@ -1187,7 +1565,10 @@ describe("listOperations", () => {
         }),
       ]);
 
-      const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+      const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+        minHeight: 0,
+        order: "desc",
+      });
 
       expect(result.items[0].type).toBe("UNDELEGATE");
       expect(result.items[0].tx.feesPayer).toBeUndefined();
@@ -1210,7 +1591,10 @@ describe("listOperations", () => {
         ),
       ]);
 
-      const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+      const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+        minHeight: 0,
+        order: "desc",
+      });
 
       expect(result.items[0].type).toBe("WITHDRAW_UNBONDED");
       expect(result.items[0].tx.feesPayer).toBeUndefined();
@@ -1242,7 +1626,10 @@ describe("listOperations", () => {
         },
       ]);
 
-      const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+      const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+        minHeight: 0,
+        order: "desc",
+      });
 
       expect(result.items[0].type).toBe("OUT");
       expect(result.items[0].tx.feesPayer).toBe(TEST_ADDRESS);
@@ -1307,10 +1694,14 @@ describe("listOperations", () => {
       ] as never;
       mockGetParsedTransactions.mockResolvedValue([tx]);
 
-      const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+      const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+        minHeight: 0,
+        order: "desc",
+      });
 
       const tokenOp = result.items.find(op => op.asset.type !== "native");
       expect(tokenOp).toMatchObject({ type: "BURN", value: 600n });
+      expect(tokenOp?.tx.feesAsset).toEqual({ type: "native" });
     });
 
     it.each([
@@ -1333,7 +1724,10 @@ describe("listOperations", () => {
       ] as never;
       mockGetParsedTransactions.mockResolvedValue([tx]);
 
-      const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+      const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+        minHeight: 0,
+        order: "desc",
+      });
 
       const tokenOp = result.items.find(op => op.asset.type !== "native");
       expect(tokenOp).toMatchObject({ type: expected, value: 0n });
@@ -1352,7 +1746,10 @@ describe("listOperations", () => {
       };
       mockGetParsedTransactions.mockResolvedValue([makeTxWithTokenBalances([balance], [balance])]);
 
-      const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+      const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+        minHeight: 0,
+        order: "desc",
+      });
 
       expect(result.items.find(op => op.asset.type !== "native")).toBeUndefined();
     });
@@ -1378,7 +1775,10 @@ describe("listOperations", () => {
         ),
       ]);
 
-      const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+      const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+        minHeight: 0,
+        order: "desc",
+      });
 
       const tokenOps = result.items.filter(op => op.asset.type !== "native");
       expect(tokenOps).toHaveLength(1);
@@ -1430,7 +1830,7 @@ describe("listOperations", () => {
       ]);
 
       // Query by the token-account address, not the wallet.
-      const result = await listOperations(api, TOKEN_ACCOUNT, {
+      const result = await listOperations(api, TEST_CONFIG, TOKEN_ACCOUNT, {
         minHeight: 0,
         order: "desc",
       });
@@ -1474,7 +1874,10 @@ describe("listOperations", () => {
         ),
       ]);
 
-      const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+      const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+        minHeight: 0,
+        order: "desc",
+      });
 
       const tokenOps = result.items.filter(op => op.asset.type !== "native");
       expect(tokenOps).toHaveLength(0);
@@ -1500,7 +1903,10 @@ describe("listOperations", () => {
         ),
       ]);
 
-      const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+      const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+        minHeight: 0,
+        order: "desc",
+      });
 
       const tokenOps = result.items.filter(op => op.asset.type !== "native");
       expect(tokenOps).toHaveLength(1);
@@ -1546,7 +1952,10 @@ describe("listOperations", () => {
         ),
       ]);
 
-      const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+      const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+        minHeight: 0,
+        order: "desc",
+      });
 
       const tokenOps = result.items.filter(op => op.asset.type !== "native");
       expect(tokenOps).toHaveLength(1);
@@ -1576,7 +1985,10 @@ describe("listOperations", () => {
         ),
       ]);
 
-      const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+      const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+        minHeight: 0,
+        order: "desc",
+      });
 
       const tokenOps = result.items.filter(op => op.asset.type !== "native");
       expect(tokenOps).toHaveLength(1);
@@ -1620,7 +2032,10 @@ describe("listOperations", () => {
         ),
       ]);
 
-      const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+      const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+        minHeight: 0,
+        order: "desc",
+      });
 
       const tokenOps = result.items.filter(op => op.asset.type !== "native");
       expect(tokenOps).toHaveLength(2);
@@ -1674,7 +2089,10 @@ describe("listOperations", () => {
         ),
       ]);
 
-      const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+      const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+        minHeight: 0,
+        order: "desc",
+      });
 
       const tokenOps = result.items.filter(op => op.asset.type !== "native");
       expect(tokenOps).toHaveLength(1);
@@ -1703,7 +2121,10 @@ describe("listOperations", () => {
         ),
       ]);
 
-      const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+      const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+        minHeight: 0,
+        order: "desc",
+      });
 
       const tokenOps = result.items.filter(op => op.asset.type !== "native");
       expect(tokenOps).toHaveLength(1);
@@ -1741,7 +2162,10 @@ describe("listOperations", () => {
         ),
       ]);
 
-      const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+      const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+        minHeight: 0,
+        order: "desc",
+      });
 
       const byMint = new Map(
         result.items
@@ -1801,7 +2225,10 @@ describe("listOperations", () => {
         },
       ]);
 
-      const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+      const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+        minHeight: 0,
+        order: "desc",
+      });
 
       const tokenOp = result.items.find(op => op.asset.type !== "native");
       expect(tokenOp).toMatchObject({ type: "OUT", senders: [TEST_ADDRESS] });
@@ -1846,7 +2273,10 @@ describe("listOperations", () => {
         },
       ]);
 
-      const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+      const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+        minHeight: 0,
+        order: "desc",
+      });
 
       expect(result.items.filter(op => op.asset.type !== "native")).toHaveLength(0);
     });
@@ -1857,7 +2287,11 @@ describe("listOperations", () => {
       });
       mockGetSignaturesForAddress.mockResolvedValue([]);
 
-      await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc", cursor: "bareSig" });
+      await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+        minHeight: 0,
+        order: "desc",
+        cursor: "bareSig",
+      });
 
       const asked = mockGetSignaturesForAddressBatch.mock.calls[0][0];
       expect(asked.map(r => r.address)).toEqual([TEST_ADDRESS, ataAddressOf(USDC_MINT_FIXTURE)]);
@@ -1891,7 +2325,7 @@ describe("listOperations", () => {
         },
       ]);
 
-      const result = await listOperations(api, TEST_ADDRESS, {
+      const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
         minHeight: 0,
         order: "desc",
         limit: 1,
@@ -1928,7 +2362,10 @@ describe("listOperations", () => {
         },
       ]);
 
-      const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+      const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+        minHeight: 0,
+        order: "desc",
+      });
 
       expect(result.items.length).toBeGreaterThan(0);
     });
@@ -1940,7 +2377,7 @@ describe("listOperations", () => {
       });
       mockGetSignaturesForAddress.mockResolvedValue([]);
 
-      await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+      await listOperations(api, TEST_CONFIG, TEST_ADDRESS, { minHeight: 0, order: "desc" });
 
       expect(mockGetSignaturesForAddressBatch).toHaveBeenCalledTimes(1);
       expect(mockGetSignaturesForAddressBatch.mock.calls[0][0]).toHaveLength(21);
@@ -1958,10 +2395,37 @@ describe("listOperations", () => {
       );
       mockGetParsedTransactions.mockResolvedValue([]);
 
-      await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc", limit: 150 });
+      await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+        minHeight: 0,
+        order: "desc",
+        limit: 150,
+      });
 
       const sizes = mockGetParsedTransactions.mock.calls.map(([batch]) => batch.length);
       expect(sizes).toEqual([100, 50]);
+    });
+
+    it("reads the page and batch sizes from the coin config", async () => {
+      const signatures = Array.from({ length: 70 }, (_, i) => ({
+        signature: `sig${i}`,
+        slot: 1000 - i,
+        blockTime: 1700000000,
+        err: null,
+      }));
+      mockGetSignaturesForAddress.mockImplementation(async (_source, options) =>
+        options?.before ? [] : signatures,
+      );
+      mockGetParsedTransactions.mockResolvedValue([]);
+      const config = { ...TEST_CONFIG, node: { maxTxQuery: 70, batchSize: 30 } };
+
+      await listOperations(api, config, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+
+      expect(mockGetSignaturesForAddress).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ limit: 70 }),
+      );
+      const sizes = mockGetParsedTransactions.mock.calls.map(([batch]) => batch.length);
+      expect(sizes).toEqual([30, 30, 10]);
     });
 
     it("keeps reading when a whole batch yields no operation, instead of ending the sync", async () => {
@@ -1997,7 +2461,10 @@ describe("listOperations", () => {
           : sigs.map(() => null),
       );
 
-      const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+      const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+        minHeight: 0,
+        order: "desc",
+      });
 
       expect(result.items.length).toBeGreaterThan(0);
       expect(mockGetSignaturesForAddress).toHaveBeenCalledTimes(2);
@@ -2066,7 +2533,10 @@ describe("listOperations", () => {
         },
       ]);
 
-      const result = await listOperations(api, TEST_ADDRESS, { minHeight: 0, order: "desc" });
+      const result = await listOperations(api, TEST_CONFIG, TEST_ADDRESS, {
+        minHeight: 0,
+        order: "desc",
+      });
 
       const heights = result.items.map(op => op.tx.block.height);
       expect(heights).toEqual([...heights].sort((a, b) => b - a));

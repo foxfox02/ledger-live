@@ -44,6 +44,8 @@ jest.mock("@react-native-firebase/messaging", () => {
       requestPermission: mockRequestPermission,
       hasPermission: mockHasPermission,
     })),
+    requestPermission: () => mockRequestPermission(),
+    hasPermission: () => mockHasPermission(),
   };
 });
 
@@ -127,13 +129,13 @@ describe("NotificationsPrompt receive flow", () => {
           ...state.notifications,
           permissionStatus: AuthorizationStatus.NOT_DETERMINED,
         },
+        settingsNotifications: {
+          ...state.settingsNotifications,
+          areNotificationsAllowed: true,
+        },
         settings: {
           ...state.settings,
           readOnlyModeEnabled: true,
-          notifications: {
-            ...state.settings.notifications,
-            areNotificationsAllowed: true,
-          },
         },
       })),
     });
@@ -189,14 +191,14 @@ describe("NotificationsPrompt receive flow", () => {
             ...state.notifications,
             permissionStatus: AuthorizationStatus.AUTHORIZED,
           },
+          settingsNotifications: {
+            ...state.settingsNotifications,
+            areNotificationsAllowed: true,
+            transactionsAlertsCategory: false,
+          },
           settings: {
             ...state.settings,
             readOnlyModeEnabled: true,
-            notifications: {
-              ...state.settings.notifications,
-              areNotificationsAllowed: true,
-              transactionsAlertsCategory: false,
-            },
           },
         }),
       ),

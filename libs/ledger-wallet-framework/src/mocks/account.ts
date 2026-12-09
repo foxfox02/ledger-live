@@ -1,5 +1,5 @@
 import Prando from "prando";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import type { CryptoCurrency, TokenCurrency } from "../types";
 import { getCurrenciesResolver } from "../currencies/resolver";
 import { getOperationAmountNumber } from "../operation";
@@ -99,7 +99,6 @@ const hardcodedMarketcap = [
   "ethereum/erc20/elf_token",
   "factom",
   "ethereum/erc20/pchain",
-  "zencash",
   "ethereum/erc20/stasis_eurs_token",
   "ethereum/erc20/revian",
   "ethereum/erc20/odem_token",

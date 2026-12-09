@@ -2,16 +2,19 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import type { Account } from "@ledgerhq/types-live";
+import type { AccountSettingsEventHandler } from "@features/flow-account-detail-settings";
 import { formatAddress } from "@ledgerhq/live-common/utils/addressUtils";
 import { useAccountScreen } from "LLM/hooks/useAccountScreen";
+import { useSelector } from "~/context/hooks";
 import { useMaybeAccountName } from "~/reducers/wallet";
+import { readOnlyModeEnabledSelector } from "~/reducers/settings";
 import { NavigatorName, ScreenName } from "~/const";
-import type { BaseNavigatorStackParamList } from "~/components/RootNavigator/types/BaseNavigator";
-import type {
-  RootNavigationComposite,
-  StackNavigatorNavigation,
-} from "~/components/RootNavigator/types/helpers";
 import type { AccountDetailNavigatorParamsList } from "../../types";
+import { useAccountSettingsTracking } from "../../hooks/useAccountSettingsTracking";
+import {
+  getManageAssetsAction,
+  type AccountDetailNavigation,
+} from "../../utils/manageAssetsAction";
 import { useAccountRefresh, type AccountRefresh } from "./useAccountRefresh";
 import { useDeferredAccountRemoval } from "./useDeferredAccountRemoval";
 
@@ -32,16 +35,15 @@ export type AccountDetailViewModel = Readonly<{
   onCloseSettings: () => void;
   onSettingsHidden: () => void;
   onChangeName: () => void;
+  onManageAssets: (() => void) | undefined;
   onViewAdvancedLogs: () => void;
   onConfirmRemove: () => void;
+  onSettingsEvent: AccountSettingsEventHandler;
 }>;
 
 type SettingsScreen = ScreenName.AccountDetailEditName | ScreenName.AccountDetailAdvancedLogs;
 
 type AccountDetailRoute = RouteProp<AccountDetailNavigatorParamsList, ScreenName.AccountDetail>;
-type AccountDetailNavigation = RootNavigationComposite<
-  StackNavigatorNavigation<BaseNavigatorStackParamList>
->;
 type AccountDetailStackNavigation = NativeStackNavigationProp<
   AccountDetailNavigatorParamsList,
   ScreenName.AccountDetail
@@ -55,7 +57,7 @@ export function useAccountDetailViewModel(): AccountDetailViewModel {
   const mainAccount = account?.type === "Account" ? account : undefined;
 
   const removeAccount = useDeferredAccountRemoval(mainAccount);
-  const refresh = useAccountRefresh(mainAccount?.id);
+  const refresh = useAccountRefresh(mainAccount);
 
   useEffect(() => {
     if (mainAccount) return;
@@ -80,19 +82,30 @@ export function useAccountDetailViewModel(): AccountDetailViewModel {
   );
 
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const onOpenSettings = useCallback(() => setIsSettingsOpen(true), []);
+  const { onSettingsEvent, onSettingsOpened } = useAccountSettingsTracking(mainAccount);
+  const onOpenSettings = useCallback(() => {
+    onSettingsOpened();
+    setIsSettingsOpen(true);
+  }, [onSettingsOpened]);
   const onCloseSettings = useCallback(() => setIsSettingsOpen(false), []);
-  const screenToOpenAfterSettings = useRef<SettingsScreen | undefined>(undefined);
-  const openSettingsScreen = useCallback((screen: SettingsScreen) => {
-    screenToOpenAfterSettings.current = screen;
+  const actionAfterSettings = useRef<(() => void) | undefined>(undefined);
+  const closeSettingsThen = useCallback((action: () => void) => {
+    actionAfterSettings.current = action;
     setIsSettingsOpen(false);
   }, []);
   const onSettingsHidden = useCallback(() => {
-    const screen = screenToOpenAfterSettings.current;
-    screenToOpenAfterSettings.current = undefined;
-    if (!screen || !mainAccount) return;
-    stackNavigation.navigate(screen, { accountId: mainAccount.id });
-  }, [mainAccount, stackNavigation]);
+    const action = actionAfterSettings.current;
+    actionAfterSettings.current = undefined;
+    action?.();
+  }, []);
+  const openSettingsScreen = useCallback(
+    (screen: SettingsScreen) => {
+      closeSettingsThen(() => {
+        if (mainAccount) stackNavigation.navigate(screen, { accountId: mainAccount.id });
+      });
+    },
+    [closeSettingsThen, mainAccount, stackNavigation],
+  );
   const onChangeName = useCallback(
     () => openSettingsScreen(ScreenName.AccountDetailEditName),
     [openSettingsScreen],
@@ -101,6 +114,18 @@ export function useAccountDetailViewModel(): AccountDetailViewModel {
     () => openSettingsScreen(ScreenName.AccountDetailAdvancedLogs),
     [openSettingsScreen],
   );
+
+  const readOnlyModeEnabled = useSelector(readOnlyModeEnabledSelector);
+  const onManageAssets = useMemo(() => {
+    if (!mainAccount || readOnlyModeEnabled) return undefined;
+
+    const manageAssetsAction = getManageAssetsAction(mainAccount.currency.family);
+    if (!manageAssetsAction?.canManage(mainAccount)) return undefined;
+
+    return () => {
+      closeSettingsThen(() => manageAssetsAction.open({ account: mainAccount, navigation }));
+    };
+  }, [closeSettingsThen, mainAccount, navigation, readOnlyModeEnabled]);
 
   const onConfirmRemove = useCallback(() => {
     setIsSettingsOpen(false);
@@ -117,7 +142,9 @@ export function useAccountDetailViewModel(): AccountDetailViewModel {
     onCloseSettings,
     onSettingsHidden,
     onChangeName,
+    onManageAssets,
     onViewAdvancedLogs,
     onConfirmRemove,
+    onSettingsEvent,
   };
 }

@@ -8,11 +8,15 @@ import { useWebView } from "./helpers";
 import { NetworkError } from "./NetworkError";
 import TransactionSignatureDrawer from "LLM/features/WalletApiSignature/components/TransactionSignatureDrawer";
 import MessageSignatureDrawer from "LLM/features/WalletApiSignature/components/MessageSignatureDrawer";
+import RawTransactionSignatureDrawer from "LLM/features/WalletApiSignature/components/RawTransactionSignatureDrawer";
+import ExchangeDeviceDrawer from "LLM/features/WalletApiExchange/components/ExchangeDeviceDrawer";
+import { useDeviceIntentExchangeEnabled } from "LLM/features/WalletApiExchange/hooks/useDeviceIntentExchangeEnabled";
 import { INTERNAL_APP_IDS, WC_ID } from "@ledgerhq/live-common/wallet-api/constants";
 import { useInternalAppIds } from "@ledgerhq/live-common/hooks/useInternalAppIds";
 import { useFeature } from "@features/platform-feature-flags";
-import { INJECTED_JAVASCRIPT } from "./dappInject";
+import { getDappInjectedJavaScript } from "./dappInject";
 import { DappAccountGate } from "./DappAccountGate";
+import { MANIFEST_DOMAIN_CHECK_ORIGIN_WHITELIST } from "./manifestDomainGuard";
 import GenericErrorBottomModal from "~/components/GenericErrorBottomModal";
 import { E2E_WEBVIEW_NETWORK_CAPTURE_SCRIPT } from "~/e2e/webviewNetworkLogCapture";
 import { webviewLogStore } from "~/e2e/webviewLogStore";
@@ -33,12 +37,14 @@ export const WalletAPIWebview = forwardRef<WebviewAPI, WebviewProps>(
       onAccountRequestSuccess,
       onStateChange,
       allowsBackForwardNavigationGestures = true,
+      hideKeyboardAccessoryView = false,
       onScroll,
       Loader = DefaultLoader,
     },
     ref,
   ) => {
     const manifestDomainCheckEnabled = useFeature("llmWebviewManifestDomainCheck")?.enabled;
+    const deviceIntentExchangeEnabled = useDeviceIntentExchangeEnabled(manifest.id);
 
     const {
       onMessage,
@@ -46,15 +52,14 @@ export const WalletAPIWebview = forwardRef<WebviewAPI, WebviewProps>(
       onOpenWindow,
       onShouldStartLoadWithRequest,
       isBlockedByDomainCheck,
+      retryAfterDomainCheckBlock,
       webviewProps,
       webviewRef,
       webviewCacheOptions,
       noAccounts,
       isLoadingAccounts,
-      deviceIntentSignRequest,
-      clearDeviceIntentSignRequest,
-      deviceIntentSignMessageRequest,
-      clearDeviceIntentSignMessageRequest,
+      currentSignature,
+      closeCurrentSignature,
       publicKeyUnavailableError,
       clearPublicKeyUnavailableError,
     } = useWebView(
@@ -97,7 +102,7 @@ export const WalletAPIWebview = forwardRef<WebviewAPI, WebviewProps>(
     }
 
     if (isBlockedByDomainCheck) {
-      return <NetworkError handleTryAgain={() => {}} />;
+      return <NetworkError handleTryAgain={retryAfterDomainCheckBlock} />;
     }
 
     return (
@@ -109,9 +114,12 @@ export const WalletAPIWebview = forwardRef<WebviewAPI, WebviewProps>(
           startInLoadingState={true}
           showsHorizontalScrollIndicator={false}
           allowsBackForwardNavigationGestures={allowsBackForwardNavigationGestures}
+          hideKeyboardAccessoryView={hideKeyboardAccessoryView}
           showsVerticalScrollIndicator={false}
           renderLoading={Loader}
-          originWhitelist={manifestDomainCheckEnabled ? undefined : manifest.domains}
+          originWhitelist={
+            manifestDomainCheckEnabled ? MANIFEST_DOMAIN_CHECK_ORIGIN_WHITELIST : manifest.domains
+          }
           onShouldStartLoadWithRequest={
             manifestDomainCheckEnabled ? onShouldStartLoadWithRequest : undefined
           }
@@ -141,26 +149,36 @@ export const WalletAPIWebview = forwardRef<WebviewAPI, WebviewProps>(
           renderError={() => <NetworkError handleTryAgain={reloadWebView} />}
           testID="wallet-api-webview"
           applicationNameForUserAgent={APPLICATION_NAME}
-          webviewDebuggingEnabled={__DEV__}
+          webviewDebuggingEnabled={__DEV__ || !!Config.E2E}
           allowsUnsecureHttps={__DEV__ && !!Config.IGNORE_CERTIFICATE_ERRORS}
           javaScriptCanOpenWindowsAutomatically={javaScriptCanOpenWindowsAutomatically}
-          injectedJavaScriptBeforeContentLoaded={manifest.dapp ? INJECTED_JAVASCRIPT : undefined}
+          injectedJavaScriptBeforeContentLoaded={getDappInjectedJavaScript(manifest.dapp?.provider)}
           injectedJavaScript={Config.DETOX ? E2E_WEBVIEW_NETWORK_CAPTURE_SCRIPT : undefined}
           {...webviewProps}
           {...webviewCacheOptions}
         />
-        {deviceIntentSignRequest && (
+        {currentSignature?.type === "transaction" && (
           <TransactionSignatureDrawer
-            request={deviceIntentSignRequest}
-            onClose={clearDeviceIntentSignRequest}
+            key={currentSignature.id}
+            request={currentSignature.request}
+            onClose={closeCurrentSignature}
           />
         )}
-        {deviceIntentSignMessageRequest && (
+        {currentSignature?.type === "rawTransaction" && (
+          <RawTransactionSignatureDrawer
+            key={currentSignature.id}
+            request={currentSignature.request}
+            onClose={closeCurrentSignature}
+          />
+        )}
+        {currentSignature?.type === "message" && (
           <MessageSignatureDrawer
-            request={deviceIntentSignMessageRequest}
-            onClose={clearDeviceIntentSignMessageRequest}
+            key={currentSignature.id}
+            request={currentSignature.request}
+            onClose={closeCurrentSignature}
           />
         )}
+        {deviceIntentExchangeEnabled && <ExchangeDeviceDrawer manifestId={manifest.id} />}
         <GenericErrorBottomModal
           error={publicKeyUnavailableError}
           onClose={clearPublicKeyUnavailableError}

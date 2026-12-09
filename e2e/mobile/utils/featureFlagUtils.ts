@@ -1,48 +1,29 @@
 import { parseExtraFeatureFlags } from "@ledgerhq/live-e2e-shared/featureFlagsJsonUtils";
-import { getFlags } from "@e2e/bridge/server";
 
-import type { PartialFeatures, Features } from "@shared/feature-flags";
+import type { PartialFeatures } from "@shared/feature-flags";
 
-const FF_LWM_WALLET_40_Q1 = {
-  lwmWallet40: {
-    enabled: true,
-    params: {
-      lazyOnboarding: true,
-      assetSection: false,
-      brazePlacement: true,
-      operationsList: false,
-      aggregatedAssets: false,
-      myWallet: false,
-      earnUpselling: false,
-      earnSimulator: false,
-      assetDiscoverability: false,
-    },
-  },
+export const FF_NEW_RECEIVE_FLOW = {
+  newReceiveFlow: { enabled: true, params: { excludedCurrencyIds: [] } },
 } satisfies PartialFeatures;
 
-export const FF_LWM_WALLET_40_Q2 = {
-  lwmWallet40: {
-    enabled: true,
-    params: {
-      lazyOnboarding: true,
-      assetSection: true,
-      brazePlacement: true,
-      operationsList: true,
-      aggregatedAssets: true,
-      myWallet: true,
-      earnUpselling: true,
-      earnSimulator: true,
-      assetDiscoverability: true,
-    },
-  },
+const FF_ACCOUNT_DETAIL = {
+  accountDetail: { enabled: true },
 } satisfies PartialFeatures;
+
+export const isAccountDetailEnabled = () => globalThis.mergedFeatureFlags?.accountDetail?.enabled;
+
+export const isNewReceiveFlowEnabled = () =>
+  globalThis.mergedFeatureFlags?.newReceiveFlow?.enabled === true;
+
+/** For a spec that decides its scope while defining its tests, before `app.init` merges the flags. */
+export const isNewReceiveFlowPreset = () =>
+  getMergedFeatureFlags().newReceiveFlow?.enabled === true;
 
 export const FF_PASSWORD_REVAMP = {
   lwmPasswordRevamp: { enabled: true },
 } satisfies PartialFeatures;
 
 export const FF_BORROW_ENABLED = {
-  ...FF_LWM_WALLET_40_Q2,
   ptxBorrowLiveApp: {
     enabled: true,
     params: { manifest_id: "borrow" },
@@ -114,17 +95,6 @@ export const FF_CONTACTS_ENABLED = {
   },
 } satisfies PartialFeatures;
 
-export const FF_PAY_TAB = {
-  lwmPayTab: {
-    enabled: true,
-    params: {
-      card_native: true,
-      card_live_app: false,
-      card_disclaimer: false,
-    },
-  },
-} satisfies PartialFeatures;
-
 export const getMergedFeatureFlags = ({
   testFlags,
 }: { testFlags?: PartialFeatures } = {}): PartialFeatures => {
@@ -136,11 +106,13 @@ export const getMergedFeatureFlags = ({
      * This will reduce friction and provide CI stability for any callers of the workflow.
      * PLEASE NOTE: non-existing keys will return 'undefined' which spreads to an empty object.
      */
-    "wallet40-q1": FF_LWM_WALLET_40_Q1,
+    "new-receive": FF_NEW_RECEIVE_FLOW,
+    "account-detail": FF_ACCOUNT_DETAIL,
   };
 
   const defaultFlags: PartialFeatures = {
     // explicit defaults
+    newReceiveFlow: { enabled: false },
     onboardingWidget: {
       enabled: true,
     },
@@ -148,6 +120,7 @@ export const getMergedFeatureFlags = ({
     releaseTour: { enabled: false },
     brazePushNotifications: { enabled: false },
     ratingsPrompt: { enabled: false },
+    accountDetail: { enabled: false },
     // Mirrors the production flag; the stg swap manifest is added because e2e loads it unless PRODUCTION=true.
     llmWalletApiDeviceIntentSign: {
       enabled: true,
@@ -175,8 +148,6 @@ export const getMergedFeatureFlags = ({
         backendEnvironment: "PROD",
       },
     },
-    // default flags for wallet 4.0
-    ...FF_LWM_WALLET_40_Q2,
     // any flags from env variable (if set)
     ...ffPresetMap[process.env.E2E_MOBILE_FEATURE_FLAGS || ""],
   };
@@ -192,50 +163,4 @@ export const getMergedFeatureFlags = ({
     ...jsonOverrideFlags,
     ...testFlags,
   };
-};
-
-const getLwmWallet40StaticFlag = (): Features["lwmWallet40"] | undefined =>
-  getMergedFeatureFlags().lwmWallet40;
-
-export const isQ2WithAggregatedAssets = (): boolean => {
-  const lwmWallet40 = getLwmWallet40StaticFlag();
-  return lwmWallet40?.enabled === true && lwmWallet40?.params?.aggregatedAssets === true;
-};
-
-export const isQ2WithOperationsList = (): boolean => {
-  const lwmWallet40 = getLwmWallet40StaticFlag();
-  return lwmWallet40?.enabled === true && lwmWallet40?.params?.operationsList === true;
-};
-
-const getLwmFlag = async (): Promise<Features["lwmWallet40"] | undefined> => {
-  const flags = await getFlags();
-  const parsed = parseExtraFeatureFlags<PartialFeatures>(flags);
-  return parsed.lwmWallet40;
-};
-
-export const isAssetDiscoverabilityEnabled = async (): Promise<boolean> => {
-  const lwmFlag = await getLwmFlag();
-  return Boolean(lwmFlag?.enabled && lwmFlag?.params?.assetDiscoverability);
-};
-
-// Distinct from `assetDiscoverability`: gates the new MVVM AssetDetail (with
-// coin-options) vs the legacy MarketDetail screen (see useAssetDetailNavigation).
-export const isAssetSectionEnabled = async (): Promise<boolean> => {
-  const lwmFlag = await getLwmFlag();
-  return Boolean(lwmFlag?.enabled && lwmFlag?.params?.assetSection);
-};
-
-export const isMyWalletEnabled = async (): Promise<boolean> => {
-  const lwmFlag = await getLwmFlag();
-  return Boolean(lwmFlag?.enabled && lwmFlag?.params?.myWallet);
-};
-
-export const isOperationsListEnabled = async (): Promise<boolean> => {
-  const lwmFlag = await getLwmFlag();
-  return Boolean(lwmFlag?.enabled && lwmFlag?.params?.operationsList);
-};
-
-export const isAggregatedAssetsEnabled = async (): Promise<boolean> => {
-  const lwmFlag = await getLwmFlag();
-  return Boolean(lwmFlag?.enabled && lwmFlag?.params?.aggregatedAssets);
 };

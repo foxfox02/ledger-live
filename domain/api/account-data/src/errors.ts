@@ -1,5 +1,5 @@
 import type { AccountDataKind, AccountDataSourceId } from "@domain/entity-account-data";
-import type { AccountUUID } from "@domain/entity-account-descriptor";
+import type { AccountUUID } from "@domain/entity-account";
 
 export class NoAccountDataSourceError extends Error {
   override name = "NoAccountDataSourceError";
@@ -23,4 +23,9 @@ export class AccountDataRouterMissingError extends Error {
   constructor() {
     super("No account data router in the thunk extraArgument (`accountData`)");
   }
+}
+
+/** A source rejects one account with it to hand the account to the next ranked source. */
+export class AccountDataNotServedError extends Error {
+  override name = "AccountDataNotServedError";
 }

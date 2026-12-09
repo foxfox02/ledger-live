@@ -7,10 +7,15 @@ Shared jest configuration for `features/flow/*` packages.
 
 `createFlowJestConfig()` returns a dual-project jest config:
 
-- **web** (`*.web.test.ts?(x)`) — jsdom environment, for Desktop.
+- **web** (`*.web.test.ts?(x)` and unsuffixed `*.test.ts?(x)`): jsdom environment, for Desktop.
 - **native** (`*.native.test.ts?(x)`) — node environment, for Mobile.
 
-Both projects transpile TS/TSX with `@swc/jest`.
+Both projects transpile TS/TSX with `@swc/jest` and retry a failing test once on CI
+(`@ledgerhq/test-quarantine/jest-retries`). The config reports to sonar, test quarantine and, on
+CI, `github-actions`. The projects, the common mocks and the reporters come from the core shared
+with `@support/jest/shared` (see [the package README](../README.md)); this preset adds the native
+mocks below, the native resolver, the Lumen utils and design tokens transform allowlist, and the
+web polyfills.
 
 The Native project resolves the `react-native` conditional export for workspace `@features/*`
 and `@shared/*` packages only. This keeps flow package imports platform-correct without changing each consumer's
@@ -24,7 +29,8 @@ transforming them and installing every peer, this package redirects them (via
 `moduleNameMapper`) to a generic **Proxy passthrough stub**: every named export becomes
 a component that renders its children. Native `Banner` and `Button` expose their visible
 description, actions, and labels, while web tooltip primitives and `InteractiveIcon` retain their
-accessible test shape.
+accessible test shape. The web `Select` runs its `render` trigger and `renderItem` rows: every item is
+rendered as an `option` that reports its value through `onValueChange`.
 
 The Web `Avatar` boundary renders `fallbackText` and exposes fallback color and size through
 `data-*` attributes for consumer tests. It deliberately does not reproduce Lumen's color-selection
@@ -53,11 +59,11 @@ contract, and `jest.mock` the module in a test that needs the provider or the qu
 
 ## Web environment polyfills
 
-`setup/web.js` polyfills the Encoding API (`TextEncoder` / `TextDecoder`) on the jsdom global.
+`setup/web.cts`, run after the core's web setup (which mocks `window.matchMedia`), polyfills the
+Encoding API (`TextEncoder` / `TextDecoder`) on the jsdom global.
 jsdom doesn't implement it, unlike every runtime this code ships to (browsers, React Native,
 Node), so a package reading `TextEncoder` at module-eval time — `@ledgerhq/device-contacts-kit`
 does — throws `ReferenceError` the moment a web test imports it, even transitively.
-It also mocks `window.matchMedia`.
 
 The same file installs the fetch primitives (`fetch`, `Response`, `Request`, streams,
 `BroadcastChannel`) from `undici`, which MSW reads on import. Without them a web test throws
@@ -81,24 +87,23 @@ module.exports = require("@support/jest/features-flow").createFlowJestConfig({
 
 ### Per-project overrides
 
-`webOverrides` and `nativeOverrides` merge into the web and the native project. Two keys add to
-the project's defaults instead of replacing them:
-
-- `setupFilesAfterEnv`: the files run after the project's own setup files.
-- `moduleNameMapper`: the entries join the default mocks; an entry with the same pattern replaces
-  that mock.
-
-Any other key replaces the project's value.
+`webOverrides` and `nativeOverrides` follow the [override rule](../README.md#overrides):
 
 ```js
 const path = require("path");
+const {
+  createFlowJestConfig,
+  nativeModuleNameMapper,
+  webSetupFilesAfterEnv,
+} = require("@support/jest/features-flow");
 
-module.exports = require("@support/jest/features-flow").createFlowJestConfig({
+module.exports = createFlowJestConfig({
   webOverrides: {
-    setupFilesAfterEnv: [path.resolve(__dirname, "jest/setup.web.js")],
+    setupFilesAfterEnv: [...webSetupFilesAfterEnv, path.resolve(__dirname, "jest/setup.web.js")],
   },
   nativeOverrides: {
     moduleNameMapper: {
+      ...nativeModuleNameMapper,
       "^my-native-dep$": path.resolve(__dirname, "jest/mocks/my-native-dep.js"),
     },
   },
@@ -115,11 +120,12 @@ It takes the same options as `createFlowJestConfig()` except `webOverrides`, and
 module.exports = require("@support/jest/features-flow").createFlowNativeJestConfig();
 ```
 
-Add the dependency:
+Add the dependencies:
 
 ```jsonc
 // package.json
 "devDependencies": {
+  "@ledgerhq/test-quarantine": "workspace:*",
   "@support/jest": "workspace:*"
 }
 ```

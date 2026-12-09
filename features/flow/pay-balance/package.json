@@ -1,16 +1,12 @@
 {
   "name": "@features/flow-pay-balance",
-  "version": "0.8.0",
+  "version": "0.13.0",
   "private": true,
   "description": "Shared Pay balance hero (empty and funded states) for Ledger Wallet",
   "main": "src/index.ts",
-  "react-native": "src/index.native.ts",
   "types": "src/index.ts",
   "exports": {
-    ".": {
-      "react-native": "./src/index.native.ts",
-      "default": "./src/index.ts"
-    },
+    ".": "./src/index.ts",
     "./state": "./src/state/index.ts",
     "./package.json": "./package.json"
   },
@@ -24,20 +20,20 @@
     "typecheck": "tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.native.json",
     "test": "jest",
     "test:watch": "jest --watch",
-    "coverage": "jest --coverage",
-    "unimported": "pnpm knip --directory ../../.. -W features/flow/pay-balance"
+    "coverage": "jest --coverage"
   },
   "dependencies": {
     "@domain/entity-currency-unit": "workspace:^",
     "@features/platform-pay-analytics": "workspace:*",
     "@shared/i18n": "workspace:*",
     "@shared/ui-queued-bottom-sheet": "workspace:*",
-    "@ledgerhq/lumen-utils-shared": "catalog:",
     "@ledgerhq/crypto-icons": "catalog:",
     "@reduxjs/toolkit": "catalog:"
   },
   "devDependencies": {
+    "@ledgerhq/test-quarantine": "workspace:*",
     "@support/jest": "workspace:*",
+    "@support/lint": "workspace:*",
     "@features/platform-style": "workspace:*",
     "@ledgerhq/lumen-design-core": "catalog:",
     "@ledgerhq/lumen-ui-react": "catalog:",
@@ -51,6 +47,7 @@
     "@types/jest": "catalog:",
     "@types/node": "catalog:",
     "@types/react": "catalog:",
+    "@typescript/native": "catalog:",
     "jest": "catalog:",
     "jest-environment-jsdom": "catalog:",
     "oxfmt": "catalog:",

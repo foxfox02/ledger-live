@@ -91,6 +91,7 @@ export const urls = {
     LedgerAPIErrorWithMessage:
       "https://status.ledger.com?utm_source=ledger_live_mobile&utm_medium=self_referral&utm_content=error_apierrorwithmessage",
     TronSendTrc20ToNewAccountForbidden: "https://support.ledger.com/article/6516823445533-zd",
+    XrpSendToIssuer: "https://support.ledger.com/article/115005177349-zd",
     AddressesSanctionedError:
       "https://support.ledger.com/article/Why-Ledger-Complies-with-Sanctions",
     BleForgetDevice:
@@ -106,10 +107,10 @@ export const urls = {
     "https://www.ledger.com/staking-tron?utm_source=ledger_live_mobile&utm_medium=self_referral&utm_content=tron",
   TronStakingDisable: "https://support.ledger.com/article/9949980566173-zd",
   supportLinkByTokenType: {
-    erc20: "https://support.ledger.com/article/9949980566173-zd",
+    erc20: "https://support.ledger.com/article/4404389645329-zd",
     trc10: "https://support.ledger.com/article/360013062159-zd",
     trc20: "https://support.ledger.com/article/360013062159-zd",
-    asa: "https://support.ledger.com/article/360013062159-zd",
+    asa: "https://support.ledger.com/article/360015896040-zd",
     bep20: "https://support.ledger.com/article/4412962166289-zd",
     vip180: "https://support.ledger.com/article/9807278350365-zd",
   },
@@ -150,6 +151,10 @@ export const urls = {
       lifi: {
         main: "https://li.fi/",
         tos: "https://li.fi/legal/terms-and-conditions/",
+      },
+      lifi_intents: {
+        main: "https://li.fi/",
+        tos: "https://li.fi/legal/terms-and-conditions",
       },
       uniswap: {
         main: "https://uniswap.org/",
@@ -277,6 +282,9 @@ export const urls = {
   aleo: {
     learnMore: "https://support.ledger.com/article/Aleo-ALEO",
   },
+  xrp: {
+    learnMore: "https://support.ledger.com/article/115005177349-zd",
+  },
   canton: {
     learnMore: "https://support.ledger.com/article/Canton-Network",
   },
@@ -287,7 +295,9 @@ export const urls = {
     nanoS: "https://support.ledger.com/article/360010446000-zd",
     nanoSP: "https://support.ledger.com/article/4494540771997-zd",
     nanoX: "https://support.ledger.com/article/360014980580-zd",
-    stax: "https://support.ledger.com/article/9950654827293-zd",
+    stax: "https://support.ledger.com/article/Ledger-Stax-OS-release-notes",
+    europa: "https://support.ledger.com/article/Ledger-Flex-OS-release",
+    apex: "https://support.ledger.com/article/ledger-nano-gen5-release-notes",
     blue: "https://support.ledger.com/article/360014980580-zd",
   },
   lnxFirmwareUpdate: "https://support.ledger.com/article/9305992683165-zd",

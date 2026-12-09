@@ -26,8 +26,10 @@ addAccount,deeplinks
 > **Separators and escaping differ per runner — keep patterns simple.** `,` and `|` work
 > on both runners. On **mobile**, whitespace *also* separates patterns (a space starts
 > another OR alternative) and backslash-escaping is **not** applied. On **desktop**, the
-> patterns become a `--grep` **regex**, so spaces and regex metacharacters are significant.
-> Avoid spaces inside a single pattern, and don't rely on escaping separators.
+> patterns become a `--grep` **regex**, so regex metacharacters are significant, and a space
+> also separates patterns when the filter has no `|`. Write a space inside a desktop pattern
+> as `\s` (`Send\sBTC`), and don't rely on escaping separators. The rerun pattern in a failed
+> run's summary already does this.
 
 ### What a pattern matches
 
@@ -48,7 +50,7 @@ Both workflows have a **`team`** dropdown next to `test_filter`. It **narrows** 
 ANDed with `test_filter`, Smoke and the device, so `team=swap` + `test_filter=@solana` runs the specs
 that are **both**. (`test_filter` itself is still an OR across its own patterns.)
 
-Teams: `bst`, `buy-and-sell`, `coin-integration`, `earn`, `engagement`, `my-ledger-onboarding`, `swap`, `wallet-xp`
+Teams: `bst`, `buy-and-sell`, `coin-integration`, `earn`, `engagement`, `my-ledger-onboarding`, `perps`, `predictions`, `swap`, `wallet-xp`
 (the dropdown's `all` is the default and changes nothing). List them with their spec counts:
 
 ```bash

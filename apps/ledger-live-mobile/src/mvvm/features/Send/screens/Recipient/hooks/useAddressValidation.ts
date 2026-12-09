@@ -30,6 +30,7 @@ import type {
   RecentAddress,
 } from "@ledgerhq/live-common/flows/send/recipient/types";
 import { normalizeLastUsedTimestamp } from "../utils/dateFormatter";
+import { applyRecipientSelfTransferState } from "../../../utils/selfTransferTarget";
 import { useFormattedAccountBalance } from "LLM/hooks/useFormattedAccountBalance";
 
 function isDomainLoading(domain: DomainServiceStatus): boolean {
@@ -122,12 +123,23 @@ export function useAddressValidation({
   }, [ensResolution?.address, matchedContact?.address, searchValue]);
   const validationKey = `${sanctionCurrency?.id ?? ""}:${addressForBridgeValidation}`;
 
+  const transactionForBridgeValidation = useMemo(() => {
+    if (!account || !transaction) return transaction;
+
+    return applyRecipientSelfTransferState({
+      account,
+      transaction,
+      parentAccount,
+      recipient: addressForBridgeValidation,
+    });
+  }, [account, transaction, addressForBridgeValidation, parentAccount]);
+
   // Bridge validation for recipient/sender errors and warnings
   const bridgeValidation = useBridgeRecipientValidation({
     recipient: addressForBridgeValidation,
     account: account ?? null,
     parentAccount: parentAccount ?? null,
-    transaction,
+    transaction: transactionForBridgeValidation,
     enabled: Boolean(
       addressForBridgeValidation &&
       account &&
@@ -175,15 +187,12 @@ export function useAddressValidation({
   }, [currency, userAccountsForCurrency]);
 
   const matchedRecentAddress = useMemo(() => {
-    if (!searchValue) return undefined;
-    const normalizedSearch = searchValue.toLowerCase();
+    if (!canMatchValidatedRecipient) return undefined;
+    const normalizedRecipientAddress = addressForBridgeValidation.toLowerCase();
     return recentAddresses.find(
-      (recent: RecentAddress) =>
-        recent.address.toLowerCase().includes(normalizedSearch) ||
-        recent.name?.toLowerCase().includes(normalizedSearch) ||
-        recent.ensName?.toLowerCase().includes(normalizedSearch),
+      (recent: RecentAddress) => recent.address.toLowerCase() === normalizedRecipientAddress,
     );
-  }, [searchValue, recentAddresses]);
+  }, [canMatchValidatedRecipient, addressForBridgeValidation, recentAddresses]);
 
   const matchedLedgerAccounts = useMemo(() => {
     if (!canMatchValidatedRecipient) return [];

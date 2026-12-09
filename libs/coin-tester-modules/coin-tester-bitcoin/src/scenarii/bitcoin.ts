@@ -7,7 +7,7 @@ import { getNetworkParameters } from "@ledgerhq/coin-bitcoin/networks";
 import { LiveConfig } from "@ledgerhq/live-config/LiveConfig";
 import { BitcoinSigner, SignerContext } from "@ledgerhq/coin-bitcoin/signer";
 import type { BitcoinCoinConfig, BitcoinContext } from "@ledgerhq/coin-bitcoin/config";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import {
   mineToWalletAddress,
   sendTransaction,
@@ -304,9 +304,9 @@ export const scenarioBitcoin: Scenario<BtcTransaction, BitcoinAccount> = {
     );
     const scenarioAccount = makeAccount(xpub, publicKey, address, BITCOIN, "segwit");
     // Fund it with 7 BTC in three airdrops to have 3 UTXOs
-    await sandbox.airdrop(address, 2);
-    await sandbox.airdrop(address, 3);
-    await sandbox.airdrop(address, 2);
+    await sandbox.airdrop(address, "2");
+    await sandbox.airdrop(address, "3");
+    await sandbox.airdrop(address, "2");
     return {
       accountBridge,
       currencyBridge,

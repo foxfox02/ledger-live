@@ -4,13 +4,16 @@ import type {
   AccountDataResult,
   AccountDataSourceId,
 } from "@domain/entity-account-data";
-import type { AccountDescriptor, AccountUUID } from "@domain/entity-account-descriptor";
+import type { AccountDescriptor, AccountPurpose } from "@domain/entity-account-descriptor";
+import type { AccountUUID } from "@domain/entity-account";
 
 export type AccountTarget = {
   readonly accountUUID: AccountUUID;
   readonly descriptor: AccountDescriptor;
   /** On a next page: the `nextCursor` this source put in the previous page. */
   readonly cursor?: string;
+  /** Aborts once no read waits for this account any more; absent when one of them cannot be cancelled. */
+  readonly signal?: AbortSignal;
 };
 
 export type AccountDataReader<K extends AccountDataKind> = (
@@ -27,8 +30,8 @@ export type AccountDataBatchReader<K extends AccountDataKind> = (
 /** Per kind, a single reader or a batch reader (only for a real multi-account call); with both, `readBatch` wins. */
 export type AccountDataSource = {
   readonly id: AccountDataSourceId;
-  /** The descriptor purposes it serves, `account` only by default. */
-  readonly purposes?: readonly AccountDescriptor["purpose"][];
+  /** The descriptor purposes it serves, `account` only by default: a `mock` descriptor never reaches a real source. */
+  readonly purposes?: readonly AccountPurpose[];
   /** Pure and synchronous, decided from the descriptor alone. Only asked when the source has a reader for `kind`. */
   supports(descriptor: AccountDescriptor, kind: AccountDataKind): boolean;
   readonly read?: { readonly [K in AccountDataKind]?: AccountDataReader<K> };

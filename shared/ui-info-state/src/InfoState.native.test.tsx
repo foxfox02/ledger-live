@@ -1,10 +1,10 @@
 import React from "react";
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { fireEvent, render, screen, within } from "@testing-library/react-native";
 import { Box, Spot } from "@ledgerhq/lumen-ui-rnative";
 import { Search } from "@ledgerhq/lumen-ui-rnative/symbols";
 import { BottomSheetBackgroundContext } from "@shared/ui-queued-bottom-sheet";
-import { InfoState } from "./InfoState.native";
-import type { InfoStatePreset } from "./types.native";
+import { InfoState } from "./InfoState";
+import type { InfoStatePreset } from "./sharedTypes";
 
 type VisualInfoStatePreset = Exclude<InfoStatePreset, "text">;
 
@@ -43,6 +43,23 @@ describe("InfoState", () => {
     expect(screen.getByTestId("info-banner")).toHaveTextContent("Banner title");
   });
 
+  it("should display a banner that only has a description", () => {
+    render(
+      <InfoState
+        preset="success"
+        banner={{ description: "Banner description", testID: "info-banner" }}
+      />,
+    );
+
+    expect(screen.getByTestId("info-banner")).toHaveTextContent("Banner description");
+  });
+
+  it("should give the description a testID derived from the InfoState's testID", () => {
+    render(<InfoState preset="error" description="State description" testID="info-state" />);
+
+    expect(screen.getByTestId("info-state-description")).toHaveTextContent("State description");
+  });
+
   it("GIVEN a rendered InfoState with primary and secondary CTAs WHEN the user presses each CTA THEN the matching onPress handler is invoked", () => {
     // GIVEN
     const onPrimaryPress = jest.fn();
@@ -71,6 +88,20 @@ describe("InfoState", () => {
     // THEN
     expect(onPrimaryPress).toHaveBeenCalledTimes(1);
     expect(onSecondaryPress).toHaveBeenCalledTimes(1);
+  });
+
+  it("should render the CTA's icon inside its button when the CTA has one", () => {
+    renderInfoStateWithIconOnPrimaryCtaOnly();
+
+    expect(within(screen.getByTestId("info-state-primary")).getByTestId("cta-icon")).toBeVisible();
+  });
+
+  it("should render only the label of a CTA that has no icon", () => {
+    renderInfoStateWithIconOnPrimaryCtaOnly();
+
+    const secondaryButton = screen.getByTestId("info-state-secondary");
+    expect(within(secondaryButton).getByText("Secondary action")).toBeVisible();
+    expect(within(secondaryButton).queryByTestId("cta-icon")).toBeNull();
   });
 
   it("GIVEN an InfoState with no optional props WHEN it is rendered THEN it does not display title, description, banner or actions", () => {
@@ -165,6 +196,21 @@ describe("InfoState", () => {
     },
   );
 
+  it("GIVEN the spot preset with a background tone WHEN the InfoState mounts THEN it requests that tone", () => {
+    // GIVEN
+    const requestBackgroundTone = jest.fn(() => jest.fn());
+
+    // WHEN
+    render(
+      <BottomSheetBackgroundContext.Provider value={{ requestBackgroundTone }}>
+        <InfoState preset="spot" spotProps={{ icon: Search, size: 72 }} backgroundTone="info" />
+      </BottomSheetBackgroundContext.Provider>,
+    );
+
+    // THEN
+    expect(requestBackgroundTone).toHaveBeenCalledWith("info");
+  });
+
   it.each(["illustration", "spot", "text"] as const)(
     "GIVEN the non-status %s preset inside a BottomSheetBackgroundContext provider WHEN the InfoState renders THEN it does not request a background tone",
     preset => {
@@ -225,4 +271,27 @@ function renderInfoStateForPreset(preset: "illustration" | "spot" | "text") {
     default:
       return assertNever(preset);
   }
+}
+
+function CtaIcon() {
+  return <Box testID="cta-icon" />;
+}
+
+function renderInfoStateWithIconOnPrimaryCtaOnly() {
+  render(
+    <InfoState
+      preset="error"
+      primaryCta={{
+        label: "Learn more",
+        onPress: jest.fn(),
+        testID: "info-state-primary",
+        icon: CtaIcon,
+      }}
+      secondaryCta={{
+        label: "Secondary action",
+        onPress: jest.fn(),
+        testID: "info-state-secondary",
+      }}
+    />,
+  );
 }

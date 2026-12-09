@@ -1,3 +1,5 @@
+import { FeeNotLoaded } from "@ledgerhq/ledger-wallet-framework/errors";
+import { genericGetTransactionStatus } from "../getTransactionStatus";
 import { genericPrepareTransaction } from "../prepareTransaction";
 import { getCoinModuleApi } from "../api";
 import { getBridgeApi } from "../bridge";
@@ -7,6 +9,7 @@ import { GenericTransaction } from "../types";
 import { setCryptoAssetsStore } from "@ledgerhq/ledger-wallet-framework/cryptoAssetsStore";
 import { TokenCurrency } from "@domain/entity-currency-token";
 import { decodeTokenAccountId } from "@ledgerhq/ledger-wallet-framework/account/index";
+import { getCryptoCurrencyById } from "@domain/entity-currency-crypto";
 
 jest.mock("../api", () => ({
   getCoinModuleApi: jest.fn(),
@@ -115,6 +118,56 @@ describe("genericPrepareTransaction", () => {
     const result = await prepareTransaction(account, baseTransaction);
 
     expect(result).toBe(baseTransaction);
+  });
+
+  it("fills the memo the estimation returns on a transaction without one", async () => {
+    (getCoinModuleApi as jest.Mock).mockReturnValue({
+      estimateFees: jest.fn().mockResolvedValue({
+        value: baseTransaction.fees,
+        parameters: { memoType: "text", memoValue: "Ledger Live" },
+      }),
+    });
+
+    const prepareTransaction = genericPrepareTransaction("testnet", "local");
+    const result = await prepareTransaction(account, baseTransaction);
+
+    expect(result).toEqual(expect.objectContaining({ memoType: "text", memoValue: "Ledger Live" }));
+    expect(result).not.toHaveProperty("memo");
+    expect(result).not.toBe(baseTransaction);
+  });
+
+  it("fills the memo value and keeps the memo type when the estimation returns no memo type", async () => {
+    (getCoinModuleApi as jest.Mock).mockReturnValue({
+      estimateFees: jest.fn().mockResolvedValue({
+        value: baseTransaction.fees,
+        parameters: { memoValue: "Ledger Live" },
+      }),
+    });
+    const transaction = { ...baseTransaction, memoType: "custom" };
+
+    const prepareTransaction = genericPrepareTransaction("testnet", "local");
+    const result = await prepareTransaction(account, transaction);
+
+    expect(result).toEqual(
+      expect.objectContaining({ memoType: "custom", memoValue: "Ledger Live" }),
+    );
+  });
+
+  it("keeps an existing memo and the reference over repeated preparations", async () => {
+    (getCoinModuleApi as jest.Mock).mockReturnValue({
+      estimateFees: jest.fn().mockResolvedValue({
+        value: new BigNumber(700),
+        parameters: { memoType: "text", memoValue: "Ledger Live" },
+      }),
+    });
+    const transaction = { ...baseTransaction, memoType: "text", memoValue: "my memo" };
+
+    const prepareTransaction = genericPrepareTransaction("testnet", "local");
+    const first = await prepareTransaction(account, transaction);
+    const second = await prepareTransaction(account, first);
+
+    expect(first).toEqual(expect.objectContaining({ memoType: "text", memoValue: "my memo" }));
+    expect(second).toBe(first);
   });
 
   it("sets fee if original fees are undefined", async () => {
@@ -838,6 +891,143 @@ describe("genericPrepareTransaction", () => {
     );
   });
 
+  describe("failed estimation", () => {
+    const refusal = new Error(
+      "Fees estimation failed: proto.025-PsUshuai.contract.balance_too_low",
+    );
+
+    function mockRefusedEstimation(validatesRefusedEstimation: boolean) {
+      (getBridgeApi as jest.Mock).mockResolvedValue({ validatesRefusedEstimation });
+      (getCoinModuleApi as jest.Mock).mockReturnValue({
+        estimateFees: jest.fn().mockRejectedValue(refusal),
+      });
+    }
+
+    it("rejects when the family does not opt in", async () => {
+      mockRefusedEstimation(false);
+
+      const prepareTransaction = genericPrepareTransaction("testnet", "local");
+
+      await expect(prepareTransaction(account, baseTransaction)).rejects.toBe(refusal);
+    });
+
+    it("resolves with the fees cleared and the failure marked when the family opts in", async () => {
+      mockRefusedEstimation(true);
+      const transaction = { ...baseTransaction, feeParameters: { burn: "1" } };
+
+      const prepareTransaction = genericPrepareTransaction("testnet", "local");
+      const result = await prepareTransaction(account, transaction);
+
+      expect(result).toEqual({
+        ...baseTransaction,
+        fees: undefined,
+        feeParameters: undefined,
+        assetReference: "",
+        assetOwner: "",
+        feesEstimationFailed: true,
+      });
+    });
+
+    it("keeps the reference when the failure is already marked", async () => {
+      mockRefusedEstimation(true);
+
+      const prepareTransaction = genericPrepareTransaction("testnet", "local");
+      const failed = await prepareTransaction(account, baseTransaction);
+      const result = await prepareTransaction(account, failed);
+
+      expect(result).toBe(failed);
+    });
+
+    it("clears the marker on the next successful estimation", async () => {
+      const fee = new BigNumber(500);
+      (getCoinModuleApi as jest.Mock).mockReturnValue({
+        estimateFees: jest.fn().mockResolvedValue({ value: fee }),
+      });
+      const failed = {
+        ...baseTransaction,
+        fees: undefined,
+        assetReference: "",
+        assetOwner: "",
+        feesEstimationFailed: true,
+      };
+
+      const prepareTransaction = genericPrepareTransaction("testnet", "local");
+      const result = await prepareTransaction(account, failed);
+
+      expect(result).not.toBe(failed);
+      expect(result.feesEstimationFailed).toBeUndefined();
+      expect(result.fees).toEqual(fee);
+    });
+
+    it("clears the marker even when the estimated fee equals the one on the transaction", async () => {
+      (getCoinModuleApi as jest.Mock).mockReturnValue({
+        estimateFees: jest.fn().mockResolvedValue({ value: baseTransaction.fees }),
+      });
+      const failed = { ...baseTransaction, feesEstimationFailed: true };
+
+      const prepareTransaction = genericPrepareTransaction("testnet", "local");
+      const result = await prepareTransaction(account, failed);
+
+      expect(result).not.toBe(failed);
+      expect(result.feesEstimationFailed).toBeUndefined();
+    });
+
+    it("keeps the token send-max amount the estimation refused", async () => {
+      mockRefusedEstimation(true);
+
+      const prepareTransaction = genericPrepareTransaction("testnet", "local");
+      const result = await prepareTransaction(
+        {
+          ...account,
+          subAccounts: [
+            {
+              id: "test-sub-account",
+              token: { id: "test-token" },
+              spendableBalance: new BigNumber(100),
+            },
+          ],
+        },
+        {
+          subAccountId: "test-sub-account",
+          useAllAmount: true,
+          amount: new BigNumber(0),
+        } as GenericTransaction,
+      );
+
+      expect(result.amount).toEqual(new BigNumber(100));
+      expect(result.feesEstimationFailed).toBe(true);
+    });
+
+    it("recovers once a transient failure clears: the status rejects, the retry estimates", async () => {
+      const fee = new BigNumber(500);
+      (getBridgeApi as jest.Mock).mockResolvedValue({ validatesRefusedEstimation: true });
+      (getCoinModuleApi as jest.Mock).mockReturnValue({
+        estimateFees: jest.fn().mockRejectedValueOnce(new Error("timeout")).mockResolvedValue({
+          value: fee,
+        }),
+        validateIntent: jest.fn().mockResolvedValue({
+          errors: {},
+          warnings: {},
+          estimatedFees: 500n,
+          amount: 100_000n,
+          totalSpent: 100_500n,
+        }),
+      });
+      const prepareTransaction = genericPrepareTransaction("testnet", "local");
+      const getTransactionStatus = genericGetTransactionStatus("testnet", "local");
+
+      const failed = await prepareTransaction(account, baseTransaction);
+      await expect(getTransactionStatus(account, failed)).rejects.toThrow(FeeNotLoaded);
+
+      const recovered = await prepareTransaction(account, failed);
+      const status = await getTransactionStatus(account, recovered);
+
+      expect(recovered.fees).toEqual(fee);
+      expect(recovered.feesEstimationFailed).toBeUndefined();
+      expect(status.errors).toEqual({});
+    });
+  });
+
   describe("NEAR: computeIntentType forwarding", () => {
     it("forwards NEAR's computeIntentType to transactionToIntent", async () => {
       const { computeIntentType } = await import("../../../families/near/bridge/api");
@@ -858,6 +1048,113 @@ describe("genericPrepareTransaction", () => {
         expect.any(Function),
         undefined,
       );
+    });
+  });
+
+  describe("Cosmos: memo and validator addresses reach the fee estimation", () => {
+    const cosmos = getCryptoCurrencyById("cosmos");
+    const cosmosAccount = {
+      ...account,
+      freshAddress: "cosmos1sender",
+      currency: cosmos,
+    } as any;
+    const cosmosTransaction = {
+      amount: new BigNumber(1_000_000),
+      fees: new BigNumber(1),
+      recipient: "cosmos1recipient",
+      family: "cosmos",
+    };
+    const craftTransactionData = () => ({ type: "none" });
+
+    const setupCosmos = async (fee: bigint) => {
+      const { default: cosmosBridge } = await import("../../../families/cosmos/bridge/api");
+      const estimateFees = jest.fn().mockResolvedValue({ value: fee });
+      (getBridgeApi as jest.Mock).mockResolvedValue(cosmosBridge(cosmos));
+      (getCoinModuleApi as jest.Mock).mockReturnValue({ estimateFees, craftTransactionData });
+      // run the real intent builder so the intent handed to estimateFees is the one a coin module sees
+      (transactionToIntent as jest.Mock).mockImplementation(
+        jest.requireActual("../utils").transactionToIntent,
+      );
+      return estimateFees;
+    };
+
+    it("passes the text memo to estimateFees and applies the estimated fee", async () => {
+      const estimateFees = await setupCosmos(7_500n);
+
+      const prepareTransaction = genericPrepareTransaction("cosmos", "cosmos");
+      const result = await prepareTransaction(cosmosAccount, {
+        ...cosmosTransaction,
+        mode: "send",
+        memoType: "text",
+        memoValue: "hello cosmos",
+      } as GenericTransaction);
+
+      expect(estimateFees).toHaveBeenCalledWith(
+        expect.anything(), // context
+        expect.objectContaining({
+          type: "send",
+          intentType: "transaction",
+          sender: "cosmos1sender",
+          recipient: "cosmos1recipient",
+          amount: 1_000_000n,
+          memo: { type: "string", kind: "text", value: "hello cosmos" },
+        }),
+        { customFeesParameters: {} },
+      );
+      expect((result as any).fees.toString()).toBe("7500");
+      expect((result as any).memoValue).toBe("hello cosmos");
+    });
+
+    it("passes valAddress to estimateFees for a delegation", async () => {
+      const estimateFees = await setupCosmos(9_000n);
+
+      const prepareTransaction = genericPrepareTransaction("cosmos", "cosmos");
+      const result = await prepareTransaction(cosmosAccount, {
+        ...cosmosTransaction,
+        mode: "delegate",
+        valAddress: "cosmosvaloper1validator",
+        memoType: "text",
+        memoValue: "staking memo",
+      } as GenericTransaction);
+
+      expect(estimateFees).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          type: "delegate",
+          intentType: "staking",
+          mode: "delegate",
+          valAddress: "cosmosvaloper1validator",
+          memo: { type: "string", kind: "text", value: "staking memo" },
+        }),
+        { customFeesParameters: {} },
+      );
+      expect((result as any).fees.toString()).toBe("9000");
+    });
+
+    it("passes valAddress and dstValAddress to estimateFees for a redelegation", async () => {
+      const estimateFees = await setupCosmos(11_000n);
+
+      const prepareTransaction = genericPrepareTransaction("cosmos", "cosmos");
+      const result = await prepareTransaction(cosmosAccount, {
+        ...cosmosTransaction,
+        mode: "redelegate",
+        valAddress: "cosmosvaloper1source",
+        dstValAddress: "cosmosvaloper1destination",
+      } as GenericTransaction);
+
+      expect(estimateFees).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          type: "redelegate",
+          intentType: "staking",
+          mode: "redelegate",
+          valAddress: "cosmosvaloper1source",
+          dstValAddress: "cosmosvaloper1destination",
+          memo: { type: "none" },
+        }),
+        { customFeesParameters: {} },
+      );
+      expect((result as any).fees.toString()).toBe("11000");
     });
   });
 });

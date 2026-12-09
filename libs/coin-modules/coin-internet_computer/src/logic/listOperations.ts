@@ -3,7 +3,6 @@ import type {
   Operation,
   Page,
 } from "@ledgerhq/coin-module-framework/api/index";
-import { FETCH_TXNS_LIMIT } from "../consts";
 import { fetchTxnsPage } from "../network/api";
 import type { TransactionWithId } from "../network/idl/index.types";
 import { NATIVE_ASSET } from "./getBalance";
@@ -59,6 +58,7 @@ export function toOperations(txInfo: TransactionWithId, address: string, date: D
       // The index canister gives the block height but not its hash.
       block: { height: Number(txInfo.id), hash: "", time: date },
       fees: fee.e8s,
+      feesAsset: NATIVE_ASSET,
       feesPayer: from,
       date,
       // The ledger records only transfers that succeeded.
@@ -80,8 +80,10 @@ export function toOperations(txInfo: TransactionWithId, address: string, date: D
  * serves newest-first only, so ascending order is not supported.
  */
 export async function listOperations(
+  host: string,
   address: string,
   options: ListOperationsOptions,
+  maxTxQuery: number,
 ): Promise<Page<Operation>> {
   if (options.order === "asc") throw new Error("ascending order is not supported");
   if (options.cursor !== undefined && !CURSOR_PATTERN.test(options.cursor)) {
@@ -90,12 +92,14 @@ export async function listOperations(
 
   // `limit` is a soft limit by contract, so it is clamped to what one index query serves.
   // It is also rounded down: the index takes a whole number of transactions.
-  const limit = Math.min(
-    Math.max(Math.floor(options.limit ?? FETCH_TXNS_LIMIT), 1),
-    FETCH_TXNS_LIMIT,
-  );
+  const limit = Math.min(Math.max(Math.floor(options.limit ?? maxTxQuery), 1), maxTxQuery);
   const start = options.cursor === undefined ? undefined : BigInt(options.cursor);
-  const { transactions, oldestTxId } = await fetchTxnsPage(address.toLowerCase(), start, limit);
+  const { transactions, oldestTxId } = await fetchTxnsPage(
+    host,
+    address.toLowerCase(),
+    start,
+    limit,
+  );
 
   const minHeight = BigInt(options.minHeight || 0);
   // Pages run newest-first, so a transaction below the floor means every later one is too.
@@ -104,7 +108,8 @@ export async function listOperations(
   // A transaction without an indexed time takes its block's time from the ledger.
   const dates = await Promise.all(
     kept.map(
-      async txInfo => indexedBlockTime(txInfo) ?? (await getBlockInfo(Number(txInfo.id))).time,
+      async txInfo =>
+        indexedBlockTime(txInfo) ?? (await getBlockInfo(host, Number(txInfo.id))).time,
     ),
   );
   const items = kept.flatMap((txInfo, i) => toOperations(txInfo, address, dates[i]));

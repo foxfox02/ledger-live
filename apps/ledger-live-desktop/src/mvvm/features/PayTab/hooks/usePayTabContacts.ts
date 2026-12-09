@@ -10,15 +10,13 @@ import {
   trackContactsLedgerSyncDismiss,
   CONTACTS_FLOW,
 } from "@features/flow-contacts";
-import {
-  isContactsLedgerSyncActivationRequired,
-  type ContactsLedgerSyncIntroductionDialogProps,
-} from "@features/flow-contacts-introduction";
+import { isContactsLedgerSyncActivationRequired } from "@features/flow-contacts-introduction";
+import type { ContactsLedgerSyncIntroductionDialogProps } from "@features/flow-contacts-introduction/web";
 import {
   useContactAddressPickerViewModel,
   type ContactAddressPickerProps,
-  type ContactsProps,
 } from "@features/flow-pay-contact";
+import type { ContactsProps } from "@features/flow-pay-contact/web";
 import { trackButtonClicked } from "@features/platform-pay-analytics";
 import { useDispatch } from "LLD/hooks/redux";
 import { useActivationDrawer } from "LLD/features/LedgerSyncEntryPoints/hooks/useActivationDrawer";

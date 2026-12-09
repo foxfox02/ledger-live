@@ -8,6 +8,7 @@ import {
 } from "@ledgerhq/ledger-wallet-framework/bridge/jsHelpers";
 import { SignerContext } from "@ledgerhq/ledger-wallet-framework/signer";
 import type { AccountBridge, CurrencyBridge } from "@ledgerhq/types-live";
+import type { IcpContext } from "../config";
 import { ICP_DUMMY_ADDRESS } from "../constants";
 import resolver from "../signer";
 import type {
@@ -18,12 +19,12 @@ import type {
   TransactionStatus,
   ICPSigner,
 } from "../types";
-import { getAccountShape, postSync } from "./bridgeHelpers/account";
-import { broadcast } from "./broadcast";
+import { buildGetAccountShape, postSync } from "./bridgeHelpers/account";
+import { buildBroadcast } from "./broadcast";
 import { createTransaction } from "./createTransaction";
-import { estimateMaxSpendable } from "./estimateMaxSpendable";
-import { getTransactionStatus } from "./getTransactionStatus";
-import { prepareTransaction } from "./prepareTransaction";
+import { buildEstimateMaxSpendable } from "./estimateMaxSpendable";
+import { buildGetTransactionStatus } from "./getTransactionStatus";
+import { buildPrepareTransaction } from "./prepareTransaction";
 import {
   assignFromAccountRaw,
   assignToAccountRaw,
@@ -33,11 +34,14 @@ import {
 import { buildSignOperation } from "./signOperation";
 import { validateAddress } from "./validateAddress";
 
-function buildCurrencyBridge(signerContext: SignerContext<ICPSigner>): CurrencyBridge {
+function buildCurrencyBridge(
+  signerContext: SignerContext<ICPSigner>,
+  context: IcpContext,
+): CurrencyBridge {
   const getAddress = resolver(signerContext);
 
   const scanAccounts = makeScanAccounts({
-    getAccountShape,
+    getAccountShape: buildGetAccountShape(context),
     getAddressFn: getAddressWrapper(getAddress),
   });
 
@@ -46,10 +50,9 @@ function buildCurrencyBridge(signerContext: SignerContext<ICPSigner>): CurrencyB
   };
 }
 
-const sync = makeSync({ getAccountShape, postSync });
-
 function buildAccountBridge(
   signerContext: SignerContext<ICPSigner>,
+  context: IcpContext,
 ): AccountBridge<
   Transaction,
   ICPAccount,
@@ -60,22 +63,23 @@ function buildAccountBridge(
   const getAddress = resolver(signerContext);
 
   const receive = makeAccountBridgeReceive(getAddressWrapper(getAddress));
-  const signOperation = buildSignOperation(signerContext);
+  const signOperation = buildSignOperation(signerContext, context);
+  const sync = makeSync({ getAccountShape: buildGetAccountShape(context), postSync });
 
   return {
-    estimateMaxSpendable,
+    estimateMaxSpendable: buildEstimateMaxSpendable(context),
     createTransaction,
     updateTransaction,
-    getTransactionStatus,
+    getTransactionStatus: buildGetTransactionStatus(context),
     getEstimationRecipient: () => ICP_DUMMY_ADDRESS,
-    prepareTransaction,
+    prepareTransaction: buildPrepareTransaction(context),
     sync,
     receive,
     signOperation,
     signRawOperation: () => {
       throw new Error("signRawOperation is not supported");
     },
-    broadcast,
+    broadcast: buildBroadcast(context),
     getSerializedAddressParameters,
     validateAddress,
     assignToAccountRaw,
@@ -85,9 +89,11 @@ function buildAccountBridge(
   };
 }
 
-export function createBridges(signerContext: SignerContext<ICPSigner>) {
+// The context is held per bridge pair, not in a module-level singleton, so two pairs built
+// against different gateways do not leak into each other.
+export function createBridges(signerContext: SignerContext<ICPSigner>, context: IcpContext) {
   return {
-    currencyBridge: buildCurrencyBridge(signerContext),
-    accountBridge: buildAccountBridge(signerContext),
+    currencyBridge: buildCurrencyBridge(signerContext, context),
+    accountBridge: buildAccountBridge(signerContext, context),
   };
 }

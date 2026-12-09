@@ -1,5 +1,5 @@
 import React from "react";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { Route, Routes, useLocation } from "react-router";
 import { genAccount, genTokenAccount } from "@ledgerhq/ledger-wallet-framework/mocks/account";
 import { usdcToken } from "@ledgerhq/live-common/modularDrawer/__mocks__/currencies.mock";
@@ -41,6 +41,7 @@ function renderAccount(account: Account) {
     <>
       <Routes>
         <Route path="/account/:id/*" element={<AccountDetailRoute />} />
+        <Route path="/asset/*" element={null} />
       </Routes>
       <CurrentPath />
     </>,
@@ -67,14 +68,23 @@ describe("AccountDetail assets section", () => {
     expect(within(section).queryByText("Price")).not.toBeInTheDocument();
   });
 
-  it("does not navigate when a row is clicked", async () => {
+  it("opens the asset detail of the coin when its row is clicked", async () => {
+    const { user } = renderAccount(ethAccountWithToken);
+
+    const section = await screen.findByTestId("account-detail-assets");
+    await user.click(within(section).getByText("Ethereum"));
+
+    expect(screen.getByTestId("current-path")).toHaveTextContent("/asset/ethereum");
+  });
+
+  it("opens the asset detail of the token when its row is clicked", async () => {
     const { user } = renderAccount(ethAccountWithToken);
 
     const section = await screen.findByTestId("account-detail-assets");
     await user.click(within(section).getByText("USD Coin"));
 
     expect(screen.getByTestId("current-path")).toHaveTextContent(
-      getAccountUrl(ethAccountWithToken.id),
+      `/asset/${encodeURIComponent(usdcToken.id)}`,
     );
   });
 

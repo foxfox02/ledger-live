@@ -1,10 +1,12 @@
 import { useCallback, useMemo } from "react";
 import { useSelector, useDispatch } from "LLD/hooks/redux";
 import { useLocation, useNavigate } from "react-router";
-import { useFeature, useWalletFeaturesConfig } from "@features/platform-feature-flags";
+import { useFeature } from "@features/platform-feature-flags";
 
 import { accountsSelector } from "~/renderer/reducers/accounts";
 import { hasCompletedOnboardingSelector } from "~/renderer/reducers/settings";
+import { walletSyncFakedSelector } from "~/renderer/reducers/walletSync";
+import { trustchainSelector } from "@ledgerhq/ledger-key-ring-protocol/store";
 import { setTrackingSource } from "@shared/analytics";
 import { closeAllModal } from "~/renderer/actions/modals";
 import { closeDialog as closeModularDialog } from "~/renderer/reducers/modularDialog";
@@ -16,18 +18,22 @@ import { useRedirectToPostOnboardingCallback } from "../useAutoRedirectToPostOnb
 import { useOpenAssetFlow } from "LLD/features/ModularDialog/hooks/useOpenAssetFlow";
 import { ModularDrawerLocation } from "@ledgerhq/live-common/modularDrawer/enums";
 import { useOpenSendFlow } from "LLD/features/Send/hooks/useOpenSendFlow";
+import { useRemoteLiveAppContext } from "@ledgerhq/live-common/platform/providers/RemoteLiveAppProvider/index";
+import { useLiveAppManifest } from "@ledgerhq/live-common/wallet-api/useLiveAppManifest";
+import { PREDICTIONS_LIVE_APP_ID } from "@features/platform-predictions";
 
 import { trackDeeplinkingEvent } from "./utils";
 import { parseDeepLink, createRoute } from "./parseDeepLink";
 import { executeHandler } from "./registry";
 import { DeeplinkHandlerContext, NavigateFn } from "./types";
-import { getAccountsSidebarPath } from "LLD/components/SideBar/utils";
-import { getAssetsDetailPathPrefix } from "LLD/utils/marketAssetNavigation";
+import { ACCOUNTS_SIDEBAR_PATH } from "LLD/components/SideBar/utils";
 
 export function useDeepLinkHandler() {
   const dispatch = useDispatch();
   const accounts = useSelector(accountsSelector);
   const hasCompletedOnboarding = useSelector(hasCompletedOnboardingSelector);
+  const hasLedgerSyncTrustchain = !!useSelector(trustchainSelector)?.rootId;
+  const isLedgerSyncFaked = useSelector(walletSyncFakedSelector);
   const location = useLocation();
   const routerNavigate = useNavigate();
 
@@ -52,10 +58,17 @@ export function useDeepLinkHandler() {
   const isGenericAwarenessModalEnabled = lwdGenericAwarenessModal?.enabled === true;
   const lwdPayTab = useFeature("lwdPayTab");
   const isPayTabEnabled = !!lwdPayTab?.enabled;
-  const { shouldDisplayAssetSection, shouldDisplayAggregatedAssets } =
-    useWalletFeaturesConfig("desktop");
-  const accountsPath = getAccountsSidebarPath(shouldDisplayAssetSection);
-  const assetsPath = getAssetsDetailPathPrefix(shouldDisplayAggregatedAssets);
+  const lwdContacts = useFeature("lwdContacts");
+  const isContactsEnabled = !!lwdContacts?.enabled;
+  const { state: liveAppCatalog } = useRemoteLiveAppContext();
+  const isLiveAppCatalogLoaded = !!liveAppCatalog.value || !!liveAppCatalog.error;
+  const predictionsFlag = useFeature("ptxPredictionsLiveAppDesktop");
+  const predictionsManifest = useLiveAppManifest(
+    predictionsFlag?.params?.manifest_id || PREDICTIONS_LIVE_APP_ID,
+  );
+  const isPredictionsAvailable =
+    !!predictionsFlag?.enabled && (!!predictionsManifest || !isLiveAppCatalogLoaded);
+  const accountsPath = ACCOUNTS_SIDEBAR_PATH;
 
   const navigate: NavigateFn = useCallback(
     (pathname: string, state?: Parameters<NavigateFn>[1], search?: string) => {
@@ -90,11 +103,14 @@ export function useDeepLinkHandler() {
       currentSearch: location.search,
       currentLocationState: location.state,
       accountsPath,
-      assetsPath,
       recoverAppId,
       isProductTourEnabled,
       isGenericAwarenessModalEnabled,
       isPayTabEnabled,
+      isContactsEnabled,
+      isPredictionsAvailable,
+      hasLedgerSyncTrustchain,
+      isLedgerSyncFaked,
     }),
     [
       dispatch,
@@ -110,11 +126,14 @@ export function useDeepLinkHandler() {
       location.search,
       location.state,
       accountsPath,
-      assetsPath,
       recoverAppId,
       isProductTourEnabled,
       isGenericAwarenessModalEnabled,
       isPayTabEnabled,
+      isContactsEnabled,
+      isPredictionsAvailable,
+      hasLedgerSyncTrustchain,
+      isLedgerSyncFaked,
     ],
   );
 

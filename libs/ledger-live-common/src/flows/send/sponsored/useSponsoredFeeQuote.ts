@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { log } from "@ledgerhq/logs";
 import type { Currency } from "@domain/entity-currency";
 import type { Account, TokenAccount } from "@ledgerhq/types-live";
@@ -10,6 +10,7 @@ import type {
   SponsoredFeeQuote,
 } from "../../../bridge/generic-coin-framework/sponsored";
 import { findFeeTokenAccount } from "./feeAsset";
+import type { SponsoredEligibility } from "./types";
 
 // The rent is bound to the quote Review shows, so it is kept close to the provider's live price.
 const QUOTE_REFRESH_MS = 30_000;
@@ -19,6 +20,8 @@ type UseSponsoredFeeQuoteParams = Readonly<{
   /** Null when sponsorship is off or the network has no seam. */
   seam: SponsoredCoinApi | null;
   intent: unknown;
+  /** Nothing is offered or quoted until it is `allowed`. */
+  eligibility: SponsoredEligibility;
   /** The intent builder rejected the transaction: withdraw the option rather than wait on it. */
   intentFailed?: boolean;
   /** Re-quotes periodically while true, keeping the last quote until the next one lands. */
@@ -44,6 +47,7 @@ export function useSponsoredFeeQuote({
   mainAccount,
   seam,
   intent,
+  eligibility,
   intentFailed = false,
   refresh,
   counterValueCurrency,
@@ -58,7 +62,7 @@ export function useSponsoredFeeQuote({
   useEffect(() => {
     let ignore = false;
 
-    if (!seam || intentFailed) {
+    if (!seam || intentFailed || eligibility !== "allowed") {
       setAvailable(false);
       setFeeAsset(null);
       setQuote(null);
@@ -94,7 +98,8 @@ export function useSponsoredFeeQuote({
 
       const sponsoredOption = options.find(option => option.id === seam.feeOptionId);
       setAvailable(!!sponsoredOption);
-      setFeeAsset(sponsoredOption?.feeAsset ?? null);
+      // The seam's sponsored option always pays in a SponsoredFeeAsset; FeeOptionMeta types it as AssetInfo.
+      setFeeAsset((sponsoredOption?.feeAsset as SponsoredFeeAsset | undefined) ?? null);
 
       if (!sponsoredOption) {
         setQuote(null);
@@ -122,7 +127,7 @@ export function useSponsoredFeeQuote({
     return () => {
       ignore = true;
     };
-  }, [seam, intent, intentFailed]);
+  }, [seam, intent, intentFailed, eligibility]);
 
   useEffect(() => {
     if (!refresh || !available || !seam || intentFailed || intent == null) return;

@@ -1,6 +1,6 @@
 import { getCryptoCurrencyById } from "@ledgerhq/ledger-wallet-framework/currencies";
 import { Account } from "@ledgerhq/types-live";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { formatTransaction, fromTransactionRaw, toTransactionRaw } from "./transaction";
 import type { Transaction, TransactionRaw } from "./types";
 
@@ -36,7 +36,6 @@ const baseTransaction = {
   },
   fees: new BigNumber("0.123456"),
   gas: new BigNumber("7890"),
-  memo: "test memo",
   memoType: "text",
   memoValue: "test memo",
   amount: new BigNumber("1000000"),
@@ -64,7 +63,6 @@ describe("fromTransactionRaw", () => {
       },
       fees: new BigNumber("0.123456"),
       gas: new BigNumber("7890"),
-      memo: "test memo",
       memoType: "text",
       memoValue: "test memo",
       amount: new BigNumber("1000000"),
@@ -79,7 +77,13 @@ describe("fromTransactionRaw", () => {
   });
 
   it("ignores validator fields on a send transaction", () => {
-    const result = fromTransactionRaw({ ...baseRaw, valAddress: SOURCE, sourceValidator: SOURCE });
+    const result = fromTransactionRaw({
+      ...baseRaw,
+      valAddress: SOURCE,
+      dstValAddress: DESTINATION,
+      sourceValidator: SOURCE,
+      validators: [{ address: DESTINATION, amount: "100" }],
+    });
     expect(result).not.toHaveProperty("valAddress");
     expect(result).not.toHaveProperty("dstValAddress");
     expect(result).not.toHaveProperty("validators");
@@ -176,7 +180,9 @@ describe("fromTransactionRaw", () => {
   });
 
   it("omits memoType and memoValue when absent", () => {
-    const result = fromTransactionRaw({ ...baseRaw, memo: undefined });
+    const raw = { ...baseRaw };
+    delete raw.memo;
+    const result = fromTransactionRaw(raw);
     expect(result).not.toHaveProperty("memoType");
     expect(result).not.toHaveProperty("memoValue");
   });
@@ -185,6 +191,10 @@ describe("fromTransactionRaw", () => {
     const result = fromTransactionRaw(baseRaw);
     expect(result.memoType).toEqual("text");
     expect(result.memoValue).toEqual("test memo");
+  });
+
+  it("does not expose the legacy memo on the transaction", () => {
+    expect(fromTransactionRaw(baseRaw)).not.toHaveProperty("memo");
   });
 
   it("falls back to the legacy memo when memoValue and memoType are null", () => {
@@ -240,7 +250,6 @@ describe("toTransactionRaw", () => {
       },
       fees: "0.123456",
       gas: "7890",
-      memo: "test memo",
       memoType: "text",
       memoValue: "test memo",
       amount: "1000000",
@@ -275,19 +284,6 @@ describe("toTransactionRaw", () => {
     expect(result).not.toHaveProperty("sourceValidator");
   });
 
-  it("normalizes a legacy live redelegation into the mode-specific fields", () => {
-    const result = toTransactionRaw({
-      ...baseTransaction,
-      amount: new BigNumber(0),
-      mode: "redelegate",
-      sourceValidator: SOURCE,
-      validators: [{ address: DESTINATION, amount: new BigNumber(100) }],
-    });
-    expect(result).toMatchObject({ amount: "100", valAddress: SOURCE, dstValAddress: DESTINATION });
-    expect(result).not.toHaveProperty("validators");
-    expect(result).not.toHaveProperty("sourceValidator");
-  });
-
   it("carries memoType and memoValue over when present", () => {
     const result = toTransactionRaw({
       ...baseTransaction,
@@ -296,6 +292,10 @@ describe("toTransactionRaw", () => {
     });
     expect(result.memoType).toBe("text");
     expect(result.memoValue).toBe("test memo");
+  });
+
+  it("does not write the legacy memo", () => {
+    expect(toTransactionRaw(baseTransaction)).not.toHaveProperty("memo");
   });
 
   it("omits memoType and memoValue when absent", () => {
@@ -334,7 +334,7 @@ describe("formatTransaction", () => {
 
   it("prints ? when fees are unknown and omits an empty memo", () => {
     const formatted = formatTransaction(
-      { ...baseTransaction, fees: null, memo: undefined },
+      { ...baseTransaction, fees: null, memoValue: null },
       account,
     );
     expect(formatted).toContain("with fees=?");
@@ -408,7 +408,8 @@ describe("transaction raw round trip", () => {
     gas: null,
     useAllAmount: false,
     networkInfo: null,
-    memo: null,
+    memoType: null,
+    memoValue: null,
   } as unknown as Transaction;
 
   it("gives back an empty transaction made by the generic bridge", () => {

@@ -1,11 +1,11 @@
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import type { Account } from "@ledgerhq/types-live";
 import {
   AccountAssetBalanceSchema,
   type AccountAssetBalance,
 } from "@domain/entity-account-balance";
 
-const toAmount = (value: BigNumber) => BigNumber.max(0, value).toFixed(0);
+export const toAmount = (value: BigNumber) => BigNumber.max(0, value).toFixed(0);
 
 const toRow = (
   assetId: string,

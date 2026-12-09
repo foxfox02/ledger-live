@@ -1,6 +1,7 @@
 import { findCryptoCurrencyByNetwork } from "./utils";
 import { loadSponsoredApiForFamily } from "../../coin-modules/registry";
 import type { AssetInfo, FeeOptionMeta } from "@ledgerhq/coin-module-framework/api/index";
+import type { Unit } from "@domain/entity-currency-unit";
 
 export type EnergyRentStatus = "pending" | "paid" | "delivered" | "failed" | "unknown";
 
@@ -31,8 +32,9 @@ export type RentOrderRejection =
 
 export type EnergyRentOrderRef = { orderId: string; payerAddress: string };
 
-/** The asset a sponsored fee is paid in; re-exported so apps don't import the framework for it. */
-export type SponsoredFeeAsset = AssetInfo;
+/** The asset a sponsored fee is paid in, with the unit the Send flow displays it in: the framework's
+ * `AssetInfo` only identifies an asset, so the seam carries the unit itself. */
+export type SponsoredFeeAsset = AssetInfo & { unit: Unit };
 
 /** `value` is in `feeAsset` base units; `originalValue` is the standard fee it replaces, in the
  * network's native base units. No delta: the two can be in different units. */
@@ -49,6 +51,8 @@ export type RentPayment = { asset: SponsoredFeeAsset; amount: bigint };
 export interface SponsoredCoinApi {
   readonly feeOptionId: string;
   readonly providerName: string;
+  /** The provider's terms, which the user accepts by signing the rent payment. */
+  readonly providerTermsUrl: string;
   /** Status error keys the sponsored fee pays for; the Send flow drops them before gating Review. */
   readonly waivesErrorKeys: readonly string[];
   /** Status warning keys the sponsored fee makes moot; the Send flow hides them. */
@@ -57,6 +61,10 @@ export interface SponsoredCoinApi {
   reservationDedupKey(paymentTxId: string): string;
   listFeeOptions(intent: unknown): Promise<FeeOptionMeta[]>;
   estimateSponsoredFeeQuote(intent: unknown): Promise<SponsoredFeeQuote>;
+  /** Whether the provider takes this asset as payment: eligibility is asked for such sends only. */
+  paysFeeIn(asset: AssetInfo): boolean;
+  /** Rejects when the provider's verdict cannot be had: a rejection is never "allowed". */
+  checkEligibility(): Promise<"allowed" | "blocked">;
   /** `approvedFee` is the sponsored fee approved on Review, in `feeAsset` base units: the order is
    * bound to it. */
   buildEnergyRentRequest(intent: unknown, approvedFee: bigint): Promise<EnergyRentRequest>;

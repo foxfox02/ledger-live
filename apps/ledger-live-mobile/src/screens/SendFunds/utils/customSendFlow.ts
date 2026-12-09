@@ -1,7 +1,7 @@
 import type { ComponentType } from "react";
-import type { BigNumber } from "bignumber.js";
+import type BigNumber from "bignumber.js";
 import type { AccountLike, Account } from "@ledgerhq/types-live";
-import type { Transaction } from "@ledgerhq/live-common/generated/types";
+import type { Transaction, TransactionStatus } from "@ledgerhq/live-common/generated/types";
 import type { NativeStackNavigationOptions } from "@react-navigation/native-stack";
 import type { SendFundsNavigatorStackParamList } from "~/components/RootNavigator/types/SendFundsNavigator";
 import type { StackNavigatorProps } from "~/components/RootNavigator/types/helpers";
@@ -42,6 +42,12 @@ export type AfterAmountInputProps = {
   maxSpendable: BigNumber | null;
 };
 
+export type AmountFooterRowProps = {
+  account: Account;
+  transaction: Transaction;
+  status?: TransactionStatus;
+};
+
 type InitialScreenNavParams = {
   navigation: SendFundsNavigation;
   account: AccountLike;
@@ -72,6 +78,8 @@ export type CustomSendFlow = {
   SummaryToBadge?: ComponentType<{ transaction: Transaction }>;
   SummaryToSection?: ComponentType<SummaryToSectionProps>;
   AfterAmountInput?: ComponentType<AfterAmountInputProps>;
+  /** Extra row rendered on the new send flow's Amount step, right under the network fees. */
+  AmountFooterRow?: ComponentType<AmountFooterRowProps>;
   /** Suppresses the generic Amount + Fees "Total" row on the Summary screen (e.g. when the family renders its own inside SendRowsFee). */
   hideSummaryTotalSection?: boolean;
   /** Forces full, unrounded precision on amounts in the send flow instead of the default significant-digits rounding (e.g. the "total available" balance on the Amount screen). */

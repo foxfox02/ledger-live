@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/consistent-type-assertions */
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { act, renderHook } from "@testing-library/react-native";
 import { createMockAccount } from "../../screens/Recipient/hooks/__tests__/accounts";
 import { getCryptoCurrencyById } from "@domain/entity-currency-crypto";
@@ -78,6 +78,7 @@ function buildParams(overrides?: {
     hasCoinControl: false,
     hasDefaultStrategy: false,
     hasBalanceTypeStep: false,
+    hasFiatAmountInput: true,
     ...overrides?.uiConfig,
   };
   const transactionActions: SendFlowTransactionActions = {

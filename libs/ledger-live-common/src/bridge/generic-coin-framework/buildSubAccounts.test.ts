@@ -4,6 +4,11 @@ import { SyncConfig, TokenAccount } from "@ledgerhq/types-live";
 import BigNumber from "bignumber.js";
 import { AssetInfo, Balance } from "@ledgerhq/coin-module-framework/api/types";
 
+const usdtTransferIn = (assetAmount: string) => ({
+  hash: "tx-hash",
+  extra: { assetReference: "usdt", assetOwner: "owner", ledgerOpType: "IN", assetAmount },
+});
+
 describe("buildSubAccounts", () => {
   it("builds sub accounts from asset operations and balances, preserving operations order", async () => {
     const subAccounts = await buildSubAccounts({
@@ -237,6 +242,24 @@ describe("buildSubAccounts", () => {
     ]);
   });
 
+  it("gives two transfers of one token in one transaction distinct ids", async () => {
+    const [subAccount] = await buildSubAccounts({
+      accountId: "accountId",
+      allTokenAssetsBalances: [
+        { value: 3n, asset: { type: "token", assetReference: "usdt", assetOwner: "owner" } },
+      ],
+      syncConfig: { blacklistedTokenIds: [] } as unknown as SyncConfig,
+      operations: [usdtTransferIn("1"), usdtTransferIn("2")] as any,
+      getTokenFromAsset: async asset =>
+        asset.type === "token" ? ({ id: asset.assetReference } as TokenCurrency) : undefined,
+    });
+
+    expect(subAccount.operations.map(op => [op.id, op.value.toString()])).toEqual([
+      ["accountId+usdt-tx-hash-IN", "1"],
+      ["accountId+usdt-tx-hash-IN-i1", "2"],
+    ]);
+  });
+
   it("matches operations whose assetReference differs only by case from the balance's (Stacks-shaped case)", async () => {
     const subAccounts = await buildSubAccounts({
       accountId: "accountId",
@@ -262,6 +285,37 @@ describe("buildSubAccounts", () => {
     });
 
     expect(subAccounts[0].operations.map(op => op.id)).toEqual(["accountId+usdc-tx-hash1-IN"]);
+  });
+
+  it("keeps operations of references that differ only by case apart with exactAssetMatch (XRPL-shaped case)", async () => {
+    const subAccounts = await buildSubAccounts({
+      accountId: "accountId",
+      allTokenAssetsBalances: [
+        { value: 10n, asset: { type: "iou", assetReference: "USD", assetOwner: "issuer" } },
+        { value: 20n, asset: { type: "iou", assetReference: "usd", assetOwner: "issuer" } },
+      ],
+      syncConfig: { blacklistedTokenIds: [] } as unknown as SyncConfig,
+      operations: [
+        {
+          hash: "upperHash",
+          extra: { assetReference: "USD", assetOwner: "issuer", ledgerOpType: "IN" },
+        },
+        {
+          hash: "lowerHash",
+          extra: { assetReference: "usd", assetOwner: "issuer", ledgerOpType: "IN" },
+        },
+      ] as any,
+      getTokenFromAsset: async asset =>
+        "assetReference" in asset ? ({ id: asset.assetReference } as TokenCurrency) : undefined,
+      exactAssetMatch: true,
+    });
+
+    expect(subAccounts.find(sa => sa.token.id === "USD")?.operations).toMatchObject([
+      { hash: "upperHash" },
+    ]);
+    expect(subAccounts.find(sa => sa.token.id === "usd")?.operations).toMatchObject([
+      { hash: "lowerHash" },
+    ]);
   });
 
   it("keeps operations separated by assetOwner when assetReference is otherwise identical", async () => {
@@ -347,7 +401,10 @@ describe("buildSubAccounts family shapes", () => {
       operations: [],
       getTokenFromAsset: async asset =>
         asset.type === "token"
-          ? ({ id: asset.assetReference, contractAddress: asset.assetReference } as TokenCurrency)
+          ? ({
+              id: `token/${asset.assetReference}`,
+              contractAddress: asset.assetReference,
+            } as TokenCurrency)
           : undefined,
       familyShapes,
     });
@@ -371,6 +428,13 @@ describe("buildSubAccounts family shapes", () => {
 
     expect(subAccounts[0].id).not.toBe("hijacked");
     expect(subAccounts[0].balance).toEqual(new BigNumber(20));
+  });
+
+  it("prefers the fields keyed by token id over those keyed by contract address", async () => {
+    const subAccounts = await build({ "token/usdt": { state: "frozen" }, usdt: { state: "open" } });
+
+    expect(subAccounts[0]).not.toHaveProperty("state");
+    expect(subAccounts[1]).toMatchObject({ state: "frozen" });
   });
 });
 

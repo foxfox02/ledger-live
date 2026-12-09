@@ -1,5 +1,5 @@
 import { AccountBridge } from "@ledgerhq/types-live";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import type { Transaction } from "./types";
 
 /**
@@ -16,7 +16,8 @@ export const createTransaction: AccountBridge<Transaction>["createTransaction"] 
   recipient: "",
   useAllAmount: false,
   networkInfo: null,
-  memo: null,
+  memoType: null,
+  memoValue: null,
 });
 
 export default createTransaction;

@@ -9,7 +9,21 @@ export type NearConfig = CurrencyConfig & {
     API_NEAR_INDEXER: string;
     API_NEARBLOCKS_INDEXER: string;
   };
+  /** Legacy account sync tuning. Absent means every default below applies. */
+  sync?: {
+    /**
+     * Read the nearblocks history and list the staking pools only when the account state on the
+     * node changed. `false` reads both on every sync, as the legacy sync did before.
+     * @default true
+     */
+    stateDriven?: boolean;
+  };
 };
+
+export const DEFAULT_SYNC_STATE_DRIVEN = true;
+
+export const isStateDrivenSync = (config: NearConfig): boolean =>
+  config.sync?.stateDriven ?? DEFAULT_SYNC_STATE_DRIVEN;
 
 /**
  * Legacy config accessor kept for the classic bridge path and the getCoinConfig() singleton that the
@@ -33,3 +47,23 @@ export const getCoinConfig = (): ReturnType<NearCoinConfig> => {
 
   return coinConfig();
 };
+
+export const nearDefaults = {
+  near: {
+    status: {
+      type: "active",
+      features: [
+        { id: "blockchain_txs", status: "active" },
+        { id: "staking_txs", status: "active" },
+      ],
+    },
+    name: "NEAR",
+    unit: { name: "NEAR", code: "NEAR", magnitude: 24 },
+    infra: {
+      API_NEAR_PRIVATE_NODE: "https://near.coin.ledger.com/node",
+      API_NEAR_PUBLIC_NODE: "https://rpc.mainnet.near.org",
+      API_NEAR_INDEXER: "https://near.coin.ledger.com/indexer",
+      API_NEARBLOCKS_INDEXER: "https://near-indexer.coin.ledger.com",
+    },
+  },
+} satisfies Record<string, NearConfig>;

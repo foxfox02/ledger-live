@@ -26,9 +26,10 @@ jobs:
     outputs:
       packages: ${{ steps.nx-affected.outputs.packages }}
       paths: ${{ steps.nx-affected.outputs.paths }}
+      path_prefixes: ${{ steps.nx-affected.outputs.path_prefixes }}
     steps:
       - name: Checkout head branch
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Fetch base branch
         env:
@@ -54,14 +55,12 @@ jobs:
             core.setOutput("base_ref", "origin/" + newBaseBranch);
 
       - name: Setup Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: ".nvmrc"
 
       - name: Setup pnpm
         uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
-        with:
-          version: 12.15.0
 
       - name: Install dev dependencies for root workspace
         run: pnpm i --frozen-lockfile -D -F "ledger-live" --ignore-scripts
@@ -80,7 +79,7 @@ jobs:
   build-desktop-external:
     name: "Build Desktop (External)"
     needs: determine-affected
-    if: ${{contains(needs.determine-affected.outputs.paths, 'ledger-live-desktop') && github.event.pull_request.head.repo.fork }}
+    if: ${{contains(fromJSON(needs.determine-affected.outputs.path_prefixes), 'apps/ledger-live-desktop') && github.event.pull_request.head.repo.fork }}
     uses: LedgerHQ/ledger-live/.github/workflows/build-desktop-external-reusable.yml@develop
     with:
       ref: ${{ github.event.pull_request.head.ref }}
@@ -89,7 +88,7 @@ jobs:
   test-desktop-external:
     name: "Test Desktop (External)"
     needs: determine-affected
-    if: ${{contains(needs.determine-affected.outputs.paths, 'ledger-live-desktop') && github.event.pull_request.head.repo.fork }}
+    if: ${{contains(fromJSON(needs.determine-affected.outputs.path_prefixes), 'apps/ledger-live-desktop') && github.event.pull_request.head.repo.fork }}
     uses: LedgerHQ/ledger-live/.github/workflows/test-desktop-external-reusable.yml@develop
     with:
       ref: ${{ github.event.pull_request.head.ref }}
@@ -98,7 +97,7 @@ jobs:
   build-mobile-external:
     name: "Build Mobile (External)"
     needs: determine-affected
-    if: ${{contains(needs.determine-affected.outputs.paths, 'ledger-live-mobile') && github.event.pull_request.head.repo.fork}}
+    if: ${{contains(fromJSON(needs.determine-affected.outputs.path_prefixes), 'apps/ledger-live-mobile') && github.event.pull_request.head.repo.fork}}
     uses: LedgerHQ/ledger-live/.github/workflows/build-mobile-external-reusable.yml@develop
     with:
       ref: ${{ github.event.pull_request.head.ref }}

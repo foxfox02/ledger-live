@@ -3,7 +3,7 @@ import { render, screen, userEvent } from "@testing-library/react-native";
 import { PayCardTransactionSchema } from "@domain/api-card-management";
 import { mockPayCardTransactions } from "@domain/api-card-management/mock/card-transactions";
 import { cardApiWrapper } from "../__tests__/cardApiStore";
-import { CardTransactionHistoryView } from "./CardTransactionHistoryView.native";
+import { CardTransactionHistoryView } from "./CardTransactionHistoryView";
 
 jest.mock("react-native", () => {
   const React = jest.requireActual("react");
@@ -139,6 +139,20 @@ describe("CardTransactionHistoryView (native)", () => {
     );
 
     expect(screen.getByText("Provided by Monavate Onchain")).toBeVisible();
+  });
+
+  it("renders the empty state without a Pay action when the host gives none", () => {
+    render(
+      <CardTransactionHistoryView
+        isLoadingMore={false}
+        displayState={{ kind: "empty" }}
+        onRowClick={jest.fn()}
+      />,
+      { wrapper },
+    );
+
+    expect(screen.getByTestId("card-history-empty-state")).toBeVisible();
+    expect(screen.queryByTestId("card-history-empty-state-cta")).toBeNull();
   });
 
   it("runs the Pay action from the empty state", async () => {

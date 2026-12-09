@@ -1,5 +1,5 @@
 import React, { useEffect } from "react";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { genAccount, genTokenAccount } from "@ledgerhq/ledger-wallet-framework/mocks/account";
 import { maticEth, usdcToken } from "@ledgerhq/live-common/modularDrawer/__mocks__/currencies.mock";
@@ -106,6 +106,16 @@ const withBalance = (account: Account, balance: string): Account => ({
 });
 const fundedAccount = withBalance(ethRoot, "1000000000000000000");
 const emptyAccount = withBalance(ethRoot, "0");
+const taprootAccount: Account = {
+  ...withBalance(
+    genAccount("account-detail-hero-taproot", {
+      currency: getCryptoCurrencyById("bitcoin"),
+      operationsSize: 1,
+    }),
+    "100000",
+  ),
+  derivationMode: "taproot",
+};
 const usdcAccount = {
   ...genTokenAccount(0, ethRoot, usdcToken),
   balance: new BigNumber(5000000),
@@ -149,6 +159,20 @@ describe("AccountDetail hero", () => {
     expect(await screen.findByTestId(tile("transfer"))).toBeVisible();
     expect(screen.getByTestId(tile("swap"))).toBeVisible();
     expect(screen.getByTestId(tile("more"))).toBeVisible();
+  });
+
+  it("shows the address type of the account above the balance", async () => {
+    renderAccount(taprootAccount);
+
+    expect(await screen.findByTestId(`${ACCOUNT_DETAIL_TEST_IDS.hero}-tag`)).toBeVisible();
+    expect(screen.getByText("Taproot")).toBeVisible();
+  });
+
+  it("shows no tag for an account without a notable address type", async () => {
+    renderAccount(fundedAccount);
+
+    expect(await screen.findByTestId(tile("transfer"))).toBeVisible();
+    expect(screen.queryByTestId(`${ACCOUNT_DETAIL_TEST_IDS.hero}-tag`)).toBeNull();
   });
 
   it("opens Buy, Sell and Earn from More", async () => {
@@ -222,6 +246,28 @@ describe("AccountDetail hero", () => {
 
     expect(await screen.findByTestId(tile("swap"))).toBeVisible();
   });
+
+  it("leaves Buy out of More when the currency is not on the ramp", async () => {
+    setAvailability({ buy: [] });
+    const { user } = renderAccount(fundedAccount);
+
+    await user.press(await screen.findByTestId(tile("more")));
+
+    expect(screen.getByTestId(moreItem("sell"))).toBeVisible();
+    expect(screen.getByTestId(moreItem("earn"))).toBeVisible();
+    expect(screen.queryByTestId(moreItem("buy"))).toBeNull();
+  });
+
+  it("leaves Earn out of More when staking does not support the currency", async () => {
+    setAvailability({ stake: [] });
+    const { user } = renderAccount(fundedAccount);
+
+    await user.press(await screen.findByTestId(tile("more")));
+
+    expect(screen.getByTestId(moreItem("buy"))).toBeVisible();
+    expect(screen.getByTestId(moreItem("sell"))).toBeVisible();
+    expect(screen.queryByTestId(moreItem("earn"))).toBeNull();
+  });
 });
 
 function renderPort(account: Account) {
@@ -285,7 +331,7 @@ describe("useAccountHeroPort actions", () => {
         networksConfiguration: { rightElement: "undefined" },
       }),
     );
-    expect(result.current.assetPicker.isOpen).toBe(false);
+    expect(result.current.assetPicker.open).toBe(false);
 
     pickInDrawer(usdcToken);
 
@@ -377,19 +423,28 @@ describe("useAccountHeroPort actions", () => {
     );
   });
 
+  it("hides swap for a family that can't swap, even when its currency is swappable", () => {
+    const hypercoreAccount: Account = {
+      ...fundedAccount,
+      currency: { ...fundedAccount.currency, family: "hypercore" },
+    };
+    setAvailability({ swap: [hypercoreAccount.currency.id] });
+
+    expect(renderPort(fundedAccount).result.current.port.availability.isSwapAvailable).toBe(true);
+    expect(renderPort(hypercoreAccount).result.current.port.availability.isSwapAvailable).toBe(
+      false,
+    );
+  });
+
   it("asks which asset to sell among the account's assets with a balance", () => {
     const { result } = renderPort(accountWithToken);
 
     act(() => result.current.port.onAction("sell"));
 
-    expect(result.current.assetPicker.isOpen).toBe(true);
-    expect(result.current.assetPicker.assets.map(({ currency }) => currency.id)).toEqual([
-      ETH,
-      usdcToken.id,
-    ]);
+    expect(result.current.assetPicker.open).toBe(true);
+    expect(result.current.assetPicker.rows.map(row => row.id)).toEqual([ETH, usdcToken.id]);
 
-    const [, usdcAsset] = result.current.assetPicker.assets;
-    act(() => result.current.assetPicker.onSelect(usdcAsset));
+    act(() => result.current.assetPicker.onSelect(usdcToken.id));
 
     expect(mockOpenBuySellForAccount).toHaveBeenCalledWith(
       "sell",
@@ -404,7 +459,7 @@ describe("useAccountHeroPort actions", () => {
 
     act(() => result.current.port.onAction("sell"));
 
-    expect(result.current.assetPicker.isOpen).toBe(false);
+    expect(result.current.assetPicker.open).toBe(false);
     expect(mockOpenBuySellForAccount).toHaveBeenCalledWith(
       "sell",
       expect.objectContaining({ id: usdcAccount.id }),

@@ -47,10 +47,30 @@ static readonly NEWCOIN = new AppInfos("NewCoin");
 **Ask user for:** name, ticker, currency_id
 
 ```typescript
-static readonly NEWCOIN = new Currency("NewCoin", "TICKER", "currency_id", AppInfos.NEWCOIN, [Network.NEWCOIN]);
+static readonly NEWCOIN = new Currency({
+  name: "NewCoin",
+  ticker: "TICKER",
+  id: "currency_id",
+  speculosApp: AppInfos.NEWCOIN,
+  networks: [Network.NEWCOIN],
+});
 ```
 
-### Step 4: Add Accounts
+### Step 4: Set the owning team
+
+[File](/libs/live-e2e-shared/src/data/coinTeamOwner.ts)
+
+Look up the coin module's owner in the CODEOWNERS of the repo that hosts it: this repo's [CODEOWNERS](/CODEOWNERS) for a module under `libs/coin-modules/`, otherwise [`LedgerHQ/coin-modules`](https://github.com/LedgerHQ/coin-modules/blob/main/.github/CODEOWNERS):
+
+```bash
+gh api repos/LedgerHQ/coin-modules/contents/.github/CODEOWNERS --jq .content | base64 -d
+```
+
+If a BST team owns it (the handles are listed in `coinTeamOwner.ts`), add the currency id to `BST_CURRENCY_IDS`. Otherwise nothing changes, because `coinTeamOwner` returns Coin-integration.
+
+**Ask user** only when no CODEOWNERS line covers the module.
+
+### Step 5: Add Accounts
 
 [File](/libs/live-e2e-shared/src/enum/Account.ts)
 
@@ -71,7 +91,7 @@ static readonly NEWCOIN_2 = new Account({
 });
 ```
 
-### Step 5: Add family file (if new family)
+### Step 6: Add family file (if new family)
 
 [File](/libs/live-e2e-shared/src/families/newcoin.ts)
 
@@ -86,7 +106,7 @@ import { getSendEvents, expectSpeculosEventsContain } from "../speculos";
 // implement sendNewCoin function
 ```
 
-### Step 6: Add to speculos.ts
+### Step 7: Add to speculos.ts
 
 [File](/libs/live-e2e-shared/src/speculos.ts)
 
@@ -111,7 +131,7 @@ case Currency.NEWCOIN.id:
   break;
 ```
 
-### Step 7: Add test case to the New Send Flow spec
+### Step 8: Add test case to the New Send Flow spec
 
 [File](../tests/specs/newSendFlow.tx.spec.ts)
 
@@ -122,7 +142,11 @@ not call `registerNewSendFlowTests` again — the spec already does.
 
 ```typescript
 {
-  transaction: new Transaction(Account.NEWCOIN_1, Account.NEWCOIN_2, "0.001"),
+  transaction: new Transaction({
+    accountToDebit: Account.NEWCOIN_1,
+    accountToCredit: Account.NEWCOIN_2,
+    amount: "0.001",
+  }),
   xrayTicket: "B2CQA-XXXX",
 },
 ```
@@ -141,13 +165,14 @@ families: [
 That list mirrors the production rollout. A currency whose family is missing, or whose id is in
 `excludedCurrencyIds`, must stay in the legacy spec until it is enabled in production.
 
-### Step 8: Rebuild dependencies
+### Step 9: Rebuild dependencies and the app
 
 ```bash
 pnpm build:lld:deps
+pnpm desktop build:testing
 ```
 
-### Step 9: Test on all devices
+### Step 10: Test on all devices
 
 **REQUIRED:** Run the test on all supported device models before considering it complete:
 
@@ -179,13 +204,17 @@ SPECULOS_DEVICE=nanoGen5 DISABLE_TRANSACTION_BROADCAST=1 pnpm e2e:desktop test:p
 
 ```typescript
 test.use({
-  userdata: "skip-onboarding",
   speculosApp: transaction.accountToDebit.currency.speculosApp,
   cliCommands: [liveDataWithRecipientAddressCommand(transaction)],
 });
 ```
 
-- **Userdata:** `skip-onboarding`, `1AccountBTC1AccountETH`
+- **App state:** each test starts from `BASE_USERDATA` in `tests/fixtures/baseUserdata.ts`: onboarded, no accounts, a Nano S Plus as last seen device. Merged over it, in order:
+  - `userdata`: a file in `tests/userdata/`, only for accounts the test seed cannot reproduce (another seed, swap history).
+  - `appState`: other `data` slices, e.g. `{ predictions: { hasSeenIntro: true } }`.
+  - `settings`: always wins.
+  - `freshInstall: true` starts from an empty app.json instead.
+- **Accounts:** seed them with `cliCommands`, or with `cliCommandsOnApp: liveDataOnEachApp([...])` for accounts of several coins.
 - **Speculos:** `Account.currency.speculosApp`
 - **CLI commands:** `liveDataCommand`, `liveDataWithAddressCommand`, `liveDataWithRecipientAddressCommand`
 

@@ -1,5 +1,7 @@
 import { test, type CliCommand } from "tests/fixtures/common";
-import { delegateTeamOwner } from "@ledgerhq/live-e2e-shared/data/delegateTeamOwner";
+import { coinTeamOwner } from "@ledgerhq/live-e2e-shared/data/coinTeamOwner";
+import { TestFolder } from "@ledgerhq/live-e2e-shared/enum/TestFolder";
+import { ownedBy } from "tests/utils/allureUtils";
 import { Account } from "@ledgerhq/live-e2e-shared/enum/Account";
 import { Delegate } from "@ledgerhq/live-e2e-shared/models/Delegate";
 import {
@@ -26,11 +28,15 @@ import type { Application } from "tests/page";
 import type { DelegateTxType } from "tests/page/drawer/delegate.drawer";
 import { buildTags, deviceTagsWithoutLNS } from "tests/utils/tagsUtils";
 import { skipSharedAccountOnSecondaryLeg } from "tests/utils/sharedAccountUtils";
+import { exclusiveLockFor } from "tests/utils/exclusiveLock";
 
 const DISABLE_BROADCAST_ENV = { DISABLE_TRANSACTION_BROADCAST: "1" };
 // `getEnv` does not read process.env in the test runner, so it would always return the default here.
 // The app broadcasts only when the run sets "0" (see the electronApp fixture).
 const IS_BROADCAST_RUN = process.env.DISABLE_TRANSACTION_BROADCAST === "0";
+
+const delegateFolder = (currency: Currency) =>
+  ownedBy(coinTeamOwner(currency.id), { folder: TestFolder.DELEGATE });
 
 function useDelegateFixtures(
   currency: Currency,
@@ -41,8 +47,6 @@ function useDelegateFixtures(
   }: { cliCommands: CliCommand[]; featureFlags?: PartialFeatures; disableBroadcast?: boolean },
 ) {
   test.use({
-    teamOwner: delegateTeamOwner(currency.id),
-    userdata: "skip-onboarding-with-last-seen-device",
     speculosApp: currency.speculosApp,
     cliCommands,
     featureFlags,
@@ -55,11 +59,6 @@ function ticketAnnotations({ xrayTicket, bugTicket }: { xrayTicket: string; bugT
     { type: "TMS", description: xrayTicket },
     ...(bugTicket ? [{ type: "BUG", description: bugTicket }] : []),
   ];
-}
-
-/** Lock name shared by tests that broadcast from `account`, so they never race on its nonce. */
-function accountLock(account: Account) {
-  return `account:${account.currency.id}:${account.accountPath}`;
 }
 
 async function openAccount(app: Application, account: Account) {
@@ -91,46 +90,54 @@ type DelegateScenario = {
 
 const delegateScenarios: DelegateScenario[] = [
   {
-    delegate: new Delegate(Account.ATOM_1, "0.001", "Ledger"),
+    delegate: new Delegate({ account: Account.ATOM_1, amount: "0.001", provider: "Ledger" }),
     xrayTicket: "B2CQA-2740",
     transactionType: "Delegated",
     providerStep: "preselected",
   },
   {
-    delegate: new Delegate(Account.NEAR_1, "0.01", "ledgerbyfigment.poolv1.near"),
+    delegate: new Delegate({
+      account: Account.NEAR_1,
+      amount: "0.01",
+      provider: "ledgerbyfigment.poolv1.near",
+    }),
     xrayTicket: "B2CQA-2741",
     transactionType: "Staked",
     providerStep: "preselected",
   },
   {
-    delegate: new Delegate(Account.INJ_1, "0.0000001", "Ledger by Bitwise"),
+    delegate: new Delegate({
+      account: Account.INJ_1,
+      amount: "0.0000001",
+      provider: "Ledger by Bitwise",
+    }),
     xrayTicket: "B2CQA-3021",
     transactionType: "Delegated",
     providerStep: "preselected",
     requiresExpertMode: true,
   },
   {
-    delegate: new Delegate(Account.OSMO_1, "0.0001", "Ledger by Figment"),
+    delegate: new Delegate({ account: Account.OSMO_1, amount: "0.0001", provider: "polkachu.com" }),
     xrayTicket: "B2CQA-3022",
     transactionType: "Delegated",
     providerStep: "search",
   },
   {
-    delegate: new Delegate(Account.BABY_1, "0.001", "Figment"),
+    delegate: new Delegate({ account: Account.BABY_1, amount: "0.001", provider: "Figment" }),
     xrayTicket: "B2CQA-6679",
     transactionType: "Delegated",
     providerStep: "search",
     featureFlags: FF_BABYLON_STAKING_ENABLED,
   },
   {
-    delegate: new Delegate(Account.SUI_1, "1", "Ledger by P2P.ORG"),
+    delegate: new Delegate({ account: Account.SUI_1, amount: "1", provider: "Ledger by P2P.ORG" }),
     xrayTicket: "B2CQA-6115",
     transactionType: "Delegated",
     providerStep: "preselected",
     supportsLNS: false,
   },
   {
-    delegate: new Delegate(Account.MULTIVERS_X_1, "1", "Figment"),
+    delegate: new Delegate({ account: Account.MULTIVERS_X_1, amount: "1", provider: "Figment" }),
     xrayTicket: "B2CQA-3020",
     transactionType: "Delegated",
     providerStep: "search",
@@ -139,7 +146,7 @@ const delegateScenarios: DelegateScenario[] = [
     disableBroadcast: true,
   },
   {
-    delegate: new Delegate(Account.SOL_2, "1", "Ledger by Figment"),
+    delegate: new Delegate({ account: Account.SOL_2, amount: "1", provider: "Ledger by Figment" }),
     xrayTicket: "B2CQA-2742",
     transactionType: "Delegated",
     providerStep: "pickByName",
@@ -166,13 +173,17 @@ async function completeProviderStep(app: Application, provider: string, step: Pr
 for (const scenario of delegateScenarios) {
   const { delegate } = scenario;
   const { currency } = delegate.account;
+  const delegateLock = exclusiveLockFor({
+    broadcastAccounts: scenario.disableBroadcast ? [] : [delegate.account],
+  });
 
-  test.describe("Delegate", () => {
+  test.describe("Delegate", { lock: delegateLock.names, ...delegateFolder(currency) }, () => {
     useDelegateFixtures(currency, {
       cliCommands: [liveDataCommand(delegate.account)],
       featureFlags: scenario.featureFlags,
       disableBroadcast: scenario.disableBroadcast,
     });
+    test.use(delegateLock.fixtures);
 
     test(
       `[${currency.testLabel}] - Delegate`,
@@ -187,7 +198,7 @@ for (const scenario of delegateScenarios) {
           await app.speculos.activateExpertMode();
         }
 
-        await app.account.startStakingFlowFromMainStakeButton();
+        await app.account.startStakingFlowFromMainStakeButton({ asset: currency });
         if (scenario.hasIntroStep) {
           await app.delegate.continue();
         }
@@ -215,8 +226,12 @@ for (const scenario of delegateScenarios) {
   });
 }
 
-test.describe("Delegate", () => {
-  const delegation = new Delegate(Account.ADA_1, "0.01", "Ledger by Figment 3");
+test.describe("Delegate", delegateFolder(Account.ADA_1.currency), () => {
+  const delegation = new Delegate({
+    account: Account.ADA_1,
+    amount: "0.01",
+    provider: "Ledger by Figment 3",
+  });
   const { currency } = delegation.account;
   useDelegateFixtures(currency, {
     cliCommands: [liveDataCommand(delegation.account)],
@@ -231,7 +246,7 @@ test.describe("Delegate", () => {
     },
     async ({ app }) => {
       await openAccount(app, delegation.account);
-      await app.account.startStakingFlowFromMainStakeButton();
+      await app.account.startStakingFlowFromMainStakeButton({ asset: currency });
 
       await app.delegate.continue();
       await app.delegate.openSearchProviderModal();
@@ -248,11 +263,22 @@ test.describe("Delegate", () => {
   );
 });
 
-test.describe("Delegate", () => {
-  const seiDelegation = new Delegate(Account.SEI_EVM_1, "1", "first-available");
+const seiLock = exclusiveLockFor({ broadcastAccounts: [Account.SEI_EVM_1] });
+const seiDetails = { lock: seiLock.names, ...delegateFolder(Account.SEI_EVM_1.currency) };
+
+test.describe("Delegate", seiDetails, () => {
+  const seiDelegation = new Delegate({
+    account: Account.SEI_EVM_1,
+    amount: "1",
+    provider: "first-available",
+  });
   const { currency } = seiDelegation.account;
+  test.use(seiLock.fixtures);
   useDelegateFixtures(currency, {
-    cliCommands: [liveDataWithAddressCommand(seiDelegation.account, { currency: "sei_evm" })],
+    cliCommands: [
+      liveDataWithAddressCommand(seiDelegation.account, { currency: "sei_evm" }),
+      liveDataCommand(Account.SEI_EVM_UNASSOCIATED, { currency: "sei_evm" }),
+    ],
     featureFlags: {
       evmNativeStaking: {
         enabled: true,
@@ -269,9 +295,16 @@ test.describe("Delegate", () => {
       annotation: ticketAnnotations({ xrayTicket: "B2CQA-5740" }),
     },
     async ({ app }) => {
+      await openAccount(app, Account.SEI_EVM_UNASSOCIATED);
+      await app.account.startStakingFlowFromMainStakeButton({
+        asset: Account.SEI_EVM_UNASSOCIATED.currency,
+      });
+      await app.evmDelegate.expectSeiActivationWarning();
+      await app.evmDelegate.close();
+
       await openAccount(app, seiDelegation.account);
 
-      await app.account.startStakingFlowFromMainStakeButton();
+      await app.account.startStakingFlowFromMainStakeButton({ asset: currency });
       await app.evmDelegate.continueFromRewardsInfoIfPresent();
       await app.evmDelegate.expectValidatorListVisible();
       await app.evmDelegate.selectFirstValidator();
@@ -296,13 +329,16 @@ test.describe("Delegate", () => {
   );
 });
 
-const celoStaking = new Delegate(Account.CELO_1, "0.001", "N/A");
+const celoStaking = new Delegate({ account: Account.CELO_1, amount: "0.001", provider: "N/A" });
+const celoLock = exclusiveLockFor({ broadcastAccounts: [celoStaking.account] });
 
 // Lock and Vote spend from the same account, and the Celo bridge reads its nonce from the latest
 // block: run in parallel, the second transaction reuses the first one's nonce and is rejected.
-test.describe("Lock and vote - CELO", { lock: accountLock(celoStaking.account) }, () => {
+const celoDetails = { lock: celoLock.names, ...delegateFolder(celoStaking.account.currency) };
+test.describe("Lock and vote - CELO", celoDetails, () => {
   const { currency } = celoStaking.account;
   useDelegateFixtures(currency, { cliCommands: [liveDataCommand(celoStaking.account)] });
+  test.use(celoLock.fixtures);
 
   test(
     `[${currency.testLabel}] - Lock`,
@@ -312,7 +348,7 @@ test.describe("Lock and vote - CELO", { lock: accountLock(celoStaking.account) }
     },
     async ({ app }) => {
       await openAccount(app, celoStaking.account);
-      await app.account.startStakingFlowFromMainStakeButton();
+      await app.account.startStakingFlowFromMainStakeButton({ asset: currency, slowSync: true });
       await app.delegate.checkCeloManageAssetModal();
       await app.delegate.clickCeloLockButton();
       await app.delegate.fillAmount(celoStaking.amount);
@@ -337,7 +373,7 @@ test.describe("Lock and vote - CELO", { lock: accountLock(celoStaking.account) }
     },
     async ({ app }) => {
       await openAccount(app, celoStaking.account);
-      await app.account.startStakingFlowFromMainStakeButton();
+      await app.account.startStakingFlowFromMainStakeButton({ asset: currency, slowSync: true });
       await app.delegate.checkCeloManageAssetModal();
       await app.delegate.clickCeloVoteButton();
       const validatorGroup = await app.delegate.selectProviderOnRow(1);
@@ -383,38 +419,50 @@ type ValidatorSelectionScenario = {
 
 const validatorSelectionScenarios: ValidatorSelectionScenario[] = [
   {
-    delegate: new Delegate(Account.ATOM_2, "0.001", "Ledger"),
+    delegate: new Delegate({ account: Account.ATOM_2, amount: "0.001", provider: "Ledger" }),
     xrayTicket: "B2CQA-2731",
     selection: "preselected",
   },
   {
-    delegate: new Delegate(Account.SOL_3, "0.001", "Ledger by Figment"),
+    delegate: new Delegate({
+      account: Account.SOL_3,
+      amount: "0.001",
+      provider: "Ledger by Figment",
+    }),
     xrayTicket: "B2CQA-2764",
     selection: "listedByName",
   },
   {
-    delegate: new Delegate(Account.NEAR_2, "0.01", "ledgerbyfigment.poolv1.near"),
+    delegate: new Delegate({
+      account: Account.NEAR_2,
+      amount: "0.01",
+      provider: "ledgerbyfigment.poolv1.near",
+    }),
     xrayTicket: "B2CQA-2732, B2CQA-2765",
     selection: "preselected",
   },
   {
-    delegate: new Delegate(Account.ADA_2, "0.01", "Ledger by Figment"),
+    delegate: new Delegate({
+      account: Account.ADA_2,
+      amount: "0.01",
+      provider: "Ledger by Figment",
+    }),
     xrayTicket: "B2CQA-2766",
     selection: "asyncPreselected",
   },
   {
-    delegate: new Delegate(Account.MULTIVERS_X_2, "1", "1"),
+    delegate: new Delegate({ account: Account.MULTIVERS_X_2, amount: "1", provider: "1" }),
     xrayTicket: "B2CQA-2767",
     selection: "listedByRow",
     supportsLNS: false,
   },
   {
-    delegate: new Delegate(Account.OSMO_2, "1", "Ledger by Figment"),
+    delegate: new Delegate({ account: Account.OSMO_2, amount: "1", provider: "polkachu.com" }),
     xrayTicket: "B2CQA-2768",
     selection: "searchable",
   },
   {
-    delegate: new Delegate(Account.BABY_2, "1", "Figment"),
+    delegate: new Delegate({ account: Account.BABY_2, amount: "1", provider: "Figment" }),
     xrayTicket: "B2CQA-6678",
     selection: "searchable",
     featureFlags: FF_BABYLON_STAKING_ENABLED,
@@ -465,7 +513,7 @@ for (const scenario of validatorSelectionScenarios) {
   const { delegate } = scenario;
   const { currency } = delegate.account;
 
-  test.describe("Select a validator", () => {
+  test.describe("Select a validator", delegateFolder(currency), () => {
     useDelegateFixtures(currency, {
       cliCommands: [liveDataCommand(delegate.account)],
       featureFlags: scenario.featureFlags,
@@ -480,7 +528,7 @@ for (const scenario of validatorSelectionScenarios) {
       async ({ app }) => {
         await openAccount(app, delegate.account);
 
-        await app.account.startStakingFlowFromMainStakeButton();
+        await app.account.startStakingFlowFromMainStakeButton({ asset: currency });
         await app.delegate.continue();
 
         await selectValidator(app, delegate, scenario.selection);
@@ -498,28 +546,25 @@ for (const scenario of validatorSelectionScenarios) {
   });
 }
 
-test.describe("Delegate from market", () => {
-  const delegation = new Delegate(Account.ATOM_1, "0.001", "Ledger by Bitwise");
+test.describe("Delegate from market", delegateFolder(Account.ATOM_1.currency), () => {
+  const delegation = new Delegate({
+    account: Account.ATOM_1,
+    amount: "0.001",
+    provider: "Ledger by Bitwise",
+  });
   const { currency } = delegation.account;
   useDelegateFixtures(currency, { cliCommands: [liveDataCommand(delegation.account)] });
 
   test(
-    `[${currency.testLabel}] - Delegate from market entry point`,
+    `[${currency.testLabel}] - Delegate - from market`,
     {
       tag: buildTags({ currencyId: currency.id }),
-      annotation: ticketAnnotations({ xrayTicket: "B2CQA-2771" }),
+      annotation: ticketAnnotations({ xrayTicket: "B2CQA-2771, B2CQA-1552" }),
     },
     async ({ app }) => {
       await app.marketBanner.clickExploreMarketHeader();
-      // The asset-discoverability Market has no search input and no per-row stake CTA: staking is
-      // reached by opening the asset detail page. Both entry points open the same stake flow.
-      if (await app.market.isLegacyMarketList()) {
-        await app.market.search(currency.ticker);
-        await app.market.stakeButtonClick(currency.ticker);
-      } else {
-        await app.market.openCoinPage(currency.ticker);
-        await app.assetDetail(currency.id).startEarnFlow();
-      }
+      await app.market.openCoinPage(currency.ticker);
+      await app.assetDetail(currency.id).startEarnFlow();
 
       const selector = await getModularSelector(app, "ACCOUNT");
       if (selector) {
@@ -530,17 +575,20 @@ test.describe("Delegate from market", () => {
 
       await app.delegate.verifyFirstProviderName(delegation.provider);
       await app.delegate.continue();
+
+      await app.delegate.toggleMaxAmount();
+      await app.delegate.verifyMaxAmountMatchesSpendable();
     },
   );
 });
 
 const stakingLiveAppScenarios = [
   {
-    delegate: new Delegate(Account.TRX_1, "1", "yield.xyz"),
+    delegate: new Delegate({ account: Account.TRX_1, amount: "1", provider: "yield.xyz" }),
     xrayTicket: "B2CQA-3025",
   },
   {
-    delegate: new Delegate(Account.DOT_1, "1", "yield.xyz"),
+    delegate: new Delegate({ account: Account.DOT_1, amount: "1", provider: "yield.xyz" }),
     xrayTicket: "B2CQA-3026",
   },
 ];
@@ -549,7 +597,7 @@ for (const scenario of stakingLiveAppScenarios) {
   const { delegate } = scenario;
   const { currency } = delegate.account;
 
-  test.describe("Staking live app", () => {
+  test.describe("Staking live app", delegateFolder(currency), () => {
     useDelegateFixtures(currency, { cliCommands: [liveDataCommand(delegate.account)] });
 
     test(
@@ -561,15 +609,18 @@ for (const scenario of stakingLiveAppScenarios) {
       async ({ app }) => {
         await openAccount(app, delegate.account);
 
-        await app.account.startStakingFlowFromMainStakeButton();
+        await app.account.startStakingFlowFromMainStakeButton({ asset: currency });
         await app.liveApp.verifyLiveAppTitle(delegate.provider);
       },
     );
   });
 }
 
+const minaPairLock = exclusiveLockFor({ broadcastAccounts: MINA_DELEGATION_PAIR });
+
 // Tests are skipped while waiting for LIVE-37757 to be done
-test.describe.skip("Delegate - MINA", () => {
+const minaDelegateDetails = { lock: minaPairLock.names, ...delegateFolder(Currency.MINA) };
+test.describe.skip("Delegate - MINA", minaDelegateDetails, () => {
   test.slow();
   skipSharedAccountOnSecondaryLeg("Mina delegate");
 
@@ -581,6 +632,7 @@ test.describe.skip("Delegate - MINA", () => {
     cliCommands: MINA_DELEGATION_PAIR.map(account => liveDataWithAddressCommand(account)),
     featureFlags: FF_MINA_STAKING_ENABLED,
   });
+  test.use(minaPairLock.fixtures);
 
   test(
     `[${Currency.MINA.testLabel}] - Delegate`,
@@ -593,11 +645,17 @@ test.describe.skip("Delegate - MINA", () => {
       const { account } = await pickMinaAccountToDelegate();
       const validator = await pickMinaValidator();
       // Mina delegates the whole balance, so the flow carries no amount.
-      const delegation = new Delegate(account, "N/A", validator.name, validator.address);
+      const delegation = new Delegate({
+        account,
+        amount: "N/A",
+        provider: validator.name,
+        validatorAddress: validator.address,
+      });
 
       await openAccount(app, account);
 
       await app.account.startStakingFlowFromMainStakeButton({
+        asset: account.currency,
         timeout: MINA_PAIR_SYNC_TIMEOUT_MS,
       });
       await app.delegate.checkValidatorListIsVisible();
@@ -618,8 +676,14 @@ test.describe.skip("Delegate - MINA", () => {
   );
 });
 
+const minaRedelegationLock = exclusiveLockFor({ broadcastAccounts: [MINA_REDELEGATION_ACCOUNT] });
+
 // Tests are skipped while waiting for LIVE-37757 to be done
-test.describe.skip("Redelegate - MINA", () => {
+const minaRedelegateDetails = {
+  lock: minaRedelegationLock.names,
+  ...delegateFolder(Currency.MINA),
+};
+test.describe.skip("Redelegate - MINA", minaRedelegateDetails, () => {
   test.slow();
   skipSharedAccountOnSecondaryLeg("Mina redelegate");
 
@@ -629,6 +693,7 @@ test.describe.skip("Redelegate - MINA", () => {
     cliCommands: [liveDataWithAddressCommand(MINA_REDELEGATION_ACCOUNT)],
     featureFlags: FF_MINA_STAKING_ENABLED,
   });
+  test.use(minaRedelegationLock.fixtures);
 
   test(
     `[${Currency.MINA.testLabel}] - Redelegate`,
@@ -640,7 +705,12 @@ test.describe.skip("Redelegate - MINA", () => {
     async ({ app }) => {
       const { account, validatorAddress } = await pickMinaRedelegation();
       const validator = await pickMinaValidator(validatorAddress);
-      const delegation = new Delegate(account, "N/A", validator.name, validator.address);
+      const delegation = new Delegate({
+        account,
+        amount: "N/A",
+        provider: validator.name,
+        validatorAddress: validator.address,
+      });
 
       await openAccount(app, account);
 

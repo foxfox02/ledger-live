@@ -18,9 +18,9 @@ export class AppInfos {
   /** Pinned Ethereum build for contacts device intents. */
   static readonly ETHEREUM_CONTACTS = new AppInfos("Ethereum Contacts");
 
-  static readonly ETHEREUM_SEPOLIA = new AppInfos("Ethereum Sepolia");
-
   static readonly ETHEREUM_CLASSIC = new AppInfos("Ethereum Classic");
+
+  static readonly HYPERLIQUID = new AppInfos("Hyperliquid");
 
   static readonly SOLANA = new AppInfos("Solana");
 

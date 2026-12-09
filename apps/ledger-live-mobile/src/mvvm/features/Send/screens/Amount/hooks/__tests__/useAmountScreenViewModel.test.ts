@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/consistent-type-assertions */
 import { renderHook } from "@testing-library/react-native";
-import { BigNumber } from "bignumber.js";
-import type { Account } from "@ledgerhq/types-live";
+import BigNumber from "bignumber.js";
+import type { Account, AccountLike, TokenAccount } from "@ledgerhq/types-live";
 import type { Transaction, TransactionStatus } from "@ledgerhq/live-common/generated/types";
 import { FeeTooHigh } from "@ledgerhq/ledger-wallet-framework/errors";
 import { DustLimit } from "@ledgerhq/coin-bitcoin/errors";
@@ -56,6 +56,7 @@ function mockSponsored({
   sponsoredUnaffordable = false,
   sponsoredCommitted = false,
   committedRentFee = null as string | null,
+  rentArriving = false,
 } = {}) {
   (useSponsoredSend as jest.Mock).mockReturnValue({
     waivesNativeFee,
@@ -71,6 +72,7 @@ function mockSponsored({
     sponsoredUnaffordable,
     sponsoredCommitted,
     committedRentFee,
+    rentArriving,
   });
 }
 
@@ -138,6 +140,7 @@ describe("useAmountScreenViewModel", () => {
       reviewDisabled: false,
       amountComputationPending: false,
       hasInsufficientFundsError: false,
+      showGetFundsCta: false,
       hasRawAmount: true,
     });
 
@@ -145,10 +148,10 @@ describe("useAmountScreenViewModel", () => {
     mockSponsored();
   });
 
-  const renderViewModel = (status: TransactionStatus) =>
+  const renderViewModel = (status: TransactionStatus, account: AccountLike = mockAccount) =>
     renderHook(() =>
       useAmountScreenViewModel({
-        account: mockAccount,
+        account,
         parentAccount: null,
         transaction: baseTransaction,
         status,
@@ -300,9 +303,56 @@ describe("useAmountScreenViewModel", () => {
         (useSendFlowAmountReviewCore as jest.Mock).mockReturnValue({
           ...(useSendFlowAmountReviewCore as jest.Mock)(),
           hasInsufficientFundsError: true,
+          showGetFundsCta: true,
         });
 
         expect(renderReady().reviewButton.disabled).toBe(false);
+      });
+    });
+
+    describe("a rent that is still arriving", () => {
+      const usdtAccount = {
+        type: "TokenAccount",
+        id: "usdt-account",
+        parentId: "tron-account",
+        token: {
+          type: "TokenCurrency",
+          tokenType: "trc20",
+          ticker: "USDT",
+          parentCurrencyId: "tron",
+        },
+        balance: new BigNumber(10_000_000),
+      } as unknown as TokenAccount;
+      const tronAccount = {
+        ...mockAccount,
+        id: "tron-account",
+        currency: { ...mockAccount.currency, id: "tron", family: "tron", ticker: "TRX" },
+      } as Account;
+
+      const renderReady = (account: AccountLike) => {
+        const { result } = renderViewModel(createBaseStatus(), account);
+        if (!result.current.ready) throw new Error("view model should be ready");
+        return result.current;
+      };
+
+      it("should tell the user when a rent is arriving on a USDT send", () => {
+        mockSponsored({ available: false, rentArriving: true });
+
+        expect(renderReady(usdtAccount).sponsoredRentNotice).toBe(
+          "send.newSendFlow.feePayment.rentArriving",
+        );
+      });
+
+      it("should stay silent when the send is native TRX, whose fee the rent won't change", () => {
+        mockSponsored({ available: false, rentArriving: true });
+
+        expect(renderReady(tronAccount).sponsoredRentNotice).toBeNull();
+      });
+
+      it("should stay silent when no rent is arriving", () => {
+        mockSponsored({ available: true, rentArriving: false });
+
+        expect(renderReady(usdtAccount).sponsoredRentNotice).toBeNull();
       });
     });
 
@@ -321,6 +371,7 @@ describe("useAmountScreenViewModel", () => {
       (useSendFlowAmountReviewCore as jest.Mock).mockReturnValue({
         ...(useSendFlowAmountReviewCore as jest.Mock)(),
         hasInsufficientFundsError: true,
+        showGetFundsCta: true,
       });
 
       const { result } = renderViewModel(createBaseStatus());
@@ -328,6 +379,47 @@ describe("useAmountScreenViewModel", () => {
       if (!result.current.ready) throw new Error("view model should be ready");
       expect(result.current.reviewButton.disabled).toBe(false);
       expect(result.current.reviewButton.loading).toBe(false);
+    });
+  });
+
+  describe("insufficient funds CTA", () => {
+    const renderWithCore = (core: { showGetFundsCta: boolean }) => {
+      (useSendFlowAmountReviewCore as jest.Mock).mockReturnValue({
+        ...(useSendFlowAmountReviewCore as jest.Mock)(),
+        hasInsufficientFundsError: true,
+        ...core,
+      });
+      const onReview = jest.fn();
+      const onGetFunds = jest.fn();
+      const { result } = renderHook(() =>
+        useAmountScreenViewModel({
+          account: mockAccount,
+          parentAccount: null,
+          transaction: baseTransaction,
+          status: createBaseStatus(),
+          bridgePending: false,
+          bridgeError: null,
+          uiConfig: { hasFeePresets: false } as never,
+          transactionActions: { updateTransaction: jest.fn() } as never,
+          onReview,
+          onGetFunds,
+          onSelectCoinControl: jest.fn(),
+        }),
+      );
+      if (!result.current.ready) throw new Error("view model should be ready");
+      return { reviewButton: result.current.reviewButton, onReview, onGetFunds };
+    };
+
+    it("opens Get funds when Buy is available for the currency", () => {
+      const { reviewButton, onGetFunds } = renderWithCore({ showGetFundsCta: true });
+
+      expect(reviewButton.onPress).toBe(onGetFunds);
+    });
+
+    it("keeps Review as the action when Buy is unavailable for the currency", () => {
+      const { reviewButton, onReview } = renderWithCore({ showGetFundsCta: false });
+
+      expect(reviewButton.onPress).toBe(onReview);
     });
   });
 

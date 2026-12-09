@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useNavigate, useLocation } from "react-router";
 import { useSelector } from "LLD/hooks/redux";
 import { useRemoteLiveAppManifest } from "@ledgerhq/live-common/platform/providers/RemoteLiveAppProvider/index";
-import { useFeature, useWalletFeaturesConfig } from "@features/platform-feature-flags";
+import { useFeature } from "@features/platform-feature-flags";
+import { useAgentIntentEntryPoints } from "@features/flow-agent-intent-entry-points";
 import { accountsSelector } from "~/renderer/reducers/accounts";
 import { sidebarCollapsedSelector } from "~/renderer/reducers/settings";
 import { setTrackingSource, track } from "@shared/analytics";
@@ -13,10 +14,11 @@ import {
   pathnameToActive,
   SIDEBAR_VALUE_TO_PATH,
   SIDEBAR_VALUE_TO_TRACK_ENTRY,
+  SIDEBAR_VALUE_TO_TRACK_EXTRA_PROPS,
   isSideBarNavValue,
-  getAccountsSidebarPath,
 } from "./utils";
 import { SCROLL_TO_TOP_EVENT } from "LLD/components/Page/constants";
+import type { SideBarNavValue } from "./utils";
 import type { SideBarViewModel } from "./types";
 
 export function useSideBarViewModel(): SideBarViewModel {
@@ -32,9 +34,7 @@ export function useSideBarViewModel(): SideBarViewModel {
 
   const payTabFeature = useFeature("lwdPayTab");
   const isPayTabEnabled = !!payTabFeature?.enabled;
-
-  const { shouldDisplayAssetSection } = useWalletFeaturesConfig("desktop");
-  const accountsSidebarPath = getAccountsSidebarPath(shouldDisplayAssetSection);
+  const { isNavBarEnabled: isAgentsEnabled } = useAgentIntentEntryPoints();
 
   const navRef = useRef<HTMLElement>(null);
   const handleCollapsedChange = useSideBarAutoCollapse(collapsed);
@@ -52,20 +52,24 @@ export function useSideBarViewModel(): SideBarViewModel {
   }, []);
 
   const push = useCallback(
-    (pathname: string) => {
-      if (location.pathname === pathname) return;
+    (path: string) => {
+      const currentPath = path.includes("?")
+        ? `${location.pathname}${location.search}`
+        : location.pathname;
+      if (currentPath === path) return;
       setTrackingSource("sidebar");
-      navigate(pathname);
+      navigate(path);
     },
-    [navigate, location.pathname],
+    [navigate, location.pathname, location.search],
   );
 
   const trackEntry = useCallback(
-    (entry: string) => {
+    (value: SideBarNavValue) => {
       track("menuentry_clicked", {
-        entry,
+        entry: SIDEBAR_VALUE_TO_TRACK_ENTRY[value],
         page: location.pathname,
         flagged: false,
+        ...SIDEBAR_VALUE_TO_TRACK_EXTRA_PROPS[value],
       });
     },
     [location.pathname],
@@ -76,8 +80,8 @@ export function useSideBarViewModel(): SideBarViewModel {
   }, []);
 
   const active = useMemo(
-    () => pathnameToActive(location.pathname, shouldDisplayAssetSection, location.search),
-    [location.pathname, shouldDisplayAssetSection, location.search],
+    () => pathnameToActive(location.pathname, location.search),
+    [location.pathname, location.search],
   );
 
   const handleActiveChange = useCallback(
@@ -87,11 +91,10 @@ export function useSideBarViewModel(): SideBarViewModel {
       if (value === "home" && location.pathname === SIDEBAR_VALUE_TO_PATH.home) {
         handleScrollToTop();
       }
-      const path = value === "accounts" ? accountsSidebarPath : SIDEBAR_VALUE_TO_PATH[value];
-      push(path);
-      trackEntry(SIDEBAR_VALUE_TO_TRACK_ENTRY[value]);
+      push(SIDEBAR_VALUE_TO_PATH[value]);
+      trackEntry(value);
     },
-    [handleScrollToTop, push, trackEntry, location.pathname, accountsSidebarPath],
+    [handleScrollToTop, push, trackEntry, location.pathname],
   );
 
   return {
@@ -100,6 +103,7 @@ export function useSideBarViewModel(): SideBarViewModel {
     earnLabel,
     isCardDisabled,
     isPayTabEnabled,
+    isAgentsEnabled,
     isAccountsDisabled: noAccounts,
     handleCollapsedChange,
     active,

@@ -22,9 +22,11 @@ import { PlatformAppProviderWrapper } from "~/renderer/components/PlatformAppPro
 import { ToastProvider } from "@ledgerhq/live-common/notifications/ToastProvider/index";
 import { themeSelector } from "./actions/general";
 import { ConnectEnvsToDatadog } from "~/renderer/components/ConnectEnvsToDatadog";
+import { DatadogRouteViews } from "~/datadog/DatadogRouteViews";
 import PostOnboardingProviderWrapped from "~/renderer/components/PostOnboardingHub/logic/PostOnboardingProviderWrapped";
 import { BrazeProvider } from "LLD/features/DynamicContent/components/BrazeProvider";
 import { useResetTimeRangeOnGraphRework } from "LLD/hooks/useResetTimeRangeOnGraphRework";
+import { useWindowBackgroundColor } from "~/renderer/hooks/useWindowBackgroundColor";
 import { QueryClientProvider, QueryClient } from "@tanstack/react-query";
 import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
 import { AppDataStorageProvider } from "~/renderer/hooks/storage-provider/useAppDataStorage";
@@ -37,6 +39,8 @@ import { setZcashShieldedEnabled } from "@ledgerhq/live-common/families/zcash/se
 import { LinkingProviderWrapper } from "~/renderer/components/LinkingProviderWrapper";
 import { MockServerDeviceWindow } from "LLD/components/MockServerDeviceWindow";
 import { FamilyAppEffects } from "LLD/components/FamilyAppEffects";
+import { DesktopAssetsTableProvider } from "LLD/components/AssetsTableProvider";
+import { DevToolsWindow } from "LLD/features/DevTools/components/DevToolsWindow";
 
 const reloadApp = (event: KeyboardEvent) => {
   if ((event.ctrlKey || event.metaKey) && event.key === "r") {
@@ -66,6 +70,7 @@ const InnerApp = () => {
   }, [reloadEnabled]);
 
   const selectedPalette = useSelector(themeSelector) || "light";
+  useWindowBackgroundColor(selectedPalette);
   const zcashShielded = useFeature("zcashShielded");
 
   // Mirror the `zcashShielded` feature flag: neither a coin module nor the bridge
@@ -96,6 +101,7 @@ const InnerApp = () => {
                   <ToastProvider>
                     <ServiceStatusProviderWrapper>
                       <Router>
+                        <DatadogRouteViews />
                         <PostOnboardingProviderWrapped>
                           <PlatformAppProviderWrapper>
                             <DrawerProvider>
@@ -103,6 +109,7 @@ const InnerApp = () => {
                                 <Default />
                                 <MockServerDeviceWindow />
                                 <FamilyAppEffects />
+                                <DevToolsWindow />
                                 <ReactQueryDevtoolsProvider />
                               </QueryClientProvider>
                             </DrawerProvider>
@@ -129,9 +136,11 @@ const App = ({ store }: Props) => {
       <I18nextProvider i18n={i18n}>
         <I18nProvider i18n={i18n}>
           <Provider store={store}>
-            <LinkingProviderWrapper>
-              <InnerApp />
-            </LinkingProviderWrapper>
+            <DesktopAssetsTableProvider>
+              <LinkingProviderWrapper>
+                <InnerApp />
+              </LinkingProviderWrapper>
+            </DesktopAssetsTableProvider>
           </Provider>
         </I18nProvider>
       </I18nextProvider>

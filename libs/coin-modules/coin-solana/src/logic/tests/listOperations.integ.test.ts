@@ -1,9 +1,11 @@
 import { getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { Keypair, PublicKey } from "@solana/web3.js";
 import { getChainAPI } from "../../network";
+import { chainConfigFrom } from "../../utils";
 import { listOperations } from "../listOperations";
+import { solanaDefaults } from "../../config";
 
-const api = getChainAPI({ endpoint: "https://solana.coin.ledger.com" });
+const api = getChainAPI(chainConfigFrom(solanaDefaults.solana));
 
 const ACTIVE_ADDRESS = "7VHUFJHWu2CuExkJcJrzhQPJ2oygupTWkL2A2For4BmE";
 const UNUSED_ADDRESS = Keypair.generate().publicKey.toBase58();
@@ -32,7 +34,7 @@ const KNOWN_TYPES = [
 
 describe("listOperations (integration)", () => {
   it("fetches operations for an active account", async () => {
-    const result = await listOperations(api, ACTIVE_ADDRESS, {
+    const result = await listOperations(api, solanaDefaults.solana, ACTIVE_ADDRESS, {
       minHeight: 0,
       order: "desc",
       limit: 5,
@@ -50,7 +52,7 @@ describe("listOperations (integration)", () => {
   });
 
   it("returns pagination cursor when more results are available", async () => {
-    const result = await listOperations(api, ACTIVE_ADDRESS, {
+    const result = await listOperations(api, solanaDefaults.solana, ACTIVE_ADDRESS, {
       minHeight: 0,
       order: "desc",
       limit: 2,
@@ -61,7 +63,7 @@ describe("listOperations (integration)", () => {
   });
 
   it("returns empty list for an unused address", async () => {
-    const result = await listOperations(api, UNUSED_ADDRESS, {
+    const result = await listOperations(api, solanaDefaults.solana, UNUSED_ADDRESS, {
       minHeight: 0,
       order: "desc",
     });
@@ -71,7 +73,7 @@ describe("listOperations (integration)", () => {
   });
 
   it("supports cursor-based pagination", async () => {
-    const page1 = await listOperations(api, ACTIVE_ADDRESS, {
+    const page1 = await listOperations(api, solanaDefaults.solana, ACTIVE_ADDRESS, {
       minHeight: 0,
       order: "desc",
       limit: 2,
@@ -79,7 +81,7 @@ describe("listOperations (integration)", () => {
 
     expect(typeof page1.next).toBe("string");
 
-    const page2 = await listOperations(api, ACTIVE_ADDRESS, {
+    const page2 = await listOperations(api, solanaDefaults.solana, ACTIVE_ADDRESS, {
       minHeight: 0,
       order: "desc",
       limit: 2,
@@ -99,7 +101,7 @@ describe("listOperations (integration)", () => {
   // address. Querying by the ATA must surface the token ops, resolved to the
   // wallet owner (not the queried ATA).
   it("surfaces token operations when queried by the token-account (ATA) address (LIVE-35047)", async () => {
-    const result = await listOperations(api, LIVE_35047_USDC_ATA, {
+    const result = await listOperations(api, solanaDefaults.solana, LIVE_35047_USDC_ATA, {
       minHeight: 0,
       order: "desc",
       limit: 100,

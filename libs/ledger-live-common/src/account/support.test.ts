@@ -1,12 +1,15 @@
 import { getCryptoCurrencyById } from "@domain/entity-currency-crypto";
+import { mockTokenCurrency } from "@domain/entity-currency-token/schema.mock";
 import { genAccount } from "@ledgerhq/ledger-wallet-framework/mocks/account";
 import type { Account } from "@ledgerhq/types-live";
 import { getAccountBridge } from "../bridge";
 import {
   canReceive,
   canSend,
+  isNonTransferableToken,
   isReceiveDisabledForFamily,
   isSendDisabledForFamily,
+  isSwapDisabledForFamily,
 } from "./support";
 
 jest.mock("../bridge");
@@ -28,6 +31,11 @@ describe("family transfer capability", () => {
     expect(isReceiveDisabledForFamily("hypercore")).toBe(true);
     expect(isSendDisabledForFamily("ethereum")).toBe(false);
     expect(isReceiveDisabledForFamily("ethereum")).toBe(false);
+  });
+
+  it("disables swap for hypercore, allows it for other families", () => {
+    expect(isSwapDisabledForFamily("hypercore")).toBe(true);
+    expect(isSwapDisabledForFamily("ethereum")).toBe(false);
   });
 
   it("canReceive follows the family capability", () => {
@@ -60,4 +68,20 @@ describe("canSend", () => {
     );
     await expect(canSend(ethAccount, undefined)).resolves.toBe(false);
   });
+});
+
+describe("isNonTransferableToken", () => {
+  it.each([[["non_transferable"]], [["stablecoins", "non_transferable"]]])(
+    "flags a token with categories %j",
+    categories => {
+      expect(isNonTransferableToken(mockTokenCurrency({ categories }))).toBe(true);
+    },
+  );
+
+  it.each([[undefined], [[]], [["stablecoins"]]])(
+    "lets a token with categories %j through",
+    categories => {
+      expect(isNonTransferableToken(mockTokenCurrency({ categories }))).toBe(false);
+    },
+  );
 });

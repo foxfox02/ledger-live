@@ -1,5 +1,6 @@
 import "LLM/utils/logStartup/beforeJSImports";
-// Must run before any module that keeps a reference to the global WebSocket (e.g. isomorphic-ws)
+import "LLM/utils/logStartup/claimProcessStartTime";
+// Must run before any module that keeps a reference to the global WebSocket (e.g. DMK)
 import "./iosWebsocketFix";
 require("./promise-polyfill");
 import "./polyfill";
@@ -28,6 +29,7 @@ import {
   trackingEnabledSelector,
   reportErrorsEnabledSelector,
   isOnboardingFlowSelector,
+  isMockServerEnabledSelector,
   isPostOnboardingFlowSelector,
 } from "~/reducers/settings";
 import { accountsSelector } from "~/reducers/accounts";
@@ -56,6 +58,7 @@ import { TermsAndConditionMigrateLegacyData } from "~/logic/terms";
 import { BrazeContentCardsProvider } from "LLM/features/DynamicContent/components/BrazeContentCardsProvider";
 import { ModalSystemPrimer } from "LLM/components/ModalSystemPrimer";
 import { JsThreadMonitor } from "LLM/components/JsThreadMonitor";
+import { MockServerOverlay } from "LLM/features/MockServer";
 import PlatformAppProviderWrapper from "./PlatformAppProviderWrapper";
 
 import { DeeplinksProvider } from "~/navigation/DeeplinksProvider";
@@ -70,12 +73,15 @@ import {
 import useAccountsWithFundsListener from "@ledgerhq/live-common/hooks/useAccountsWithFundsListener";
 import { useTrackFundsReceived } from "LLM/features/Analytics/hooks/useTrackFundsReceived";
 import { updateIdentify } from "./analytics";
-import { FeatureToggle, useFeature } from "@features/platform-feature-flags";
+import { useFeature } from "@features/platform-feature-flags";
 import { setAnalyticsFeatureFlagMethod } from "~/analytics/segment";
 import { getVersionedRedirects } from "LLM/hooks/useStake/useVersionedStakePrograms";
 import { selectFeature, type FeatureId } from "@shared/feature-flags";
 import { LiveConfig } from "@ledgerhq/live-config/LiveConfig";
-import { installEarnLifecycleHost } from "@ledgerhq/transaction-observability";
+import {
+  installBorrowLifecycleHost,
+  installEarnLifecycleHost,
+} from "@ledgerhq/transaction-observability";
 import {
   coinObservabilityConfigFor,
   setCoinObservabilityConfigReader,
@@ -88,7 +94,6 @@ import { registerTransports } from "~/services/registerTransports";
 import { useDeviceManagementKit } from "@ledgerhq/live-dmk-mobile";
 import { WaitForAppReady } from "LLM/contexts/WaitForAppReady";
 import AppVersionBlocker from "LLM/features/AppBlockers/components/AppVersionBlocker";
-import { StoragePerformanceOverlay } from "LLM/storage/screens/PerformanceMonitor";
 import { logStartupEvent } from "LLM/utils/logStartupTime";
 import {
   TrackingConsent,
@@ -101,16 +106,15 @@ import {
   customActionEventMapper,
   customErrorEventMapper,
   customLogEventMapper,
+  customResourceEventMapper,
   initializeDatadogProvider,
+  stopDatadogRecording,
 } from "./datadog";
 import { datadogIdSelector, isDummyDatadogId } from "@domain/entity-client-identity";
 import { FIRST_PARTY_MAIN_HOST_DOMAIN } from "./utils/constants";
 import { ConfigureDBSaveEffects } from "./components/DBSave";
 import HookDevTools from "./devTools/useDevTools";
-import {
-  setSolanaLdmkEnabled,
-  setSolanaTxcEnabled,
-} from "@ledgerhq/live-common/families/solana/setup";
+import { setSolanaTxcEnabled } from "@ledgerhq/live-common/families/solana/setup";
 import { setCosmosLdmkEnabled } from "@ledgerhq/live-common/families/cosmos/setup";
 import { LinkingProviderWrapper } from "~/components/LinkingProviderWrapper";
 import { setPolkadotLdmkEnabled } from "@ledgerhq/live-common/families/polkadot/setup";
@@ -147,7 +151,22 @@ store.subscribe(
     readStakePrograms: () => selectFeature(store.getState(), "stakePrograms"),
     resolveVersionedRedirects: getVersionedRedirects,
     readAppVersion: () => LiveConfig.instance.appVersion || "0.0.0",
+    readManifestId: () => {
+      const earnFlag = selectFeature(store.getState(), "ptxEarnLiveApp");
+      return earnFlag?.enabled
+        ? earnFlag.params?.manifest_id
+        : process.env.DEFAULT_EARN_MANIFEST_ID;
+    },
     apiBaseUrl: Config.EARN_API_BASE_URL,
+  }),
+);
+store.subscribe(
+  installBorrowLifecycleHost({
+    platform: "mobile",
+    readEnabled: () =>
+      selectFeature(store.getState(), "borrowTxLifecycleMonitoring")?.enabled ?? false,
+    readManifestId: () => selectFeature(store.getState(), "ptxBorrowLiveApp")?.params?.manifest_id,
+    apiBaseUrl: Config.BORROW_API_BASE_URL,
   }),
 );
 setCoinObservabilityConfigReader(() => {
@@ -180,7 +199,6 @@ function App() {
   const isTrackingEnabled = useSelector(trackingEnabledSelector);
   const automaticBugReportingEnabled = useSelector(reportErrorsEnabledSelector);
   const datadogId = useSelector(datadogIdSelector);
-  const ldmkSolanaSignerFeatureFlag = useFeature("ldmkSolanaSigner");
   const ldmkSolanaSignerIsTxcActiveFeatureFlag = useFeature("ldmkSolanaSignerIsTxcActive");
   const ldmkCosmosSignerFeatureFlag = useFeature("ldmkCosmosSigner");
   const ldmkPolkadotSignerFeatureFlag = useFeature("ldmkPolkadotSigner");
@@ -195,6 +213,7 @@ function App() {
         trackResources: datadogFF?.params?.trackResources ?? false,
         errorEventMapper: customErrorEventMapper(!automaticBugReportingEnabled),
         actionEventMapper: customActionEventMapper,
+        resourceEventMapper: customResourceEventMapper,
         firstPartyHosts: [
           {
             match: FIRST_PARTY_MAIN_HOST_DOMAIN,
@@ -208,12 +227,6 @@ function App() {
     }),
     [datadogFF?.params, automaticBugReportingEnabled],
   );
-
-  useEffect(() => {
-    if (typeof ldmkSolanaSignerFeatureFlag?.enabled === "boolean") {
-      setSolanaLdmkEnabled(ldmkSolanaSignerFeatureFlag?.enabled);
-    }
-  }, [ldmkSolanaSignerFeatureFlag]);
 
   useEffect(() => {
     if (typeof ldmkSolanaSignerIsTxcActiveFeatureFlag?.enabled === "boolean") {
@@ -263,7 +276,13 @@ function App() {
     }
   }, [dmk, baseSocketUrl]);
 
-  useEffect(() => registerTransports(), []);
+  useEffect(
+    () =>
+      registerTransports({
+        isMockServerEnabled: () => isMockServerEnabledSelector(store.getState()),
+      }),
+    [],
+  );
 
   useEffect(() => {
     /*
@@ -279,7 +298,10 @@ function App() {
   }, [dispatch]);
 
   useEffect(() => {
-    if (!datadogFF?.enabled) return;
+    if (!datadogFF?.enabled) {
+      stopDatadogRecording();
+      return;
+    }
     const setUserEquipmentId = () => {
       if (isDummyDatadogId(datadogId)) return;
       DdSdkReactNative.setUserInfo({
@@ -297,6 +319,7 @@ function App() {
       .catch(e => {
         console.error("Datadog initialization failed", e);
       });
+    return stopDatadogRecording;
   }, [datadogFF?.params, datadogFF?.enabled, isTrackingEnabled, datadogId]);
 
   const checkAccountsWithFunds = useCheckAccountWithFunds();
@@ -322,13 +345,11 @@ function App() {
       )}
 
       <AnalyticsConsole />
+      <MockServerOverlay />
 
       <DebugTheme />
       <JsThreadMonitor />
       <Modals />
-      <FeatureToggle featureId="llmMmkvMigration">
-        <StoragePerformanceOverlay />
-      </FeatureToggle>
     </>
   );
 }
@@ -412,7 +433,7 @@ export default class Root extends Component {
   }
 
   onInitFinished = () => {
-    if (Config.DETOX) {
+    if (Config.E2E || Config.DETOX) {
       init();
     }
   };

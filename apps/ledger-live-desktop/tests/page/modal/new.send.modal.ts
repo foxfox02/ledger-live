@@ -7,6 +7,8 @@ export type StellarMemoType = "NO_MEMO" | "MEMO_TEXT" | "MEMO_ID" | "MEMO_HASH" 
 
 type FeePreset = "slow" | "medium" | "fast";
 
+const DISABLED_ROW_CLASS = /cursor-not-allowed/;
+
 export class NewSendModal extends Modal {
   // ========== Dialog container ==========
   readonly dialog = this.page.getByRole("dialog");
@@ -48,7 +50,6 @@ export class NewSendModal extends Modal {
   readonly sanctionedBanner = this.dialog.getByTestId("sanctioned-address-banner");
   readonly recipientErrorBanner = this.dialog.getByTestId("recipient-error-banner");
   readonly senderErrorBanner = this.dialog.getByTestId("sender-error-banner");
-  readonly recentHistoryWarningCard = this.dialog.getByTestId("send-recent-history-warning");
 
   // Memo
   readonly memoInput = this.dialog.getByTestId("send-memo-input");
@@ -95,7 +96,6 @@ export class NewSendModal extends Modal {
 
   // ========== COIN CONTROL STEP ==========
   readonly coinControlFooter = this.dialog.getByTestId("send-coin-control-footer");
-  readonly coinControlChangeToReturn = this.dialog.getByTestId("send-change-to-return-row");
   readonly coinControlAmountInput = this.dialog.getByLabel(/amount to send/i);
 
   // ========== CONFIRMATION STEP ==========
@@ -149,6 +149,7 @@ export class NewSendModal extends Modal {
     await this.visibleSendToButton.waitFor({ state: "visible", timeout: 30000 });
     // Bridge async validation may cause re-renders; wait for DOM to stabilize
     await this.page.waitForTimeout(500);
+    await expect(this.visibleSendToButton).not.toHaveClass(DISABLED_ROW_CLASS, { timeout: 10000 });
     await this.visibleSendToButton.scrollIntoViewIfNeeded();
     await this.visibleSendToButton.click();
   }

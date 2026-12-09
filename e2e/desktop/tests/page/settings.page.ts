@@ -41,6 +41,7 @@ export class SettingsPage extends AppPage {
   private readonly rootElement = this.page.locator("html");
   readonly generalTab = this.page.getByTestId("settings-display-tab");
   readonly languageRow = this.page.getByTestId("setting-language-dropDown");
+  private readonly deviceLanguagesLoaded = this.languageRow.getByLabel("Select language");
   readonly counterValueRow = this.page.getByTestId("setting-countervalue-dropDown");
   readonly themeRow = this.page.getByTestId("setting-theme-dropDown");
   readonly hideEmptyTokenAccountsToggle = this.page.getByTestId("hideEmptyTokenAccounts");
@@ -90,6 +91,12 @@ export class SettingsPage extends AppPage {
     await expect(this.languageSelector).toHaveText(languageLabel);
   }
 
+  /** The select only gets this label once the device languages are available. */
+  @step("Expect the device languages to be loaded")
+  async expectDeviceLanguagesLoaded() {
+    await expect(this.deviceLanguagesLoaded).toBeAttached();
+  }
+
   @step("Change theme to $0")
   async changeTheme(themeLabel: string) {
     await expect(this.themeSelector).toBeVisible();
@@ -106,7 +113,9 @@ export class SettingsPage extends AppPage {
 
   @step("Expect the app to render the $0 color scheme")
   async expectAppColorScheme(colorScheme: "light" | "dark") {
-    await expect(this.rootElement).toHaveClass(new RegExp(String.raw`\b${colorScheme}\b`));
+    await this.softExpect(async soft => {
+      await soft(this.rootElement).toHaveClass(new RegExp(String.raw`\b${colorScheme}\b`));
+    });
   }
 
   @step("Expect General settings tab to show $0")
@@ -184,16 +193,16 @@ export class SettingsPage extends AppPage {
   async expectLedgerSupportUrlToBeCorrect() {
     await expect(this.ledgerSupport).toBeVisible();
     const url = await this.ledgerSupport.getAttribute("href");
-    if (!url) {
-      throw new Error("The href attribute is missing or null");
-    }
-    try {
-      const response = await axios.get(url);
-      expect(response.status).toBe(200);
-    } catch {
-      throw new Error(`Failed to fetch URL ${url}`);
-    }
-    expect(url).toBe("https://support.ledger.com");
+    const status = url
+      ? await axios.get(url, { timeout: TIMEOUT.medium, validateStatus: () => true }).then(
+          response => response.status,
+          (error: Error) => error.message,
+        )
+      : "no href";
+    await this.softExpect(async soft => {
+      await soft(this.ledgerSupport).toHaveAttribute("href", "https://support.ledger.com");
+      soft(status, `GET ${url}`).toBe(200);
+    });
   }
 
   @step("Reset App")
@@ -203,7 +212,10 @@ export class SettingsPage extends AppPage {
 
   @step("check View User Data button is enabled")
   async checkViewUserDataButtonIsEnabled() {
-    await expect(this.viewUserDataButton).toBeEnabled();
+    await expect(this.viewUserDataButton).toBeVisible();
+    await this.softExpect(async soft => {
+      await soft(this.viewUserDataButton).toBeEnabled();
+    });
   }
 
   @step("Click on export logs")

@@ -1,12 +1,11 @@
 import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useSelector } from "LLD/hooks/redux";
-import { localeSelector } from "~/renderer/reducers/settings";
 import type { Account, AccountLike, SignedOperation } from "@ledgerhq/types-live";
 import type { Device } from "@ledgerhq/live-common/hw/actions/types";
 import { useSponsoredRentPayment } from "@ledgerhq/live-common/flows/send/sponsored/useSponsoredRentPayment";
 import { useRawTransactionAction } from "~/renderer/hooks/useConnectAppAction";
 import logger from "~/renderer/logger";
+import { openURL } from "~/renderer/linking";
 import { useSendFlowActions, useSendFlowData } from "../../../context/SendFlowContext";
 import { useSponsoredSend } from "../../../context/SponsoredSendContext";
 
@@ -30,9 +29,9 @@ export type SponsoredRentSignatureViewModel = Readonly<{
   isCrafting: boolean;
   craftingLabel: string;
   submittingLabel: string;
-  strategyLabel: string;
-  feeLabel: string;
-  feeAmountLabel: string | null;
+  providerName: string;
+  termsUrl: string | null;
+  onOpenTerms: () => void;
   request: SponsoredRentSignatureRequest | null;
   action: ReturnType<typeof useRawTransactionAction>;
   onResult: (result: SponsoredRentSignatureResult) => void;
@@ -47,14 +46,12 @@ export function useSponsoredRentSignatureViewModel(): SponsoredRentSignatureView
   const { t } = useTranslation();
   const { state: sendFlowState } = useSendFlowData();
   const { close } = useSendFlowActions();
-  const { state, actions, providerName, quote } = useSponsoredSend();
+  const { state, actions, providerName, providerTermsUrl, quote } = useSponsoredSend();
 
-  const locale = useSelector(localeSelector);
-  const { isCrafting, feeAmountLabel, submitSignature } = useSponsoredRentPayment({
+  const { isCrafting, submitSignature } = useSponsoredRentPayment({
     state,
     actions,
     approvedFee: quote?.value ?? null,
-    locale,
   });
 
   const account = sendFlowState.account.account;
@@ -95,13 +92,17 @@ export function useSponsoredRentSignatureViewModel(): SponsoredRentSignatureView
     setSignError(null);
   }, []);
 
+  const onOpenTerms = useCallback(() => {
+    if (providerTermsUrl) openURL(providerTermsUrl);
+  }, [providerTermsUrl]);
+
   return {
     isCrafting,
     craftingLabel: t("newSendFlow.sponsoredRentSignature.crafting"),
     submittingLabel: t("newSendFlow.sponsoredRentSignature.submitting"),
-    strategyLabel: t("newSendFlow.sponsoredRentSignature.strategy", { provider: providerName }),
-    feeLabel: t("newSendFlow.sponsoredRentSignature.feeLabel"),
-    feeAmountLabel,
+    providerName,
+    termsUrl: providerTermsUrl,
+    onOpenTerms,
     request,
     action,
     onResult,

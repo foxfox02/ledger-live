@@ -1,7 +1,9 @@
 import { useCallback, useMemo } from "react";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { useTranslation } from "~/context/Locale";
 import type { Account, AccountLike } from "@ledgerhq/types-live";
+import { getAccountCurrency } from "@ledgerhq/ledger-wallet-framework/account/helpers";
+import { sendFeatures } from "@ledgerhq/live-common/bridge/descriptor/send/features";
 import type { Transaction, TransactionStatus } from "@ledgerhq/live-common/generated/types";
 import type {
   SendFlowTransactionActions,
@@ -72,6 +74,7 @@ export function useAmountScreenViewModel({
     sponsoredUnaffordable,
     sponsoredCommitted,
     committedRentFee,
+    rentArriving,
   } = useSponsoredSend();
 
   const statusWithoutWaived = useMemo(
@@ -102,6 +105,7 @@ export function useAmountScreenViewModel({
     reviewDisabled: coreReviewDisabled,
     amountComputationPending,
     hasInsufficientFundsError,
+    showGetFundsCta,
     hasRawAmount,
   } = amountReviewCore;
 
@@ -230,14 +234,18 @@ export function useAmountScreenViewModel({
     t,
   ]);
 
-  // An insufficient amount turns Review into Get funds, which needs no sponsored quote and stays
-  // pressable.
+  const rentChangesFee = sendFeatures.rentChangesFee(getAccountCurrency(account));
+  const sponsoredRentNotice =
+    rentArriving && rentChangesFee ? t("send.newSendFlow.feePayment.rentArriving") : null;
+
+  // An insufficient amount needs no sponsored quote: it turns Review into Get funds when Buy is
+  // available, which stays pressable, and leaves a disabled Review otherwise.
   const sponsoredReviewNotReady = !reviewReady && !hasInsufficientFundsError;
   const reviewDisabled =
     coreReviewDisabled ||
     amountInput.isTyping ||
     sponsoredReviewNotReady ||
-    (sponsoredUnaffordable && !hasInsufficientFundsError);
+    (sponsoredUnaffordable && !showGetFundsCta);
   const reviewLoading = amountComputationPending || sponsoredReviewNotReady;
 
   return useMemo(
@@ -253,9 +261,11 @@ export function useAmountScreenViewModel({
         isTyping: amountInput.isTyping,
         onChangeText: amountInput.onChangeText,
         onToggleMode: amountInput.onToggleMode,
+        isFiatModeAvailable: amountInput.isFiatModeAvailable,
       },
       networkFees,
       sponsoredFee,
+      sponsoredRentNotice,
       quickActions: {
         actions: quickActions,
         show: mainAccount.balance.gt(0),
@@ -265,7 +275,7 @@ export function useAmountScreenViewModel({
         showIcon: coreReviewShowIcon,
         disabled: reviewDisabled,
         loading: reviewLoading,
-        onPress: hasInsufficientFundsError ? onGetFunds : onReview,
+        onPress: showGetFundsCta ? onGetFunds : onReview,
       },
       message: amountMessage,
     }),
@@ -274,11 +284,12 @@ export function useAmountScreenViewModel({
       isAmountInputDisabled,
       networkFees,
       sponsoredFee,
+      sponsoredRentNotice,
       quickActions,
       mainAccount.balance,
       reviewLabel,
       coreReviewShowIcon,
-      hasInsufficientFundsError,
+      showGetFundsCta,
       reviewDisabled,
       reviewLoading,
       onGetFunds,

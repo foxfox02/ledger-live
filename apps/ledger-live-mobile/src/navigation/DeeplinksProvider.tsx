@@ -1,6 +1,6 @@
 import { track } from "@shared/analytics";
 import React, { useMemo, useEffect, useRef } from "react";
-import { useSelector, useDispatch } from "~/context/hooks";
+import { useSelector, useDispatch, useStore } from "~/context/hooks";
 import { Linking, View, StyleSheet } from "react-native";
 import {
   getStateFromPath,
@@ -11,13 +11,16 @@ import {
 } from "@react-navigation/native";
 import Config from "react-native-config";
 import { useRemoteLiveAppContext } from "@ledgerhq/live-common/platform/providers/RemoteLiveAppProvider/index";
-import { useFeature, useWalletFeaturesConfig } from "@features/platform-feature-flags";
-import { BUY_SELL_UI_APP_ID } from "@ledgerhq/live-common/wallet-api/constants";
+import { useLocalLiveAppContext } from "@ledgerhq/live-common/wallet-api/LocalLiveAppProvider/index";
+import { useFeature } from "@features/platform-feature-flags";
 import Braze from "@braze/react-native-sdk";
 import { LiveAppManifest } from "@ledgerhq/live-common/platform/types";
-import { hasCompletedOnboardingSelector } from "~/reducers/settings";
+import { accountsSelector } from "~/reducers/accounts";
+import { hasCompletedOnboardingSelector, readOnlyModeEnabledSelector } from "~/reducers/settings";
+import { store } from "~/state-manager/configureStore";
 import { navigationRef, isReadyRef } from "../rootnavigation";
 import { ScreenName, NavigatorName } from "~/const";
+import { CONTACTS_DEEP_LINK_PATH } from "./deeplinks/contactsDeepLink";
 import { PAY_TAB_DEEP_LINK_PATH } from "./deeplinks/payTabDeepLink";
 import { setWallectConnectUri } from "~/actions/walletconnect";
 import { useGeneralTermsAccepted } from "~/logic/terms";
@@ -48,10 +51,14 @@ import {
 import { handleWallet40Deeplink } from "./deeplinks/handleWallet40Deeplink";
 import { resolveMarketOrAssetDeeplinkIntent } from "./deeplinks/resolveMarketOrAssetDeeplinkIntent";
 import { handleMarketBannerDeeplink } from "./deeplinks/handleMarketBannerDeeplink";
+import { handleAccountDeeplink } from "./deeplinks/handleAccountDeeplink";
 import { handleAssetDetailDeeplink } from "./deeplinks/handleAssetDetailDeeplink";
 import { handleGenericAwarenessModalDeeplink } from "./deeplinks/handleGenericAwarenessModalDeeplink";
 import { handleProductTourDeeplink } from "./deeplinks/handleProductTourDeeplink";
 import { handleBackupHubDeeplink } from "./deeplinks/handleBackupHubDeeplink";
+import { getProxyURL, isWalletConnectUrl } from "./deeplinks/getProxyURL";
+import { handleLiveAppDeeplink } from "./deeplinks/handleLiveAppDeeplink";
+import { parseDeeplinkPath } from "./deeplinks/parseDeeplinkPath";
 import { SplashScreenHandle } from "LLM/features/LaunchScreen/SplashScreenHandle";
 import { useDeeplinkDrawerCleanup } from "./deeplinks/useDeeplinkDrawerCleanup";
 import { getActionFromAssetDetailDeeplinkState } from "LLM/features/AssetDetail/utils/getActionFromAssetDetailDeeplinkState";
@@ -75,10 +82,6 @@ function handleStartComplete() {
   logLastStartupEvents(STARTUP_EVENTS.NAV_READY);
 }
 
-function isWalletConnectUrl(url: string) {
-  return url.startsWith("wc:");
-}
-
 function isWalletConnectLink(url: string) {
   return (
     isWalletConnectUrl(url) ||
@@ -88,35 +91,28 @@ function isWalletConnectLink(url: string) {
   );
 }
 
-function getProxyURL(url: string, customBuySellUiAppId?: string) {
-  const uri = new URL(url);
-  const { hostname, pathname } = uri;
-  const platform = pathname.split("/")[1];
+const SYNC_ONBOARDING_DEEP_LINK_PATH = "sync-onboarding";
 
-  if (hostname === "discover" && platform && platform.startsWith("protect")) {
-    return url.replace("://discover", "://recover");
-  }
+const deviceOnboardingSyncScreenConfig = {
+  [NavigatorName.DeviceOnboarding]: {
+    screens: {
+      [ScreenName.DeviceOnboardingConnect]: SYNC_ONBOARDING_DEEP_LINK_PATH,
+    },
+  },
+};
 
-  if (isWalletConnectUrl(url)) {
-    return `ledgerlive://wc?uri=${encodeURIComponent(url)}`;
-  }
+export type LinkingOptionsParams = {
+  isDeviceOnboardingEnabled?: boolean;
+};
 
-  const buySellAppIds = customBuySellUiAppId
-    ? [customBuySellUiAppId, BUY_SELL_UI_APP_ID]
-    : [BUY_SELL_UI_APP_ID];
-
-  // This is to handle links set in the useFromAmountStatusMessage in LLC.
-  // Also handles a difference in paths between LLD on LLD /platform/:app_id
-  // but on LLM /discover/:app_id
-  if (hostname === "platform" && buySellAppIds.includes(platform)) {
-    return url.replace("://platform", "://discover");
-  }
-
-  return url;
-}
+export type OnboardingLinkingOptionsParams = LinkingOptionsParams & {
+  acceptedTermsOfUse: boolean;
+};
 
 // DeepLinking
-const linkingOptions = () => ({
+export const linkingOptions = ({
+  isDeviceOnboardingEnabled = false,
+}: LinkingOptionsParams = {}) => ({
   async getInitialURL() {
     const url = await Linking.getInitialURL();
     if (url) {
@@ -164,7 +160,9 @@ const linkingOptions = () => ({
     "https://ledger-staging.go.link",
   ],
   config: {
+    ...(isDeviceOnboardingEnabled ? { initialRouteName: NavigatorName.Base } : {}),
     screens: {
+      ...(isDeviceOnboardingEnabled ? deviceOnboardingSyncScreenConfig : {}),
       [NavigatorName.Base]: {
         initialRouteName: NavigatorName.Main,
         screens: {
@@ -180,7 +178,11 @@ const linkingOptions = () => ({
 
           [ScreenName.PostBuyDeviceScreen]: "hw-purchase-success",
 
-          [ScreenName.BleDevicePairingFlow]: "sync-onboarding",
+          ...(!isDeviceOnboardingEnabled
+            ? {
+                [ScreenName.BleDevicePairingFlow]: SYNC_ONBOARDING_DEEP_LINK_PATH,
+              }
+            : {}),
 
           [ScreenName.RedirectToOnboardingRecoverFlow]: "recover-restore-flow",
 
@@ -191,10 +193,6 @@ const linkingOptions = () => ({
             },
           },
           [ScreenName.Recover]: "recover/:platform",
-          /**
-           * ie: "ledgerlive://market/:currencyId" will open the market detail page for the given currency
-           */
-          [ScreenName.MarketDetail]: "market/:currencyId",
           [NavigatorName.PostOnboarding]: {
             screens: {
               /**
@@ -242,6 +240,7 @@ const linkingOptions = () => ({
               [ScreenName.ExperimentalSettings]: "settings/experimental",
               [ScreenName.DeveloperSettings]: "settings/developer",
               [ScreenName.NotificationsSettings]: "settings/notifications",
+              [ScreenName.DebugMockServer]: "mockserver/config",
             },
           },
 
@@ -265,34 +264,37 @@ const linkingOptions = () => ({
             },
           },
 
-          [NavigatorName.WalletSync]: {
-            screens: {
-              [ScreenName.LedgerSyncDeepLinkHandler]: "ledgersync",
-            },
-          },
+          [ScreenName.LedgerSyncDeepLinkHandler]: "ledgersync",
         },
       },
     },
   },
 });
 
-const getOnboardingLinkingOptions = (acceptedTermsOfUse: boolean) => ({
+export const getOnboardingLinkingOptions = ({
+  acceptedTermsOfUse,
+  isDeviceOnboardingEnabled = false,
+}: OnboardingLinkingOptionsParams) => ({
   ...linkingOptions(),
   config: {
     initialRouteName: NavigatorName.BaseOnboarding,
     screens: !acceptedTermsOfUse
       ? {}
       : {
-          [NavigatorName.BaseOnboarding]: {
-            screens: {
-              [NavigatorName.Onboarding]: {
-                initialRouteName: ScreenName.OnboardingWelcome,
-                screens: {
-                  [ScreenName.OnboardingBleDevicePairingFlow]: "sync-onboarding",
+          ...(isDeviceOnboardingEnabled
+            ? deviceOnboardingSyncScreenConfig
+            : {
+                [NavigatorName.BaseOnboarding]: {
+                  screens: {
+                    [NavigatorName.Onboarding]: {
+                      initialRouteName: ScreenName.OnboardingWelcome,
+                      screens: {
+                        [ScreenName.OnboardingBleDevicePairingFlow]: SYNC_ONBOARDING_DEEP_LINK_PATH,
+                      },
+                    },
+                  },
                 },
-              },
-            },
-          },
+              }),
           [NavigatorName.Base]: {
             screens: {
               [ScreenName.PostBuyDeviceScreen]: "hw-purchase-success",
@@ -303,6 +305,11 @@ const getOnboardingLinkingOptions = (acceptedTermsOfUse: boolean) => ({
               [ScreenName.PlatformApp]: "discover/:platform",
               [ScreenName.Recover]: "recover/:platform",
               [ScreenName.RedirectToOnboardingRecoverFlow]: "recover-restore-flow",
+              [NavigatorName.Settings]: {
+                screens: {
+                  [ScreenName.DebugMockServer]: "mockserver/config",
+                },
+              },
             },
           },
         },
@@ -339,6 +346,7 @@ export const DeeplinksProvider = ({
   logStartupEvent("DeeplinksProvider render");
 
   const dispatch = useDispatch();
+  const store = useStore();
   const triggeredAppStartRef = useRef(true);
   const hasCompletedOnboarding = useSelector(hasCompletedOnboardingSelector);
 
@@ -348,32 +356,30 @@ export const DeeplinksProvider = ({
   const { state } = useRemoteLiveAppContext();
   const liveAppProviderInitialized = !!state.value || !!state.error;
   const manifests = state?.value?.liveAppByIndex || emptyObject;
+  const { state: localManifests } = useLocalLiveAppContext();
   // Can be either true, false or null, meaning we don't know yet
   const userAcceptedTerms = useGeneralTermsAccepted();
   const buySellUiFlag = useFeature("buySellUi");
-  const llmAccountListUI = useFeature("llmAccountListUI");
   const genericAwarenessModalFlag = useFeature("lwmGenericAwarenessModal");
 
-  const {
-    shouldDisplayAssetSection,
-    shouldDisplayAggregatedAssets,
-    shouldDisplayAssetDiscoverability,
-  } = useWalletFeaturesConfig("mobile");
   const web3hubFlag = useFeature("web3hub");
   const lwmProductTourFlag = useFeature("lwmProductTour");
   const lwmBackupHubFlag = useFeature("lwmBackupHub");
   const lwmPayTabFlag = useFeature("lwmPayTab");
+  const lwmContactsFlag = useFeature("lwmContacts");
+  const predictionsFlag = useFeature("ptxPredictionsLiveAppMobile");
+  const deviceOnboardingFlag = useFeature("deviceOnboarding");
 
   const buySellUiManifestId = buySellUiFlag?.params?.manifestId;
+  const predictionsManifestId = predictionsFlag?.params?.manifest_id;
+  // Only the master toggle here: seeded or unseeded is decided later, once the device is read.
+  const isDeviceOnboardingEnabled = Boolean(deviceOnboardingFlag?.enabled);
 
   // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
   const theme = themes[resolvedTheme] as ReactNavigation.Theme;
-  const AccountsListScreenName = llmAccountListUI?.enabled
-    ? ScreenName.AccountsList
-    : ScreenName.Accounts;
 
   const linking = useMemo<LinkingOptions<ReactNavigation.RootParamList>>(() => {
-    const options = linkingOptions();
+    const options = linkingOptions({ isDeviceOnboardingEnabled });
     return (
       // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
       {
@@ -406,21 +412,19 @@ export const DeeplinksProvider = ({
                           }),
 
                       /** "ledgerlive://assets will open assets screen. */
-                      ...(llmAccountListUI?.enabled && {
-                        [NavigatorName.Assets]: {
-                          screens: {
-                            /**
-                             * @params ?showHeader: boolean
-                             * @params ?isSyncEnabled: boolean
-                             * @params ?sourceScreenName: string
-                             * ie: "ledgerlive://assets?showHeader=true will open assets screen with header
-                             * ie "ledgerlive://assets?isSyncEnabled=true will open assets screen with sync enabled
-                             * ie "ledgerlive://assets?sourceScreenName=Portfolio will open assets screen with source screen name Portfolio for tracking inside the screen
-                             */
-                            [ScreenName.AssetsList]: "assets",
-                          },
+                      [NavigatorName.Assets]: {
+                        screens: {
+                          /**
+                           * @params ?showHeader: boolean
+                           * @params ?isSyncEnabled: boolean
+                           * @params ?sourceScreenName: string
+                           * ie: "ledgerlive://assets?showHeader=true will open assets screen with header
+                           * ie "ledgerlive://assets?isSyncEnabled=true will open assets screen with sync enabled
+                           * ie "ledgerlive://assets?sourceScreenName=Portfolio will open assets screen with source screen name Portfolio for tracking inside the screen
+                           */
+                          [ScreenName.AssetsList]: "assets",
                         },
-                      }),
+                      },
                       /**
                        * ie: "ledgerlive://perps" -> will redirect to the perps page
                        */
@@ -429,12 +433,31 @@ export const DeeplinksProvider = ({
                           [ScreenName.PerpsTab]: "perps",
                         },
                       },
+                      ...(lwmContactsFlag?.enabled && {
+                        /**
+                         * ie: "ledgerlive://contacts" opens the Contacts screen
+                         */
+                        [NavigatorName.MyWallet]: {
+                          initialRouteName: ScreenName.MyWallet,
+                          screens: {
+                            [ScreenName.MyWalletContacts]: CONTACTS_DEEP_LINK_PATH,
+                          },
+                        },
+                      }),
                       /**
                        * ie: "ledgerlive://borrow" will open the borrow screen
                        */
                       [NavigatorName.Borrow]: {
                         screens: {
                           [ScreenName.Borrow]: "borrow",
+                        },
+                      },
+                      /**
+                       * ie: "ledgerlive://predictions?eventSlug=XXXX" will open the predictions screen on that event
+                       */
+                      [NavigatorName.Predictions]: {
+                        screens: {
+                          [ScreenName.Predictions]: "predictions",
                         },
                       },
                       /**
@@ -454,16 +477,6 @@ export const DeeplinksProvider = ({
 
                           [NavigatorName.Portfolio]: {
                             screens: {
-                              ...(!llmAccountListUI?.enabled && {
-                                [NavigatorName.PortfolioAccounts]: {
-                                  screens: {
-                                    /**
-                                     * "ledgerlive://accounts" opens the main portfolio screen of accounts.
-                                     */
-                                    [ScreenName.Accounts]: "accounts",
-                                  },
-                                },
-                              }),
                               [ScreenName.Portfolio]: "portfolio",
                             },
                           },
@@ -547,40 +560,18 @@ export const DeeplinksProvider = ({
                       [NavigatorName.Accounts]: {
                         screens: {
                           /**
-                           * "ledgerlive://accounts" opens the main portfolio screen of accounts.
-                           */
-                          /**
-                           * if llmAccountListUI is enabled
-                           * @params ?showHeader: boolean
-                           * @params ?canAddAccount: boolean
-                           * @params ?isSyncEnabled: boolean
-                           * @params ?sourceScreenName: string
-                           * ie: "ledgerlive://accounts?showHeader=true will open accounts screen with header
-                           * ie "ledgerlive://accounts?canAddAccount=true will open accounts screen with add account button
-                           * ie "ledgerlive://accounts?isSyncEnabled=true will open accounts screen with sync enabled
-                           * ie "ledgerlive://accounts?sourceScreenName=Portfolio will open accounts screen with source screen name Portfolio for tracking inside the screen
-                           */
-                          [AccountsListScreenName]: "accounts",
-                          /**
-                           * @params ?currency: string
-                           * @params ?address: string
-                           * ie: "ledgerlive://account?currency=ethereum&address={{eth_account_address}} will open that account's assets screen.
-                           * Currency param alone e.g. "ledgerlive://account?currency=tezos" will open the Tezos Assets screen.
-                           */
-                          [ScreenName.Accounts]: "account",
-                          /**
                            * @params currencyId: string (path parameter)
                            * ie: "ledgerlive://asset/bitcoin" will open the Bitcoin Asset screen.
                            */
                           [ScreenName.Asset]: "asset/:currencyId",
                           /**
-                           * if shouldDisplayAssetSection is enabled
                            * @params ?sourceScreenName: string
-                           * ie: "ledgerlive://crypto-addresses" will open the crypto addresses screen.
+                           * ie: "ledgerlive://crypto-addresses" or "ledgerlive://accounts" will open the crypto addresses screen.
                            */
-                          ...(shouldDisplayAssetSection && {
-                            [ScreenName.CryptoAddresses]: "crypto-addresses",
-                          }),
+                          [ScreenName.CryptoAddresses]: {
+                            path: "crypto-addresses",
+                            alias: ["accounts"],
+                          },
                         },
                       },
                     },
@@ -588,7 +579,10 @@ export const DeeplinksProvider = ({
                 },
               },
             }
-          : getOnboardingLinkingOptions(!!userAcceptedTerms)),
+          : getOnboardingLinkingOptions({
+              acceptedTermsOfUse: !!userAcceptedTerms,
+              isDeviceOnboardingEnabled,
+            })),
         subscribe(listener) {
           const sub = Linking.addEventListener("url", ({ url }) => {
             // Track deeplink session when app comes from background
@@ -622,7 +616,7 @@ export const DeeplinksProvider = ({
         },
         getActionFromState: getActionFromAssetDetailDeeplinkState,
         getStateFromPath: (path, config) => {
-          const url = new URL(`ledgerwallet://${path}`);
+          const url = parseDeeplinkPath(path);
           const { hostname, searchParams, pathname } = url;
           const query = Object.fromEntries(searchParams);
           const {
@@ -693,13 +687,22 @@ export const DeeplinksProvider = ({
             return getStateFromPath(url.href?.split("://")[1], config);
           }
 
+          if (hostname === "account") {
+            const accountState = handleAccountDeeplink({
+              currency: searchParams.get("currency"),
+              address: searchParams.get("address"),
+              accounts: accountsSelector(store.getState()),
+              hasCompletedOnboarding,
+              isReadOnly: readOnlyModeEnabledSelector(store.getState()),
+            });
+            if (accountState) return accountState;
+          }
+
           // Handle market & asset deeplinks - resolve the target before navigation.
           if (hostname === "market" || hostname === "asset") {
             const intent = resolveMarketOrAssetDeeplinkIntent({
               hostname,
               pathname,
-              shouldDisplayAggregatedAssets,
-              shouldDisplayAssetDiscoverability,
               categoryParam: searchParams.get("category"),
             });
 
@@ -710,25 +713,30 @@ export const DeeplinksProvider = ({
                   source: intent.source,
                   marketState: intent.marketState,
                 });
-              case "legacy-path":
-                url.pathname = `/${intent.currencyId}`;
-                return getStateFromPath(url.href?.split("://")[1], config);
               case "market-banner":
                 return handleMarketBannerDeeplink(intent.category);
               case "portfolio":
                 return getStateFromPath("portfolio", config);
-              case "continue":
-                break;
             }
           }
 
           // Handle modular drawer deeplinks (receive & add-account)
           if (hostname === "receive" || hostname === "add-account") {
-            return handleModularDrawerDeeplink(hostname, searchParams, dispatch, config);
+            return handleModularDrawerDeeplink(
+              hostname,
+              searchParams,
+              dispatch,
+              config,
+              store.getState,
+            );
           }
 
           if (hostname === "paytab" && !lwmPayTabFlag?.enabled) {
             return getStateFromPath("card", config);
+          }
+
+          if (hostname === CONTACTS_DEEP_LINK_PATH && !lwmContactsFlag?.enabled) {
+            return getStateFromPath("portfolio", config);
           }
 
           if (hostname === "earn") {
@@ -887,29 +895,20 @@ export const DeeplinksProvider = ({
             return getStateFromPath("portfolio", config);
           }
 
-          if ((hostname === "discover" || hostname === "recover") && platform) {
-            if (!hasCompletedOnboarding && !platform.startsWith("protect")) return undefined;
-            /**
-             * Upstream validation of "ledgerlive://discover/:platform":
-             *  - checking that a manifest exists
-             *  - adding "name" search param
-             * */
-            if (!liveAppProviderInitialized) {
-              /**
-               * The provider isn't initialized yet so the manifest will possibly
-               * not be found.
-               * We redirect because this scenario happens when deep linking
-               * triggers a cold app start. The platform app screen will show an
-               * error in case the app isn't found.
-               */
-              return getStateFromPath(path, config);
-            }
-
-            const manifest = manifests.find(m => m.id.toLowerCase() === platform.toLowerCase());
-            if (!manifest) return undefined;
-            url.pathname = `/${manifest.id}`;
-            url.searchParams.set("name", manifest.name);
-            return getStateFromPath(url.href?.split("://")[1], config);
+          if (
+            hostname === "predictions" ||
+            ((hostname === "discover" || hostname === "recover") && platform)
+          ) {
+            return handleLiveAppDeeplink({
+              url,
+              hasCompletedOnboarding,
+              isLiveAppProviderInitialized: liveAppProviderInitialized,
+              localManifests,
+              remoteManifests: manifests,
+              isPredictionsEnabled: !!predictionsFlag?.enabled,
+              predictionsManifestId,
+              config,
+            });
           }
 
           const w40State = handleWallet40Deeplink(hostname, platform, query);
@@ -921,22 +920,23 @@ export const DeeplinksProvider = ({
     );
   }, [
     hasCompletedOnboarding,
-    llmAccountListUI?.enabled,
-    AccountsListScreenName,
     userAcceptedTerms,
     onDeeplinkReceived,
     buySellUiManifestId,
     dispatch,
-    shouldDisplayAssetSection,
-    shouldDisplayAggregatedAssets,
-    shouldDisplayAssetDiscoverability,
+    store,
     liveAppProviderInitialized,
     manifests,
+    localManifests,
+    predictionsManifestId,
+    predictionsFlag?.enabled,
     web3hubFlag?.enabled,
     genericAwarenessModalFlag?.enabled,
     lwmProductTourFlag?.enabled,
     lwmBackupHubFlag?.enabled,
     lwmPayTabFlag?.enabled,
+    lwmContactsFlag?.enabled,
+    isDeviceOnboardingEnabled,
   ]);
   const [isReady, setIsReady] = React.useState(false);
   const [isNavigationContainerReady, setIsNavigationContainerReady] = React.useState(false);
