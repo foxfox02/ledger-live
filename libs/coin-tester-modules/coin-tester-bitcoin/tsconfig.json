@@ -1,15 +1,9 @@
 {
-  "extends": "../../../tsconfig.base",
+  "extends": "@support/tsconfig/lib",
   "compilerOptions": {
-    "lib": ["es2022", "dom"],
-    "outDir": "lib",
-    "rootDir": "src",
+    "moduleResolution": "bundler",
+    "module": "esnext",
     "types": ["node", "jest"],
-    "composite": true,
-    "declaration": true,
-    "declarationMap": true,
-    "sourceMap": true,
-    "resolveJsonModule": true
-  },
-  "include": ["src/**/*", "src/**/*.json"]
+    "composite": true
+  }
 }

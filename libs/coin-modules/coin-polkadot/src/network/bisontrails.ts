@@ -1,13 +1,13 @@
-import querystring from "querystring";
 import { encodeOperationId } from "@ledgerhq/ledger-wallet-framework/operation";
 import network from "@ledgerhq/live-network/network";
-import { log } from "@ledgerhq/logs";
+import type { Logger } from "@ledgerhq/coin-module-framework/config";
 import { CryptoCurrency } from "@ledgerhq/ledger-wallet-framework/types";
 import type { OperationType } from "@ledgerhq/types-live";
 import { encodeAddress } from "@polkadot/util-crypto";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { isValidAddress } from "../common";
-import coinConfig from "../config";
+import { type PolkadotCoinConfig } from "../config";
+import { DEFAULT_MAX_TX_QUERY } from "../constants";
 import type {
   ExplorerExtrinsic,
   PalletMethod,
@@ -16,15 +16,16 @@ import type {
   PolkadotOperationExtra,
 } from "../types";
 
-const LIMIT = 200;
+const getMaxTxQuery = (config: PolkadotCoinConfig): number => {
+  return config.indexer.maxTxQuery ?? DEFAULT_MAX_TX_QUERY;
+};
 
 /**
  * Return the url of the indexer
  *
  * @returns {string}
  */
-const getBaseApiUrl = (currency?: CryptoCurrency): string =>
-  coinConfig.getCoinConfig(currency?.id).indexer.url;
+const getBaseApiUrl = (config: PolkadotCoinConfig): string => config.indexer.url;
 
 /**
  * Fetch operation lists from indexer
@@ -37,16 +38,16 @@ const getBaseApiUrl = (currency?: CryptoCurrency): string =>
  * @returns {string}
  */
 const getAccountOperationUrl = (
+  config: PolkadotCoinConfig,
   addr: string,
   offset: number,
   startAt: number,
-  limit: number = LIMIT,
-  currency?: CryptoCurrency,
+  limit: number,
 ): string =>
-  `${getBaseApiUrl(currency)}/accounts/${addr}/operations?${querystring.stringify({
-    limit,
-    offset,
-    startAt,
+  `${getBaseApiUrl(config)}/accounts/${addr}/operations?${new URLSearchParams({
+    limit: String(limit),
+    offset: String(offset),
+    startAt: String(startAt),
   })}`;
 
 const getWithdrawUnbondedAmount = (extrinsic: any) => {
@@ -67,6 +68,7 @@ const getWithdrawUnbondedAmount = (extrinsic: any) => {
  * @returns {string} - OperationType
  */
 const getOperationType = (
+  logger: Logger,
   pallet: string,
   palletMethod: PalletMethodName | unknown,
 ): OperationType => {
@@ -101,7 +103,7 @@ const getOperationType = (
       return "FEES";
 
     default:
-      log("polkadot/api", `Unknown operation type ${pallet}.${palletMethod} - fallback to FEES`);
+      logger("polkadot/api", `Unknown operation type ${pallet}.${palletMethod} - fallback to FEES`);
       return "FEES";
   }
 };
@@ -169,22 +171,25 @@ const getExtra = (type: OperationType, extrinsic: ExplorerExtrinsic): PolkadotOp
  * @returns {BigNumber}
  */
 const getValue = (extrinsic: any, type: OperationType): BigNumber => {
+  // The indexer omits `partialFee` on extrinsics that pay no fee, such as `staking.pruneEraStep`.
+  const fee = new BigNumber(extrinsic.partialFee || 0);
+
   if (!extrinsic.isSuccess) {
-    return type === "IN" ? new BigNumber(0) : new BigNumber(extrinsic.partialFee || 0);
+    return type === "IN" ? new BigNumber(0) : fee;
   }
 
   switch (type) {
     case "OUT":
       return extrinsic.signer !== extrinsic.affectedAddress1
-        ? new BigNumber(extrinsic.amount).plus(extrinsic.partialFee)
-        : new BigNumber(extrinsic.partialFee);
+        ? new BigNumber(extrinsic.amount).plus(fee)
+        : fee;
 
     case "IN":
     case "SLASH":
       return new BigNumber(extrinsic.amount);
 
     default:
-      return new BigNumber(extrinsic.partialFee);
+      return fee;
   }
 };
 
@@ -198,11 +203,12 @@ const getValue = (extrinsic: any, type: OperationType): BigNumber => {
  * @returns {PolkadotOperation | null}
  */
 const extrinsicToOperation = (
+  logger: Logger,
   addr: string,
   accountId: string,
   extrinsic: ExplorerExtrinsic,
 ): PolkadotOperation | null => {
-  let type = getOperationType(extrinsic.section, extrinsic.method);
+  let type = getOperationType(logger, extrinsic.section, extrinsic.method);
 
   if (
     (type === "OUT" && extrinsic.affectedAddress1 === addr && extrinsic.signer !== addr) ||
@@ -300,36 +306,43 @@ const slashToOperation = (accountId: string, slash: any): PolkadotOperation => {
  * @param {PolkadotOperation[]} prevOperations
  */
 const fetchOperationList = async (
+  logger: Logger,
+  config: PolkadotCoinConfig,
   accountId: string,
   addr: string,
   startAt: number,
-  currency?: CryptoCurrency,
-  limit = LIMIT,
+  limit = getMaxTxQuery(config),
   offset = 0,
   prevOperations: PolkadotOperation[] = [],
 ): Promise<PolkadotOperation[]> => {
   const { data } = await network({
     method: "GET",
-    url: getAccountOperationUrl(addr, offset, startAt, limit, currency),
+    url: getAccountOperationUrl(config, addr, offset, startAt, limit),
   });
+  const maxTxQuery = getMaxTxQuery(config);
   const operations = data.extrinsics.map((extrinsic: any) =>
-    extrinsicToOperation(addr, accountId, extrinsic),
+    extrinsicToOperation(logger, addr, accountId, extrinsic),
   );
   const rewards = data.rewards.map((reward: any) => rewardToOperation(accountId, reward));
   const slashes = data.slashes.map((slash: any) => slashToOperation(accountId, slash));
   const mergedOp = [...prevOperations, ...operations, ...rewards, ...slashes];
 
-  if (operations.length < LIMIT && rewards.length < LIMIT && slashes.length < LIMIT) {
+  if (
+    operations.length < maxTxQuery &&
+    rewards.length < maxTxQuery &&
+    slashes.length < maxTxQuery
+  ) {
     return mergedOp.filter(Boolean).sort((a, b) => b.date - a.date);
   }
 
   return await fetchOperationList(
+    logger,
+    config,
     accountId,
     addr,
     startAt,
-    currency,
     limit,
-    offset + LIMIT,
+    offset + maxTxQuery,
     mergedOp,
   );
 };
@@ -344,16 +357,18 @@ const fetchOperationList = async (
  * @return {PolkadotOperation[]}
  */
 export const getOperations = async (
+  logger: Logger,
+  config: PolkadotCoinConfig,
   accountId: string,
   addr: string,
   currency?: CryptoCurrency,
   startAt = 0,
-  limit = LIMIT,
+  limit = getMaxTxQuery(config),
 ) => {
   if (currency && ["westend", "assethub_westend"].includes(currency.id)) {
     const encodeAddr = encodeAddress(addr, 42);
-    return await fetchOperationList(accountId, encodeAddr, startAt, currency, limit);
+    return await fetchOperationList(logger, config, accountId, encodeAddr, startAt, limit, 0, []);
   } else {
-    return await fetchOperationList(accountId, addr, startAt, currency, limit);
+    return await fetchOperationList(logger, config, accountId, addr, startAt, limit, 0, []);
   }
 };

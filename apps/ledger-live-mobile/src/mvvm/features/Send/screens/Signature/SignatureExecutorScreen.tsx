@@ -5,11 +5,11 @@ import { useSignatureViewModel } from "./hooks/useSignatureViewModel";
 export function SignatureExecutorScreen() {
   const {
     account,
-    parentAccount,
     transaction,
     request,
     deviceInitializationInput,
     signatureIntent,
+    intentExtraProps,
     onIntentJobStateChanged,
     onIntentJobError,
     onUserCancel,
@@ -23,11 +23,10 @@ export function SignatureExecutorScreen() {
     <SignatureScreenView
       deviceInitializationInput={deviceInitializationInput}
       signatureIntent={signatureIntent}
+      intentExtraProps={intentExtraProps}
       onIntentJobStateChanged={onIntentJobStateChanged}
       onIntentJobError={onIntentJobError}
       onUserCancel={onUserCancel}
-      account={account}
-      parentAccount={parentAccount ?? undefined}
     />
   );
 }

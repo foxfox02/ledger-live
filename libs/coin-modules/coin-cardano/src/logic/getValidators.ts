@@ -1,11 +1,10 @@
 import type { Page, Validator } from "@ledgerhq/coin-module-framework/api/index";
-import type { CryptoCurrency } from "@ledgerhq/ledger-wallet-framework/types";
+import type { CardanoCoinConfig } from "../config";
 import { EpochInfo, StakePool } from "../api/api-types";
 import { fetchEpochInfo } from "../api/getEpochInfo";
 import { fetchPoolList } from "../api/getPools";
+import { getValidatorsBatchSize } from "../tuning";
 import { computePoolApy } from "./computePoolApy";
-
-const PAGE_LIMIT = 100;
 
 function toValidator(pool: StakePool, epoch: EpochInfo | undefined): Validator | undefined {
   // Skip a pool whose liveStake can't be parsed rather than letting one bad row throw and
@@ -21,6 +20,7 @@ function toValidator(pool: StakePool, epoch: EpochInfo | undefined): Validator |
   // params (ADR-038) and only set when non-zero — so it stays omitted until the params endpoint
   // serves reserves + active stake (LIVE-18622), at which point healthy pools get a real value.
   const validator: Validator = {
+    id: pool.poolId,
     address: pool.poolId,
     name: pool.name ?? pool.ticker ?? pool.poolId,
     balance,
@@ -34,12 +34,13 @@ function toValidator(pool: StakePool, epoch: EpochInfo | undefined): Validator |
   return validator;
 }
 
-async function fetchAllPools(currency: CryptoCurrency): Promise<StakePool[]> {
+async function fetchAllPools(config: CardanoCoinConfig): Promise<StakePool[]> {
   const pools: StakePool[] = [];
   let pageNo = 1;
   let total = 0;
+  const batchSize = getValidatorsBatchSize(config);
   do {
-    const res = await fetchPoolList(currency, "", pageNo, PAGE_LIMIT);
+    const res = await fetchPoolList(config, "", pageNo, batchSize);
     pools.push(...res.pools);
     total = res.count;
     pageNo += 1;
@@ -55,10 +56,10 @@ async function fetchAllPools(currency: CryptoCurrency): Promise<StakePool[]> {
  * are fetched once in parallel for APY; a failure there degrades to validators without APY
  * rather than failing the whole list.
  */
-export async function getValidators(currency: CryptoCurrency): Promise<Page<Validator>> {
+export async function getValidators(config: CardanoCoinConfig): Promise<Page<Validator>> {
   const [pools, epoch] = await Promise.all([
-    fetchAllPools(currency),
-    fetchEpochInfo(currency).catch(() => undefined),
+    fetchAllPools(config),
+    fetchEpochInfo(config).catch(() => undefined),
   ]);
 
   const items = pools.flatMap(pool => toValidator(pool, epoch) ?? []);

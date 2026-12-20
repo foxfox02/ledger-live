@@ -38,7 +38,6 @@ function AccessExistingWallet() {
 
   const connect = useCallback(() => {
     dispatch(setOnboardingType(OnboardingType.connect));
-
     navigation.navigate(ScreenName.OnboardingPairNew, {
       deviceModelId: undefined,
       showSeedWarning: false,

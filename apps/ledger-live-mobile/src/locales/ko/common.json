@@ -1,4 +1,270 @@
 {
+  "internetComputer" : {
+    "stakeBanner" : {
+      "stakeICP" : {
+        "title" : "ICP 스테이킹",
+        "description" : "ICP를 스테이킹하고 거버넌스에 참여해 보상을 받으세요.",
+        "cta" : "ICP 스테이킹"
+      },
+      "confirmFollowing" : {
+        "description" : "보유 중인 뉴런 하나의 투표권(Voting power)이 감소하고 있습니다. 투표권을 복구하려면 팔로잉 상태를 확인해 주세요.",
+        "cta" : "팔로잉 확인"
+      },
+      "syncNeurons" : {
+        "description" : "뉴런 데이터가 최신 상태가 아닙니다. 장치를 연결하여 새로고침하세요.",
+        "cta" : "뉴런 새로고침"
+      },
+      "lockNeurons" : {
+        "description" : "투표에 참여하여 보상을 얻으려면 뉴런의 해제 대기 기간을 더 늘려야 합니다.",
+        "cta" : "뉴런 관리"
+      },
+      "addFollowees" : {
+        "description" : "거버넌스 안건에 대해 다른 뉴런을 팔로우하여 자동 투표에 참여하고 보상을 획득하세요.",
+        "cta" : "뉴런 관리"
+      }
+    },
+    "headerManageActions" : {
+      "manageNeurons" : {
+        "title" : "뉴런"
+      }
+    },
+    "summaryFooter" : {
+      "availableBalanceTooltip" : "지금 바로 사용하거나 스테이킹할 수 있는 ICP입니다. 뉴런에 이미 락업된 ICP는 포함되지 않습니다.",
+      "stakedBalance" : "스테이킹 수량",
+      "stakedBalanceTooltip" : "현재 뉴런에 스테이킹된 ICP 토큰의 총 수량입니다. 스테이킹된 ICP는 투표 보상을 받으며, 거버넌스에 사용될 수 있습니다.",
+      "totalMaturity" : "총 누적 보상",
+      "totalMaturityTooltip" : "스테이킹으로 누적된 총 보상에는 스테이킹된 보상과 유동 누적 보상이 모두 포함됩니다. 이렇게 누적된 보상은 리스테이킹하거나 Liquid ICP로 전환할 수 있습니다."
+    },
+    "duration" : {
+      "years_one" : "{{count}}년",
+      "years_other" : "{{count}}년",
+      "months_one" : "{{count}}개월",
+      "months_other" : "{{count}}개월",
+      "days_one" : "{{count}}일",
+      "days_other" : "{{count}}일",
+      "hours_one" : "{{count}}시간",
+      "hours_other" : "{{count}}시간",
+      "minutes_one" : "{{count}}분",
+      "minutes_other" : "{{count}}분",
+      "lessThanAMinute" : "1분 미만"
+    },
+    "neuronState" : {
+      "Locked" : "잠금",
+      "Dissolving" : "해제 중",
+      "Dissolved" : "해제 완료",
+      "Spawning" : "생성 중",
+      "Unknown" : "알 수 없음"
+    },
+    "common" : {
+      "neuronId" : "뉴런 ID",
+      "stake" : "스테이킹",
+      "maturity" : "누적 보상",
+      "dissolveDelay" : "해제 대기 기간",
+      "state" : "상태",
+      "action" : "작업 선택",
+      "none" : "없음",
+      "disburse" : "인출",
+      "startDissolving" : "해제 시작",
+      "stopDissolving" : "해제 중지",
+      "enabled" : "활성화됨",
+      "disabled" : "비활성화됨",
+      "enable" : "활성화",
+      "disable" : "비활성화"
+    },
+    "stakingFlow" : {
+      "started" : {
+        "title" : "ICP 스테이킹",
+        "description" : "ICP를 스테이킹하면 뉴런이 생성됩니다. 뉴런은 거버넌스 투표에 참여하고 보상을 받을 수 있는 락업 포지션을 의미합니다.",
+        "steps" : {
+          "0" : "ICP는 직접 해제하기 전까지 뉴런에 락업 상태로 유지됩니다.",
+          "1" : "해제 대기 기간(Dissolve delay)이 길수록 더 강한 투표권과 더 많은 보상을 얻을 수 있습니다.",
+          "2" : "뉴런이 다른 뉴런을 팔로우하여 자동으로 투표하므로, 직접 투표하지 않아도 보상을 받게 됩니다."
+        },
+        "cta" : "ICP 스테이킹"
+      },
+      "amount" : {
+        "minimum" : "최소 스테이킹 수량"
+      },
+      "success" : {
+        "title" : "뉴런 생성 완료",
+        "description" : "'뉴런 관리'를 열고 새로고침하여 확인해 보세요. 뉴런 데이터는 사용자의 장치를 통해서만 불러옵니다."
+      }
+    },
+    "manageNeuronFlow" : {
+      "title" : "뉴런 관리",
+      "confirmation" : {
+        "backToNeurons" : "뉴런으로 돌아가기",
+        "success" : {
+          "title" : "완료",
+          "default" : "뉴런이 업데이트되었습니다.",
+          "list_neurons" : "뉴런이 최신 상태입니다.",
+          "start_dissolving" : "뉴런의 잠금 해제가 시작되었습니다.",
+          "stop_dissolving" : "뉴런의 잠금 해제가 중단되었습니다.",
+          "disburse" : "뉴런의 스테이킹 자산이 계정으로 반환되었습니다.",
+          "set_dissolve_delay" : "뉴런 해제 대기 기간이 설정되었습니다.",
+          "increase_dissolve_delay" : "뉴런 해제 대기 기간이 연장되었습니다.",
+          "add_hot_key" : "뉴런에 핫키가 추가되었습니다.",
+          "remove_hot_key" : "뉴런에서 핫키가 제거되었습니다.",
+          "follow" : "뉴런 팔로잉 상태가 업데이트되었습니다.",
+          "refresh_voting_power" : "뉴런의 투표권이 업데이트되었습니다.",
+          "stake_maturity" : "뉴런 누적 보상이 스테이킹되었습니다.",
+          "auto_stake_maturity" : "자동 누적 보상 스테이킹 설정이 업데이트되었습니다.",
+          "spawn_neuron" : "누적 보상으로 새로운 뉴런이 생성하고 있습니다.",
+          "split_neuron" : "뉴런이 분할되었습니다.",
+          "increase_stake" : "뉴런의 스테이킹 수량이 증가했습니다."
+        }
+      },
+      "listNeuron" : {
+        "title" : "뉴런",
+        "empty" : "아직 보유 중인 뉴런이 없습니다. ICP를 스테이킹하여 뉴런을 생성하세요.",
+        "lastSynced" : "마지막 동기화:",
+        "never" : "기록 없음",
+        "decayingTitle" : "보유한 뉴런 중 하나의 투표권이 줄어들고 있습니다.",
+        "decayingDescription" : "팔로우 설정을 다시 확인하면 6개월 동안 투표권이 유지됩니다.",
+        "sync" : "뉴런 새로고침"
+      },
+      "manage" : {
+        "title" : "관리",
+        "neuron" : "뉴런",
+        "hotKeyOnly" : "이 뉴런의 핫키를 보유하고 있습니다. 투표 및 팔로우 설정은 가능하지만, 스테이킹된 자산을 이동할 수는 없습니다.",
+        "missingNeuron" : "이 뉴런은 현재 동기화된 정보에 존재하지 않습니다. 뉴런 목록으로 돌아가 동기화를 진행한 후 다시 선택하세요.",
+        "votingPower" : {
+          "title" : "투표권",
+          "tooltip" : "투표권은 거버넌스에서 뉴런이 갖는 의결권의 비중과 획득하는 보상 수량을 결정합니다.",
+          "staked" : "스테이킹 완료",
+          "increaseStake" : "스테이킹 증액",
+          "state" : "상태",
+          "bonusValue" : "+{{percent}}%",
+          "ageBonus" : "장기 보유 보너스(Age Bonus)",
+          "ageBonusTooltip" : "뉴런은 경과 시간(연령)에 따라 투표권이 최대 +25%까지 증가하며, 4년이 지나면 최대치에 도달합니다.",
+          "dissolveDelayBonus" : "해제 대기 보너스: +{{percent}}%",
+          "dissolveDelayBonusTooltip" : "해제 대기 기간이 길수록 투표권이 최대 +200%까지 증가하며, 2년 설정 시 최대치에 도달합니다.",
+          "noDissolveDelay" : "해제 대기 기간 없음",
+          "setDissolveDelay" : "해제 대기 기간 설정",
+          "increaseDissolveDelay" : "해제 대기 기간 늘리기",
+          "decayStartsIn" : "{{duration}} 후 투표권 감소가 시작됩니다",
+          "decaying" : "투표권 감소 중 — {{duration}}후 0에 도달합니다",
+          "expired" : "투표권 상실 — 팔로잉 설정이 초기화되었습니다",
+          "confirmFollowing" : "팔로잉 확인",
+          "confirmFollowingTooltip" : "최소 6개월마다 팔로잉 상태를 확인해야 합니다. 그렇지 않으면 뉴런의 투표권이 점차 감소합니다."
+        },
+        "maturity" : {
+          "title" : "누적 보상",
+          "tooltip" : "누적 보상(Maturity)은 뉴런에 적립되는 보상입니다. 기존 뉴런에 다시 스테이킹하거나 새 뉴런으로 생성(Spawn)할 수 있습니다.",
+          "available" : "이용 가능한 누적 보상",
+          "staked" : "스테이킹된 누적 보상",
+          "stakedTooltip" : "누적 보상이 이미 뉴런에 스테이킹되었습니다. 해당 보상은 투표권에 반영되며, 더 이상 새 뉴런으로 생성할 수 없습니다.",
+          "stake" : "누적 보상 스테이킹",
+          "spawn" : "새 뉴런 생성",
+          "autoStake" : "누적 보상 자동 스테이킹",
+          "autoStakeTooltip" : "활성화하면 보상이 적립되는 대로 기존 뉴런에 자동으로 다시 스테이킹됩니다."
+        },
+        "following" : {
+          "title" : "팔로잉",
+          "tooltip" : "다른 뉴런을 팔로우하면 해당 뉴런의 투표를 그대로 따라가므로, 직접 투표하지 않고도 보상을 얻을 수 있습니다.",
+          "count_one" : "{{count}}개 주제",
+          "count_other" : "{{count}}개 주제",
+          "edit" : "거버넌스 주제별 뉴런 팔로우",
+          "follow" : "팔로잉 편집"
+        },
+        "hotKeys" : {
+          "title" : "핫키",
+          "tooltip" : "핫키는 본인을 대신해 투표하고 팔로잉을 설정할 수 있지만, 뉴런의 스테이킹 자산을 이동할 수는 없습니다.",
+          "add" : "다른 프린시펄에 핫키 권한 부여",
+          "addAction" : "핫키 추가",
+          "remove" : "제거"
+        },
+        "advanced" : {
+          "title" : "고급 설정",
+          "split" : "이 뉴런을 둘로 분할",
+          "splitTooltip" : "기존 뉴런과 새 뉴런 모두 최소 1 ICP의 스테이킹 수량을 유지해야 합니다.",
+          "splitAction" : "뉴런 분할"
+        }
+      },
+      "increaseStake" : {
+        "title" : "스테이킹 증액",
+        "description" : "이 뉴런에 ICP를 추가합니다. 전송은 뉴런 자체 계정으로 바로 이동하므로 수신인을 따로 선택할 필요가 없습니다."
+      },
+      "setDissolveDelay" : {
+        "title" : "해제 대기 기간",
+        "setDescription" : "뉴런이 해제되는 데 걸리는 기간을 선택해 주세요. {{min}}에서 {{max}}일 사이로 설정할 수 있습니다.",
+        "increaseDescription" : "뉴런의 해제 대기 기간에 추가합니다. 최대 {{remaining}} 일을 더 추가하여 총 {{max}}일로 설정할 수 있습니다. 한 번 연장한 기간은 다시 단축할 수 없습니다.",
+        "days" : "일",
+        "resulting" : "새 해제 대기 기간: {{duration}}",
+        "belowVotingThreshold" : "{{days}}일 미만인 뉴런은 투표에 참여할 수 없으며 보상도 지급되지 않습니다."
+      },
+      "stakeMaturity" : {
+        "title" : "누적 보상 스테이킹",
+        "description" : "이 뉴런의 누적 보상(Maturity) 일부를 다시 스테이킹하여 투표권을 늘립니다.",
+        "percentage" : "스테이킹할 비율",
+        "selected" : "스테이킹할 수량:"
+      },
+      "splitNeuron" : {
+        "title" : "뉴런 분할",
+        "description" : "이 뉴런의 스테이킹 수량 일부를 새 뉴런으로 이동합니다. 새 뉴런은 해제 대기 기간이나 에이징 보너스가 없는 상태로 시작됩니다.",
+        "amount" : "분할할 수량",
+        "range" : "허용 범위:"
+      },
+      "addHotKey" : {
+        "title" : "핫키 추가",
+        "description" : "다른 프린시펄에 이 뉴런에 대한 투표 및 팔로우 설정 권한을 부여합니다. 스테이킹한 자산은 이동이 불가능합니다.",
+        "principal" : "프린시펄 ID",
+        "ownPrincipal" : "이 계정의 프린시펄",
+        "ownPrincipalHint" : "다른 프린시펄을 입력하세요. 보통 NNS 앱 로그인 시 사용하는 프린시펄입니다. 이 계정은 이미 해당 뉴런을 제어하고 있으므로, 동일한 프린시펄을 등록해도 추가 권한이 부여되지 않습니다."
+      },
+      "followTopic" : {
+        "title" : "주제",
+        "description" : "팔로우 설정을 변경할 거버넌스 주제를 선택하세요.",
+        "followeeCount_one" : "{{count}} 팔로잉",
+        "followeeCount_other" : "{{count}} 팔로잉"
+      },
+      "selectFollowees" : {
+        "title" : "팔로잉",
+        "description" : "{{topic}} 주제에 대해 선택한 뉴런들과 동일하게 투표 진행",
+        "neuronId" : "팔로우할 뉴런 ID",
+        "add" : "추가",
+        "remove" : "제거",
+        "empty" : "아직 팔로우 중인 뉴런이 없습니다. 이 주제에 대해 내 뉴런이 투표를 진행하지 않습니다.",
+        "clearsFollowing" : "계속 진행하면 목록이 비워지며, 이 뉴런은 {{topic}}에 대해 더 이상 다른 대상을 팔로우하지 않습니다. 현재 팔로잉: {{count}}",
+        "notANeuronId" : "뉴런 ID는 숫자만 입력 가능합니다.",
+        "outOfRange" : "올바른 뉴런 ID가 아닙니다.",
+        "duplicate" : "해당 주제에 대해 이미 팔로우 중인 뉴런입니다.",
+        "self" : "뉴런은 자기 자신을 팔로우할 수 없습니다.",
+        "unadded" : "이 뉴런 ID를 입력하려면 '추가'를 탭하고, 그렇지 않으면 입력창을 비워두세요.",
+        "atCapacity" : "하나의 주제에서는 최대 {{max}} 개의 뉴런을 팔로우할 수 있습니다. 다른 항목을 추가하려면 하나를 제거하세요."
+      }
+    },
+    "governanceTopic" : {
+      "Unspecified" : "기타 모든 토픽",
+      "NeuronManagement" : "뉴런 관리",
+      "ExchangeRate" : "환율",
+      "NetworkEconomics" : "네트워크 경제",
+      "Governance" : "거버넌스",
+      "NodeAdmin" : "노드 관리자",
+      "ParticipantManagement" : "참여자 관리",
+      "SubnetManagement" : "서브넷 관리",
+      "NetworkCanisterManagement" : "애플리케이션 캐니스터 관리",
+      "Kyc" : "KYC 인증",
+      "NodeProviderRewards" : "노드 제공자 보상",
+      "SnsDecentralizationSale" : "SNS 탈중앙화 세일",
+      "IcOsVersionDeployment" : "IC OS 버전 배포",
+      "IcOsVersionElection" : "IC OS 버전 선출",
+      "SnsAndCommunityFund" : "SNS & 커뮤니티 펀드",
+      "ApiBoundaryNodeManagement" : "API 바운더리 노드 관리",
+      "SubnetRental" : "서브넷 대여",
+      "ProtocolCanisterManagement" : "프로토콜 캐니스터 관리",
+      "ServiceNervousSystemManagement" : "서비스 신경계 관리"
+    },
+    "refreshVotingPowerFlow" : {
+      "title" : "팔로잉 확인",
+      "description" : "팔로잉 상태를 확인하면 뉴런의 투표권이 향후 6개월간 다시 유지됩니다.",
+      "timeUntilLoss" : "투표 권한 상실까지 남은 시간",
+      "losing" : "{{duration}} — 현재 투표권 감소 중",
+      "expired" : "이미 상실됨",
+      "confirm" : "확인",
+      "empty" : "현재 팔로잉 확인 대기 중인 뉴런이 없습니다."
+    }
+  },
   "buyCurrency" : {
     "buyCTA" : "{{ currencyNameOrTicker }} 매수"
   },
@@ -109,6 +375,36 @@
     "ldmkEnabled" : "LDMK 전송 활성화됨"
   },
   "errors" : {
+    "AleoAlreadyBondedElsewhere" : {
+      "title" : "이미 {{bondedValidator}}에 스테이킹 중입니다. 검증인을 변경하려면 먼저 스테이킹을 해제하세요.",
+      "description" : "Aleo는 계정당 하나의 검증인만 허용합니다. 다른 곳에 스테이킹하려면 먼저 {{bondedValidator}}에서 스테이킹을 해제하세요."
+    },
+    "AleoBondAmountTooLow" : {
+      "title" : "한 번에 {{minAmount}} 이상 스테이킹해야 합니다.",
+      "description" : "최소 스테이킹 수량은 {{minAmount}}입니다."
+    },
+    "AleoClosedValidator" : {
+      "title" : "이 검증인은 신규 위임자를 받지 않습니다.",
+      "description" : "이 검증인은 신규 위임자를 받지 않습니다. 계속하려면 스테이킹이 가능한 다른 검증인을 선택하세요."
+    },
+    "AleoNoClaimableUnbondedFunds" : {
+      "title" : "아직 수령할 수 있는 ALEO가 없습니다.",
+      "description" : "언본딩 대기 기간이 지나야 ALEO를 수령할 수 있습니다. 대기 기간 종료 후 다시 확인하세요."
+    },
+    "AleoStakeAmountTooLow" : {
+      "title" : "스테이킹하려면 총 최소 {{minAmount}}이 필요합니다.",
+      "description" : "총 스테이킹 수량이 최소 {{minAmount}} 이상이어야 합니다."
+    },
+    "AleoUnbondingValidator" : {
+      "title" : "이 검증인은 언본딩 중입니다.",
+      "description" : "해당 검증인이 자신의 자산을 회수하고 있어 신규 스테이킹이 제한된 상태입니다. 다른 검증인을 선택해 주세요."
+    },
+    "ZcashMemoTooLong" : {
+      "title" : "메모는 {{maxBytes}} 바이트를 초과할 수 없습니다"
+    },
+    "ZcashSendTooLarge" : {
+      "title" : "한 번에 전송할 수 있는 최대 금액을 초과했습니다. 금액을 여러 번에 나누어 전송하세요."
+    },
     "ReplacementTransactionUnderpriced" : {
       "title" : "시세 이하의 대체 트랜잭션",
       "description" : "네트워크 수수료가 너무 낮은 것 같습니다. 조금 높여주세요"
@@ -119,6 +415,9 @@
     "AccountAwaitingSendPendingOperations" : {
       "title" : "이 계정에 대기 중인 거래가 있습니다",
       "description" : "거래가 완료될 때까지 기다려 주세요."
+    },
+    "TokenNonTransferable" : {
+      "title" : "전송이 불가능한 토큰입니다. 스마트 계약상 전송이 지원되지 않는 토큰입니다."
     },
     "AccountNameRequired" : {
       "title" : "계정 이름이 필요합니다",
@@ -134,6 +433,10 @@
     },
     "AlgorandASANotOptInInRecipient" : {
       "title" : "선택한 ASA에서 수령인 계정을 선택하지 않았습니다."
+    },
+    "AlgorandMemoExceededSizeError" : {
+      "title" : "메모 길이 초과",
+      "description" : "Algorand 메모는 1,024바이트를 초과할 수 없습니다. 메모 길이를 줄여주세요."
     },
     "BluetoothRequired" : {
       "title" : "죄송하지만 블루투스가 비활성 상태입니다",
@@ -175,6 +478,10 @@
     "CeloAllFundsWarning" : {
       "title" : "향후 트랜잭션 수수료 지불에 필요한 잔액을 충분히 남겨 두세요"
     },
+    "CeloEpochProcessingActive" : {
+      "title" : "이 작업을 일시적으로 실행할 수 없습니다.",
+      "description" : "현재 셀로에서 에포크 업데이트를 처리하고 있습니다. 온체인 처리가 진행되는 짧은 시간 동안 네트워크 시스템에 의해 투표, 활성화, 철회, 잠금 및 잠금 해제 등의 스테이킹 작업이 일시적으로 제한됩니다. 에포크 처리가 완료된 후 다시 시도해 주세요."
+    },
     "CeloGroupNotVotable" : {
       "title" : "이 검증인 그룹에는 투표할 수 없습니다. 위임 한도가 초과되었거나 자격이 없는 상태일 수 있습니다."
     },
@@ -199,6 +506,66 @@
     "ConcordiumSessionExpiredError" : {
       "title" : "세션 만료",
       "description" : "Concordium ID 앱 세션이 만료되었습니다. 다시 페어링해 주세요."
+    },
+    "ConcordiumInsufficientCcdForFee" : {
+      "title" : "네트워크 수수료를 지불할 CCD가 부족합니다",
+      "description" : "네트워크 수수료는 전송하는 토큰이 아닌 CCD로 지불됩니다. 이 계정에 CCD를 추가하고 다시 시도하세요."
+    },
+    "ConcordiumTokenPaused" : {
+      "title" : "이 토큰의 전송이 일시 중지되었습니다",
+      "description" : "토큰 발행자가 모든 전송을 일시 중단했습니다. 전송이 재개되면 다시 시도할 수 있습니다."
+    },
+    "ConcordiumTokenTransferNotPermitted" : {
+      "title" : "이 토큰을 전송할 수 없는 계정입니다",
+      "description" : "토큰 발행자가 전송 권한을 제한하고 있습니다. 자세한 내용은 토큰 발행자에게 문의하세요."
+    },
+    "ConcordiumAccountNotAllowed" : {
+      "title" : "이 계정에는 해당 토큰을 전송할 권한(승인)이 없습니다",
+      "description" : "토큰 발행자가 승인된 발신자 목록을 관리하고 있으며, 이 계정은 해당 목록에 없습니다. 승인 권한은 Ledger가 아닌 토큰 발행자에게 있습니다."
+    },
+    "ConcordiumAccountDenied" : {
+      "title" : "승인 권한은 Ledger가 아닌 토큰 발행자에게 있습니다",
+      "description" : "토큰 발행자가 제한한 계정입니다. 자세한 내용은 발행자에게 문의하세요."
+    },
+    "ConcordiumTokenRestrictionsUnverified" : {
+      "title" : "토큰 관련 제한 사항을 확인할 수 없습니다",
+      "description" : "이 토큰의 전송 규칙을 읽을 수 없어 전송 허용 여부를 확인할 수 없습니다. 계정을 다시 동기화한 후 다시 시도해 주세요."
+    },
+    "ConcordiumRecipientNotAllowed" : {
+      "title" : "이 주소로는 {{ticker}} 수령이 불가능합니다.",
+      "description" : "토큰 발행자의 승인을 받지 않은 주소입니다. 승인 권한은 Ledger가 아닌 토큰 발행자에게 있습니다."
+    },
+    "ConcordiumRecipientDenied" : {
+      "title" : "이 주소로는 {{ticker}} 수령이 제한되어 있습니다.",
+      "description" : "토큰 발행자가 제한한 주소입니다. 자세한 내용은 발행자에게 문의해 주세요."
+    },
+    "ConcordiumRecipientRestrictionsUnverified" : {
+      "title" : "{{ticker}} 관련 제한 사항을 확인할 수 없습니다",
+      "description" : "이 주소의 {{ticker}} 수령 가능 여부를 확인할 수 없어 전송을 진행할 수 없습니다. 네트워크 연결 상태를 확인한 후 다시 시도해 주세요."
+    },
+    "ConcordiumRecipientNotFound" : {
+      "title" : "Concordium 네트워크에 존재하지 않는 주소입니다",
+      "description" : "주소를 확인하고 다시 시도하세요. 생성되지 않은 주소로 전송을 시도하면 네트워크에서 처리가 실패하며 수수료가 부과됩니다."
+    },
+    "ConcordiumUnsupportedTokenDecimals" : {
+      "title" : "이 토큰은 사용자의 Ledger 장치에서 서명할 수 없습니다",
+      "description" : "이 토큰은 소수점 이하 {{decimals}}자리를 사용하며, 사용 중인 장치는 최대 {{maxDecimals}}자리까지만 지원합니다. 수신 및 보관에는 영향을 미치지 않습니다."
+    },
+    "ConcordiumTokenAccountUnavailable" : {
+      "title" : "이 토큰은 더 이상 계정에 존재하지 않습니다.",
+      "description" : "선택한 토큰을 더 이상 사용할 수 없습니다. 트랜잭션을 다시 시작해 주세요."
+    },
+    "ConcordiumInvalidPltPayloadError" : {
+      "title" : "이 트랜잭션을 준비할 수 없습니다",
+      "description" : "토큰 세부 정보가 사용자의 Ledger 장치에서 허용하는 범위를 벗어나므로 트랜잭션을 생성할 수 없습니다. Ledger 지원팀으로 문의해 주세요"
+    },
+    "ConcordiumAppOutdatedError" : {
+      "title" : "앱 업데이트가 필요합니다",
+      "description" : "Ledger 장치에 설치된 Concordium 앱은 토큰 전송을 지원하지 않습니다. 내 Ledger에서 업데이트하고 다시 시도하세요."
+    },
+    "ConcordiumSignerProtocolError" : {
+      "title" : "문제가 발생했습니다. 장치를 다시 연결하세요",
+      "description" : "Concordium 앱에서 트랜잭션을 처리할 수 없었습니다. 문제가 지속되면 Ledger 지원팀으로 문의하세요."
     },
     "CosmosBroadcastCodeInternal" : {
       "title" : "문제가 발생했습니다(오류 #1)",
@@ -267,6 +634,10 @@
     "CosmosBroadcastCodeNoSignatures" : {
       "title" : "문제가 발생했습니다(오류 #17)",
       "description" : "아래 버튼을 이용해 로그를 저장하고 Ledger 지원 부서로 보내주세요."
+    },
+    "CosmosMemoTooLong" : {
+      "title" : "메모가 최대 길이를 초과했습니다",
+      "description" : "입력하신 메모는 {{memoLength}}바이트입니다. 최대 {{maxLength}}바이트까지 입력할 수 있습니다. 메모 크기를 줄여주세요."
     },
     "DeviceAppVerifyNotSupported" : {
       "title" : "My Ledger를 열어 이 앱을 업데이트하세요",
@@ -487,6 +858,9 @@
     "FeeTooHigh" : {
       "title" : "네트워크 수수료가 금액의 10%를 넘습니다"
     },
+    "RecipientIsNewAccount" : {
+      "title" : "자산을 받은 이력이 없는 주소입니다. 활성화 시 더 높은 네트워크 수수료가 발생합니다."
+    },
     "FeeTooLow" : {
       "title" : "수수료가 너무 낮아 네트워크에서 트랜잭션을 승인할 수 없습니다. 수수료를 높여주세요"
     },
@@ -668,6 +1042,10 @@
       "title" : "죄송하지만 자금이 부족합니다",
       "description" : "계정에 자금이 충분한지 확인해 주세요."
     },
+    "UnexpectedGetBalanceError" : {
+      "title" : "잔액을 불러올 수 없습니다",
+      "description" : "인터넷 연결을 확인하고 다시 시도하세요."
+    },
     "UnstakeNotEnoughStakedBalanceLeft" : {
       "title" : "{{maxAmount}} 이상 언스테이킹하면, 전체 스테이킹 수량({{totalAmount}})이 언스테이킹됩니다.",
       "description" : "{{maxAmount}} 이상 언스테이킹하면, 전체 스테이킹 수량({{totalAmount}})이 언스테이킹됩니다."
@@ -745,7 +1123,33 @@
       "title" : "최소 스테이킹 수량: 1 SUI"
     },
     "OneSuiMinForUnstakeToBeLeft" : {
-      "title" : "최소 1 SUI는 스테이킹 상태로 유지해야 합니다."
+      "title" : "전체 수량을 언스테이킹하거나 최소 1 SUI를 스테이킹 상태로 남겨두세요."
+    },
+    "SuiStakeNotFound" : {
+      "title" : "스테이킹 상세 정보를 확인할 수 없습니다. 계정을 다시 동기화한 후 다시 시도해 주세요"
+    },
+    "SuiUnstakeExceedsStake" : {
+      "title" : "입력한 수량이 선택한 스테이킹 금액을 초과합니다."
+    },
+    "SuiAddressBalanceAppUpdateRequired" : {
+      "title" : "SUI 앱을 업데이트하세요",
+      "description" : "현재 Ledger Sui 앱으로는 SUI 송금 트랜잭션에 서명할 수 없습니다. Ledger 장치에서 SUI 앱을 업데이트하고 다시 시도하세요."
+    },
+    "SuiRawTransactionInvalid" : {
+      "title" : "읽을 수 없는 SUI 트랜잭션",
+      "description" : "앱에서 Ledger Wallet™이 읽을 수 없는 SUI 트랜잭션을 전송했습니다. 앱에서 다시 시도하거나 해당 앱의 고객 지원 센터로 문의하세요."
+    },
+    "SuiRawTransactionSenderMismatch" : {
+      "title" : "잘못된 SUI 계정",
+      "description" : "이 트랜잭션은 다른 Sui 계정용으로 생성되었습니다. 앱에 연결된 계정을 선택한 후 다시 시도해 주세요."
+    },
+    "SuiRawTransactionResolutionFailed" : {
+      "title" : "SUI 트랜잭션을 생성할 수 없음",
+      "description" : "트랜잭션에 필요한 자산이 남아 있는지, 계정에 네트워크 수수료를 지불할 잔액이 충분한지 확인한 후 앱에서 다시 시도하세요."
+    },
+    "SuiSponsoredTransactionBroadcastUnsupported" : {
+      "title" : "스폰서 SUI 트랜잭션",
+      "description" : "이 트랜잭션은 네트워크 수수료가 대납(스폰서)되는 방식이므로 Ledger Wallet에서 직접 전송할 수 없습니다. 연결된 앱 자체에서 트랜잭션을 전송해야 합니다. 문제가 계속되면 해당 앱의 고객 지원팀에 문의해 주세요."
     },
     "PasswordIncorrect" : {
       "title" : "잘못된 패스워드",
@@ -781,6 +1185,10 @@
     "TransactionRefusedOnDevice" : {
       "title" : "장치에서 트랜잭션이 거부되었습니다",
       "description" : "다시 시도해 주세요. 문제가 지속될 경우, 아래 버튼을 이용해 로그를 저장하고 Ledger 지원 부서로 보내주세요."
+    },
+    "TransferOfferExpiredError" : {
+      "title" : "이 제안은 만료되었습니다",
+      "description" : "이체 제안이 수락 전에 만료되었습니다. 전송자에게 새 제안을 보내달라고 요청하세요."
     },
     "TransportError" : {
       "title" : "문제가 발생했습니다. 장치를 다시 연결하세요",
@@ -883,6 +1291,14 @@
       "title" : "죄송하지만, 연결에 실패했습니다",
       "description" : "네트워크 연결이 더 좋은 곳에서 다시 시도하세요(WebSocket 실패)"
     },
+    "WithdrawApiError" : {
+      "title" : "출금 요청 전송 실패",
+      "description" : "무기한 선물 잔고에서 차감된 자산이 없습니다. 창을 닫고 새로운 견적으로 다시 시도해 주세요."
+    },
+    "WithdrawSubmitUnknownOutcomeError" : {
+      "title" : "출금 상태 확인 불가",
+      "description" : "출금이 여전히 처리 중일 수 있습니다. 다시 시도하기 전에 스왑 내역을 먼저 확인하세요."
+    },
     "WrongDeviceForAccount" : {
       "title" : "문제가 발생했습니다",
       "description" : "선택한 계정에 연결된 복구 문구 또는 패스프레이즈로 Ledger 장치를 설정했는지 확인해 주세요."
@@ -916,6 +1332,12 @@
     },
     "TezosStakeBlockedByPendingUnstake" : {
       "title" : "이전 검증인으로부터 진행 중인 언스테이킹 절차가 먼저 완료되어야 합니다"
+    },
+    "TezosStakeAmountTooSmall" : {
+      "title" : "최소 금액을 충족하지 않아 스테이킹이 불가합니다."
+    },
+    "TezosDelegateRefusesStaking" : {
+      "title" : "스테이킹을 지원하지 않는 검증인입니다. 다른 검증인으로 변경하세요."
     },
     "RecommendSubAccountsToEmpty" : {
       "title" : "먼저 부계정을 모두 비워주세요"
@@ -1035,8 +1457,20 @@
     "SolanaTxConfirmationTimeout" : {
       "title" : "트랜잭션이 실패한 것 같습니다. 잠시 기다려 트랜잭션 내역을 확인한 후 다시 시도하세요."
     },
+    "SolanaTxBlockhashExpired" : {
+      "title" : "트랜잭션이 만료되었습니다.",
+      "description" : "네트워크에서 이 트랜잭션을 더 이상 수락하지 않습니다. 다시 시도하여 새로 생성해 주세요."
+    },
     "SolanaRecipientMemoIsRequired" : {
       "title" : "수령인 주소에 메모가 필요합니다"
+    },
+    "SolanaNotEnoughSolForRecipientTokenAccount" : {
+      "title" : "전송 시 추가 {{missingAmount}}{{ticker}} 필요: 수신자 토큰 계정 개설({{accountDeposit}}{{ticker}}) + 수수료({{networkFee}}{{ticker}}) + 최소 유지 잔액({{lockedReserve}}{{ticker}})",
+      "description" : "계정에 토큰 트랜잭션 수수료로 사용할 SOL 코인을 전송하세요."
+    },
+    "SolanaNotEnoughSolForTokenTransfer" : {
+      "title" : "추가 {{missingAmount}}{{ticker}} 필요: 수수료({{networkFee}}{{ticker}}) + 최소 유지 잔액({{lockedReserve}}{{ticker}})",
+      "description" : "계정에 토큰 트랜잭션 수수료로 사용할 SOL 코인을 전송하세요."
     },
     "SolanaTokenNonTransferable" : {
       "title" : "토큰은 전송할 수 없습니다",
@@ -1065,6 +1499,10 @@
     },
     "StacksMemoTooLong" : {
       "title" : "메모 길이가 너무 깁니다"
+    },
+    "StacksStakeInPreparePhase" : {
+      "title" : "다음 보상 주기까지 스테이킹이 일시 중지됩니다",
+      "description" : "Stacks 네트워크에서 다음 보상 주기를 준비하는 동안에는 새로운 스테이킹을 받지 없습니다. 스테이킹은 비트코인 기준 {{blocksUntilReopen}} 블록 후 다시 시작됩니다."
     },
     "StellarWrongMemoFormat" : {
       "title" : "메모 형식이 잘못되었습니다"
@@ -1198,6 +1636,96 @@
     "XrpDestinationTagRequired" : {
       "title" : "이 수취인 주소는 데스티네이션 태그(Destination Tag) 입력이 필수입니다."
     },
+    "XrpTokenStandardNotEnabled" : {
+      "title" : "지원되지 않는 토큰 유형입니다"
+    },
+    "XrpAmountPrecisionExceeded" : {
+      "title" : "허용되는 자릿수를 초과했습니다",
+      "description" : "XRP Ledger 토큰은 최대 16자리까지만 입력할 수 있습니다."
+    },
+    "XrpTrustLimitZero" : {
+      "title" : "한도는 0보다 커야 합니다",
+      "description" : "토큰 홀딩을 중단하려면 삭제해 주세요."
+    },
+    "XrpTokenFrozen" : {
+      "title" : "토큰이 동결되었습니다",
+      "description" : "발행자가 해당 토큰을 동결했습니다."
+    },
+    "XrpTokenNotAuthorized" : {
+      "title" : "계정이 승인되지 않았습니다",
+      "description" : "발행자가 사용자 계정의 토큰 홀딩을 승인하지 않았습니다."
+    },
+    "XrpTokenCannotReceive" : {
+      "title" : "해당 수신자는 이 토큰을 받을 수 없습니다.",
+      "description" : "수신자가 먼저 이 토큰을 추가해야 하거나, 발행자가 해당 전송을 허용하지 않는 상태입니다."
+    },
+    "XrpTokenAmountNotDeliverable" : {
+      "title" : "전송할 수 없는 수량입니다",
+      "description" : "수신자의 보유 한도 또는 발행자의 전송 수수료 조건에 맞지 않아 전송이 불가합니다. 수량을 줄여 다시 시도하세요."
+    },
+    "XrpTokenOptInRefused" : {
+      "title" : "발행자가 이 요청을 거부했습니다.",
+      "description" : "발행자가 이 토큰의 신규 보유자를 허용하지 않거나, 존재하지 않는 토큰입니다."
+    },
+    "XrpTransactionWouldFail" : {
+      "title" : "해당 트랜잭션은 실패할 것으로 예상됩니다.",
+      "description" : "XRP Ledger에서 요청을 거부했습니다. (오류 코드: {{code}})"
+    },
+    "XrpUnsupportedIntent" : {
+      "title" : "지원되지 않는 트랜잭션입니다"
+    },
+    "XrpReserveIncrease" : {
+      "title" : "이 토큰이 추가되어 있는 동안 계정에 {{amount}}의 자산이 잠금 처리됩니다.",
+      "description" : "토큰을 삭제하면 예치된 자산을 다시 돌려받습니다."
+    },
+    "XrpAccountNotActivated" : {
+      "title" : "계정이 아직 활성화되지 않았습니다",
+      "description" : "계정을 활성화하고 이 토큰을 추가하려면 최소 {{amount}} 이상 수신해야 합니다. 여기에는 계정 활성화 및 토큰 추가 시 묶이는 XRP 예치금이 포함되어 있습니다."
+    },
+    "XrpTrustLimitTooHigh" : {
+      "title" : "한도가 최대 수량을 초과했습니다",
+      "description" : "최고 한도로 설정하려면 '최대(Max)'를 선택하세요."
+    },
+    "XrpTrustSetUnchanged" : {
+      "title" : "이미 적용된 설정입니다",
+      "description" : "이 토큰을 업데이트하려면 한도 또는 리플링을 변경하세요."
+    },
+    "XrpRecipientNotActivated" : {
+      "title" : "이 계정이 활성화되지 않았습니다",
+      "description" : "토큰을 받을 수 없습니다."
+    },
+    "XrpRecipientTokenNotAdded" : {
+      "title" : "해당 수신자는 아직 이 토큰을 받을 수 없습니다.",
+      "description" : "수신자에게 먼저 토큰을 추가하도록 요청하세요."
+    },
+    "XrpRecipientLimitTooLow" : {
+      "title" : "수신 한도가 너무 낮습니다",
+      "description" : "수신자가 받을 수 있는 이 토큰의 최대 수량은 {{maxAmount}}입니다."
+    },
+    "XrpSendToIssuer" : {
+      "title" : "토큰 발행자에게 전송 중",
+      "description" : "전송된 토큰은 소각되며 누구의 계정에도 입금되지 않습니다."
+    },
+    "XrpOptOutBalanceNotZero" : {
+      "title" : "이 토큰의 수량이 0이어야 합니다",
+      "description" : "토큰을 삭제하려면 남은 잔액을 모두 전송하세요."
+    },
+    "XrpOptOutTokenInEscrow" : {
+      "title" : "이 토큰 중 일부가 에스크로에 묶여 있습니다.",
+      "description" : "에스크로가 완료되거나 취소되면 토큰을 삭제하세요."
+    },
+    "XrpOptOutTokenFrozen" : {
+      "title" : "{{assetCode}} 삭제가 불가능합니다.",
+      "description" : "발행자가 귀하의 계정에서 해당 자산을 동결했습니다."
+    },
+    "XrpOptOutIncomplete" : {
+      "title" : "이 토큰은 삭제할 수 없습니다.",
+      "description" : "XRP Ledger 정책상 해당 토큰은 삭제되지 않으며, 잠금 처리된 XRP와 함께 계정에 유지됩니다."
+    },
+    "XrpReserveRelease" : {
+      "title" : "이 토큰을 위해 묶여 있던 {{amount}} 잠금이 해제됩니다.",
+      "description" : "토큰 삭제 후 해당 금액을 사용할 수 있습니다."
+    },
     "HederaMemoExceededSizeError" : {
       "title" : "메모 길이 초과. 최대 100자까지 지원됩니다"
     },
@@ -1308,16 +1836,19 @@
       "description" : "앱을 동기화하려면 두 앱 모두 최신 버전으로 업데이트되어 있는지 확인하세요."
     },
     "AppManifestUnknownError" : {
-      "title" : "Swap Live 앱을 찾을 수 없습니다"
+      "title" : "Live 앱을 찾을 수 없습니다"
     },
     "AppManifestNotFoundError" : {
-      "title" : "Swap Live 앱을 로드하지 못했습니다"
+      "title" : "Live 앱을 로드하지 못했습니다"
     },
     "InvalidMemoMina" : {
       "title" : "메모 텍스트는 32자를 초과할 수 없습니다."
     },
     "AccountCreationFeeWarning" : {
       "title" : "이 트랜잭션에는 {{fee}}의 계정 생성 수수료가 부과됩니다."
+    },
+    "AmountRequired" : {
+      "title" : "계속하려면 수량을 입력하세요."
     },
     "AmountTooSmall" : {
       "title" : "이 트랜잭션에 필요한 최소 금액은 {{amount}}입니다"
@@ -1331,6 +1862,167 @@
     },
     "UtxoLimitReachedError" : {
       "title" : "UTXO 제한을 초과하는 수량입니다."
+    },
+    "CurrencyRegionRestrictedError" : {
+      "title" : "귀하의 지역에서는 {{currencyName}} 사용이 지원되지 않습니다",
+      "description" : "귀하의 지역에서는 {{currencyName}} 액세스가 제한됩니다."
+    },
+    "NotEnoughTransferAmount" : {
+      "title" : "수량이 너무 적습니다",
+      "description" : "뉴런에는 최소 1 ICP가 포함되어야 하므로, 네트워크 수수료까지 고려한 수량을 입력해야 합니다."
+    },
+    "ICPDissolveDelayLTMin" : {
+      "title" : "해제 대기 기간이 너무 짧습니다",
+      "description_one" : "Internet Computer는 최소 {{minDays}}일의 해제 대기 기간이 필요합니다.",
+      "description_other" : "Internet Computer는 최소 {{minDays}}일의 해제 대기 기간이 필요합니다."
+    },
+    "ICPInvalidDissolveDelayIncrease" : {
+      "title" : "유효하지 않은 입력값",
+      "description" : "0보다 큰 정수(일 단위)를 입력해 주세요."
+    },
+    "ICPDissolveDelayGTMax" : {
+      "title" : "해제 대기 기간이 너무 깁니다",
+      "description_one" : "Internet Computer는 뉴런의 해제 대기 기간을 최대 {{maxDays}}일로 제한합니다.",
+      "description_other" : "Internet Computer는 뉴런의 해제 대기 기간을 최대 {{maxDays}}일로 제한합니다."
+    },
+    "ICPDissolveDelayLTCurrent" : {
+      "title" : "해제 대기 기간은 단축할 수 없습니다",
+      "description" : "뉴런의 해제 대기 기간은 늘릴 수만 있습니다. 단축하려면 대신 뉴런 해제를 시작해 주세요."
+    },
+    "ICPNeuronNotFound" : {
+      "title" : "뉴런을 찾을 수 없습니다",
+      "description" : "최근 동기화된 스냅샷에 이 뉴런이 없습니다. 뉴런을 동기화한 후 다시 시도해 주세요."
+    },
+    "ICPInvalidHotKey" : {
+      "title" : "유효하지 않은 프린시펄(principal)",
+      "description" : "핫키는 유효한 Internet Computer 프린시펄이어야 합니다."
+    },
+    "ICPHotKeyAlreadyExists" : {
+      "title" : "이미 추가된 핫키입니다",
+      "description" : "이 프린시펄은 이미 해당 뉴런의 핫키로 등록되어 있습니다."
+    },
+    "ICPHotKeyIsController" : {
+      "title" : "이 프린시펄은 이미 뉴런을 관리하고 있습니다.",
+      "description" : "다른 프린시펄을 입력하세요. 핫키는 투표 및 팔로우 설정만 가능하며, 해당 기능은 이미 컨트롤러 권한으로 수행할 수 있습니다."
+    },
+    "ICPSplitNotAllowed" : {
+      "title" : "해당 뉴런이 분할할 수 있는 수량 범위를 벗어났습니다.",
+      "description" : "기존 뉴런과 새 뉴런 모두 최소 1 ICP를 스테이킹 상태로 유지해야 하며, 이동되는 수량에 대한 네트워크 수수료가 추가로 필요합니다."
+    },
+    "ICPSpawnNotAllowed" : {
+      "title" : "이 뉴런에서는 생성할 수 없습니다.",
+      "description" : "이미 생성 중인 뉴런에서는 다시 생성할 수 없으며, 생성된 누적 보상은 네트워크의 누적 보상 조정 후 최소 1 ICP를 남겨두어야 합니다. 뉴런을 동기화하여 현재 상태를 확인하세요."
+    },
+    "ICPStakeMaturityNotAllowed" : {
+      "title" : "이 뉴런의 누적 보상을 예치할 수 없습니다.",
+      "description" : "뉴런이 생성 중이거나 완전히 해제된 경우, 또는 누적 보상이 전혀 없는 경우에는 이를 예치할 수 없습니다. 뉴런을 동기화하여 현재 상태를 확인하세요."
+    },
+    "ICPFollowTopicNotAllowed" : {
+      "title" : "이 주제는 팔로우할 수 없습니다",
+      "description" : "Internet Computer에서 이 주제를 폐기했거나, Ledger Internet Computer 앱이 아직 해당 주제에 대한 팔로우 서명을 지원하지 않습니다. 다른 주제를 선택하세요."
+    },
+    "ICPTooManyFollowees" : {
+      "title" : "팔로우 대상 한도에 도달했습니다",
+      "description" : "하나의 주제에서는 최대 {{max}} 개의 뉴런을 팔로우할 수 있습니다. 목록에 {{max}}개 이하의 뉴런이 남도록 뉴런을 삭제하세요."
+    },
+    "ICPInvalidFolloweeId" : {
+      "title" : "잘못된 뉴런 ID",
+      "description" : "{{id}}은(는) 올바른 뉴런 ID가 아닙니다. 목록에서 삭제하세요."
+    },
+    "ICPDuplicateFollowee" : {
+      "title" : "뉴런이 중복되어 있습니다",
+      "description" : "뉴런 {{id}}이(가) 목록에 두 번 이상 포함되어 있습니다. 중복된 뉴런을 삭제하세요."
+    },
+    "ICPFolloweeIsSelf" : {
+      "title" : "뉴런은 자기 자신을 팔로우할 수 없습니다.",
+      "description" : "{{id}}은(는) 이 뉴런의 ID입니다. 목록에서 삭제하세요."
+    },
+    "ICPStartDissolvingNotAllowed" : {
+      "title" : "이 뉴런의 디졸브를 시작할 수 없습니다",
+      "description" : "잠긴 뉴런만 디졸브를 시작할 수 있습니다. 뉴런을 동기화하여 현재 상태를 확인하세요."
+    },
+    "ICPStopDissolvingNotAllowed" : {
+      "title" : "이 뉴런의 디졸브를 중지할 수 없습니다",
+      "description" : "디졸브 중인 뉴런만 디졸브를 중지할 수 있으며, 이 뉴런은 이미 디졸브가 완료되었을 수 있습니다. 뉴런을 동기화하여 현재 상태를 확인하세요."
+    },
+    "ICPDisburseNotAllowed" : {
+      "title" : "이 뉴런의 예치금을 회수할 수 없습니다.",
+      "description" : "뉴런이 완전히 잠금 해제되고 예치금이 네트워크 수수료보다 많은 경우에만 출금할 수 있습니다. 뉴런을 동기화하여 현재 상태를 확인하세요."
+    },
+    "ICPTooManyHotKeys" : {
+      "title" : "핫키 등록 한도 초과",
+      "description" : "뉴런은 최대 {{max}}개의 핫키를 보유할 수 있습니다. 새로운 핫키를 추가하려면 기존 핫키를 하나 제거하세요."
+    },
+    "ICPTopUpBelowMinimumStake" : {
+      "title" : "추가 예치 금액 부족",
+      "description" : "추가 예치 후 뉴런 수량은 최소 1 ICP 이상이어야 합니다. 마지막 동기화 기준, 이 뉴런에는 최소 {{missing}} ICP가 더 필요합니다. 최소 기준에 미달하는 금액을 전송해도 뉴런 계정에는 입금되지만, 추후 추가 예치를 통해 최소 잔액 조건을 충족할 때까지는 예치금으로 반영되지 않습니다."
+    },
+    "ICPStakeNotRefreshed" : {
+      "title" : "예치금은 전송되었으나 뉴런이 업데이트되지 않았습니다",
+      "description" : "ICP가 뉴런 계정으로 전송되었으나, Internet Computer 거버넌스에서 이를 반영한 뉴런 업데이트를 거부했습니다. {{reason}} 보낸 자산은 안전합니다. 해당 금액은 뉴런 계정에 그대로 보관되며, 총잔액을 1 ICP 이상으로 채우는 다음 추가 예치 시 합산되어 반영됩니다. Ledger Wallet에서는 아직 해당 입금 내역을 확인할 수 없으므로, 금액 입력란에는 최근 동기화 기준으로 확인된 전체 부족분이 계속 표시됩니다."
+    },
+    "ICPStakeMemoNotRecoverable" : {
+      "title" : "이 뉴런에는 자산을 추가할 수 없습니다.",
+      "description" : "뉴런에 자산을 추가하려면 해당 뉴런을 생성한 트랜잭션의 메모가 필요하지만, 현재 계정 내역에는 해당 메모가 없습니다. 뉴런을 생성했던 계정에서 자산을 추가해 주세요."
+    },
+    "ICPCallUnconfirmed" : {
+      "title" : "처리 결과 알 수 없음",
+      "description" : "Internet Computer가 요청을 접수했으나 결과를 반환하지 않아, 정상 반영 여부를 확인할 수 없습니다. 다시 시도하기 전에 뉴런을 동기화하여 상태를 확인해 주세요."
+    },
+    "ICPInvalidPercentage" : {
+      "title" : "범위 초과",
+      "description" : "1에서 100 사이의 정수를 입력해 주세요."
+    },
+    "ICPNeuronsNotRead" : {
+      "title" : "뉴런 정보를 새로 불러오지 못했습니다",
+      "description" : "Internet Computer 네트워크에서 뉴런 정보를 가져오지 못해 변경 사항이 적용되지 않았습니다. 다시 시도해 주세요."
+    },
+    "ICPGovernanceRejected" : {
+      "title" : "네트워크에서 해당 요청을 거부했습니다",
+      "description" : "Internet Computer 거버넌스에서 요청을 거부하여 뉴런 상태가 유지되었습니다. 뉴런을 동기화하여 현재 상태를 확인하세요. {{reason}}"
+    },
+    "ICPCallRejected" : {
+      "title" : "요청이 처리되지 않았습니다",
+      "description" : "Internet Computer 네트워크가 실행 전에 요청을 거부하여 변경 사항이 없습니다. 다시 시도해 주세요. {{reason}}"
+    },
+    "ICPNodeRefused" : {
+      "title" : "요청이 전송되지 않았습니다",
+      "description" : "Internet Computer 네트워크가 요청을 수락하지 않아 아무것도 전송되지 않았으며 변경 사항도 없습니다. 다시 시도해 주세요. {{reason}}"
+    },
+    "ICPTransactionExpired" : {
+      "title" : "트랜잭션 만료",
+      "description" : "서명된 트랜잭션이 시간 내에 전송되지 않았습니다. 어떠한 내역도 전송되지 않았으며, 변경된 사항은 없습니다. 다시 서명해 주세요."
+    },
+    "ICPCreateNeuronWarning" : {
+      "title" : "새로운 뉴런에 ICP를 락업합니다",
+      "description" : "뉴런의 기본 락업 해제 기간이 너무 짧아 투표 참여나 보상 수령이 불가능합니다. 'Manage Neurons(뉴런 관리)'에서 락업 해제 기간을 늘려주세요. 스테이킹된 자산은 해당 해제 기간이 지나야만 다시 출금하거나 사용할 수 있습니다."
+    },
+    "ICPIncreaseStakeWarning" : {
+      "title" : "기존 락업된 스테이킹 물량에 추가합니다",
+      "description" : "이 수량은 뉴런의 기존 스테이킹 자산에 합산되며 동일한 락업 해제 기간이 적용됩니다. 따라서 락업 해제가 완료될 때까지는 사용할 수 없습니다."
+    }
+  },
+  "accountDetailSettings" : {
+    "title" : "계정 설정",
+    "menu" : {
+      "changeName" : "이름 변경",
+      "manageAssets" : "자산 관리",
+      "viewAdvancedLogs" : "고급 로그 보기",
+      "viewExplorer" : "탐색기에서 보기",
+      "removeAccount" : "포트폴리오에서 계정 삭제"
+    },
+    "advancedLogs" : {
+      "title" : "고급 로그",
+      "derivationTip" : "{{tag}} xpub 입니다. 서드파티 지갑으로 가져올 때 동일한 파생 모드를 선택하세요.",
+      "synchronised" : "동기화: {{date}}",
+      "copy" : "로그 복사",
+      "copied" : "복사됨"
+    },
+    "remove" : {
+      "title" : "계정을 삭제하시겠습니까?",
+      "description" : "이 계정과 연결된 자산은 더 이상 포트폴리오에 표시되지 않습니다. 블록체인상의 자산에는 아무런 영향을 미치지 않습니다.",
+      "confirm" : "계정 삭제",
+      "cancel" : "취소"
     }
   },
   "crash" : {
@@ -1397,13 +2089,14 @@
   "largeScreenUpsellModal" : {
     "optedIn" : {
       "title" : "더 다양하게, 더 간편하게, {{discount}}% 할인까지",
-      "subtitle" : "더 커진 화면, 더 스마트해진 트랜잭션 검토, 강화된 보안은 물론 {{discount}}% 할인 혜택까지."
+      "subtitle" : "더 커진 화면, 더 스마트해진 트랜잭션 검토, 강화된 보안은 물론 {{discount}}% 할인 혜택까지.",
+      "cta" : "자세히 알아보기"
     },
     "optedOut" : {
-      "title" : "스캠 감지, 모든 정보 확인",
-      "subtitle" : "터치스크린 사이너에서 모든 정보를 꼼꼼히 확인하고, 고급 보안 점검 기능으로 스캠을 식별하세요."
-    },
-    "cta" : "터치스크린 사이너 둘러보기"
+      "title" : "서명 전 스캠 감지",
+      "subtitle" : "실시간 위협 감지를 지원하는 고급 보안 기능에 대해 자세히 알아보세요.",
+      "cta" : "자세히 알아보기"
+    }
   },
   "earn" : {
     "simulator" : {
@@ -1482,6 +2175,104 @@
     "disclaimer" : "휴대폰에서 모든 계정 데이터가 삭제됩니다.",
     "action" : "로그아웃"
   },
+  "appLock" : {
+    "field" : {
+      "label" : "패스워드를 입력하세요",
+      "reveal" : "패스워드 표시",
+      "hide" : "패스워드 숨기기",
+      "minLength" : "최소 6자 이상이어야 합니다"
+    },
+    "setupPassword" : {
+      "title" : "패스워드를 입력하세요",
+      "description" : "앱을 열 때마다 이 패스워드가 필요합니다. 분실할 경우, 앱을 재설치하고 지갑을 복구하세요.",
+      "cta" : "계속"
+    },
+    "confirmPassword" : {
+      "title" : "패스워드 확인",
+      "description" : "앱을 열 때마다 이 패스워드가 필요합니다. 분실할 경우, 앱을 재설치하고 지갑을 복구하세요.",
+      "mismatch" : "패스워드가 일치하지 않습니다",
+      "saveFailed" : "패스워드를 저장하지 못했습니다. 다시 시도해 주세요.",
+      "cta" : "확인"
+    },
+    "longerPassword" : {
+      "prompt" : {
+        "title" : "암호 변경",
+        "description" : "보안 강화를 위해 최소 6자 이상의 패스워드를 입력하세요.",
+        "cta" : "암호 변경"
+      },
+      "enter" : {
+        "title" : "새 패스워드를 입력하세요"
+      },
+      "confirm" : {
+        "title" : "새 패스워드 확인"
+      },
+      "changed" : {
+        "title" : "패스워드가 변경되었습니다",
+        "cta" : "확인"
+      }
+    },
+    "unlock" : {
+      "wrongPassword" : "잘못된 패스워드",
+      "forgotPassword" : "패스워드를 잊으셨나요?",
+      "retryBiometrics" : "생체 인증 사용",
+      "unlockCta" : "Ledger Wallet으로 더 안전하고, 편리하게",
+      "failed" : "패스워드를 확인할 수 없습니다. 다시 시도하세요.",
+      "cta" : "확인",
+      "biometricsPrompt" : "Ledger Wallet 잠금 해제",
+      "forgotPasswordSheet" : {
+        "title" : "패스워드를 잊으셨나요?",
+        "description" : "패스워드를 분실하신 경우, 앱을 재설치하고 지갑을 복구하세요.",
+        "cta" : "확인"
+      }
+    },
+    "enableProtection" : {
+      "biometrics" : {
+        "title" : "{{biometricsType}}활성화",
+        "description" : "암호화폐 카드에는 {{biometricsType}}이(가) 필요합니다. 앱을 열 때마다 사용하게 됩니다.",
+        "cta" : "{{biometricsType}}활성화"
+      },
+      "password" : {
+        "title" : "패스워드 생성",
+        "description" : "암호화폐 카드는 패스워드가 필요합니다. 앱을 열 때마다 사용하게 됩니다.",
+        "cta" : "패스워드 생성"
+      }
+    },
+    "protectionEnabled" : {
+      "biometrics" : {
+        "title" : "{{biometricsType}} 활성화됨"
+      },
+      "password" : {
+        "title" : "패스워드가 생성되었습니다"
+      },
+      "description" : "이제 카드를 신청하실 수 있습니다",
+      "cta" : "계속"
+    },
+    "keepProtection" : {
+      "password" : {
+        "title" : "패스워드를 끌 수 없습니다",
+        "description" : "Ledger Wallet에 안전하게 액세스하려면 패스워드 또는 생체 인증이 필요합니다."
+      },
+      "biometrics" : {
+        "title" : "{{biometricsType}}을(를) 끌 수 없습니다",
+        "description" : "Ledger Wallet에 안전하게 액세스하려면 {{biometricsType}} 또는 패스워드가 필요합니다."
+      },
+      "cta" : "확인"
+    },
+    "biometrics" : {
+      "title" : "{{biometricsType}}",
+      "desc" : "{{biometricsType}}로 앱 잠금 해제",
+      "prompt" : "잠금 해제에 사용하려면 {{biometricsType}} 인증을 진행하세요",
+      "disablePrompt" : "잠금 해제 사용을 중지하려면 {{biometricsType}} 인증을 진행하세요",
+      "useDeviceCredential" : "PIN 사용"
+    },
+    "deactivatePassword" : {
+      "title" : "패스워드 비활성화",
+      "description" : "비활성화하려면 패스워드를 입력하세요.",
+      "wrongPassword" : "잘못된 패스워드",
+      "failed" : "패스워드를 비활성화하지 못했습니다. 다시 시도하세요.",
+      "cta" : "확인"
+    }
+  },
   "auth" : {
     "failed" : {
       "biometrics" : {
@@ -1543,10 +2334,6 @@
     }
   },
   "graph" : {
-    "week" : "1주",
-    "month" : "1달",
-    "year" : "1년",
-    "all" : "전체",
     "graphNotSupported" : "이 토큰에 대해서는 그래프를 이용할 수 없습니다."
   },
   "carousel" : {
@@ -1635,6 +2422,92 @@
       }
     }
   },
+  "receiveAddress" : {
+    "title" : "{{asset}} 받기",
+    "networkHelp" : {
+      "description" : "{{asset}} 전송에 사용하는 네트워크와 동일한 네트워크를 선택하세요. <0>자세히 알아보기</0>",
+      "title" : "네트워크는 어떻게 선택하나요?",
+      "choose" : "다른 지갑이나 거래소에서 암호화폐를 보낼 때는 네트워크를 선택해야 합니다. 이때는 보통 지원 여부 및 범위와 네트워크 수수료를 먼저 고려합니다. 암호화폐 전송에 선택했던 네트워크와 동일한 네트워크를 골라야 하며, 잘못된 네트워크를 선택하면 자산을 영구적으로 잃을 수 있습니다.",
+      "testAmount" : "확실하지 않다면 먼저 소액으로 테스트 전송을 진행해 보면서 정상 작동 여부를 확인해야 합니다.",
+      "faq" : "자세한 내용은 <0>FAQ 페이지</0>에서 확인하세요."
+    },
+    "networkLabel" : "{{network}} 네트워크",
+    "close" : "닫기",
+    "back" : "뒤로",
+    "addressDisplayed" : {
+      "title" : "주소가 안전하게 표시됩니다.",
+      "description" : "붙여넣거나 공유한 주소가 Ledger 장치에 표시된 주소와 일치하는지 확인하세요.",
+      "gotItCta" : "확인"
+    },
+    "addressMismatch" : {
+      "title" : "이 주소는 Ledger 장치 주소와 일치하지 않습니다",
+      "description" : "이 주소를 사용하지 마세요. 해당 계정으로 설정되지 않은 Ledger 장치를 사용 중일 수 있습니다. 올바른 장치를 연결하고 다시 확인해 주세요. 여전히 일치하지 않는다면 Ledger 고객지원에 문의하시기 바랍니다.",
+      "contactSupportCta" : "Ledger 지원팀으로 문의하기",
+      "closeCta" : "닫기"
+    },
+    "selectAddress" : {
+      "title" : "주소 선택"
+    },
+    "addressOptions" : {
+      "transparent" : "공개 주소",
+      "shielded" : "비공개 주소"
+    },
+    "error" : {
+      "title" : "이 주소를 불러올 수 없습니다.",
+      "description" : "인터넷 연결을 확인하고 다시 시도하세요.",
+      "retry" : "다시 시도"
+    },
+    "actions" : {
+      "copy" : "복사",
+      "copied" : "복사됨",
+      "share" : "공유",
+      "verify" : "확인"
+    },
+    "verifyHint" : {
+      "message" : "공유하기 전 \nLedger 장치에서 \n주소를 확인하세요",
+      "gotIt" : "확인"
+    },
+    "notices" : {
+      "utxo" : "개인정보 보호를 위해 거래가 완료될 때마다 새 주소가 생성됩니다. 이전 주소도 계속 유효하게 사용할 수 있습니다.",
+      "taproot" : "입금받기 전, 보내는 플랫폼에서 탭루트(Taproot) 주소를 지원하는지 확인하세요.",
+      "dashStaking" : "스테이킹 보상 수령 용도로 이 주소를 사용하지 마세요.",
+      "tronInactiveAccount" : "주소 활성화를 위해 먼저 이 주소로 최소 0.1 TRX를 전송하세요.",
+      "tezosDelegation" : "위임 중인 계정으로 입금하면 스테이킹 수량에 자동 합산됩니다. 합산을 원하지 않으시면 다른 계정을 선택해 주세요.",
+      "zcashPrivateNotEnabled" : "이 계정은 아직 비공개(Shielded) 입금을 지원하지 않습니다. 비공개 주소를 사용하려면 계정 페이지에서 해당 기능을 켜주세요.",
+      "unverifiableAddress" : "Ledger 장치에서 이 주소를 표시할 수 없습니다. 주소를 공유하기 전에 블록 탐색기(Explorer)에서 먼저 확인하세요.",
+      "learnMore" : "자세히 알아보기"
+    },
+    "serviceStatus" : {
+      "continue" : "계속"
+    },
+    "gates" : {
+      "onboarding" : {
+        "title" : "먼저 계정을 설정하세요",
+        "description" : "자산을 받으려면 먼저 {{network}} 네트워크에 계정을 온보딩해야 합니다.",
+        "action" : "계정 온보딩"
+      },
+      "activation" : {
+        "title" : "먼저 계정에 {{asset}} 자산을 추가하세요",
+        "description" : "{{asset}} 자산을 받으려면, 먼저 {{network}} 네트워크에서 해당 자산을 활성화해야 합니다. 이 과정에서 소액의 네트워크 수수료가 발생할 수 있습니다.",
+        "action" : "{{asset}} 추가"
+      }
+    },
+    "help" : {
+      "cardTitle" : "도움이 필요하신가요? 도움말 보기",
+      "title" : "도움말 보기",
+      "receiveFromExchange" : "거래소에서 코인 받는 방법",
+      "receiveSecurely" : "안전하게 코인 받는 방법"
+    },
+    "memoTag" : {
+      "title" : "태그/메모가 필요하신가요?",
+      "description" : "거래소에서 이 자산을 보낼 때 태그/메모 입력이 필요할 수 있습니다. 1234와 같이 원하는 숫자 조합을 입력해 주세요.",
+      "gotIt" : "확인"
+    },
+    "sanctioned" : {
+      "title" : "사용자 보호 조치 실행 중",
+      "description" : "이 트랜잭션에는 제재 대상 지갑 주소가 포함되어 있어 처리할 수 없습니다.\n{{address}}"
+    }
+  },
   "ratings" : {
     "init" : {
       "title" : "Ledger 앱에 대한 의견을 들려주세요.",
@@ -1692,10 +2565,8 @@
     "cta" : "지금 여러분의 Ledger를 구매하세요",
     "footer" : "이미 Ledger가 있습니다. 설정을 진행합니다",
     "bannerTitle" : "암호화폐 및 NFT를 위한 최고 수준의 보안",
-    "bannerTitle2" : "Ledger Flex로 거래하려면",
     "bannerSubtitle" : "Ledger 장치가 필요합니다",
     "bannerButtonTitle" : "Ledger Flex 살펴보기",
-    "bannerButtonTitle2" : "Ledger 구매",
     "setupCta" : "이미 Ledger가 있습니다. 설정을 진행합니다"
   },
   "rebornBuyDevice" : {
@@ -1731,13 +2602,13 @@
       "continue" : "이후 단계를 진행하는 경우, 그 모든 책임은 전적으로 사용자에게 있습니다."
     },
     "info" : {
-      "title" : "{{date}}부터 Ledger Live™에서 {{device}} 장치를 통한 {{coinName}} 지원이 중단됩니다.",
-      "subtitle" : "원활한 Ledger Live 서비스 이용과 고객 지원을 위해 최신 Ledger 장치로 업그레이드하세요.",
+      "title" : "{{date}}부터 Ledger Wallet™에서 {{device}}™를 통한 {{coinName}} 지원이 중단됩니다.",
+      "subtitle" : "원활한 Ledger Wallet 서비스 이용과 고객 지원을 위해 최신 Ledger 장치로 업그레이드하세요.",
       "reminder" : "추가 알림을 보내지 마세요."
     },
     "error" : {
       "title" : "{{device}}™에서는 이 기능을 지원하지 않습니다.",
-      "subtitle" : "지금 최신 Ledger 장치로 업그레이드하고, Ledger Live의 모든 기능을 이용해 보세요."
+      "subtitle" : "지금 최신 Ledger 장치로 업그레이드하고, Ledger Wallet의 모든 최신 기능을 이용해 보세요."
     },
     "update" : "업그레이드 프로그램 살펴보기",
     "learnMore" : "자세히 알아보기",
@@ -1793,6 +2664,37 @@
       "cta" : "자산 입금하기",
       "title" : "자산을 입금하고 시작하세요",
       "subTitle" : "간편한 암호화폐 전송과 매수는 물론 Cash-to-Stablecoin 옵션까지, 원하는 방식으로 Ledger Wallet에 자산을 추가하세요."
+    }
+  },
+  "q3WalletV4Tour" : {
+    "cta" : {
+      "start" : "둘러보기",
+      "next" : "다음",
+      "done" : "모두 확인했습니다"
+    },
+    "intro" : {
+      "title" : "최신 업데이트 둘러보기",
+      "subTitle" : "전송, 결제, 수익 창출 방법까지, 다양한 기능을 만나보세요"
+    },
+    "contact" : {
+      "title" : "복잡하고 긴 주소는 이제 그만",
+      "subTitle" : "주소록 기능을 소개합니다 지갑 주소를 이름과 함께 저장해 보세요. 쉽게 찾고, 간편하게 전송하세요."
+    },
+    "contactNoPay" : {
+      "title" : "주소록 기능을 만나보세요",
+      "subTitle" : "복잡하고 긴 주소는 이제 안녕! 지갑 주소를 이름과 함께 저장해 보세요. 쉽게 찾고, 간편하게 전송하세요."
+    },
+    "pay" : {
+      "title" : "페이(Pay) 기능을 소개합니다",
+      "subTitle" : "주소록에 저장된 주소로 송금하거나 결제를 요청하고, 암호화폐 카드로 받는 캐시백까지. 이제 하나의 탭에서 모두 해결하세요."
+    },
+    "payNoCard" : {
+      "title" : "페이(Pay) 기능을 소개합니다",
+      "subTitle" : "하나의 탭에서 주소록 결제와 결제 요청까지, 간편하게 이용하세요."
+    },
+    "yield" : {
+      "title" : "암호화폐는 그대로 보유하면서 자산 유동성을 누려보세요",
+      "subTitle" : "Morpho 기반의 Yield.xyz를 통해 랩핑된 비트코인(WBTC)을 담보로 제공하고 스테이블코인을 대출받을 수 있습니다."
     }
   },
   "q2WalletV4Tour" : {
@@ -1880,6 +2782,237 @@
       "progress" : "앱을 설치하는 동안 Ledger Wallet을 종료하지 마세요.",
       "skippedInfo" : "일부 앱은 이용할 수 없습니다. 아직 {{ productName }}용으로 개발되지 않았습니다.",
       "skipped" : "아직 {{ productName }}에서 이용할 수 없습니다"
+    }
+  },
+  "deviceOnboarding" : {
+    "karaoke" : {
+      "tapToContinue" : "탭하여 계속하기",
+      "intro" : {
+        "takeControl" : "이제 자산을 직접 관리할 때!",
+        "keysStayWithYou" : "키 소유권은 언제나 사용자만 보유하고,",
+        "nothingMoves" : "사용자 승인 없는 어떤 자산 거래도 불가능합니다",
+        "setUp" : "이제 설정을 시작합니다",
+        "cta" : "장치 상태를 확인하세요"
+      },
+      "recover" : {
+        "tooManyBackups" : "백업은 많을수록 든든합니다.",
+        "encryptedBackup" : "특히 암호화된 백업은 더욱 중요합니다.",
+        "thereWhenYouNeedIt" : "필요한 순간, 바로 사용할 수 있는 백업.",
+        "title" : "Ledger Recover로 지갑 액세스 복구",
+        "description" : "실물 복구 시트는 분실이나 훼손의 위험이 있습니다. Ledger Recover는 사용자 신원과 연결된 암호화된 백업을 안전하게 보관합니다.",
+        "price" : "CoinCover에서 제공하는 서비스 첫 달은 무료이며, 이후 월 $9.99의 요금이 적용됩니다. 언제든지 해지 가능하며 이용 약관이 적용됩니다",
+        "protect" : "무료 평가판을 시작하세요",
+        "skip" : "나중에 하기",
+        "sheet" : {
+          "title" : "Ledger Recover는 어떤 서비스인가요?",
+          "identity" : {
+            "title" : "본인 인증으로 안전하게 보호",
+            "description" : "사용자의 얼굴과 신분증이 복구를 위한 열쇠가 됩니다."
+          },
+          "security" : {
+            "title" : "강력한 디지털 보안",
+            "description" : "키는 암호화되어 세 조각으로 분할되어 안전하게 보관됩니다."
+          },
+          "legacy" : {
+            "title" : "언제 어디서나 간편한 복구",
+            "description" : "ID와 Ledger 장치만으로 지갑을 복구합니다."
+          },
+          "start" : "지금 바로 시작하기(~10분)",
+          "remindLater" : "나중에 알림"
+        }
+      },
+      "success" : {
+        "allSet" : "자산에 대한 모든 권한을 직접 관리하세요.",
+        "timeToExplore" : "포트폴리오를 살펴볼 차례입니다.",
+        "cta" : "시작하기",
+        "ready" : "모든 준비가 완료되었습니다!",
+        "walletReady" : "지갑 설정이 완료되었습니다."
+      }
+    },
+    "recover" : {
+      "restore" : {
+        "title" : "Ledger Recover로 계속",
+        "description" : "복구 절차를 완료하려면 Ledger Recover 로그인 정보로 로그인하세요.",
+        "identity" : "Ledger Recover에서 본인 인증을 통해 복구 기능을 활성화합니다.",
+        "phrase" : "인증이 완료되면 비밀 복구 문구가 장치에 안전하게 복원됩니다",
+        "cta" : "Ledger Recover로 계속"
+      }
+    },
+    "checks" : {
+      "close" : "닫기",
+      "synchronizing" : {
+        "title" : "동기화 중..."
+      },
+      "idle" : {
+        "title" : "Ledger 정품 확인",
+        "description" : "암호학적 검증을 통해 장치에 설치된 Ledger OS™의 정품 여부를 확인합니다.",
+        "cta" : "정품 확인 시작하기"
+      },
+      "checking" : {
+        "title" : "Ledger 정품 확인",
+        "description" : "장치에 설치된 Ledger OS가 정품인지 확인하는 암호학적 테스트입니다.",
+        "cta" : "확인 중..."
+      },
+      "updating" : {
+        "title" : "Ledger OS를 업데이트하실 수 있습니다",
+        "description" : "지금 최신 Ledger OS를 설치하거나, 이 단계를 건너뛰고 장치 확인을 마무리하세요.",
+        "installCta" : "Ledger OS 업데이트 설치",
+        "skipCta" : "Ledger OS 업데이트 건너뛰기"
+      },
+      "succeeded" : {
+        "title" : "Ledger OS 정품 인증 완료(최신 버전)",
+        "genuineTitle" : "Ledger OS 정품 인증 완료(업데이트 필요)",
+        "cta" : "계속"
+      },
+      "network" : {
+        "title" : "네트워크 오류",
+        "description" : "인터넷 연결을 확인하시고, 문제가 지속되면 Ledger 지원팀으로 문의해 주세요."
+      }
+    },
+    "quitConfirmation" : {
+      "title" : "설정을 잠시 중단하시겠습니까?",
+      "description" : "현재 단계에서 저장되지 않은 진행 내용은 모두 삭제됩니다.",
+      "restart" : "다음번에 {{step}} 단계부터 다시 시작해야 합니다.",
+      "leave" : "저장하지 않고 나가기",
+      "continue" : "설정 계속하기",
+      "steps" : {
+        "intro" : "안내",
+        "checks" : "정품 및 OS 확인",
+        "name" : "장치 이름",
+        "pin" : "PIN",
+        "setupChoice" : "설정 방식 선택",
+        "security" : "보안 설정",
+        "restore" : "액세스 복구"
+      }
+    },
+    "syncOffer" : {
+      "title" : "지갑 동기화",
+      "description" : "스마트폰을 변경하거나 컴퓨터에서 접속해도 잔액과 포트폴리오가 끊김 없이 동기화됩니다.",
+      "learnMore" : "자세히 알아보기",
+      "activate" : "활성화하기",
+      "skip" : "다음에",
+      "success" : {
+        "title" : "동기화 완료",
+        "cta" : "계속"
+      }
+    },
+    "setup" : {
+      "title" : "Continue on your Ledger device",
+      "checks" : {
+        "title" : "Genuine & OS check",
+        "description" : "Verifying your device",
+        "successDescription" : "Your device is genuine and safe to use",
+        "notUpToDateDescription" : "장치가 최신 상태가 아닙니다"
+      },
+      "genuine" : {
+        "title" : "Ledger 정품 확인",
+        "description" : "Ledger OS를 안전하게 사용할 수 있는지 확인 중입니다.",
+        "successDescription" : "Ledger OS 보안 검증 완료. 안전하게 사용할 수 있습니다."
+      },
+      "osCheck" : {
+        "title" : "Ledger OS 버전 확인",
+        "description" : "확인 중..."
+      },
+      "naming" : {
+        "title" : "장치 이름",
+        "description" : "Give your {{productName}} a unique name"
+      },
+      "pin" : {
+        "title" : "PIN creation",
+        "description" : "It prevents unwanted access"
+      },
+      "setupChoice" : {
+        "title" : "설정 방법 선택"
+      },
+      "security" : {
+        "title" : "보안 설정",
+        "description" : "Secret Recovery Phrase",
+        "recoveryKeyDescription" : "Recovery Key"
+      },
+      "restore" : {
+        "title" : "액세스 복구",
+        "recoveryPhraseDescription" : "Secret Recovery Phrase"
+      },
+      "info" : {
+        "cards" : {
+          "setupChoice" : "새로 설정하거나 설정을 복원하시겠습니까?",
+          "pin" : "Ledger 사이너의 PIN 코드 이해하기",
+          "recoveryPhrase" : "비밀 복구 문구는 무엇인가요?",
+          "restoreChoice" : "복구에 사용할 백업을 선택하세요.",
+          "recoveryKey" : "Recovery Key란 무엇인가요?",
+          "restoreRecoveryKey" : "Ledger Recovery Key란 무엇인가요?"
+        },
+        "faq" : "전체 FAQ 보기",
+        "pin" : {
+          "title" : "Ledger 사이너의 PIN 코드 이해하기",
+          "description" : "PIN 코드는 Ledger 사이너를 보호하는 첫 번째 방어선입니다. PIN 코드가 없으면 트랜잭션 서명은 물론, 펌웨어 업데이트도 진행할 수 없습니다.",
+          "lostSigner" : "사이너를 분실하거나 도난당해 다른 사람의 손에 넘어가더라도 안심하세요. PIN 코드를 모르면 누구도 사이너에 접근할 수 없으며, 비밀번호를 3회 연속 잘못 입력하면 자동으로 공장 초기화됩니다."
+        },
+        "setupChoice" : {
+          "title" : "장치 설정이나 복구가 필요하신가요?",
+          "newDevice" : {
+            "title" : "새 Ledger 장치로 설정",
+            "description" : "비밀 복구 문구가 생성됩니다. 아직 비밀 복구 문구가 없는 경우 선택하세요."
+          },
+          "restore" : {
+            "title" : "백업에서 복구",
+            "description" : "기존 백업을 사용하여 복구(비밀 복구 문구, Recovery Key 또는 Ledger Recover 사용)",
+            "descriptionWithoutRecoveryKey" : "기존 백업을 사용하여 복구: 비밀 복구 문구 또는 Ledger Recover."
+          }
+        },
+        "recoveryPhrase" : {
+          "title" : "비밀 복구 문구",
+          "description" : "비밀 복구 문구(Secret Recovery Phrase)는 Ledger 장치에서 안전하게 생성된 24개의 고유한 단어 목록으로, 지갑의 백업 역할을 합니다. 장치를 분실하거나 손상 또는 교체한 경우 이 문구를 사용해 계정에 대한 접근 권한을 복구할 수 있습니다."
+        },
+        "restoreChoice" : {
+          "recoveryPhrase" : {
+            "title" : "비밀 복구 문구",
+            "description" : "지갑 초기 설정 시 보관해 둔 12, 18 또는 24개의 단어를 사용하세요."
+          },
+          "recoveryKey" : {
+            "title" : "Ledger Recovery Key",
+            "description" : "PIN으로 보호되는 오프라인 카드를 사용하여 탭 한 번으로 간편하게 복구할 수 있습니다."
+          },
+          "recover" : {
+            "title" : "Ledger Recover 구독",
+            "description" : "구독 서비스를 통해 신원을 인증하고 액세스 권한을 되찾아올 수 있습니다."
+          }
+        },
+        "recoveryKey" : {
+          "title" : "Ledger Recovery Key",
+          "description" : "내 지갑의 프라이빗 스페어 키를 안전하게 보호하세요. 비밀 복구 문구는 PIN으로 보호되는 카드에 완전히 오프라인 상태로 암호화 및 백업되므로, Ledger 장치의 분실, 파손 또는 교체 시에도 탭 한 번으로 간편하게 액세스 권한을 복구할 수 있습니다.",
+          "inTheBox" : "복구 키는 장치 패키지에 동봉되어 있습니다.",
+          "learnHowToUse" : "사용 방법 알아보기"
+        }
+      },
+      "connection" : {
+        "reconnecting" : {
+          "title" : "{{productName}} 재연결 중",
+          "description" : "{{productName}}의 전원을 켜고 잠금을 해제한 상태로 스마트폰 가까이에 두세요."
+        },
+        "failed" : {
+          "title" : "{{productName}}에 연결할 수 없음",
+          "description" : "{{productName}}의 전원이 켜져 있고 잠금이 해제되어 있으며 스마트폰과 충분히 가까이 있는지 확인한 후 다시 시도하세요.",
+          "retryCta" : "다시 시도하세요",
+          "helpCta" : "도움 받기"
+        }
+      },
+      "updateOffer" : {
+        "title" : "Ledger OS 업데이트 준비 완료",
+        "versions" : "OS {{current}} → OS {{available}}",
+        "description" : "간단한 업데이트만으로 최신 보안 개선 사항과 새로운 기능, 더욱 원활한 사용 환경을 경험할 수 있습니다.",
+        "updateCta" : "Ledger OS 업데이트",
+        "skip" : {
+          "title" : "이번 Ledger OS 업데이트를 건너뛰시겠습니까?",
+          "description" : "업데이트를 건너뛰면 최신 보안 패치와 개선된 기능을 이용하실 수 없습니다.",
+          "updateCta" : "지금 업데이트",
+          "skipCta" : "건너뛰기"
+        }
+      }
+    },
+    "connection" : {
+      "connecting" : "장치 연결 중",
+      "failed" : "연결 실패"
     }
   },
   "onboarding" : {
@@ -2730,10 +3863,10 @@
       "skipCta" : "나중에 할게요",
       "skip" : {
         "title" : "정말 건너뛸까요?",
-        "description" : "이 단계를 건너뛰면 휴대폰이나 컴퓨터 변경 시 모든 계정, 잔액 및 트랜잭션 내역을 수동으로 다시 추가해야 합니다.",
-        "descriptionEmphasis" : "해당 기능은 설정에서 언제든지 비활성화할 수 있습니다.",
-        "skipCTA" : "네, 건너뛸게요",
-        "syncCTA" : "아니요, 지갑을 동기화할게요"
+        "description" : "스마트폰을 변경하거나 다른 스마트폰 또는 컴퓨터에서 Ledger Wallet을 사용하는 경우, 계정을 수동으로 동기화해야 합니다.",
+        "descriptionEmphasis" : "해당 기능의 활성화 여부는 설정에서 언제든지 변경할 수 있습니다.",
+        "skipCTA" : "네, 스킵합니다",
+        "syncCTA" : "아니요, 동기화를 활성화합니다"
       }
     },
     "seedStep" : {
@@ -2824,44 +3957,23 @@
       "skipCTA" : "다음에 결정하기"
     }
   },
-  "tabs" : {
-    "accounts" : "계정",
-    "transfer" : "전송",
-    "manager" : "내 Ledger",
-    "myWallet" : "내 지갑",
-    "settings" : "설정",
-    "platform" : "라이브 앱",
-    "discover" : "탐색",
-    "nanoX" : "Nano X",
-    "market" : "마켓",
-    "earn" : "수익",
-    "card" : "카드",
-    "swap" : "스왑"
+  "perpsAccountBanner" : {
+    "title" : "Hyperliquid 계정 소개",
+    "description" : "무기한 선물 거래 전용 계정입니다. 이 계정에서는 일반 트랜잭션(입출금 및 전송 등) 기능이 지원되지 않습니다.",
+    "cta" : "무기한 선물 열기"
   },
   "portfolio" : {
     "totalBalance" : "총 잔액",
-    "syncError" : "동기화 오류",
-    "syncFailed" : "동기화 실패",
     "syncPending" : "동기화 중...",
     "transactionsPendingConfirmation" : {
       "title" : "동기화되지 않은 잔금",
       "desc" : "일부 트랜잭션이 아직 확인되지 않았습니다. 트랜잭션이 확인된 후 잔액에 반영되며 사용이 가능합니다."
     },
     "emptyState" : {
-      "noAppsTitle" : "내 장치에 앱을 설치합니다",
-      "noAppsDesc" : "Ledger Wallet에 계정을 추가하기 전에 장치에 앱을 설치하세요. My Ledger로 이동하여 앱을 설치합니다",
-      "noAccountsTitle" : "계정이 없습니다...",
-      "noAccountsDesc" : "포트폴리오에 계정을 추가하세요.",
       "buttons" : {
         "import" : "자산 추가",
-        "buy" : "매수",
         "manager" : "앱 설치하기",
         "managerSecondary" : "내 장치에 앱을 설치합니다"
-      },
-      "addAccounts" : {
-        "addAccounts" : "자산 추가",
-        "title" : "시작하기",
-        "description" : "당사 파트너로부터 암호화폐를 구매하거나 지갑을 설정할 수 있습니다"
       }
     },
     "noOpState" : {
@@ -2869,7 +3981,8 @@
       "desc" : "수신 주소로 암호화 자산을 보내고 앱이 동기화를 마칠 때까지 기다리기만 하면 됩니다."
     },
     "carousel" : {
-      "title" : "고객 맞춤 정보"
+      "title" : "고객 맞춤 정보",
+      "closeAll" : "모두 닫기"
     },
     "perpsEntry" : {
       "title" : "무기한 선물",
@@ -2881,14 +3994,6 @@
       "cardDescription" : "최적의 금리로 대출을 받아보세요",
       "cta" : "탐색"
     },
-    "recommended" : {
-      "title" : "추천"
-    },
-    "topGainers" : {
-      "title" : "최고 상승 목록 (24시간)",
-      "seeMarket" : "모두 보기"
-    },
-    "walletBalance" : "지갑 잔액",
     "balance" : {
       "noSigner" : "믿을 수 있는\n암호화폐 지갑",
       "noAccounts" : "자산을 입금하고\n시작하세요"
@@ -2921,8 +4026,7 @@
       "sell" : "매도",
       "swap" : "스왑",
       "send" : "전송",
-      "deposit" : "수령",
-      "stake" : "스테이킹"
+      "deposit" : "수령"
     },
     "quickActionsCtas" : {
       "transfer" : "전송",
@@ -2930,8 +4034,6 @@
       "buy" : "매수",
       "connect" : "연결",
       "buyLedger" : "Ledger 구매하기",
-      "receive" : "수령",
-      "send" : "전송",
       "transferDrawer" : {
         "title" : "전송",
         "receiveCrypto" : "암호화폐 주소로 받기",
@@ -2949,6 +4051,20 @@
       "upToDate" : "포트폴리오 업데이트 완료",
       "syncError" : "일부 계정 데이터를 로드하지 못했습니다",
       "offline" : "오프라인상태입니다. 인터넷 연결을 확인하세요."
+    }
+  },
+  "servicesEntryPoints" : {
+    "perps" : {
+      "title" : "무기한 선물",
+      "description" : "레버리지로 투자하기"
+    },
+    "borrow" : {
+      "title" : "대출",
+      "description" : "스테이블코인 대출받기"
+    },
+    "predictions" : {
+      "title" : "예측",
+      "description" : "미래 결과 예측"
     }
   },
   "addAccountsModal" : {
@@ -3040,6 +4156,7 @@
       "TRANSFER_WITHDRAWN" : "이체 철회됨",
       "OPT_IN" : "참여",
       "OPT_OUT" : "참여하지 않음",
+      "OPT_EDIT" : "토큰 업데이트 완료",
       "CLOSE_ACCOUNT" : "계정 닫기",
       "APPROVE" : "활성화됨",
       "BOND" : "본딩",
@@ -3060,9 +4177,33 @@
       "UNSTAKE" : "언스테이킹 완료",
       "WITHDRAW_UNSTAKED" : "출금됨",
       "FINALIZE_UNSTAKE" : "언스테이킹 완료",
+      "STAKE_NEURON" : "스테이킹 완료",
+      "TOP_UP_NEURON" : "스테이킹 추가 완료",
       "ASSOCIATE_TOKEN" : "토큰 연동",
       "CONTRACT_CALL" : "컨트랙트 콜(Contract call)",
       "UPDATE_ACCOUNT" : "업데이트된 계정"
+    }
+  },
+  "history" : {
+    "cardAssetScope" : "카드 · {{assetName}}",
+    "tabs" : {
+      "crypto" : "암호화폐",
+      "card" : "카드",
+      "accessibilityLabel" : "트랜잭션 내역 유형"
+    },
+    "exportDialog" : {
+      "title" : "트랜잭션 내역 내보내기",
+      "disclaimer" : "표시된 값은 추정치에 불과합니다. 환산 금액은 Kaiko가 정보 제공 목적으로 제공하며, 세무, 법률 또는 회계 목적으로 사용할 수 없습니다.",
+      "accountsToInclude" : "포함할 계정",
+      "selectAll" : "모든 ({{count}}) 선택",
+      "deselectAll" : "모든 ({{count}}) 선택 해제",
+      "export" : "내역 내보내기",
+      "successTitle" : "트랜잭션 내역이 성공적으로 저장되었습니다",
+      "successDescription" : "트랜잭션 내역 CSV 파일이 선택된 폴더에 저장되었습니다",
+      "done" : "완료",
+      "errorTitle" : "문제가 발생했습니다",
+      "errorDescription" : "트랜잭션 내역 내보내기 중 오류가 발생했습니다. 다시 시도해 주세요.",
+      "tryAgain" : "다시 시도하세요"
     }
   },
   "operationsList" : {
@@ -3074,7 +4215,11 @@
       "hideDustTransactions" : "더스트 트랜잭션 숨기기",
       "showDustTransactions" : "더스트 트랜잭션 표시",
       "dustTransactionsHiddenDescription" : "{{threshold}} 미만의 소액 트랜잭션을 숨깁니다.",
-      "dustTransactionsDisplayedDescription" : "{{threshold}} 미만의 소액 트랜잭션을 표시합니다."
+      "dustTransactionsDisplayedDescription" : "{{threshold}} 미만의 소액 트랜잭션을 표시합니다.",
+      "exportCsv" : {
+        "title" : "트랜잭션 내역 내보내기",
+        "description" : "계정의 트랜잭션 내역을 CSV 파일로 저장합니다."
+      }
     }
   },
   "operationDetails" : {
@@ -3097,6 +4242,7 @@
     "sending" : "보내는 중...",
     "receiving" : "받는 중...",
     "tokenOperations" : "토큰 거래",
+    "tokenOperationsInfo" : "토큰 거래 안내",
     "subAccountOperations" : "부계정 거래",
     "internalOperations" : "내부 거래",
     "tokenModal" : {
@@ -3104,6 +4250,13 @@
     },
     "details" : "{{ currency }} 세부정보",
     "extra" : {
+      "pltReject" : {
+        "title" : "실패 사유",
+        "nonExistentToken" : "Concordium 네트워크에 존재하지 않는 토큰입니다.",
+        "recipientNotFound" : "Concordium에 수령인 계정이 존재하지 않습니다.",
+        "insufficientBalance" : "계정 토큰 잔액이 부족합니다.",
+        "rejected" : "Concordium에서 해당 작업을 거부했습니다."
+      },
       "transferId" : "전송 ID(메모)",
       "resource" : "리소스",
       "validator" : "검증인",
@@ -3149,7 +4302,8 @@
       "previousStakingNodeId" : "이전 노드 ID",
       "gasConsumed" : "소모된 가스비",
       "gasUsed" : "사용된 가스비",
-      "functionId" : "함수 ID"
+      "functionId" : "함수 ID",
+      "inputs" : "입력값"
     },
     "multipleAddresses" : "왜 주소가 여러 개인가요?"
   },
@@ -3168,18 +4322,6 @@
     "subaccountCount_other" : "+{{count}} 서브 계정"
   },
   "account" : {
-    "subHeader" : {
-      "moreInfo" : "자세한 정보",
-      "cardTitle" : "{{team}} 기반",
-      "drawer" : {
-        "title" : "{{family}} 통합",
-        "subTitle" : "{{family}} 통합은 {{team}} 팀에서 수행했습니다.",
-        "description" : "Ledger Wallet은 오픈 소스 플랫폼입니다.",
-        "description2" : "전 세계 어디에서나 개발자가 Ledger Wallet과 통합할 수 있습니다.",
-        "description3" : "이 통합은 Ledger와 협력을 통해 {{team}} 에서 수행했습니다.",
-        "description3Link" : "이 통합은 Ledger와 협력을 통해 <1><0>{{team}}</0></1>에서 수행했습니다."
-      }
-    },
     "migrationBanner" : {
       "title" : "{{from}}가 {{to}}으로 마이그레이션되고 있습니다. <0>이 링크</0>에서 자세한 내용을 알아보고, 도움이 필요한 경우 지원팀에 문의하세요.",
       "contactSupport" : "지원 부서 연락"
@@ -3211,6 +4353,11 @@
         "addTokens" : "자산 추가",
         "howTo" : "스텔라 계정에 자산을 추가할 수 있습니다.",
         "addAsset" : "자산 추가"
+      },
+      "xrp" : {
+        "seeMore" : "더 많은 토큰 보기",
+        "seeLess" : "토큰 간단히 보기",
+        "howTo" : "XRP 계정에 토큰을 추가할 수 있습니다."
       }
     },
     "subaccounts" : {
@@ -3455,6 +4602,120 @@
     }
   },
   "settings" : {
+    "title" : "설정",
+    "sections" : {
+      "general" : "일반",
+      "assetManagement" : "자산 관리",
+      "security" : "보안",
+      "notifications" : "알림",
+      "privacy" : "개인정보 보호",
+      "about" : "정보"
+    },
+    "switchToLegacy" : "이전 설정으로 돌아가기",
+    "security" : {
+      "hideBalance" : {
+        "title" : "잔액 숨기기",
+        "description" : "모든 자산의 잔액을 숨깁니다. 홈 화면에서 잔액을 길게 누르는 방법으로도 설정할 수 있습니다."
+      },
+      "appLock" : {
+        "title" : "앱 잠금",
+        "description" : "앱을 열 때 사용할 패스워드를 설정합니다."
+      },
+      "changePassword" : {
+        "title" : "패스워드 변경",
+        "description" : "앱을 여는 패스워드를 변경합니다.",
+        "action" : "변경"
+      },
+      "autoLock" : {
+        "title" : "자동 잠금",
+        "description" : "일정 시간 사용하지 않으면 Ledger Wallet을 자동으로 잠급니다.",
+        "options" : {
+          "oneMinute" : "1분",
+          "tenMinutes" : "10분",
+          "thirtyMinutes" : "30분",
+          "oneHour" : "1시간",
+          "never" : "사용 안 함"
+        }
+      },
+      "biometrics" : {
+        "description" : "앱을 열 때 {{biometric}} 기능을 사용합니다.",
+        "disabledDescription" : "{{biometric}} 기능을 사용하려면 \"앱 잠금\"을 활성화하세요.",
+        "kind" : {
+          "faceId" : "페이스 ID",
+          "touchId" : "터치 ID",
+          "biometrics" : "생체 인증"
+        }
+      },
+      "mevProtection" : {
+        "title" : "MEV 보호",
+        "description" : "이더리움 네트워크에서 더욱 안정적인 트랜잭션을 위해 활성화하세요.",
+        "learnMore" : "자세히 알아보기"
+      }
+    },
+    "privacy" : {
+      "bugReports" : {
+        "title" : "버그 리포트",
+        "description" : "Ledger의 제품 개선을 위해 자동으로 보고서를 보냅니다."
+      },
+      "appPerformance" : {
+        "title" : "앱 성능",
+        "description" : "사용자 환경 개선을 위해 Ledger의 앱 사용 데이터 수집을 허용합니다."
+      },
+      "personalizedExperience" : {
+        "title" : "사용자 맞춤 설정",
+        "description" : "맞춤형 추천 제공을 위해 Ledger의 앱 사용 데이터 수집에 동의합니다."
+      },
+      "analytics" : {
+        "title" : "애널리틱스",
+        "description" : "Ledger가 사용자 경험을 개선할 수 있도록 애널리틱스 기능을 활성화하세요. 해당 기능에는 클릭, 페이지 방문, 페이지 이동, 조치(전송, 수령, 잠금 등), 페이지 스크롤 종료, 설치 (삭제), 앱 버전, 계정 수, 암호화 자산 및 거래, 세션 시간, Ledger 장치 유형, 펌웨어가 포함됩니다."
+      },
+      "privacyPolicy" : {
+        "title" : "개인 정보 보호 정책",
+        "description" : "당사가 어떤 개인 데이터를 수집하는지, 수집 이유와 사용처도 살펴보세요."
+      }
+    },
+    "general" : {
+      "ledgerSync" : {
+        "title" : "Ledger 동기화",
+        "description" : "모든 장치에서 지갑을 최신 상태로 동기화합니다",
+        "manage" : "관리",
+        "activate" : "동기화"
+      },
+      "theme" : {
+        "title" : "테마",
+        "description" : "앱 테마를 선택하세요",
+        "sheetTitle" : "테마 선택",
+        "options" : {
+          "system" : "시스템",
+          "light" : "라이트",
+          "dark" : "다크"
+        }
+      },
+      "language" : {
+        "title" : "언어",
+        "description" : "앱 언어를 선택하세요",
+        "sheetTitle" : "언어 선택"
+      },
+      "dateFormat" : {
+        "title" : "날짜 형식",
+        "description" : "Ledger Wallet 날짜 형식 설정",
+        "sheetTitle" : "날짜 형식 선택",
+        "options" : {
+          "default" : "기본 설정",
+          "dayFirst" : "일/월/연도",
+          "monthFirst" : "월/일/연도"
+        }
+      },
+      "currency" : {
+        "title" : "통화",
+        "description" : "앱에 표시할 기본 통화를 선택하세요",
+        "sheetTitle" : "통화 선택"
+      },
+      "search" : {
+        "placeholder" : "검색",
+        "emptyLabel" : "결과 없음"
+      }
+    },
     "header" : "설정",
     "resources" : "Ledger 리소스",
     "display" : {
@@ -3469,8 +4730,6 @@
       "walletSync" : "Ledger 동기화",
       "walletSyncDesc" : "여러 휴대전화와 컴퓨터에서 Ledger Wallet 암호화폐 계정 동기화",
       "walletSyncDescription" : "PC와 모바일 어디서든, 포트폴리오를 항상 최신 상태로 유지하세요",
-      "region" : "지역",
-      "regionDesc" : "날짜, 시간 및 통화 형식을 업데이트하려면 지역을 선택해 주세요.",
       "password" : "앱 잠금",
       "passwordDesc" : "비밀번호를 설정하여 Ledger Wallet 앱 잠금 기능을 활성화하세요.",
       "passwordDescBioCompat" : "비밀번호 또는 {{biometricsType}} 설정으로 Ledger Wallet 앱 잠금 기능을 활성화하세요.",
@@ -3573,6 +4832,25 @@
         "desc" : "앱에 대한 피드백을 보내주세요",
         "ios" : "앱 스토어에서 리뷰",
         "android" : "구글 플레이 스토어에서 리뷰"
+      },
+      "version" : {
+        "title" : "버전"
+      },
+      "terms" : {
+        "title" : "이용약관",
+        "description" : "Ledger Wallet을 사용함으로써 귀하는 본사 이용약관을 수락한 것으로 간주됩니다."
+      },
+      "feedback" : {
+        "title" : "앱에 대한 피드백을 보내주세요"
+      },
+      "rate" : {
+        "title" : "{{storeName}}에서 평가하기"
+      },
+      "connect" : {
+        "title" : "소통하기",
+        "x" : "X 팔로우",
+        "instagram" : "Instagram 팔로우",
+        "github" : "GitHub 살펴보기"
       }
     },
     "notifications" : {
@@ -3583,6 +4861,11 @@
         "desc" : "{{platform}}에서 Ledger Wallet 알림을 차단하고 있습니다. 휴대폰에서 알림을 받으려면 기기 설정으로 이동하여 Ledger Wallet 알림을 켜주세요.",
         "turnOnNotif" : "알림 켜기",
         "goToSettings" : "시스템 설정으로 이동"
+      },
+      "osPermissionBanner" : {
+        "title" : "알림 설정이 꺼져 있습니다",
+        "description" : "알림을 활성화하려면 스마트폰 설정으로 이동하여 Ledger Wallet의 알림을 켜주세요.",
+        "action" : "알림 켜기"
       },
       "allowed" : {
         "title" : "알림 허용",
@@ -3606,7 +4889,7 @@
       },
       "transactionsAlerts" : {
         "title" : "트랜잭션 알림(베타)",
-        "desc" : "이더리움, 이더리움 클래식, 폴리곤, BNB 체인, 아발란체 트랜잭션 알림을 받아보세요."
+        "desc" : "이더리움, 폴리곤, BNB 스마트 체인, 아발란체 및 이더리움 클래식에 대해 트랜잭션 알림을 보내드립니다"
       },
       "totalMarketCap" : {
         "title" : "전체 시가총액",
@@ -3737,13 +5020,16 @@
     "debug" : {
       "title" : "디버그",
       "desc" : "사용은 본인의 책임입니다 – 개발자 툴",
-      "featureFlagsTitle" : "Ledger Wallet에서 사용되는 정의된 기능 플래그",
+      "featureFlagsTitle" : "Ledger Wallet에 정의된 기능 플래그",
       "featureFlagsDesc" : "앱을 다시 실행하면 재정의된 값이 다시 설정됩니다. 유효한 JSON 문자열만 허용됩니다.",
       "featureFlagsEdit" : "편집",
       "featureFlagsRestore" : "복구",
       "featureFlagsRestoreAll" : "모든 플래그 값 복원",
       "featureFlagsTabAll" : "전체",
       "featureFlagsTabGroups" : "그룹",
+      "contentAbTests" : {
+        "invalidPayload" : "잘못된 페이로드입니다. \"enabled\"는 불리언 값이어야 하며 \"copy\"는 키를 문자열에 매핑해야 합니다."
+      },
       "firebaseProject" : "이 빌드에서 대상으로 하는 Firebase 프로젝트:",
       "showBannerDesc" : "플래그 재정의 시 배너 표시",
       "bannerTitle" : "플래그가 로컬로 재정의되었습니다",
@@ -3813,6 +5099,31 @@
           "entriesLabel" : "항목({{count}})",
           "untitledEntry" : "제목 없는 항목"
         }
+      },
+      "deviceSimulationDevTool" : {
+        "title" : "장치 시뮬레이션(QA)",
+        "description" : "실제 장치 없이 Nano 사용자 대상 업셀링 화면 테스트를 위해 장치 기록을 시뮬레이션합니다.",
+        "currentHistory" : "활성 QA 장치: {{devices}}",
+        "resetWarning" : "리셋하면 6개의 QA 장치 토글만 지워집니다. 다른 장치 기록 항목은 변경되지 않으며, 시뮬레이션 엔진 없이는 실제 기록을 복구할 수 없습니다.",
+        "reset" : "장치 기록 초기화",
+        "none" : "없음",
+        "deviceDesc" : "QA 테스트를 위해 이 장치를 이전에 연결된 장치로 표시합니다.",
+        "devices" : {
+          "nanoS" : "Nano S",
+          "nanoSP" : "Nano S Plus",
+          "nanoX" : "Nano X",
+          "stax" : "Ledger Stax",
+          "europa" : "Ledger Flex",
+          "apex" : "Ledger Flex Plus"
+        }
+      },
+      "devTools" : {
+        "appToggles" : {
+          "simulateApolloDevice" : {
+            "label" : "Apollo 시뮬레이션",
+            "description" : "앱이 Apollo 환경에서 실행되는 것처럼 시뮬레이션합니다. 활성화 시 새 설정 메뉴에서 '내 Ledger' 및 테스트 앱 업데이트 메뉴가 숨김 처리됩니다."
+          }
+        }
       }
     }
   },
@@ -3862,8 +5173,7 @@
       "learnMore" : "태그/메모에 대해 더 알아보기"
     },
     "send" : {
-      "title" : "전송",
-      "description" : "암호화폐를 다른 지갑으로 전송합니다"
+      "title" : "전송"
     },
     "fees" : {
       "title" : "수수료 편집"
@@ -3948,6 +5258,7 @@
         "copyAdress" : "주소 복사",
         "addressCopied" : "주소 복사됨!",
         "addressVerified" : "주소 인증",
+        "qrCode" : "수신 주소 QR 코드",
         "verifyAddress" : "주소를 인증하세요",
         "adviceVerify" : "언제나 Ledger 장치로 주소를 인증할 것을 권장합니다.",
         "sendWarning" : "{{network}} 네트워크에서만 토큰을 전송해야 합니다. 다른 네트워크에서 전송하면 토큰을 영구적으로 손실할 수 있습니다.",
@@ -3996,21 +5307,12 @@
       "title" : "매수",
       "description" : "현금으로 암호화폐를 안전하게 구매하세요."
     },
-    "sell" : {
-      "title" : "매도",
-      "description" : "암호화폐를 안전하게 현금으로 매도하세요."
-    },
     "exchange" : {
       "title" : "매수 / 매도",
       "connectingTo" : "{{provider}}에 연결"
     },
-    "stake" : {
-      "title" : "스테이킹",
-      "description" : "암호화폐로 더 큰 혜택을 누려보세요"
-    },
     "swap" : {
       "title" : "스왑",
-      "description" : "암호화폐끼리 교환하세요.",
       "selectDevice" : "장치를 선택하세요",
       "broadcasting" : "스왑 브로드캐스팅",
       "loadingFees" : "네트워크 수수료 로딩...",
@@ -4246,6 +5548,11 @@
             "viewInExplorer" : "탐색기에서 보기",
             "copied" : "복사됨"
           },
+          "earnBanner" : {
+            "title" : "최대 수익 {{apy}}% {{type}}",
+            "description" : "수익 창출 기회 둘러보기",
+            "button" : "탐색"
+          },
           "accessibility" : {
             "copySwapId" : "스왑 ID 복사"
           }
@@ -4289,7 +5596,11 @@
         "monad_title" : "Ledger Nano S™는 모나드(Monad) 스왑을 지원하지 않습니다.",
         "monad_description" : "모나드를 스왑하려면 Ledger Nano S Plus™, Ledger Nano X™, Ledger Flex™ 또는 Ledger Stax™와 같은 호환 가능한 다른 Ledger 장치를 사용하세요.",
         "zcash_title" : "Ledger Nano S™는 Zcash 스왑을 지원하지 않습니다.",
-        "zcash_description" : "Zcash를 스왑하려면 Ledger Nano S Plus™, Ledger Nano X™, Ledger Flex™ 또는 Ledger Stax™와 같은 호환 가능한 다른 Ledger 장치를 사용하세요."
+        "zcash_description" : "Zcash를 스왑하려면 Ledger Nano S Plus™, Ledger Nano X™, Ledger Flex™ 또는 Ledger Stax™와 같은 호환 가능한 다른 Ledger 장치를 사용하세요.",
+        "aleo_title" : "Ledger Nano S™는 Aleo 스왑을 지원하지 않습니다.",
+        "aleo_description" : "Aleo를 스왑하려면 Ledger Nano S Plus™, Ledger Nano X™, Ledger Flex™ 또는 Ledger Stax™와 같은 다른 호환 Ledger 장치를 사용하세요.",
+        "aleo_tokens_title" : "Ledger Nano S™는 Aleo 토큰 스왑을 지원하지 않습니다.",
+        "aleo_tokens_description" : "Aleo 토큰을 스왑하려면 Ledger Nano S Plus™, Ledger Nano X™, Ledger Flex™ 또는 Ledger Stax™와 같은 다른 호환 Ledger 장치를 사용하세요."
       }
     },
     "lending" : {
@@ -4486,17 +5797,36 @@
     "walletConnect" : {
       "title" : "WalletConnect",
       "description" : "지갑을 디앱에 연결합니다"
-    },
-    "recover" : {
-      "title" : "Ledger Recover",
-      "description" : "손쉬운 지갑 복구",
-      "tag" : "한 달 무료"
     }
   },
   "signMessage" : {
     "eip712" : {
       "showFullMessage" : "전체 메시지 보기",
       "hideFullMessage" : "전체 메시지 숨기기"
+    }
+  },
+  "walletApiSignMessage" : {
+    "sign" : {
+      "title" : "{{productName}}에서 계속하기",
+      "description" : "보안 스크린에 표시된 안내를 따라주세요.",
+      "cancelled" : {
+        "title" : "장치에서 작업이 거부되었습니다.",
+        "close" : "닫기",
+        "retry" : "다시 시도"
+      }
+    }
+  },
+  "walletApiSignTransaction" : {
+    "sign" : {
+      "title" : "{{productName}}에서 계속하기",
+      "description" : "보안 스크린에 표시된 안내를 따라주세요.",
+      "termsAndConditions" : "본 트랜잭션에 서명함으로써 본인은 <0>{{appName}}의 이용약관</0>을 수락합니다.",
+      "termsAndConditionsWithPrivacy" : "본 트랜잭션에 서명함으로써, 본인은 <0>{{appName}}의 이용 약관</0> 및 <1>개인 정보 보호 정책</1>을 수락합니다.",
+      "cancelled" : {
+        "title" : "장치에서 작업이 거부되었습니다.",
+        "close" : "닫기",
+        "retry" : "다시 시도"
+      }
     }
   },
   "sync" : {
@@ -4508,15 +5838,52 @@
   },
   "send" : {
     "newSendFlow" : {
+      "balanceType" : {
+        "title" : "수량 선택",
+        "transparent" : {
+          "title" : "공개 수량",
+          "subtitle" : "Transparent(공개)"
+        },
+        "shielded" : {
+          "title" : "비공개 수량",
+          "subtitle" : "Shielded(비공개)",
+          "pendingNoticeTitle" : "자산 활성화 대기 중",
+          "pendingNotice" : "일부 비공개 노트(shielded notes)가 대기 상태에 있어 사용이 불가능할 수 있습니다"
+        },
+        "zeroBalance" : {
+          "warning" : "이용 가능 수량 없음"
+        },
+        "requiresSync" : {
+          "notice" : "동기화 필요"
+        }
+      },
       "title" : "{{currency}} 전송",
+      "selectAddress" : "주소 선택",
       "available" : "가용 수량: {{amount}}",
       "to" : "받는 사람:",
+      "addressDisclaimer" : {
+        "accessibilityLabel" : "수령인 주소 정보",
+        "title" : "Ledger 장치에서 주소 확인",
+        "description" : "Ledger 장치가 전체 주소를 안전하게 표시합니다. 원본 소스의 주소와 정확히 일치하는지 확인하세요."
+      },
       "placeholder" : "주소 또는 ENS를 입력하세요",
       "placeholderNoENS" : "주소 입력",
+      "placeholderWithContacts" : "주소, ENS 또는 연락처 정보를 입력하세요",
+      "placeholderNoEnsWithContacts" : "주소 또는 연락처 정보를 입력하세요",
       "pasteFromClipboard" : {
         "title" : "클립보드에서 붙여넣기",
         "cta" : "붙여넣기"
       },
+      "addContact" : {
+        "newContact" : "주소록에 추가",
+        "existingContact" : "기존 항목에 추가",
+        "selectContact" : "주소록 선택",
+        "syncWallet" : {
+          "title" : "주소록에 추가하려면 지갑을 동기화하세요",
+          "description" : "주소록은 종단간 암호화되어 모든 휴대폰과 컴퓨터의 Ledger Wallet에서 동기화됩니다."
+        }
+      },
+      "contactsWillAppear" : "주소록이 여기에 표시됩니다",
       "editRecipientAccessibilityLabel" : "수령인 변경",
       "sendTo" : "{{address}}로 보내기",
       "addressMatched" : "주소 일치함",
@@ -4524,6 +5891,10 @@
       "account" : "계정",
       "alreadyUsed" : "이미 사용됨 · {{date}}",
       "notInRecentHistory" : "최근 거래 내역에 없음",
+      "addressBookUnsupported" : {
+        "title" : "{{family}} 미지원",
+        "description" : "{{family}} 주소는 아직 주소록에 추가할 수 없습니다. 지속적으로 지원 자산을 추가해 나갈 예정입니다."
+      },
       "relativeDate" : {
         "justNow" : "방금 전",
         "minutesAgo_one" : "1분 전",
@@ -4551,11 +5922,11 @@
         "walletNotExist" : "지갑이 존재하지 않습니다"
       },
       "skipMemo" : {
-        "title" : "{{tag}} 입력을 건너뛰시겠습니까?",
-        "warning" : "수령인이 {{tag}} 입력을 요구하는 경우, 자산을 분실할 수 있습니다.",
-        "notRequired" : "수령인이 {{tag}}를 요청하지 않나요?",
-        "confirm" : "네, 건너뛸게요",
-        "neverAskAgain" : "이 경고 메시지를 다시 표시하지 않기"
+        "title" : "{{tag}} 없이 전송하시겠습니까?",
+        "description" : "수령인이 {{tag}} 입력을 요구하는 경우, 자산을 분실할 수 있습니다.",
+        "confirm" : "네, {{tag}} 없이 전송하기",
+        "cancel" : "아니요, 돌아가기",
+        "neverAskAgain" : "다시 묻지 않기"
       },
       "tagHelp" : {
         "title" : "{{tag}}란 무엇인가요?",
@@ -4574,6 +5945,16 @@
       "feesAmount" : "수수료({{unit}})",
       "gasLimit" : "가스 한도({{unit}})",
       "feesPaid" : "네트워크에 지불하는 트랜잭션 처리 수수료",
+      "tronFees" : {
+        "sufficient" : {
+          "title" : "TRX 네트워크 수수료",
+          "description" : "네트워크 수수료로 에너지({{energy}})와 대역폭({{bandwidth}})이 사용됩니다."
+        },
+        "insufficient" : {
+          "title" : "네트워크 수수료 세부 내역",
+          "description" : "이번 전송을 처리하기에 에너지와 대역폭이 충분하지 않습니다. 부족분은 TRX를 소각하여 충당됩니다."
+        }
+      },
       "insufficientBalanceFees" : "네트워크 수수료를 지불할 잔액이 부족합니다",
       "amountToSend" : "보낼 수량({{currency}})",
       "coinToSend" : "보낼 코인",
@@ -4645,6 +6026,50 @@
             "CUSTOM" : "코인 직접 선택"
           }
         }
+      },
+      "feePayment" : {
+        "title" : "수수료 결제 방식 선택",
+        "regular" : "정기 이체",
+        "sponsored" : "{{provider}}로 결제",
+        "payIn" : "{{feeCurrency}}로 네트워크 수수료 결제",
+        "paidIn" : "{{currency}}로 결제",
+        "nudge" : "{{provider}} 이용 시 {{amount}} 절약 가능",
+        "saved" : "{{provider}}로 절약한 금액",
+        "rentArriving" : "아직 에너지 대여를 처리 중입니다. 에너지가 도착하면 네트워크 수수료가 업데이트됩니다.",
+        "confirm" : "확인",
+        "disclaimer" : "서드파티 서비스 제공업체 {{provider}} 이용 시 수수료 결제 자산은 {{feeCurrency}} 입니다.",
+        "insufficientFunds" : "결제 금액과 {{provider}} 에너지 대여 수수료를 충당할 {{feeCurrency}}이(가) 부족합니다."
+      },
+      "sponsoredRentSignature" : {
+        "title" : "네트워크 수수료 지원 승인",
+        "terms" : "이 트랜잭션에 서명함으로써 <0>{{provider}}의 이용약관</0>에 동의하게 됩니다.",
+        "crafting" : "에너지 대여 준비 중...",
+        "strategy" : "에너지 대여 - {{provider}}",
+        "fee" : "대여 수수료: {{amount}}",
+        "cancelled" : {
+          "title" : "에너지 대여 취소됨",
+          "description" : "대여 수수료 결제를 거부하셨습니다. 자산에는 아무런 영향이 없습니다."
+        }
+      },
+      "sponsoredTransferSignature" : {
+        "title" : "전송 확인"
+      },
+      "sponsoredPolling" : {
+        "title" : "에너지 전송 중",
+        "waiting" : "최대 1 분 정도 소요될 수 있습니다.",
+        "elapsed" : "경과 시간: {{time}}"
+      },
+      "sponsoredFailure" : {
+        "rentPayment" : "수수료 결제 실패 — 자산이 전송되지 않았습니다.",
+        "rentPaymentReportedFailed" : "{{provider}}에서 수수료 결제가 실패한 것으로 표시나지만, 정상 처리될 가능성도 있습니다.",
+        "priceIncreased" : "에너지 대여 비용이 {{fee}}(으)로 인상되었습니다. 자산은 전송되지 않았습니다.",
+        "deliveryFailed" : "에너지가 전송되지 않았습니다. 대여 수수료 결제액은 전송되었습니다 — 환불을 받으려면 {{provider}} 지원팀으로 문의하세요{{txidSuffix}}.",
+        "transfer" : "전송에 실패했으나 대여한 에너지는 여전히 유효합니다 — 전송을 다시 시도할 수 있습니다.",
+        "retryLocked" : "대여 비용이 중복 결제되지 않도록 {{time}} 후에 다시 시도해 주세요.",
+        "retry" : "다시 시도",
+        "retryPaying" : "다시 결제하고 재시도하세요",
+        "acceptPrice" : "새로운 비용 수락",
+        "cancel" : "취소"
       }
     },
     "pendingTxWarning" : "대기 중인 수신 트랜잭션이 있습니다. 대기 중 트랜잭션은 취소될 수 있으니 주의하시기 바랍니다.",
@@ -4703,10 +6128,6 @@
       "toggleCurrency" : "통화 변경"
     },
     "summary" : {
-      "solanaRawTransaction" : {
-        "title" : "블라인드 서명 필요",
-        "description" : "Ledger 장치에서 트랜잭션 세부 정보를 확인할 수 없습니다. 서명할 경우, 모든 자산을 잃을 수 있습니다. 이 웹사이트를 신뢰할 수 있는 경우에만 서명하세요."
-      },
       "subaccountsWarning" : "이 계정의 토큰을 송신하려면 계정에 {{ currency }}(을)를 다시 채워야 합니다.",
       "tag" : "태그(옵션)",
       "validateTag" : "태그 검증",
@@ -4765,6 +6186,7 @@
       "slow" : "느림",
       "custom" : "커스텀",
       "customFees" : "맞춤형 수수료",
+      "defaultNetworkFee" : "기본 네트워크 수수료",
       "coinControl" : "코인 컨트롤",
       "edit" : {
         "title" : "단위 선택"
@@ -5051,11 +6473,188 @@
     },
     "chooseAccountToFund" : "자산을 추가할 계정을 선택하세요"
   },
+  "connectNewDevice" : {
+    "discovering" : {
+      "title" : "Ledger 장치 검색 중",
+      "description" : {
+        "bluetooth" : "Ledger 장치 잠금이 해제되어 있고 페어링하려는 휴대폰이 가까이 있는지 확인하세요.",
+        "bluetoothAndUsb" : "Ledger를 잠금 해제하고 Bluetooth 또는 USB 케이블을 사용해 스마트폰에 연결하세요.",
+        "usb" : "Ledger를 잠금 해제하고 USB 케이블을 사용해 스마트폰에 연결하세요."
+      },
+      "select" : "연결",
+      "selectAccessibilityLabel" : "{{deviceName}} 연결하기",
+      "deviceNotFound" : "장치가 보이지 않습니다"
+    },
+    "connecting" : {
+      "bluetooth" : {
+        "title" : "{{deviceName}} 장치와 페어링",
+        "description" : "메시지가 표시되면 {{productName}}에서 코드를 확인 및 승인하세요."
+      },
+      "usb" : {
+        "title" : "{{deviceName}}에 연결 중"
+      }
+    },
+    "connected" : {
+      "bluetooth" : {
+        "title" : "장치가 페어링되었습니다"
+      },
+      "usb" : {
+        "title" : "장치가 연결되었습니다"
+      }
+    }
+  },
+  "connectKnownOrNewDevice" : {
+    "title" : "장치",
+    "add" : "새로 추가하기",
+    "addDevice" : "Ledger 장치 추가",
+    "showAll" : "{{count}}개의 장치 모두 보기",
+    "showLess" : "간단히 표시",
+    "status" : {
+      "unavailable" : "연결되지 않음",
+      "available" : "이용 가능",
+      "connected" : "연결됨"
+    },
+    "menu" : {
+      "accessibilityLabel" : "{{deviceName}} 설정",
+      "disconnect" : "연결 해제",
+      "remove" : "제거"
+    },
+    "waitingHint" : {
+      "title" : "내 Ledger 장치가 보이지 않나요?"
+    }
+  },
+  "osUpdates" : {
+    "backupBanner" : {
+      "title" : "저장된 설정을 찾았습니다",
+      "description" : "앱과 설정이 장치에 완전히 복원되지 않았습니다.",
+      "restore" : "재설치",
+      "delete" : "삭제"
+    },
+    "bootloaderDiscovered" : {
+      "title" : "장치가 부트로더 모드에 있습니다.",
+      "description" : "\"계속\"을 클릭하여 업데이트하세요.",
+      "continue" : "계속"
+    },
+    "updateOnDesktop" : {
+      "title" : "컴퓨터에서 업데이트",
+      "description" : "{{productName}} 장치에 일회성 업데이트가 필요합니다. 이 업데이트는 데스크탑 버전 Ledger Wallet에서만 설치할 수 있습니다.",
+      "gotIt" : "확인"
+    },
+    "banner" : {
+      "wallet40" : {
+        "title" : {
+          "default" : "OS 업데이트 가능",
+          "manager" : "Ledger OS를 업데이트하실 수 있습니다"
+        },
+        "version" : "버전 {{firmwareVersion}}",
+        "cta" : "업데이트"
+      }
+    },
+    "restoreConfirmation" : {
+      "title" : "저장된 설정을 다시 설치하시겠습니까?",
+      "description" : "OS 업데이트 중에 저장된 앱과 설정이 장치에 다시 설치됩니다. 그 이후에 추가된 앱이나 데이터는 제거됩니다.",
+      "confirm" : "재설치",
+      "cancel" : "취소"
+    },
+    "deleteConfirmation" : {
+      "title" : "저장된 설정을 삭제하시겠어요?",
+      "description" : "OS 업데이트 중 저장된 설정(보안 키 자격 증명 포함)은 더 이상 사용할 수 없습니다. 내 Ledger에서 기본 설정으로 앱을 다시 설치할 수 있습니다.",
+      "confirm" : "삭제",
+      "cancel" : "취소"
+    },
+    "actions" : {
+      "cancelOsUpdate" : "OS 업데이트 취소",
+      "close" : "닫기",
+      "finish" : "완료"
+    },
+    "closeConfirmation" : {
+      "title" : "OS 업데이트가 진행 중입니다",
+      "description" : "지금 업데이트를 취소하면 설정 및 앱 재설치가 제대로 이루어지지 않을 수 있습니다.",
+      "continue" : "OS 업데이트 계속",
+      "cancel" : "OS 업데이트 취소"
+    },
+    "whatsNew" : {
+      "productName" : "LedgerOS™",
+      "version" : "버전 {{version}}",
+      "banner" : "만약을 대비하여 24개 단어로 구성된 복구 문구를 복구 시트에 기록해 두고 언제든 사용할 수 있도록 안전하게 보관하세요.",
+      "title" : "OS에 무엇이 새롭게 업데이트되었나요?",
+      "releaseNotes" : "전체 릴리스 노트 보기",
+      "start" : "업데이트 시작"
+    },
+    "preparing" : {
+      "title" : "업데이트 준비 중..."
+    },
+    "progress" : {
+      "updatingTitle" : "업데이트 {{index}}/{{count}}",
+      "restoringTitle" : "앱 및 설정을 다시 설치하는 중...",
+      "updatingDescription" : "{{productName}} 장치가 자동으로 재시작되며, 설치하는 동안 PIN 잠금 해제 요청이 표시됩니다.\n\n업데이트가 완료될 때까지 이 화면을 그대로 유지하세요",
+      "whyUpdatesTitle" : "{{count}}번의 업데이트가 진행되는 이유",
+      "whyUpdatesDescription" : "최신 Ledger OS를 설치하려면 먼저 이전 버전을 설치해야 합니다. 첫 번째 업데이트가 완료되면 곧바로 다음 업데이트가 이어집니다.",
+      "restoringDescription" : "거의 완료되었습니다. 사용자 언어, 잠금 화면 이미지 및 앱이 {{productName}}에 다시 설치되는 중입니다.",
+      "stayOnScreen" : "업데이트가 완료될 때까지 이 화면을 그대로 유지하세요"
+    },
+    "applied" : {
+      "title" : "이제 {{productName}} 장치가 최신 상태입니다",
+      "version" : "OS 버전: {{version}}"
+    },
+    "restored" : {
+      "title" : "{{productName}}에 앱 및 설정이 복원되었습니다.",
+      "description" : "잠금 화면, 언어 및 앱."
+    },
+    "restoreResult" : {
+      "partial" : "앱과 잠금 화면이 복원되지 않았습니다. 자산은 안전하게 보호되고 있으며, 앱과 잠금 화면은 언제든지 다시 설정할 수 있습니다.",
+      "outOfMemory" : "저장 공간 부족으로 앱 및 잠금 화면을 복원하지 못했습니다. 자산은 안전하게 보호되고 있으며, 해당 설정은 언제든 다시 진행할 수 있습니다."
+    },
+    "continueOnDevice" : {
+      "title" : "{{productName}}에서 계속하기",
+      "description" : "보안 스크린에 표시된 안내를 따라주세요."
+    },
+    "unlockDevice" : {
+      "title" : "{{productName}} 잠금 해제"
+    },
+    "deviceDisconnected" : {
+      "title" : "{{productName}} 전원을 켜고 잠금을 해제하세요"
+    },
+    "connectionTimedOut" : {
+      "title" : "연결 시간 초과",
+      "description" : "업데이트를 재시작하세요.",
+      "restart" : "OS 업데이트 재시작"
+    },
+    "unexpectedError" : {
+      "title" : "문제가 발생했습니다",
+      "description" : "OS 업데이트를 계속할 수 없습니다. 문제가 지속되면 <supportLink>Ledger 고객 지원팀</supportLink>으로 문의하세요."
+    },
+    "batteryTooLow" : {
+      "title" : "계속하려면 {{productName}} 장치를 연결하세요",
+      "description" : "{{productName}} 장치에 전원이 연결되어 있거나 20% 이상 충전되면 설치가 시작됩니다.",
+      "batteryLevel" : "배터리 잔량: {{percentage}}%",
+      "cancel" : "OS 업데이트 취소"
+    },
+    "backupSelection" : {
+      "title" : "기존 저장 설정",
+      "description" : "이전 업데이트 중에 저장된 앱 및 설정을 찾았습니다. 업데이트 후 {{productName}}에 다시 적용할 항목을 선택하세요.",
+      "useExisting" : "이전 설정 불러오기",
+      "createNew" : "현재 설정 유지",
+      "lastSave" : "마지막 저장 날짜",
+      "lastSaveDate" : "{{date}}, {{time}}"
+    },
+    "secureConnectionRefused" : {
+      "title" : "보안 연결을 취소할까요?",
+      "description" : "{{productName}} 업데이트를 계속하려면 보안 연결이 필수입니다.",
+      "retry" : "보안 연결을 다시 시도하세요",
+      "cancel" : "보안 연결 취소"
+    },
+    "installFirmwareRefused" : {
+      "title" : "{{productName}}에서 OS 업데이트 설치가 취소되었습니다",
+      "description" : "실수로 중단된 경우, 업데이트를 다시 시작하세요.",
+      "restart" : "OS 업데이트 재시작",
+      "cancel" : "OS 업데이트 취소"
+    }
+  },
   "deviceIntentExecutor" : {
     "genericStates" : {
       "retryableDeviceLocked" : {
-        "title" : "장치가 잠겨 있습니다",
-        "description" : "계속하려면 장치 잠금을 해제하세요."
+        "title" : "Ledger 장치를 잠금 해제한 후 아래에서 '다시 시도'를 선택하세요"
       },
       "unlockDevice" : {
         "title" : "{{productName}} 잠금 해제"
@@ -5067,16 +6666,16 @@
     },
     "errors" : {
       "connectionError" : {
-        "title" : "장치 연결 해제됨",
-        "description" : "Ledger 장치 연결이 해제되었습니다. 장치의 전원이 켜져 있는지, 블루투스 연결 범위 내에 있거나 케이블이 올바르게 연결되어 있는지 확인해 주세요."
+        "title" : "Ledger 장치 연결이 해제되었습니다",
+        "description" : "장치의 전원이 켜져 있는지, 블루투스 연결 범위 내에 있거나 케이블이 올바르게 연결되어 있는지 확인해 주세요."
       },
       "intentError" : {
         "title" : "알 수 없는 오류",
-        "description" : "오류가 발생했습니다. 다시 시도해 주세요. 문제가 계속 발생하면 Ledger 지원 팀에 문의하시기 바랍니다."
+        "description" : "다시 시도하세요. 문제가 계속되면 Ledger 지원팀으로 문의하세요."
       },
       "invalidOperation" : {
-        "title" : "잘못된 상태",
-        "description" : "오류가 발생했습니다. 다시 시도해 주세요. 문제가 계속 발생하면 Ledger 지원 팀에 문의하시기 바랍니다."
+        "title" : "오류 발생",
+        "description" : "다시 시도하세요. 문제가 계속되면 Ledger 지원팀으로 문의하세요."
       }
     },
     "initialization" : {
@@ -5092,45 +6691,50 @@
       },
       "retryable" : {
         "userRefused" : {
-          "title" : "장치에서 작업이 거부되었습니다."
+          "title" : "Ledger 장치에서 작업이 거부되었습니다"
         },
         "deviceBusy" : {
-          "title" : "Ledger 장치에서 작업 대기 중",
-          "description" : "작업을 완료한 다음 다시 시도를 선택하세요."
+          "title" : "Ledger 장치에서 확인이 필요합니다.",
+          "description" : "장치에서 작업을 완료한 후, 아래 “다시 시도”를 선택하세요."
         }
       },
       "blocking" : {
         "deviceNotOnboarded" : {
-          "title" : "귀하의 Ledger 장치는 아직 사용 준비가 되지 않았습니다",
-          "description" : "먼저 {{productName}} 장치 설정이 필요합니다. 장치를 설정하는 과정을 안내해드리겠습니다."
+          "title" : "Ledger 장치 설정이 필요합니다",
+          "description" : "계속하려면 장치 설정을 완료하세요."
         },
         "unsupportedFirmwareVersion" : {
           "title" : "Ledger OS 업데이트 필요"
         },
         "unsupportedApplication" : {
           "title" : "지원되지 않는 기능",
-          "description" : "이 작업을 실행하는 데 필요한 앱이 현재 Ledger 장치에 설치되어 있지 않습니다. 자세한 내용은 Ledger 지원팀으로 문의하세요"
+          "description" : "이 작업에 필요한 앱이 사용 중인 Ledger 장치에서 지원되지 않습니다. 자세한 내용은 Ledger 지원팀으로 문의하세요"
         },
         "unsupportedFeature" : {
           "title" : "지원되지 않는 기능",
-          "description" : "이 작업을 실행하는 데 필요한 앱이 현재 Ledger 장치에 설치되어 있지 않습니다. 자세한 내용은 Ledger 지원팀으로 문의하세요"
+          "description" : "이 작업에 필요한 앱이 사용 중인 Ledger 장치에서 지원되지 않습니다. 자세한 내용은 Ledger 지원팀으로 문의하세요"
         },
         "wrongDeviceForAccount" : {
-          "title" : "잘못된 비밀 복구 문구",
-          "description" : "현재 Ledger 장치의 복구 문구가 선택한 계정과 일치하지 않습니다. 올바른 장치를 연결했는지 확인해 주세요."
+          "title" : "이 계정 설정에 사용한 것과 동일한 Ledger 장치를 사용해 주세요",
+          "description" : "선택한 암호화폐 계정과 연결된 비밀 복구 문구로 설정된 Ledger 장치가 아닙니다."
         },
         "deviceOutOfStorageSpace" : {
-          "title" : "장치의 저장 공간이 부족합니다",
-          "description" : "장치에 사용 가능한 메모리가 부족합니다. 앱을 제거한 후 다시 시도해 주세요."
+          "title" : "일부 앱을 제거하여 Ledger 장치 메모리를 확보하세요",
+          "description" : "장치에 사용 가능한 메모리가 부족합니다."
+        },
+        "invalidProvider" : {
+          "title" : "유효하지 않은 서비스 제공업체",
+          "description" : "\"My Ledger 서비스 제공업체\" 설정을 변경해야 합니다. 이를 변경하려면 Ledger Live \"설정\"을 열고 \"실험 기능\"을 선택한 다음 다른 공급자를 선택합니다."
         }
       },
       "cta" : {
         "openMyLedger" : "My Ledger 열기",
         "goToMyLedger" : "My Ledger로 이동",
-        "setupDevice" : "장치 설정",
+        "setupDevice" : "Ledger 장치 설정",
         "updateLedgerOs" : "Ledger OS 업데이트",
         "cancelOperation" : "작업 취소",
-        "contactLedgerSupport" : "Ledger 지원 부서에 문의해주세요"
+        "contactLedgerSupport" : "Ledger 지원 부서에 문의해주세요",
+        "goToSettings" : "설정으로 이동"
       }
     },
     "connectDevice" : {
@@ -5141,7 +6745,7 @@
       },
       "states" : {
         "connecting" : {
-          "title" : "로딩중"
+          "title" : "Ledger 장치 연결 중"
         },
         "connectionError" : {
           "errors" : {
@@ -5161,7 +6765,7 @@
             },
             "unknown" : {
               "title" : "페어링 실패",
-              "description" : "다시 시도하거나 아래에 있는 블루투스 문제 해결 관련 글을 읽어보세요.",
+              "description" : "다시 시도하거나 아래의 Bluetooth 문제 해결 관련 글에서 자세한 정보를 확인하세요.",
               "tip" : "장치가 잠금 해제되어 있는지 확인하세요.",
               "cta" : {
                 "retry" : "다시 시도하세요",
@@ -5176,24 +6780,29 @@
         "discoveryError" : {
           "errors" : {
             "bluetoothPermissionDeniedPromptable" : {
-              "title" : "블루투스 액세스 허용",
-              "description" : "블루투스가 주변 Ledger 장치를 스캔하도록 허용합니다.",
+              "title" : "블루투스로 Ledger 장치 연결",
+              "description" : "Ledger Wallet에서 주변 Ledger 장치를 찾아 페어링하려면 Bluetooth가 필요합니다. Bluetooth로 공유되는 데이터는 없습니다.",
               "cta" : {
-                "retry" : "허용",
+                "retry" : "Bluetooth 허용",
                 "ignore" : "USB로 계속하기"
               }
             },
             "bluetoothPermissionDeniedManualSettings" : {
-              "title" : "블루투스 액세스 허용",
-              "description" : "블루투스 권한이 필요합니다. 설정 -> 앱 -> Ledger Wallet -> 권한 -> 주변 장치로 이동한 다음 권한을 허용하고 다시 돌아와 주세요.",
+              "title" : "스마트폰 설정에서 Bluetooth 활성화",
+              "description" : "Ledger Wallet에서 Ledger 장치를 찾으려면 Bluetooth 권한이 필요합니다.\n\n설정 -> 앱 -> Ledger Wallet -> 권한 -> 주변 장치로 이동한 다음 권한을 허용하고 다시 돌아오세요.",
               "cta" : {
                 "retry" : "활성화 완료, 다시 시도하세요",
                 "ignore" : "USB로 계속하기"
               }
             },
             "bluetoothPermissionUnauthorizedManualSettings" : {
-              "title" : "블루투스 액세스 허용",
-              "description" : "Ledger Wallet에서 장치를 찾으려면 블루투스 권한이 필요합니다. 설정에서 활성화하세요.",
+              "title" : "스마트폰 설정에서 Bluetooth 활성화",
+              "description" : {
+                "platform" : {
+                  "ios" : "Ledger Wallet에서 장치를 찾으려면 블루투스 권한이 필요합니다. 설정 → Ledger Wallet을 실행합니다. Bluetooth를 켠 다음 아래 버튼을 눌러주세요.",
+                  "android" : "Ledger Wallet에서 Ledger 장치를 찾으려면 Bluetooth 권한이 필요합니다.\n\n설정 → 앱 → Ledger Wallet → Bluetooth로 이동한 다음 다시 돌아오세요."
+                }
+              },
               "cta" : {
                 "platform" : {
                   "ios" : {
@@ -5207,16 +6816,16 @@
               }
             },
             "bluetoothDisabledPromptable" : {
-              "title" : "블루투스 활성화",
-              "description" : "블루투스가 꺼져 있습니다. Ledger 장치를 찾으려면 블루투스를 활성화하세요.",
+              "title" : "스마트폰에서 Bluetooth 활성화",
+              "description" : "주변 Ledger 장치를 검색하려면 활성화해 주세요.",
               "cta" : {
-                "retry" : "블루투스 활성화",
+                "retry" : "Bluetooth 활성화",
                 "ignore" : "USB로 계속하기"
               }
             },
             "bluetoothDisabledManualAction" : {
-              "title" : "블루투스 활성화",
-              "description" : "블루투스가 꺼져 있습니다. 설정 → 블루투스에서 기능을 활성화 후 다시 돌아오세요.",
+              "title" : "스마트폰에서 Bluetooth 활성화",
+              "description" : "Bluetooth를 활성화한 후 돌아와서 다시 시도해 주세요. 설정 → Bluetooth를 실행합니다. Bluetooth 기능을 켠 다음 아래 버튼을 선택하세요",
               "cta" : {
                 "platform" : {
                   "ios" : {
@@ -5230,7 +6839,12 @@
               }
             },
             "bluetoothStateUnknownCheckOnly" : {
-              "title" : "블루투스 확인 중"
+              "title" : "Bluetooth 응답 없음",
+              "description" : "Bluetooth가 응답하지 않습니다. 잠시 기다린 후 다시 시도하세요. 문제가 계속되면 Bluetooth를 껐다가 다시 켜 주세요.",
+              "cta" : {
+                "retry" : "다시 시도하세요",
+                "ignore" : "USB로 계속하기"
+              }
             },
             "bluetoothUnsupported" : {
               "title" : "블루투스 미지원",
@@ -5249,47 +6863,47 @@
               }
             },
             "locationPermissionDeniedPromptable" : {
-              "title" : "위치 정보 액세스 허용",
-              "description" : "안드로이드에서 블루투스 장치를 검색하려면 위치 정보 액세스 권한이 필요합니다.",
+              "title" : "안드로이드에서 Bluetooth 장치를 검색하려면 위치 기능을 활성화해야 합니다.",
+              "description" : "Ledger는 사용자의 위치 정보에 접근하거나 이를 저장하지 않습니다.",
               "cta" : {
-                "retry" : "허용",
+                "retry" : "활성화",
                 "ignore" : "USB로 계속하기"
               }
             },
             "locationPermissionDeniedManualSettings" : {
-              "title" : "위치 정보 액세스 허용",
-              "description" : "블루투스 장치를 스캔하려면 위치 액세스 권한이 필요합니다. 설정 → 앱 → Ledger Wallet → 권한 → 위치로 이동한 다음 돌아오세요.",
+              "title" : "설정에서 위치 기능 활성화",
+              "description" : "안드로이드에서 주변 Bluetooth 장치를 검색하려면 이 권한이 필요합니다. 설정 → 앱 → Ledger Wallet → 권한 → 위치로 이동하세요. \"허용\"으로 설정한 다음, 아래 버튼을 선택하세요. Ledger는 사용자의 위치 정보에 접근하거나 이를 저장하지 않습니다.",
               "cta" : {
                 "retry" : "활성화 완료, 다시 시도하세요",
                 "ignore" : "USB로 계속하기"
               }
             },
             "locationDisabledPromptable" : {
-              "title" : "위치 서비스 켜기",
-              "description" : "위치 서비스 기능이 꺼져 있습니다. 블루투스 장치를 검색하려면 전원을 켜주세요.",
+              "title" : "Bluetooth 장치를 검색하려면 위치 기능을 활성화하세요",
+              "description" : "안드로이드에서 주변 Bluetooth 장치를 검색하려면 이 권한이 필요합니다. Ledger는 사용자의 위치 정보에 접근하거나 이를 저장하지 않습니다.",
               "cta" : {
-                "retry" : "위치 서비스 켜기",
+                "retry" : "위치 기능 활성화",
                 "ignore" : "USB로 계속하기"
               }
             },
             "locationDisabledManualAction" : {
-              "title" : "위치 서비스 켜기",
-              "description" : "위치 서비스 기능이 꺼져 있습니다. 설정 → 위치에서 켜고 다시 돌아오세요.",
+              "title" : "주변 Bluetooth 장치를 검색하려면 위치 정보가 필요합니다",
+              "description" : "설정 → 위치로 이동합니다. 위치 토글 버튼을 켠 다음, 여기로 돌아와 아래 버튼을 선택하세요. Ledger는 사용자의 위치 정보를 절대 액세스하거나 저장하지 않습니다.",
               "cta" : {
-                "retry" : "위치 서비스 활성화 완료, 다시 시도",
+                "retry" : "활성화 완료, 다시 시도하기",
                 "ignore" : "USB로 계속하기"
               }
             },
             "locationServicePermissionMissing" : {
-              "title" : "위치 정보 액세스 허용",
-              "description" : "위치 정보 액세스 권한이 없습니다. 다시 시도하려면 아래를 탭하세요.",
+              "title" : "위치 권한을 확인할 수 없습니다",
+              "description" : "안드로이드에서 주변 Bluetooth 장치를 검색하려면 이 권한이 필요합니다. “다시 시도”를 선택하세요. 보통 이 방법으로 해결됩니다. 그렇지 않은 경우 설정 → 앱 → Ledger Wallet → 권한 → 위치에서 설정을 확인하세요. Ledger는 사용자의 위치 정보에 접근하거나 이를 저장하지 않습니다.",
               "cta" : {
                 "retry" : "다시 시도하세요",
                 "ignore" : "USB로 계속하기"
               }
             },
             "unknown" : {
-              "title" : "문제가 발생했습니다",
+              "title" : "Bluetooth 스캐닝 실패",
               "description" : "블루투스 스캔을 시작할 수 없습니다. 다시 시도하거나 Ledger 지원 부서로 문의하세요.",
               "cta" : {
                 "retry" : "다시 시도하세요"
@@ -5302,7 +6916,7 @@
         },
         "noKnownDevice" : {
           "title" : "Ledger 장치가 필요합니다",
-          "description" : "계속하려면 사이너를 설정하거나 연결하세요.",
+          "description" : "계속하려면 Ledger 장치를 설정하거나 연결하세요.",
           "connectLedgerDevice" : "Ledger 장치 연결하기",
           "noLedgerDevice" : "Ledger 장치가 없습니다"
         },
@@ -5514,6 +7128,7 @@
       "buyDeviceCTA" : "<0>새로운 Ledger가 필요하신가요? </0><1>지금 구매하세요</1>",
       "item" : {
         "usb" : "USB로 연결",
+        "mocked" : "모의",
         "available" : "이용 가능합니다. 여기를 눌러 연결하세요",
         "unavailable" : "연결되지 않음"
       }
@@ -5723,7 +7338,7 @@
     "updateCancelled" : "{{deviceName}}에서 OS 업데이트 설치가 취소되었습니다",
     "updateCancelledDescription" : "실수로 거절한 경우, 업데이트를 다시 시작하세요.",
     "updateNotYetComplete" : "OS 업데이트가 진행 중입니다",
-    "updateNotYetCompleteDescription" : "지금 업데이트를 취소하면 설정 및 앱이 제대로 복구되지 않을 수 있습니다.",
+    "updateNotYetCompleteDescription" : "지금 업데이트를 취소하면 설정 및 앱 재설치가 제대로 이루어지지 않을 수 있습니다.",
     "restartUpdate" : "OS 업데이트 재시작",
     "quitUpdate" : "OS 업데이트 취소",
     "continueUpdate" : "OS 업데이트 계속",
@@ -6763,6 +8378,12 @@
       }
     }
   },
+  "hypercore" : {
+    "operationTypes" : {
+      "IN" : "입금",
+      "OUT" : "출금"
+    }
+  },
   "tezos" : {
     "AccountHeader" : {
       "title" : "계정을 위임하여 보상을 받을 수 있습니다.",
@@ -6955,6 +8576,7 @@
             "allAssetsUsed" : "사용된 모든 자산",
             "minAmount" : "최소 금액: <0>{{min}}</0>",
             "incorrectAmount" : "최대 금액: <0>{{max}}</0>",
+            "visibilityDelay" : "이 위임 내역이 위임 보드에 표시되기까지 최대 {{numberOfMinutes}}분이 소요될 수 있습니다.",
             "cta" : "계속"
           },
           "verification" : {
@@ -7220,6 +8842,123 @@
     },
     "receive" : {
       "newAddressTRC20" : "활성화하려면 먼저 이 주소로 최소 0.1 TRX를 보내야 합니다."
+    }
+  },
+  "xrp" : {
+    "token" : "토큰",
+    "addToken" : {
+      "cta" : "토큰 추가",
+      "title" : "토큰 추가",
+      "receiveAlert" : "토큰을 받기 전에 먼저 계정에 추가하세요.",
+      "receive" : "받기",
+      "steps" : {
+        "token" : {
+          "title" : "자산 선택",
+          "noResults" : "발견된 자산 없음",
+          "noAssetsTitle" : "표시할 자산이 없습니다",
+          "noAssetsText" : "현재 이 계정에 추가할 수 있는 자산이 없습니다.",
+          "gotIt" : "확인",
+          "loadError" : "토큰 목록을 불러오지 못했습니다."
+        },
+        "settings" : {
+          "title" : "설정",
+          "limitInfo" : "보유 한도는 계정에서 보유할 수 있는 {{token}}의 최대 수량입니다."
+        },
+        "review" : {
+          "title" : "검토",
+          "tokenType" : "토큰 유형",
+          "tokenTypeIou" : "트러스트 라인(IOU)",
+          "tokenTypeMpt" : "다목적 토큰",
+          "account" : "계정 주소",
+          "tokenName" : "토큰명",
+          "issuer" : "발행자",
+          "networkFees" : "네트워크 수수료"
+        },
+        "selectDevice" : {
+          "title" : "장치 선택"
+        },
+        "connectDevice" : {
+          "title" : "장치 연결"
+        }
+      },
+      "errors" : {
+        "notEnoughXrp" : "이 토큰을 추가하려면 최소 {{minimumAmount}}의 가용 잔액을 보유하고 있어야 합니다.",
+        "notEnoughXrpLocked" : "계정에 {{amount}}의 금액이 잠금 처리됩니다.",
+        "limitZero" : "보유 한도는 0보다 커야 합니다."
+      },
+      "success" : {
+        "title" : "{{token}} 추가 요청이 전송되었습니다",
+        "text" : "네트워크에서 트랜잭션 확인이 완료되면 적용됩니다."
+      }
+    },
+    "manageAssets" : {
+      "cta" : "관리",
+      "title" : "자산 관리",
+      "empty" : "이 계정에는 아직 토큰이 없습니다.",
+      "tokenType" : "토큰 유형",
+      "tokenTypeInfo" : "XRPL에서 이 자산을 발행하는 데 사용된 토큰 표준입니다.",
+      "iou" : "트러스트 라인",
+      "mpt" : "다목적 토큰(MPT)",
+      "issuer" : "발행자",
+      "transferFee" : "발행자 수수료",
+      "transferFeeInfo" : "자산 발행자가 설정한 수수료율로, 해당 자산을 전송할 때마다 해당 자산으로 부과됩니다.",
+      "transferFeeUnavailable" : "로드할 수 없습니다",
+      "lockedAmount" : "잠긴 수량",
+      "lockedAmountUnavailable" : "로드할 수 없습니다",
+      "ripplingInfo" : "활성화하면 보유 잔액이 다른 사용자의 결제 경로(라우팅)에 사용될 수 있으며, 이 과정에서 다른 발행자의 동일 자산으로 교환될 수 있습니다.",
+      "edit" : "편집",
+      "delete" : "삭제",
+      "removalPending" : "삭제 대기 중",
+      "frozen" : "이 토큰은 동결되었습니다",
+      "deleteBlocked" : {
+        "title" : "삭제하려면 {{ticker}} 잔액을 모두 비워주세요",
+        "description" : "이 자산을 삭제하려면 남은 {{ticker}} 수량을 모두 전송하세요."
+      },
+      "deleteConfirm" : {
+        "title" : "정말 {{ticker}} 삭제를 진행하시겠습니까?",
+        "description" : "삭제 시 해당 자산이 포트폴리오에서 제거되어 더 이상 수신이 불가능하게 됩니다. 잠긴 수량은 {{accountName}} 계정으로 반환됩니다.",
+        "descriptionIou" : "삭제 시 해당 자산이 포트폴리오에서 제거되어 더 이상 수신이 불가능하게 됩니다. 잠긴 수량은 {{accountName}} 계정으로 반환됩니다. 장치 화면에 보유 한도가 0으로 표시됩니다. 이는 XRP Ledger에서 토큰을 삭제하는 정상적인 방식입니다."
+      },
+      "deleteSuccess" : {
+        "title" : "{{ticker}} 자산이 계정에서 성공적으로 삭제되었습니다",
+        "description" : "언제든지 이 자산을 다시 추가할 수 있습니다."
+      },
+      "deleteError" : {
+        "title" : "자산을 제거하지 못했습니다",
+        "broadcastError" : "트랜잭션이 실패했을 수 있습니다. 잠시 후 트랜잭션 내역을 확인한 뒤 다시 시도하세요."
+      }
+    },
+    "tokenSettings" : {
+      "limit" : "보유 한도",
+      "balanceLimit" : "보유 한도",
+      "maxLimit" : "최대 보유 한도",
+      "maxLimitInfo" : "보유 한도는 계정에서 보유할 수 있는 {{token}}의 최대 수량입니다. 허용되는 최대 보유 한도는 <amount/>입니다.",
+      "maximum" : "최대",
+      "editTitle" : "상세 정보 편집",
+      "balanceLimitDescription" : "계정이 보유할 수 있는 이 자산의 최대 수량을 선택하세요.",
+      "balanceLimitInfo" : "계정이 보유할 수 있는 이 자산의 최대 수량입니다.",
+      "setToMaximum" : "최대로 설정",
+      "currentLimitZero" : "한도가 0입니다. 이 토큰을 받을 수 없습니다.",
+      "limitBelowBalance" : "보유 수량({{balance}})이 한도를 초과합니다. 이 토큰을 받을 수 없습니다.",
+      "success" : {
+        "title" : "토큰 설정 업데이트 완료",
+        "description" : "트랜잭션 승인이 확인되면 새로운 설정이 적용됩니다."
+      },
+      "error" : {
+        "title" : "토큰 설정 업데이트에 실패했습니다",
+        "broadcastError" : "트랜잭션이 실패했을 수 있습니다. 잠시 후 트랜잭션 내역을 확인한 뒤 다시 시도하세요."
+      }
+    },
+    "send" : {
+      "issuerFee" : "발행자 수수료"
+    },
+    "rippling" : {
+      "label" : "리플링",
+      "activated" : "활성화",
+      "deactivated" : "비활성화",
+      "on" : "켜짐",
+      "off" : "꺼짐",
+      "warning" : "이 기능을 켜면 다른 사용자의 결제 트랜잭션 과정에서 내 지갑에 있는 같은 종류의 토큰끼리 잔액이 바뀔 수 있습니다. 기능의 의미를 확실히 아는 경우에만 켜두세요."
     }
   },
   "stellar" : {
@@ -7539,6 +9278,10 @@
       "stakeActivePercent" : "활성",
       "inactiveStake" : "인출 가능 보상",
       "stakeAvailableBalance" : "이용 가능 잔액",
+      "delegatedInfoTooltip" : "검증인에게 위임된 총 금액입니다.",
+      "inactiveStakeTooltip" : "위임을 해제하지 않고도 인출할 수 있는 비활성 스테이킹 수량을 의미합니다.",
+      "withdrawableTitle" : "출금 가능",
+      "withdrawableInfoTooltip" : "위임자로부터 인출할 수 있는 총액입니다.",
       "actions" : {
         "activate" : "활성화",
         "deactivate" : "비활성화",
@@ -7628,7 +9371,53 @@
     }
   },
   "mina" : {
-    "memoPlaceholder" : "메모(선택)"
+    "memoPlaceholder" : "메모(선택)",
+    "accountHeaderManageActions" : {
+      "changeDelegation" : "재위임",
+      "earn" : "수익 창출"
+    },
+    "stakeBanner" : {
+      "title" : "MINA로 보상 받기",
+      "altTitle" : "MINA 위임 관리하기",
+      "description" : "MINA를 블록 프로듀서에 위임하고 블록 생성을 통해 수익을 창출해보세요. 보상은 위임된 수량에 따라 분배됩니다.",
+      "altDescription" : "위임 설정을 변경하거나 MINA 토큰 위임을 해제하세요."
+    },
+    "summaryFooter" : {
+      "delegatedTo" : "위임 대상",
+      "stakedBalance" : "위임 수량",
+      "producerAddress" : "프로듀서 주소",
+      "delegatedToTooltip" : "위임할 블록 프로듀서 이름",
+      "stakedBalanceTooltip" : "현재 이 검증인에게 위임된 총 MINA 수량",
+      "producerAddressTooltip" : "위임할 블록 프로듀서의 공개 주소"
+    },
+    "delegators" : "위임자",
+    "selectValidator" : {
+      "stepLabels" : {
+        "chooseValidator" : "검증인 선택",
+        "connectDevice" : "장치 연결",
+        "confirmation" : "확인"
+      },
+      "title" : "MINA 위임",
+      "help" : "아래 목록에서 MINA 토큰을 위임할 검증인을 선택하세요.",
+      "success" : {
+        "title" : "트랜잭션이 성공적으로 브로드캐스트되었습니다",
+        "description" : "위임 변경 요청이 브로드캐스트되었습니다."
+      },
+      "error" : {
+        "title" : "트랜잭션 브로드캐스트 중 오류가 발생했습니다"
+      }
+    },
+    "delegation" : {
+      "totalStake" : "총 스테이킹",
+      "commission" : "수수료",
+      "showAll" : "모두 보기",
+      "showLess" : "접기",
+      "iDelegate" : "위임",
+      "listHeader" : "위임",
+      "redelegate" : "재위임",
+      "undelegate" : "위임 해제",
+      "undelegateTitle" : "MINA 위임 해제"
+    }
   },
   "near" : {
     "info" : {
@@ -7641,7 +9430,7 @@
         "description" : "이 금액은 저장 및 트랜잭션용으로 예약된 금액이며 계정이 활성 상태를 유지하기 위해 필요한 최소 잔액입니다."
       },
       "staked" : {
-        "title" : "스테이킹 잔액",
+        "title" : "스테이킹 수량",
         "description" : "이 금액은 현재 검증인에게 스테이킹되어 있습니다."
       },
       "pending" : {
@@ -7738,6 +9527,73 @@
             }
           }
         }
+      }
+    }
+  },
+  "stacks" : {
+    "stake" : {
+      "stepperHeader" : {
+        "pool" : "풀",
+        "amount" : "수량",
+        "selectDevice" : "장치 선택",
+        "connectDevice" : "장치 연결",
+        "stepRange" : "{{totalSteps}} 중 {{currentStep}} 단계"
+      },
+      "pool" : {
+        "description" : "STX를 위임할 풀의 주소와 STX를 몇 번의 보상 주기 동안 잠글지 입력하세요",
+        "poolAddressLabel" : "풀 주소",
+        "poolAddressError" : "풀 컨트랙트 주소를 입력하세요. (예: SP….pool-name)",
+        "numCyclesLabel" : "주기 횟수",
+        "numCyclesError" : "주기 수를 {{min}}~{{max}} 사이의 정수로 입력하세요."
+      },
+      "amount" : {
+        "disclaimer" : "스테이킹 풀에서 잠금을 해제하기 전까지 STX가 잠김 처리됩니다.",
+        "pool" : "풀",
+        "numCycles" : "주기 횟수",
+        "available" : "이용 가능"
+      },
+      "validation" : {
+        "success" : {
+          "title" : "자산을 성공적으로 스테이킹했습니다.",
+          "description" : "블록체인이 트랜잭션 검증을 완료하면 계정 잔액이 업데이트됩니다."
+        }
+      }
+    },
+    "unstake" : {
+      "title" : "언스테이킹",
+      "stepperHeader" : {
+        "summary" : "언스테이킹",
+        "selectDevice" : "장치 선택",
+        "connectDevice" : "장치 연결"
+      },
+      "summary" : {
+        "info" : "스테이킹을 해제하면 잠금 기간이 단축됩니다. STX는 즉시 잠금 해제되지 않고, 단축된 잠금 기간이 끝나면 사용할 수 있습니다.",
+        "pool" : "풀",
+        "noPosition" : "이 계정에는 해제할 수 있는 활성 스테이킹 포지션이 없습니다."
+      },
+      "validation" : {
+        "success" : {
+          "title" : "언스테이킹 요청 완료",
+          "description" : "STX 위임 해제가 성공적으로 브로드캐스트되었습니다."
+        }
+      }
+    },
+    "account" : {
+      "staked" : "스테이킹 완료",
+      "unlockCycle" : "주기 잠금 해제"
+    },
+    "info" : {
+      "available" : {
+        "title" : "이용 가능",
+        "description" : "사용하거나 스테이킹할 수 있는 STX 수량."
+      },
+      "staked" : {
+        "title" : "스테이킹 완료",
+        "description" : "스테이킹 풀에 위임되어 pox-5에 의해 잠겨 있는 STX 수량."
+      },
+      "unlockCycle" : {
+        "title" : "주기 잠금 해제",
+        "description" : "스테이킹된 STX의 잠금이 해제되는 보상 주기."
       }
     }
   },
@@ -7854,7 +9710,7 @@
         "description" : "이 금액은 저장 및 트랜잭션용으로 예약된 금액이며 계정이 활성 상태를 유지하기 위해 필요한 최소 잔액입니다."
       },
       "staked" : {
-        "title" : "스테이킹 잔액",
+        "title" : "스테이킹 수량",
         "description" : "이 금액은 현재 검증인에게 스테이킹되어 있습니다."
       },
       "pending" : {
@@ -8448,11 +10304,17 @@
     }
   },
   "ApplicationVersion" : "v{{version}}",
+  "accountAnalytics" : {
+    "assets" : "자산 필터",
+    "accounts" : "계정 필터",
+    "allAssets" : "모든 자산",
+    "allAccounts" : "모든 계정",
+    "error" : "분석을 불러올 수 없습니다. 다시 시도하세요.",
+    "unavailable" : "선택한 항목과 관련하여 조회 가능한 데이터가 없습니다.",
+    "noResults" : "결과 없음"
+  },
   "analytics" : {
     "title" : "애널리틱스",
-    "allocation" : {
-      "title" : "할당"
-    },
     "operations" : {
       "title" : "거래 내역"
     }
@@ -8595,7 +10457,9 @@
           "inactive" : "비활성",
           "inactiveTooltip" : "검증인을 찾을 수 없습니다",
           "overstaked" : "스테이킹 한도 초과",
-          "overstakedTooltip" : "이 노드는 스테이킹 한도를 초과하여 연간 수익률이 최적 수준보다 낮습니다"
+          "overstakedTooltip" : "이 노드는 스테이킹 한도를 초과하여 연간 수익률이 최적 수준보다 낮습니다",
+          "fetchError" : "불러오지 못했습니다",
+          "fetchErrorTooltip" : "검증인 데이터를 불러올 수 없습니다. 다시 시도하세요."
         },
         "rewards" : "보상",
         "actions" : {
@@ -8797,10 +10661,6 @@
           "title" : "지갑 동기화",
           "description" : "암호화폐 계정을 동기화 상태로 유지하세요"
         },
-        "customImage" : {
-          "title" : "잠금화면을 취향대로 꾸며보세요",
-          "description" : "좋아하는 디지털 아트나 사진을 장치 잠금 화면으로 설정할 수 있어요."
-        },
         "recover" : {
           "title" : "백업 보안 설정 마무리",
           "description" : "Ledger Recover 활성화 완료"
@@ -8828,10 +10688,6 @@
         "titleCompleted" : "구매한 암호화폐",
         "description" : "500가지 이상의 코인과 토큰을 자유롭게 거래해 보세요.",
         "popupLabel" : "구매한 암호화폐"
-      },
-      "customImage" : {
-        "titleCompleted" : "잠금화면 꾸미기 완료",
-        "popupLabel" : "잠금 화면 맞춤설정이 완료되었습니다"
       },
       "recover" : {
         "titleCompleted" : "백업 보안 설정 완료",
@@ -8880,11 +10736,6 @@
         }
       }
     }
-  },
-  "newsfeed" : {
-    "title" : "뉴스피드",
-    "poweredByCryptopanic" : "Cryptopanic 제공",
-    "noPosts" : "현재 이용 가능한 게시물이 없습니다"
   },
   "deviceConnect" : {
     "title" : "장치 연결"
@@ -9159,6 +11010,10 @@
         "title" : "Ledger 동기화",
         "description" : "휴대폰 교체 시 계정을 자동으로 동기화하세요.",
         "cta" : "Ledger 동기화 켜기"
+      },
+      "sendFlow" : {
+        "title" : "지갑 동기화",
+        "later" : "나중에 하기"
       }
     },
     "activation" : {
@@ -9275,7 +11130,7 @@
             "steps" : {
               "step1" : "앱 중 하나에서 Ledger Sync가 활성화되어 있는지 확인하세요.",
               "step2" : "동기화하려는 Ledger Wallet 앱을 실행합니다.",
-              "step3" : "<0>설정</0> <1>></1> <0>일반</0> <1>></1> <0>Ledger Sync</0> <1>></1> <0>이미 켰습니다</0> <1>></1> <0>QR 코드 스캔</0>으로 차례로 이동하세요",
+              "step3" : "<0>설정</0> <1>></1> <0>일반</0> <1>></1> <0>Ledger Sync</0> <1>></1> <0>QR 코드 스캔</0>으로 이동하세요",
               "step4" : "QR 코드를 스캔합니다."
             }
           }
@@ -9288,7 +11143,7 @@
             "steps" : {
               "step1" : "앱 중 하나에서 Ledger Sync가 활성화되어 있는지 확인하세요.",
               "step2" : "동기화하려는 Ledger Wallet을 실행합니다.",
-              "step3" : "<0>설정</0> <1>></1> <0>일반</0> <1>></1> <0>Ledger Sync</0> <1>></1> <0>이미 켰습니다</0> <1>></1> <0>QR 표시</0>로 차례로 이동하세요",
+              "step3" : "<0>설정</0> <1>></1> <0>일반</0> <1>></1> <0>Ledger Sync</0> <1>></1> <0>QR 표시</0>로 차례로 이동하세요",
               "step4" : "QR 코드를 스캔합니다."
             }
           }
@@ -9399,6 +11254,79 @@
       }
     }
   },
+  "accountDetailHero" : {
+    "emptyState" : {
+      "title" : "아직 활동 내역이 없습니다.",
+      "description" : {
+        "receive" : "'받기' 메뉴로 자산을 추가하는 것부터 시작해 보세요.",
+        "receiveSwap" : "'받기' 또는 '스왑'을 통해 자산을 추가하는 것부터 시작해 보세요.",
+        "receiveBuy" : "'받기' 또는 '매수'를 통해 자산을 추가하는 것부터 시작해 보세요.",
+        "receiveSwapBuy" : "'받기', '스왑' 또는 '매수'를 통해 자산을 추가하는 것부터 시작해 보세요.",
+        "swap" : "'스왑' 메뉴로 자산을 추가하는 것부터 시작해 보세요.",
+        "buy" : "'매수' 메뉴로 자산을 추가하는 것부터 시작해 보세요.",
+        "swapBuy" : "'스왑' 또는 '매수'를 통해 자산을 추가하는 것부터 시작해 보세요."
+      }
+    },
+    "assetPicker" : {
+      "title" : "자산 선택"
+    },
+    "actions" : {
+      "transfer" : "전송",
+      "receive" : "받기",
+      "send" : "보내기",
+      "swap" : "스왑",
+      "buy" : "매수",
+      "sell" : "매도",
+      "earn" : "수익 창출",
+      "more" : "더 보기"
+    }
+  },
+  "accountDetailNotices" : {
+    "actions" : {
+      "learnMore" : "자세히 알아보기",
+      "openPerps" : "무기한 선물 실행"
+    },
+    "migration" : {
+      "title" : "{{from}} 자산이 {{to}}으로 마이그레이션됩니다.",
+      "description" : "마이그레이션에 대해 자세히 알아보거나, 도움이 필요한 경우 고객 지원팀으로 문의하세요."
+    },
+    "willBeDeprecated" : {
+      "title" : "{{date}}부터 {{currencyName}} 지원이 중단됩니다",
+      "description" : "자산은 여전히 Ledger 장치로 안전하게 보호됩니다. 자세한 내용은 지원 센터 페이지를 확인하세요."
+    },
+    "robinhoodDisclaimer" : {
+      "title" : "총 잔액에는 배당금이나 액면 분할 내역이 포함되지 않습니다."
+    },
+    "perps" : {
+      "title" : "Hyperliquid 계정 안내",
+      "description" : "무기한 선물 거래 전용 계정입니다. 이 계정에서는 일반 트랜잭션(입출금 및 전송 등) 기능이 지원되지 않습니다."
+    }
+  },
+  "accountDetail" : {
+    "analyticsIntroduction" : {
+      "title" : "계정 수익률을 확인하고 싶으신가요?",
+      "description" : "이제 모든 성과 데이터는 애널리틱스 페이지에서 확인하실 수 있습니다.",
+      "cta" : "애널리틱스로 이동",
+      "dismiss" : "애널리틱스 안내 닫기"
+    },
+    "assets" : {
+      "title" : "자산",
+      "add" : "추가"
+    },
+    "refreshStatus" : {
+      "upToDate" : "계정이 최신 상태입니다",
+      "syncError" : "계정 데이터를 로드하지 못했습니다"
+    },
+    "transactions" : {
+      "title" : "트랜잭션"
+    },
+    "editName" : {
+      "title" : "이름 변경",
+      "description" : "체계적인 관리를 위해 이 주소에 별칭을 지정해 주세요 (예: {{ticker}}-거래, {{ticker}}-DeFi).",
+      "label" : "주소 별칭",
+      "submit" : "이름 변경"
+    }
+  },
   "assetDetail" : {
     "balanceGraph" : {
       "marketPrice" : "시장가",
@@ -9458,7 +11386,7 @@
       "error" : "가격 변동 추이를 불러올 수 없습니다."
     },
     "transactions" : {
-      "title" : "트랜잭션"
+      "title" : "거래 내역"
     },
     "fallbackBanner" : {
       "title" : "스왑 및 매수가 지원되지 않는 자산입니다."
@@ -9521,14 +11449,47 @@
   },
   "lnsUpsell" : {
     "opted_in" : {
-      "title" : "Ledger Nano S™ 업그레이드 찬스",
-      "description" : "단독 기회! 최신 Ledger 사이너를 20% 할인된 가격에 만나보세요.",
-      "cta" : "내 Ledger 업그레이드"
+      "title" : "더 명확하게, 더 안전하게",
+      "description" : "업그레이드와 20% 할인까지",
+      "cta" : "내 Ledger 업그레이드",
+      "nanoS" : {
+        "title" : "Ledger Nano S 업그레이드 프로그램",
+        "description" : "새로운 OS와 보안 기능, 20% 할인 중."
+      }
     },
     "opted_out" : {
-      "title" : "Ledger Nano S™ 업그레이드",
-      "description" : "Ledger Nano S의 메모리 용량 한계로 최신 기능, 블록체인 변경 사항 및 보안 업데이트 이용 및 액세스가 제한됩니다.",
-      "cta" : "자세히 알아보기"
+      "title" : "더 안전하게, 더 자유롭게",
+      "description" : "보안 기능에 대해 자세히 알아보세요.",
+      "cta" : "자세히 알아보기",
+      "nanoS" : {
+        "title" : "더 안전하게, 더 자유롭게",
+        "description" : "최신 OS 및 보안 기능에 대해 자세히 알아보세요."
+      }
+    }
+  },
+  "lazyOnboardingBanner" : {
+    "title" : "수백만 사용자가 Ledger를 선택하는 이유",
+    "description" : "어떤 거래든 완벽하게 보호받을 수 있으니까"
+  },
+  "lazyOnboardingTour" : {
+    "buyCta" : "Ledger 장치 구매하기",
+    "slides" : {
+      "whoControls" : {
+        "title" : "내 암호화폐, 정말 안전한가요?",
+        "subtitle" : "거래소 위탁 보관도, 온라인 소프트웨어 지갑도 탈취의 위험에서 완벽하게 자유로울 수 없습니다."
+      },
+      "takeBackControl" : {
+        "title" : "온전한 권한 확보",
+        "subtitle" : "Ledger 장치는 자산에 대한 액세스 권한을 오프라인 환경에 안전하게 격리하여, 해커의 위협으로부터 완벽히 보호합니다."
+      },
+      "nothingMoves" : {
+        "title" : "모든 거래를 직접 확인하고 승인",
+        "subtitle" : "모든 트랜잭션이 해킹이 불가능한 보안 화면에 표시되며, 오직 사용자의 승인을 거쳐야만 처리됩니다."
+      },
+      "startToday" : {
+        "title" : "진정한 셀프 커스터디의 시작",
+        "subtitle" : "완벽한 보안과 자산에 대한 온전한 권한을 보장하는 Ledger 장치로 암호화폐를 안전하게 관리하세요."
+      }
     }
   },
   "marketBanner" : {
@@ -9555,6 +11516,7 @@
     }
   },
   "largeMover" : {
+    "coinPosition" : "{{total}}중 {{position}}",
     "info" : "정보",
     "marketCap" : "시가총액",
     "volume" : "거래량(24시간)",
@@ -9609,16 +11571,130 @@
     "selectAsset" : "자산 선택",
     "selectNetwork" : "네트워크 선택",
     "selectAccount" : "계정 선택",
+    "selectAccountToPayFrom" : "결제할 계정을 선택하세요",
+    "selectAccountPerpsTitle" : "Hyperliquid 계정 선택",
+    "selectAccountPerpsDescription" : "거래를 시작하려면 입금 계좌를 선택해 주세요",
+    "selectAccountPerpsEmptyDescription" : "무기한 선물 거래 자금을 입금하려면 Hyperliquid 계정이 필요합니다. 먼저 계정을 추가하세요.",
+    "selectDepositCurrencyTitle" : "입금할 자산 선택",
+    "selectDepositCurrencyDescription" : "지원되는 모든 자산을 사용할 수 있습니다. 필요한 경우 자동으로 스왑됩니다.",
+    "selectWithdrawCurrencyTitle" : "출금받을 자산 선택",
+    "selectWithdrawCurrencyDescription" : "선택하신 자산으로 USDC가 자동 스왑됩니다.",
+    "selectAccountPerpsWithdrawFromDescription" : "자산을 출금할 계정을 선택하세요.",
+    "selectAccountPerpsWithdrawFromEmptyDescription" : "출금 트랜잭션을 실행하려면 Hyperliquid 계정이 필요합니다. 먼저 계정을 추가하세요.",
     "searchPlaceholder" : "이름 또는 주소로 검색",
     "emptyAssetList" : "자산을 찾을 수 없습니다",
+    "notAvailableYet" : "지원 예정",
     "accountCount_one" : "{{count}}개 계정",
     "accountCount_other" : "{{count}}개 계정",
-    "perpetualsBanner" : "현재 아비트럼 체인에서는 USDC만 지원됩니다.",
+    "emptyAccounts" : "아직 {{network}} 계정이 없습니다. 계속하려면 계정을 추가하세요",
+    "addAccount" : "계정 추가",
+    "unsupportedAssetExplanation" : {
+      "title" : "{{asset}} 미지원",
+      "description" : "{{asset}} 주소는 아직 주소록에 추가할 수 없습니다. 지속적으로 지원 자산을 추가해 나갈 예정입니다."
+    },
+    "unsupportedNetworkExplanation" : {
+      "title" : "{{network}} 네트워크는 아직 지원되지 않습니다",
+      "description" : "{{asset}} 경우 {{network}} 네트워크 선택이 불가능합니다. 더 많은 네트워크가 순차적으로 추가될 예정입니다."
+    },
     "errors" : {
       "title" : "연결에 실패했습니다",
       "backend" : "문제가 발생했습니다. 나중에 다시 시도해 주세요",
       "internet" : "인터넷에 연결되지 않았습니다. 다시 시도해 주세요",
       "cta" : "다시 시도하세요"
+    }
+  },
+  "perpsReview" : {
+    "depositTitle" : "SwapKit로 입금",
+    "depositSubtitle" : "SwapKit은 단 한 번의 트랜잭션으로 스왑과 입금을 모두 처리합니다. 모든 과정은 Ledger 장치로 안전하게 보호됩니다.",
+    "swapDetailTitle" : "스왑 상세 정보",
+    "amountSendLabel" : "보낼 수량",
+    "amountReceiveLabel" : "받을 수량",
+    "approximateValue" : "~{{value}}",
+    "depositDetailTitle" : "입금 상세 정보",
+    "depositAmountLabel" : "입금 수량",
+    "depositReceiveLabel" : "전송 받을 계정",
+    "depositCTA" : "입금",
+    "withdrawTitle" : "SwapKit로 출금",
+    "withdrawSubtitle" : "SwapKit은 단 한 번의 트랜잭션으로 스왑과 출금을 모두 처리합니다. 모든 과정은 Ledger 장치로 안전하게 보호됩니다.",
+    "withdrawDetailTitle" : "출금 상세 정보",
+    "withdrawReceiveLabel" : "전송 받을 계정",
+    "networkFeesLabel" : "네트워크 수수료",
+    "totalDebitedLabel" : "총 인출 금액",
+    "withdrawCTA" : "출금"
+  },
+  "perpsDepositSign" : {
+    "genericError" : {
+      "title" : "문제가 발생했습니다",
+      "description" : "나중에 다시 시도하거나 다른 자산을 선택하세요."
+    },
+    "terms" : "이 트랜잭션에 서명함으로써 <termsLink>NEAR Intents의 SwapKit 이용약관(T&C)</termsLink>에 동의합니다."
+  },
+  "perpsTransactionSigned" : {
+    "title" : "트랜잭션 서명 완료",
+    "description" : "블록체인 네트워크에서 승인이 완료되면 {{currency}} 입금이 진행됩니다.",
+    "viewTransaction" : "트랜잭션 보기"
+  },
+  "perpsTransactionStatus" : {
+    "title" : "증거금 입금",
+    "withdrawTitle" : "출금",
+    "currencies" : "{{sendTicker}} → {{receiveTicker}}",
+    "returnToPerps" : "무기한 선물로 돌아가기"
+  },
+  "perpsDeposit" : {
+    "title" : "입금",
+    "inputDepositAmount" : "{{value}} 예치",
+    "inputSubText" : "{{provider}}로 스왑 및 입금",
+    "selectCurrencyTitle" : "{{currencyTicker}}로 입금",
+    "selectCurrencyAccount" : "{{accountName}} · {{counterValue}}",
+    "selectCurrencyNoAccount" : "계정 없음",
+    "review" : "검토",
+    "keypadDelete" : "마지막 자리 삭제",
+    "learnMore" : "자세히 알아보기",
+    "formErrors" : {
+      "offline" : "인터넷 연결에 문제가 있습니다.",
+      "amountExceedsBalance" : "보유 수량 부족",
+      "feeAccountEmpty" : "네트워크 수수료로 지불할 {{ticker}} 잔액이 부족합니다.",
+      "notEnoughFees" : "필요한 네트워크 수수료는 {{fees}} {{ticker}}입니다.",
+      "amountTooLow" : "최소 {{amount}} {{ticker}} 이상을 입력한 후 다시 시도하세요.",
+      "amountTooHigh" : "{{amount}} {{ticker}} 이하를 입력하고 다시 시도하세요.",
+      "feeEstimationFailed" : "현재 수수료를 계산할 수 없습니다. 암호화폐 계정 동기화가 해제되었을 수 있습니다. Ledger Wallet 앱을 재시작하고 다시 시도하세요.",
+      "accountNotReady" : "아직 이 계정에서 송금할 수 없습니다. 계정 메뉴에서 해당 계정 화면을 열어 활성화한 후 다시 시도하세요.",
+      "seiEvmUnlinked" : "스왑 전 SEI EVM 계정을 연결해야 합니다",
+      "aleoPrivateBalance" : "공개(퍼블릭) {{ticker}} 자산만 스왑이 지원됩니다. 현재 보유 자산이 비공개(프라이빗) 상태이므로 스왑할 수 없습니다.",
+      "tezosUnrevealed" : "테조스 계정이 아직 활성화되지 않았습니다. 스왑을 진행하기 전에 소량의 XTZ를 전송해 주세요.",
+      "dotMinimumBalance" : "스왑 후 최소 유지 잔액은 {{minValue}} DOT입니다.",
+      "xlmMinimumBalance" : "스왑 후 최소 유지 잔액은 {{minValue}} XLM입니다.",
+      "quoteUnavailable" : "{{provider}}에서 견적을 불러올 수 없습니다. 다른 자산을 사용하거나 나중에 다시 시도하세요."
+    },
+    "details" : {
+      "notEnoughFees" : {
+        "title" : "{{ticker}} 잔액 부족",
+        "description" : "{{account}} 계정에 네트워크 수수료를 지불할 잔액이 부족합니다."
+      },
+      "amountTooLow" : {
+        "title" : "{{ticker}} 최소 필요 수량",
+        "description" : "견적 확인에 필요한 최소 수량은 {{amount}}{{ticker}}입니다."
+      },
+      "buy" : "{{ticker}} 매수"
+    }
+  },
+  "perpsWithdraw" : {
+    "title" : "출금",
+    "review" : "검토",
+    "keypadDelete" : "마지막 자리 삭제",
+    "estimatedAmount" : "~{{value}} 출금",
+    "inputSubText" : "{{provider}}에서 스왑 및 출금",
+    "selectCurrencyTitle" : "{{currencyTicker}}로 출금",
+    "selectCurrencyAccount" : "{{accountName}} · {{counterValue}}",
+    "selectCurrencyNoAccount" : "계정 없음",
+    "formErrors" : {
+      "insufficientBalance" : "보유 수량 부족",
+      "minimumAmount" : "최소 출금은 {{minAmount}} USDC입니다.",
+      "minimumAmountUnknown" : "최소 출금 수량 미만입니다.",
+      "lowLiquidity" : "이 자산은 일시적으로 사용할 수 없습니다. 나중에 다시 시도하거나 다른 자산을 선택하세요.",
+      "addressScreening" : "이 계정으로는 이 출금을 처리할 수 없습니다.",
+      "quoteUnavailable" : "{{provider}}에서 견적을 불러올 수 없습니다. 다른 자산을 사용하거나 나중에 다시 시도하세요.",
+      "currenciesUnavailable" : "출금 가능한 자산을 불러올 수 없습니다. 나중에 다시 시도하세요."
     }
   },
   "swapErrors" : {
@@ -9745,7 +11821,7 @@
         },
         "dualValidator" : {
           "title" : "이중 검증인 보안(Dual-validator security)",
-          "body" : "트랜잭션을 처리하려면 Ledger와 Klin 양측의 공동 서명이 필요합니다. 어느 한쪽도 단독으로는 사용자를 대신하여 권한을 행사할 수 없습니다."
+          "body" : "트랜잭션을 처리하려면 Ledger와 Kiln 양측의 공동 서명이 필요합니다. 어느 한쪽도 단독으로는 사용자를 대신하여 권한을 행사할 수 없습니다."
         },
         "tokenLiability" : {
           "title" : "표준 토큰 관련 책임(Standard token liability) ⚠️",
@@ -9821,6 +11897,9 @@
         "outgoingTitle" : "발신 이체 세부 내역"
       },
       "amount" : "수량",
+      "unknownToken" : "알 수 없는 토큰",
+      "instrumentId" : "인스트루먼트 ID",
+      "instrumentAdmin" : "인스트루먼트 관리자",
       "from" : "출금 주소",
       "to" : "입금 주소",
       "memo" : "메모",
@@ -9942,34 +12021,388 @@
       "iHaveACard" : "카드가 있습니다"
     }
   },
-  "walletV4Tour" : {
-    "title" : "새로워진 포트폴리오를 만나보세요",
-    "slides" : {
-      "portfolio" : {
-        "title" : "내 포트폴리오 한눈에 보기",
-        "description" : "전체 잔액을 한눈에 확인하고, \"오늘(Today)\" 탭을 늘러 상세 내역을 살펴보세요."
-      },
-      "navigation" : {
-        "title" : "핵심 기능을 더 빠르게",
-        "description" : "스왑, 이체, 매수까지, 즉각적으로. 하단 내비게이션 바에서 수익 창출과 카드 탭을 확인하세요."
-      },
-      "actions" : {
-        "title" : "즉각적인 시장 트렌드 확인",
-        "description" : "포트폴리오에서 시장 동향을 빠르게 확인하고 데이터를 바탕으로 신속하게 대응하세요."
-      }
-    },
-    "cta" : {
-      "continue" : "다음",
-      "explore" : "새로워진 포트폴리오 살펴보기"
-    }
-  },
   "mainNavigation" : {
     "home" : "홈",
     "swap" : "스왑",
     "earn" : "수익 창출",
     "yield" : "이자",
     "card" : "카드",
-    "paytab" : "결제"
+    "paytab" : "결제",
+    "agents" : "에이전트"
+  },
+  "agentIntent" : {
+    "title" : "에이전트",
+    "manageAgents" : {
+      "title" : "내 에이전트 직접 관리하기",
+      "description" : "AI 에이전트에게 자산 관리를 맡겨보세요."
+    }
+  },
+  "payTab" : {
+    "disclaimer" : "Monavate Onchain 제공",
+    "cardDisclaimer" : "암호화폐 카드를 찾고 계신가요?",
+    "cardDisclaimerLink" : "CL 카드로 이동하기",
+    "featureTour" : {
+      "title" : "모든 결제를 한 곳에서",
+      "description" : "새로운 결제 탭에서 크립토를 일상 속 결제에 바로 사용해 보세요.",
+      "cta" : "결제 탭 둘러보기",
+      "rows" : {
+        "global" : {
+          "title" : "저장된 주소로 보내기",
+          "description" : "저장된 주소로 암호화폐를 보낼 수 있습니다."
+        },
+        "volatility" : {
+          "title" : "결제 요청",
+          "description" : "주소록에 저장된 상대에게 바로 입금을 요청할 수 있습니다."
+        },
+        "card" : {
+          "title" : "크립토 카드로 전 세계 어디서나 자유롭게 쇼핑",
+          "description" : "제한 없는 1% 캐시백 혜택까지 누려보세요."
+        }
+      }
+    },
+    "cardMore" : {
+      "tile" : "더 보기",
+      "title" : "더 보기",
+      "rows" : {
+        "managePin" : "카드 PIN",
+        "accessBaanx" : "Baanx 액세스",
+        "help" : "도움말",
+        "legal" : "법적 계약",
+        "logout" : "로그아웃"
+      }
+    },
+    "balance" : {
+      "emptyTitle" : "자유로운 결제와 송금",
+      "emptyDescription" : "우선 지갑으로 스테이블코인을 입금하세요.",
+      "filter" : {
+        "allStablecoins" : "모든 스테이블코인",
+        "dialogTitle" : "자산별 잔액 보기",
+        "dialogDescription" : "스테이블코인을 사용하여 저렴한 수수료와 최소한의 가격 변동성으로 전 세계 어디서나 자유롭게 결제하세요.",
+        "dialogBanner" : "다른 모든 자산은 홈 화면에서 관리하세요",
+        "confirm" : "확인"
+      }
+    },
+    "card" : {
+      "balanceLabel" : "잔액",
+      "assets" : {
+        "title" : "자산",
+        "empty" : {
+          "title" : "아직 자산이 없습니다",
+          "description" : "자산을 추가하고 카드 사용을 시작하세요.",
+          "cta" : "자산 추가"
+        },
+        "error" : {
+          "title" : "자산을 로드할 수 없습니다",
+          "description" : "문제가 발생했습니다.",
+          "cta" : "다시 시도"
+        },
+        "info" : "이 자산은 카드 결제에 사용됩니다. 결제 순서를 설정하거나 더 추가하세요.",
+        "manage" : "관리",
+        "manageDialog" : {
+          "title" : "자산 관리",
+          "description" : "보유하신 자산은 자금 조달 순서대로 나열됩니다. 한 자산의 잔액이 부족해지면 다음 자산이 자동으로 사용됩니다.",
+          "reorder" : "{{asset}}의 순서를 변경해 주세요. 길게 누른 채 드래그하거나, 접근성 기능을 사용해 위아래로 이동해 주세요.",
+          "addAssetCaption" : "자산을 추가하기 위해 Monavate로 리디렉션됩니다.",
+          "addAsset" : "자산 추가"
+        },
+        "details" : {
+          "topUp" : "충전",
+          "withdraw" : "출금",
+          "transactions" : "트랜잭션"
+        },
+        "withdraw" : {
+          "title" : "Monavate로 리디렉션됩니다",
+          "description" : "Monavate 계정에서 사용 중인 Ledger 지갑 주소로 자산을 출금하세요.",
+          "continue" : "계속"
+        }
+      },
+      "title" : "크립토 카드",
+      "topUp" : "충전",
+      "chooseCardType" : "카드 종류 선택",
+      "details" : "상세 정보",
+      "addToWallet" : "{{wallet}} Pay에 추가",
+      "freeze" : "동결",
+      "unfreeze" : "동결 해제",
+      "goBack" : "돌아가기",
+      "freezeConfirm" : {
+        "title" : "카드를 동결하면 더 이상 사용할 수 없습니다.",
+        "description" : "카드 동결은 언제든지 해제할 수 있습니다.",
+        "confirm" : "지금 동결하기",
+        "errorTitle" : "동결 실패"
+      },
+      "unfreezeConfirm" : {
+        "title" : "카드를 동결 해제하시겠습니까?",
+        "confirm" : "동결 해제하기",
+        "errorTitle" : "동결 해제 실패"
+      },
+      "confirmError" : {
+        "description" : "문제가 발생했습니다. 다시 시도하세요.",
+        "retry" : "다시 시도하세요"
+      },
+      "numbers" : {
+        "reveal" : "보기",
+        "hide" : "숨기기",
+        "failed" : "카드 번호를 불러올 수 없습니다",
+        "imageAlt" : "카드 번호"
+      },
+      "reward" : {
+        "title" : "총 캐시백: {{ratePercent}}% {{ticker}}(으)로 지급"
+      }
+    },
+    "cardTransactions" : {
+      "title" : "트랜잭션",
+      "categories" : {
+        "SUBSCRIPTIONS" : "구독",
+        "FOOD" : "푸드",
+        "TRAVEL" : "여행",
+        "ENTERTAINMENT" : "엔터테인먼트",
+        "HEALTH" : "건강",
+        "ATM" : "ATM",
+        "UTILITIES" : "유틸리티",
+        "MISC" : "기타"
+      },
+      "detail" : {
+        "amount" : "수량",
+        "status" : "상태",
+        "card" : "카드",
+        "cardInfo" : "이 결제에 사용된 카드의 마지막 4자리 숫자.",
+        "fundingSource_one" : "자금 출처",
+        "fundingSource_other" : "사용 자산",
+        "cashback" : "캐시백",
+        "transactionId" : "트랜잭션 ID",
+        "copyTransactionId" : "트랜잭션 ID 복사",
+        "today" : "오늘 {{time}}",
+        "yesterday" : "어제 {{time}}",
+        "dateTime" : "{{date}} {{time}}",
+        "statusValues" : {
+          "CONFIRMED" : "확인됨",
+          "PENDING" : "대기 중",
+          "DECLINED" : "거절됨",
+          "REVERTED" : "실행 취소"
+        }
+      },
+      "history" : {
+        "today" : "오늘",
+        "yesterday" : "어제",
+        "unknownDate" : "날짜 정보 없음",
+        "columns" : {
+          "transaction" : "트랜잭션",
+          "fundingSources" : "사용 자산",
+          "amount" : "금액/수량"
+        },
+        "paidWithAssets" : "{{count}}개 자산으로 결제",
+        "goToPay" : "결제 화면으로 이동",
+        "signedOut" : {
+          "title" : "로그인하여 카드 결제 내역을 확인하세요.",
+          "description" : "로그인하면 이곳에 카드 사용 내역이 표시됩니다."
+        },
+        "unclaimed" : {
+          "title" : "크립토 카드",
+          "description" : "결제 화면으로 이동해 카드를 설정하세요."
+        },
+        "empty" : {
+          "title" : "아직 카드 결제 내역이 없습니다.",
+          "description" : "결제 내역이 생기면 이곳에 표시됩니다."
+        },
+        "error" : {
+          "title" : "카드 결제 내역을 불러올 수 없습니다.",
+          "description" : "네트워크 연결 상태를 확인하고 다시 시도하세요."
+        }
+      }
+    },
+    "actions" : {
+      "deposit" : "스테이블코인 추가",
+      "request" : "요청"
+    },
+    "deposit" : {
+      "title" : "스테이블코인 추가",
+      "options" : {
+        "bankTransfer" : {
+          "title" : "은행 이체",
+          "description" : "USD 또는 EUR를 송금하여 스테이블코인을 수령합니다."
+        },
+        "swap" : {
+          "title" : "암호화폐 스왑",
+          "description" : "보유한 암호화폐를 스테이블코인으로 스왑합니다."
+        },
+        "receive" : {
+          "title" : "암호화폐 주소",
+          "description" : "다른 지갑에서 스테이블코인을 가져옵니다."
+        },
+        "buy" : {
+          "title" : "구매(매수)",
+          "description" : "신용카드로 스테이블코인을 구매합니다."
+        }
+      }
+    },
+    "bankTransferIntro" : {
+      "title" : "현금을 스테이블코인으로 바로",
+      "description" : "현금을 이체하면 스테이블코인이 Ledger Wallet™으로 바로 들어옵니다.",
+      "createAccount" : "계정 생성하기",
+      "logIn" : "Noah 로그인",
+      "providedBy" : "Noah 제공 서비스",
+      "rows" : {
+        "bank" : {
+          "title" : "모든 은행 이체 지원",
+          "description" : "SEPA 또는 ACH를 통해 급여, 결제 대금, 입금까지 한번에."
+        },
+        "fees" : {
+          "title" : "숨겨진 수수료 없음",
+          "description" : "수수료 0.25%로 은행에서 블록체인으로 바로 연결."
+        },
+        "earn" : {
+          "title" : "보유 자산을 바로 활용",
+          "description" : "스테이블코인 스왑 등으로 수익 창출 가능."
+        }
+      }
+    },
+    "cardLogin" : {
+      "title" : "크립토 카드",
+      "beforeIntro" : {
+        "title" : "크립토 카드 발급받기",
+        "description" : "결제할 때마다 1% 캐시백 혜택이 지급됩니다",
+        "action" : "카드 발급받기"
+      },
+      "afterIntro" : {
+        "title" : "카드에 액세스하려면 로그인하세요",
+        "description" : "카드에 액세스하려면 로그인하세요",
+        "action" : "로그인"
+      },
+      "errors" : {
+        "pkce_failed" : {
+          "title" : "로그인을 시작할 수 없습니다",
+          "description" : "다시 시도하세요."
+        },
+        "browser_open_failed" : {
+          "title" : "로그인 페이지를 열 수 없습니다",
+          "description" : "다시 시도하세요."
+        },
+        "missing_attempt" : {
+          "title" : "로그인이 더 이상 유효하지 않습니다",
+          "description" : "다시 로그인해 주세요."
+        },
+        "exchange_failed" : {
+          "title" : "로그인을 완료할 수 없습니다",
+          "description" : "다시 시도하세요."
+        },
+        "persist_failed" : {
+          "title" : "세션을 저장하지 못했습니다",
+          "description" : "다시 시도하세요."
+        },
+        "fetch_user_failed" : {
+          "title" : "카드를 불러올 수 없습니다",
+          "description" : "다시 시도하세요."
+        },
+        "retryLogin" : "다시 시도하세요",
+        "retryUser" : "다시 시도"
+      }
+    },
+    "cardLoginIntro" : {
+      "title" : "암호화폐로 결제하면 캐시백이 혜택이",
+      "providedBy" : "Monavate 제공 서비스",
+      "createAccount" : "계정 생성하기",
+      "logIn" : "Monavate 로그인",
+      "wallets" : {
+        "applePay" : "Apple Pay",
+        "googlePay" : "Google Pay",
+        "both" : "Apple Pay 또는 Google Pay"
+      },
+      "rows" : {
+        "cashback" : {
+          "title" : "무제한 1% 암호화폐 캐시백",
+          "description" : "USDC, USDT, BTC를 사용하는 모든 크립토 카드 결제에 적용됩니다."
+        },
+        "virtualCard" : {
+          "title" : "무료 가상 카드 발급",
+          "description" : "{{wallet}}에 추가하고 결제에 바로 사용해 보세요."
+        },
+        "topUp" : {
+          "title" : "Ledger Wallet™에서 안전하게 충전",
+          "description" : "모든 이체는 사용자의 Ledger 사이너로 안전하게 승인됩니다."
+        }
+      }
+    },
+    "contacts" : {
+      "title" : "결제",
+      "pay" : "New",
+      "seeAllTitle" : "저장된 주소로 보내기",
+      "me" : "나",
+      "addressPicker" : {
+        "title" : "{{name}} 주소 선택",
+        "meTitle" : "내 주소 선택",
+        "addAddress" : "주소 추가"
+      },
+      "paySuccess" : {
+        "title" : "{{recipient}}에게 지불 완료",
+        "amount" : "금액",
+        "estimatedTime" : "예상 시간",
+        "from" : "사용 자산",
+        "viewTransaction" : "트랜잭션 보기",
+        "close" : "닫기"
+      }
+    },
+    "cardOnboarding" : {
+      "widget" : {
+        "title" : "카드 설정하기",
+        "allDone" : "설정이 모두 완료되었습니다."
+      },
+      "dialog" : {
+        "title" : "카드 설정하기",
+        "stepComplete" : "완료",
+        "gotIt" : "확인"
+      },
+      "steps" : {
+        "createAccount" : {
+          "title" : "계정 만들기",
+          "description" : "시작하려면 본인 인증을 완료하세요."
+        },
+        "chooseCardType" : {
+          "title" : "카드 종류 선택",
+          "description" : "가상 카드와 실물 카드 중 하나를 선택해 주세요."
+        },
+        "topUpCard" : {
+          "title" : "카드 충전하기",
+          "description" : "USDC, USDT, BTC 등 다양한 자산으로 충전할 수 있습니다."
+        },
+        "firstPurchase" : {
+          "title" : "첫 결제하기",
+          "description" : "온라인 및 오프라인 매장에서 결제해 보세요."
+        },
+        "appleGooglePay" : {
+          "title" : "{{wallet}} Pay에 추가",
+          "description" : "오프라인 매장에서 스마트폰으로 간편하게 결제해 보세요."
+        }
+      },
+      "addToWallet" : {
+        "ios" : {
+          "title" : "Apple Pay에 추가",
+          "step1" : "Apple 지갑 앱으로 이동하여 추가(+)를 누르세요",
+          "step2" : "직불카드 또는 신용카드 선택",
+          "step3" : "지시를 따라주세요",
+          "cta" : "Apple 지갑으로 이동",
+          "error" : {
+            "title" : "Apple 지갑을 열 수 없습니다",
+            "description" : "이 장치에서 Apple Pay를 사용할 수 있는지 확인한 후 다시 시도해 주세요.",
+            "action" : "다시 시도하세요"
+          }
+        },
+        "android" : {
+          "title" : "Google Pay에 추가",
+          "step1" : "Google 지갑 앱으로 이동하여 추가를 누르세요.",
+          "step2" : "결제 카드를 선택한 다음, 새 신용카드 또는 직불 카드를 선택하세요.",
+          "step3" : "지시를 따라주세요.",
+          "cta" : "Google 지갑으로 이동",
+          "error" : {
+            "title" : "Google 지갑을 열 수 없습니다",
+            "description" : "Google 지갑이 설치되어 있지 않거나 사용 중지되었을 수 있습니다.",
+            "action" : "Google Play 열기"
+          }
+        },
+        "error" : {
+          "back" : "안내로 돌아가기"
+        }
+      }
+    }
   },
   "syncIndicator" : {
     "accessibilityLabel" : {
@@ -10013,13 +12446,16 @@
   "myWallet" : {
     "quickActions" : {
       "recover" : "[L] Recover",
-      "backup" : "백업",
       "help" : "도움말",
       "referral" : "친구 추천"
     },
+    "walletBackups" : {
+      "title" : "지갑 백업",
+      "description" : "자산 액세스 권한을 미리 안전하게 백업"
+    },
     "contacts" : {
-      "title" : "연락처",
-      "description" : "연락처 관리"
+      "title" : "주소록",
+      "description" : "등록된 주소 관리"
     },
     "backupHub" : {
       "title" : "비밀 복구 문구 백업",
@@ -10038,7 +12474,8 @@
       },
       "recoveryKey" : {
         "title" : "Ledger Recovery Key",
-        "description" : "PIN으로 보호되는 스마트 카드"
+        "description" : "PIN으로 보호되는 스마트 카드",
+        "incompatible" : "사용 중인 장치와 호환되지 않습니다"
       },
       "secretRecoveryPhrase" : {
         "title" : "24 단어 메탈 스토리지",
@@ -10089,7 +12526,7 @@
       "stepViewKeyWarning" : {
         "title" : "Aleo 비공개 잔액 설정하기",
         "description" : "Ledger Wallet은 조회 키(view Key)를 통해 비공개 잔액을 표시하고 타사 서비스를 통해 비공개 트랜잭션을 처리합니다. <0>자세히 알아보기</0>",
-        "bullets" : ["읽기 전용 권한을 통한 비공개 잔액 표시", "Ledger는 사용자의 자금을 전송하거나 사용할 수 없으며,", "자금 사용이나 서명은 사용자 본인만 가능합니다.", "빠른 처리를 위해 증명 생성은 제3자 증명 서비스를 통해 처리되지만,", "이들 서비스는 사용자의 자금에 액세스하거나 사용할 권한은 없습니다."],
+        "bullets" : ["뷰 키(View key)를 사용하면 Ledger Wallet에서 비공개 잔액을 복호화하여 읽기 전용으로 확인할 수 있습니다.", "Ledger 사이너를 통해 오직 본인만이 서명하고 자산을 사용할 수 있습니다.", "Aleo 트랜잭션에는 영지식 증명이 필요하며, 이를 위해 상당한 컴퓨팅 파워가 요구됩니다.", "빠른 트랜잭션 처리를 위해 증명 생성은 외부 Aleo 네트워크 서비스에서 담당합니다."],
         "cta" : {
           "allow" : "허용",
           "cancel" : "취소"
@@ -10115,7 +12552,117 @@
       }
     },
     "accountActions" : {
-      "publicToPrivate" : "내 계좌로 보내기"
+      "publicToPrivate" : "교환"
+    },
+    "bond" : {
+      "stepperHeader" : {
+        "validator" : "검증인 선택",
+        "stepRange" : "{{totalSteps}}중 {{currentStep}}",
+        "amount" : "금액/수량",
+        "selectDevice" : "장치 선택",
+        "connectDevice" : "장치 연결"
+      },
+      "selectValidator" : {
+        "fetchError" : "검증인 목록을 불러올 수 없습니다. 다시 시도하세요.",
+        "metadataError" : "검증인 메타데이터를 불러올 수 없습니다. 스테이킹 추가 기능은 정상적으로 이용 가능합니다.",
+        "lockedHint" : "Aleo는 계정당 하나의 검증인만 허용합니다. 현재 검증인에게 예치금을 추가하거나, 먼저 예치를 해제한 후 다른 검증인을 선택할 수 있습니다.",
+        "closed" : "검증인의 신규 예치가 마감되었습니다.",
+        "unbonding" : "검증인이 언본딩 중입니다",
+        "totalStake" : "총 스테이킹",
+        "rateAndCommission" : "{{rate}}% 예상 · {{commission}}% 수수료",
+        "commissionOnly" : "{{commission}}% 수수료",
+        "earnsNothing" : "검증인 보상 없음"
+      },
+      "amount" : {
+        "available" : "이용 가능",
+        "max" : "최대",
+        "stakingAlert" : "보상을 받으려면 이 검증인에게 스테이킹한 총 수량이 최소 <minimum/> 이상이어야 합니다. 공개 ALEO만 스테이킹할 수 있습니다. 스테이킹을 하려면 먼저 비공개 수량을 공개 수량으로 전환해 주세요.",
+        "minimumLabel" : "최소 본딩 수량",
+        "minimumTopUp" : "보상 획득에 필요한 총 스테이킹 수량(<total/>)까지 최소 <missing/>가 더 필요합니다.",
+        "belowMinimum" : "공개 수량이 최소 본딩 수량(<minimum/>)보다 <missing/> 부족합니다. 스테이킹을 진행하려면 공개 수량을 충전해 주세요.",
+        "changeValidator" : "다른 검증인 선택"
+      },
+      "validation" : {
+        "success" : {
+          "title" : "본딩 신청 완료",
+          "description" : "Aleo 네트워크에서 본딩 트랜잭션을 처리 중입니다."
+        }
+      }
+    },
+    "claim" : {
+      "stepperHeader" : {
+        "amount" : "ALEO 수령하기",
+        "selectDevice" : "장치 선택",
+        "connectDevice" : "장치 연결"
+      },
+      "amount" : {
+        "info" : "언본딩 대기 기간이 종료된 모든 ALEO를 내 지갑으로 가져옵니다.",
+        "claimableLabel" : "수령 가능 수량"
+      },
+      "validation" : {
+        "success" : {
+          "title" : "수령 요청 완료",
+          "description" : "수령 요청이 네트워크에 전송되었습니다."
+        }
+      }
+    },
+    "stake" : {
+      "sectionTitle" : "스테이킹",
+      "staked" : "스테이킹 완료",
+      "unstaking" : "언스테이킹",
+      "claimable" : "수령 가능",
+      "estimatedRate" : "{{rate}}% 예상",
+      "fallbackValidator" : "Aleo",
+      "status" : {
+        "earning" : "보상 받기",
+        "unknown" : "상태 정보 없음"
+      },
+      "nonEarning" : {
+        "fullCommission" : "이 검증인은 수수료를 100% 부과하므로 사용자가 받을 수 있는 보상이 없습니다.",
+        "overConcentrated" : "이 검증인은 전체 스테이킹된 ALEO의 25% 이상을 보유하고 있습니다. 프로토콜은 해당 한도를 초과하는 수량에 대해 보상을 지급하지 않으므로 받을 수 있는 보상이 없습니다.",
+        "leftCommittee" : "이 검증인은 더 이상 위원회에 속해 있지 않으므로, 사용자의 스테이킹 잔액에 보상이 발생하지 않습니다. 다시 보상을 받으려면 언스테이킹 후 다른 검증인에게 본딩하세요.",
+        "ownStakeBelowMinimum" : "스테이킹 수량이 최소 10,000 ALEO 미만이므로 보상이 발생하지 않습니다. 다시 보상을 받으려면 수량을 추가하세요."
+      },
+      "emptyState" : {
+        "description" : "{{name}}을(를) 스테이킹하여 보상을 받을 수 있습니다.",
+        "cta" : "보상 받기",
+        "bondPending" : "스테이킹이 전송되었으며 승인을 대기 중입니다. Aleo는 계정당 하나의 스테이킹 포지션만 보유하므로, 현재 진행 중인 작업이 완료될 때까지 스테이킹을 진행할 수 없습니다."
+      },
+      "unstakingRow" : {
+        "settling" : "거의 완료되었어요...",
+        "claimPending" : "수령 중...",
+        "unbondPending" : "언스테이킹 중...",
+        "blocksRemaining_one" : "약 {{count}}개 블록(Block) 남음",
+        "blocksRemaining_other" : "약 {{count}}개 블록(Block) 남음"
+      }
+    },
+    "manage" : {
+      "bond" : "본딩",
+      "claim" : "수령",
+      "unbond" : "본딩 해제",
+      "status" : "상태",
+      "estimatedRate" : "예상 보상률",
+      "unbondPendingInfo" : "언스테이킹 승인 대기 중. Aleo 네트워크는 한 번에 하나의 작업만 처리할 수 있어, 현재 진행 중인 작업이 완료될 때까지 추가 언본딩이나 수령 절차가 제한됩니다.",
+      "claimPendingInfo" : "수령 승인 대기 중. Aleo 네트워크는 한 번에 하나의 작업만 처리할 수 있어, 현재 진행 중인 작업이 완료될 때까지 추가 언본딩이나 수령 절차가 제한됩니다.",
+      "unlockBlock" : "블록에서 잠금 해제"
+    },
+    "unbond" : {
+      "stepperHeader" : {
+        "amount" : "언스테이킹 확인",
+        "selectDevice" : "장치 선택",
+        "connectDevice" : "장치 연결"
+      },
+      "amount" : {
+        "bondedAmount" : "언스테이킹할 금액",
+        "belowMinimum" : "이 금액은 약 360블록(약 1시간) 동안 사용할 수 없습니다. 언본딩 후 남은 본딩 금액이 <minimum/> 미만일 경우, 최소 스테이킹 조건을 충족하지 못하게 되므로 본딩된 잔액 전체가 언본딩됩니다.",
+        "max" : "최대"
+      },
+      "validation" : {
+        "success" : {
+          "title" : "언스테이킹 요청 완료",
+          "description" : "Aleo 네트워크에서 언본딩 트랜잭션을 처리 중입니다."
+        }
+      }
     },
     "send" : {
       "balanceSelection" : {
@@ -10157,10 +12704,23 @@
         "proofGenerationWarning" : "Aleo 트랜잭션에는 증명 생성이 필요합니다. 이 작업은 시간이 다소 소요될 수 있습니다.",
         "recordsUsed" : "사용된 레코드",
         "signingTime" : "서명 시간"
+      },
+      "amount" : {
+        "estimatedTime" : {
+          "label" : "예상 시간",
+          "info" : {
+            "title" : "예상 소요 시간 산정 방식",
+            "description" : "비공개 수량 전송량이 많을수록 더 많은 레코드가 사용될 수 있으며, 레코드가 추가될 때마다 처리 시간이 늘어납니다. 전송량이 많을수록 승인까지 더 오랜 시간이 소요됩니다."
+          }
+        }
       }
     },
     "balancesSection" : "수량",
     "info" : {
+      "available" : {
+        "title" : "이용 가능 수량",
+        "description" : "현재 사용할 수 있는 수량: 공개 자산 및 이미 동기화된 비공개 레코드 합계. 스테이킹 및 언스테이킹 중인 수량은 포함되지 않습니다."
+      },
       "transparent" : {
         "title" : "공개 수량",
         "description" : "Aleo 네트워크에서 공개적으로 표시되는 수량입니다. 이 수량은 직접 보내거나 받을 수 있으며 누구나 확인할 수 있습니다."
@@ -10168,6 +12728,18 @@
       "private" : {
         "title" : "비공개 수량",
         "description" : "Aleo 네트워크에서 암호화되어 보호되는 비공개 수량입니다. 이 수량은 본인에게만 표시되며 프라이빗 트랜잭션 시 증명 생성 과정이 필요합니다."
+      },
+      "staked" : {
+        "title" : "스테이킹 완료",
+        "description" : "현재 검증인에게 본딩된 수량입니다. 보상이 발생하지만 언스테이킹 후 본딩 해제 기간이 끝날 때까지는 사용할 수 없습니다."
+      },
+      "unstaking" : {
+        "title" : "언스테이킹",
+        "description" : "스테이킹을 해제했으나 아직 락업 상태인 수량입니다. 즉시 보상 획득이 중단되며, 언본딩 기간이 끝나면 수령 가능해집니다."
+      },
+      "claimable" : {
+        "title" : "수령 가능",
+        "description" : "언본딩 기간이 끝난 스테이킹 해제 수량입니다. 이를 수령하여 사용 가능한 수량으로 되돌려 받으세요."
       }
     },
     "account" : {
@@ -10184,19 +12756,328 @@
         "private" : "비공개"
       }
     },
+    "operationDetails" : {
+      "extra" : {
+        "validator" : "검증인",
+        "bondedAmount" : "스테이킹 수량",
+        "unbondedAmount" : "스테이킹 해제 수량"
+      }
+    },
+    "operationTypes" : {
+      "WITHDRAW_UNBONDED" : "수령"
+    },
     "shared" : {
       "sponsoredByProvable" : "Provable 후원"
     }
   },
   "contacts" : {
-    "title" : "연락처",
-    "addContact" : "연락처 추가",
-    "searchPlaceholder" : "연락처 검색",
+    "deviceIntents" : {
+      "registerExternalAddress" : {
+        "pending" : {
+          "title" : "Ledger 장치 준비 중"
+        }
+      },
+      "renameContact" : {
+        "pending" : {
+          "title" : "Ledger 장치 준비 중"
+        }
+      },
+      "editExternalAddress" : {
+        "pending" : {
+          "title" : "Ledger 장치 준비 중"
+        }
+      },
+      "errors" : {
+        "wrongDevice" : {
+          "title" : "주소록 추가 시 사용한 것과 동일한 Ledger 장치를 사용하세요.",
+          "description" : "연결된 장치가 일치하지 않습니다."
+        },
+        "invalidData" : {
+          "title" : "저장할 수 없는 주소입니다",
+          "description" : "Ledger 장치에서 주소록 정보를 거부했습니다. 다시 시도하세요. 문제가 계속되면 Ledger 지원팀으로 문의하세요."
+        },
+        "appVersionTooLow" : {
+          "title" : "앱 업데이트가 필요합니다",
+          "description" : "주소록에 저장하려면 Ledger 장치에서 앱을 업데이트하고 다시 시도하세요."
+        },
+        "osVersionTooLow" : {
+          "title" : "Ledger OS 업데이트 필요",
+          "description" : "이름을 변경하려면 Ledger 기기의 운영 체제를 업데이트한 후 다시 시도하세요."
+        }
+      }
+    },
+    "title" : "주소록",
+    "addContact" : "주소록 추가",
+    "addAddress" : "주소 추가",
+    "addYourAddress" : "주소 추가",
+    "searchPlaceholder" : "이름으로 검색",
+    "searchNoResults" : "주소록에서 해당 이름을 찾을 수 없습니다",
+    "searchNoResultsDescription" : "이름이나 철자를 다시 확인해 주세요.",
+    "addContactDrawer" : {
+      "namePlaceholder" : "이름",
+      "namingDisclaimer" : "개인 정보 보호를 위해 본명을 입력하지 않도록 주의하세요. 닉네임 또는 이름+이니셜 사용을 권장합니다 예: 'John S.'",
+      "invalidNameError" : "특수 문자는 허용되지 않습니다.",
+      "duplicateNameError" : "이미 주소록에 등록된 이름입니다."
+    },
+    "addAddressEntry" : {
+      "title" : "주소 입력",
+      "addressPlaceholder" : "주소 또는 ENS",
+      "addressPlaceholderNoENS" : "주소",
+      "confirmAddress" : "주소 확인",
+      "validatingAddress" : "주소 확인 중",
+      "validAddress" : "유효한 주소",
+      "invalidAddress" : "유효하지 않은 주소",
+      "domainNotFound" : "이 도메인과 관련하여 발견된 주소가 없습니다",
+      "sanctionedAddress" : "이 주소는 제재 대상이므로 사용할 수 없습니다.",
+      "validationUnavailable" : "주소 확인 기능을 일시적으로 사용할 수 없습니다",
+      "ensDisclaimer" : "ENS 이름은 변경될 수 있습니다",
+      "ensDisclaimerDescription" : "ENS 이름에 연결된 주소는 추후 변경될 수 있습니다. 자산이 사용자가 확인한 주소로만 정확히 전송될 수 있도록, 현재 연결된 실제 지갑 주소를 저장해 두세요.",
+      "sanctioned" : {
+        "description" : "이 주소는 위험이 감지된 주소로 분류되어 Ledger는 해당 주소로의 전송을 허용하지 않습니다.",
+        "learnMore" : "자세히 알아보기"
+      },
+      "duplicateAddress" : "이미 주소록에서 {{contactName}}의 주소로 등록되어 있습니다."
+    },
+    "addAddressName" : {
+      "title" : "주소 별칭 설정",
+      "inputLabel" : "주소 별칭",
+      "namingDisclaimer" : "해당 주소로 송금할 때 Ledger 장치에 표시되는 이름입니다. 쉽게 식별할 수 있는 별칭을 지정해 주세요.",
+      "continueToReview" : "검토 계속하기",
+      "invalidLabel" : "특수 문자는 허용되지 않습니다.",
+      "duplicateLabel" : "해당 연락처에서 이미 사용 중인 주소 별칭입니다.",
+      "tooLongLabel" : "주소명이 길이 제한을 초과합니다.",
+      "privacyPolicy" : "Ledger 개인정보 보호정책 자세히 알아보기"
+    },
+    "addAddressReview" : {
+      "title" : "주소 검토",
+      "addressLabel" : "주소",
+      "currencyLabel" : "통화",
+      "networkLabel" : "네트워크",
+      "nameLabel" : "주소 별칭",
+      "continue" : "주소 확인"
+    },
+    "addressCount_zero" : "0개 주소",
+    "addressCount_one" : "{{count}}개 주소",
+    "addressCount_other" : "{{count}}개 주소",
     "me" : {
-      "name" : "나",
-      "addressCount_zero" : "주소 0개",
-      "addressCount_one" : "주소 {{count}}개",
-      "addressCount_other" : "주소 {{count}}개"
+      "myAddresses" : "내 주소"
+    },
+    "detail" : {
+      "meDisplayName" : "{{name}}(내 주소)",
+      "ledgerWalletAddresses" : "Ledger Wallet 주소",
+      "emptyState" : {
+        "contactTitle" : "저장된 {{name}}님의 주소가 없습니다",
+        "meTitle" : "내 주소 저장하기",
+        "meDescription" : "거래소나 다른 지갑에서 사용 중인 본인의 외부 주소를 미리 저장해 두는 유용한 기능입니다. 주소를 저장해 두면 다음 번에 본인에게 전송할 때, 복잡한 주소 대신 Ledger 장치 화면에 직접 지정한 이름이 표시됩니다.",
+        "contactDescription" : "다음번에는 이름만으로 송금할 수 있도록 상대방의 지갑 주소를 저장하세요"
+      }
+    },
+    "addressDetail" : {
+      "send" : "전송",
+      "copy" : "복사",
+      "copyAddress" : "주소 복사",
+      "copied" : "복사됨",
+      "edit" : "편집",
+      "share" : "공유",
+      "delete" : "삭제",
+      "networkTag" : "{{name}} 네트워크"
+    },
+    "detailActions" : {
+      "editName" : "이름 편집",
+      "deleteContact" : "주소록 삭제",
+      "menuAccessibilityLabel" : "주소록 옵션"
+    },
+    "editContact" : {
+      "title" : "주소록 수정",
+      "namePlaceholder" : "이름",
+      "namingDisclaimer" : "개인 정보 보호를 위해 본명을 입력하지 않도록 주의하세요. 닉네임 또는 이름+이니셜 사용을 권장합니다 예: 'John S.'",
+      "confirmName" : "이름 확인",
+      "applyChanges" : "변경 사항 적용",
+      "invalidNameError" : "특수 문자는 허용되지 않습니다."
+    },
+    "deleteContact" : {
+      "title" : "주소록에서 삭제하시겠습니까?",
+      "description" : "이 연락처를 삭제하면 연결된 모든 주소가 삭제됩니다.",
+      "mobileDescription" : "이 연락처를 삭제하면 연결된 모든 주소가 삭제됩니다.",
+      "confirm" : "삭제",
+      "cancel" : "취소"
+    },
+    "deleteAddress" : {
+      "title" : "주소를 삭제하시겠습니까?",
+      "description" : "이 주소가 주소록에서 삭제됩니다.",
+      "confirm" : "삭제",
+      "cancel" : "취소"
+    },
+    "editAddress" : {
+      "title" : "주소 편집",
+      "inputLabel" : "주소 별칭",
+      "applyChanges" : "변경 사항 적용",
+      "invalidLabelError" : "특수 문자는 허용되지 않습니다."
+    },
+    "editSignerMismatch" : {
+      "title" : "이 연락처를 추가할 때 사용한 것과 동일한 Ledger 장치를 사용하세요.",
+      "description" : "연결된 장치가 일치하지 않습니다.",
+      "connectDifferentDevice" : "다른 장치 연결하기",
+      "cancel" : "취소"
+    },
+    "ledgerSyncIntroduction" : {
+      "title" : "주소록에 추가하려면 지갑을 동기화하세요",
+      "description" : "주소록은 종단간 암호화되어 모든 휴대폰과 컴퓨터의 Ledger Wallet에서 동기화됩니다.",
+      "activate" : "지갑 동기화",
+      "dismiss" : "나중에 하기",
+      "checkingAccessibilityLabel" : "Ledger Sync 상태 확인 중"
+    },
+    "featureIntroduction" : {
+      "title" : "주소록 기능을 소개합니다",
+      "primaryAction" : "지금 시작하기",
+      "highlights" : {
+        "saveAddresses" : {
+          "title" : "원하는 이름으로 주소 저장",
+          "description" : "거래소, 친구, 나의 외부 계정까지 모두 저장할 수 있습니다."
+        },
+        "sendToRightAddress" : {
+          "title" : "정확한 주소로 안전하게 송금",
+          "description" : "복잡한 주소 대신 신뢰하는 내가 아는 이름이 표시됩니다."
+        },
+        "privateAcrossDevices" : {
+          "title" : "모든 Ledger 장치에서 비공개로 유지",
+          "description" : "Ledger Sync를 통해 엔드투엔드로 암호화를 지원합니다."
+        }
+      }
+    }
+  },
+  "predictions" : {
+    "binding" : {
+      "preparing" : "서명 준비 중",
+      "title" : "{{productName}}에서 계정 소유권을 확인하세요",
+      "description" : "보안 스크린에 표시된 안내를 따라주세요.",
+      "settingUp" : {
+        "title" : "트레이딩 계정 설정 중"
+      },
+      "setUp" : {
+        "created" : "트레이딩 계정이 생성되었습니다",
+        "found" : "트레이딩 계정을 찾았습니다",
+        "description" : "트레이딩 계정을 사용할 준비가 되었습니다.",
+        "continue" : "계속"
+      },
+      "mismatch" : {
+        "title" : "서명이 계정과 일치하지 않습니다",
+        "description" : "해당 계정이 있는 Ledger 장치를 연결해 주세요. 패스프레이즈(Passphrase)를 사용하는 경우 동일하게 적용한 후 다시 시도해 주세요."
+      },
+      "setupFailed" : {
+        "title" : "트레이딩 계정을 설정할 수 없습니다.",
+        "failed-deploy" : "MoonPay에서 트레이딩 지갑을 배포할 수 없습니다.",
+        "failed-permission" : "MoonPay에서 트레이딩 지갑 권한을 설정할 수 없습니다.",
+        "timeout" : "설정에 시간이 너무 오래 소요됩니다.",
+        "unavailable" : "MoonPay에 연결할 수 없습니다.",
+        "unknown" : "설정 중 문제가 발생했습니다."
+      }
+    },
+    "order" : {
+      "preparing" : "Preparing the signature",
+      "title" : "Continue on your {{productName}}",
+      "description" : "Follow the instructions displayed on your Secure Screen",
+      "mismatch" : {
+        "title" : "This signature doesn't match the account",
+        "description" : "Connect the Ledger that holds this account, with the same passphrase if you use one, then try again."
+      },
+      "placing" : "Placing your order",
+      "filled" : {
+        "title" : "Order complete",
+        "fill_one" : "You bought {{shares}} share for {{amount}}",
+        "fill_other" : "You bought {{shares}} shares for {{amount}}",
+        "paid" : "You paid {{amount}}"
+      },
+      "notFilled" : {
+        "title" : "Order not filled",
+        "description" : "The price moved. No funds left your balance."
+      },
+      "rejected" : {
+        "title" : "Order not placed",
+        "expired-signature" : "The order's authorization expired before it was sent.",
+        "insufficient-balance" : "Your trading balance is too low for this order.",
+        "invalid-tick-size" : "The market's price increments changed.",
+        "market-closed" : "This market is closed.",
+        "not-accepted" : "MoonPay couldn't place the order."
+      },
+      "unconfirmed" : {
+        "title" : "We couldn't confirm your order",
+        "description" : "Check your positions before trying again."
+      },
+      "tryAgain" : "Try again"
+    },
+    "sale" : {
+      "preparing" : "Preparing the signature",
+      "title" : "Continue on your {{productName}}",
+      "description" : "Follow the instructions displayed on your Secure Screen",
+      "mismatch" : {
+        "title" : "This signature doesn't match the account",
+        "description" : "Connect the Ledger that holds this account, with the same passphrase if you use one, then try again."
+      },
+      "placing" : "Selling your shares",
+      "filled" : {
+        "title" : "Sale complete",
+        "fill_one" : "You sold {{shares}} share for {{amount}}",
+        "fill_other" : "You sold {{shares}} shares for {{amount}}",
+        "sold_one" : "You sold {{shares}} share",
+        "sold_other" : "You sold {{shares}} shares"
+      },
+      "notFilled" : {
+        "title" : "Sale not filled",
+        "description" : "Nothing was sold. Try again with a fresh quote."
+      },
+      "rejected" : {
+        "title" : "Sale not placed",
+        "expired-signature" : "The sale's authorization expired before it was sent.",
+        "insufficient-balance" : "You don't hold enough shares for this sale.",
+        "invalid-tick-size" : "The market's price increments changed.",
+        "market-closed" : "This market is closed.",
+        "not-accepted" : "MoonPay couldn't place the sale."
+      },
+      "unconfirmed" : {
+        "title" : "We couldn't confirm your sale",
+        "description" : "Check your positions before trying again."
+      }
+    },
+    "onboarding" : {
+      "intro" : {
+        "title" : "미래를 예측하고 거래하세요",
+        "subtitle" : "세계 최대 규모의 예측 시장(Prediction Market)에서 다양한 이벤트 결과를 예측하고 투자하세요. MoonPay 제공 서비스.",
+        "items" : {
+          "polymarket" : {
+            "title" : "Ledger Wallet™에서 Polymarket 접속하기",
+            "subtitle" : "이제 Ledger Wallet™에서 만나보세요"
+          },
+          "markets" : {
+            "title" : "스포츠, 기술, 암호화폐, 날씨, 정치",
+            "subtitle" : "그 밖의 다양한 마켓을 살펴보세요"
+          },
+          "clearSign" : {
+            "title" : "클리어 서명",
+            "subtitle" : "거래할 금액을 직접 설정하고 클리어 서명하세요"
+          }
+        },
+        "discover" : "예측 기능 살펴보기",
+        "learnMore" : "자세히 알아보기"
+      },
+      "terms" : {
+        "title" : "이용약관",
+        "body" : "예측 시장은 투기적이며 상당한 위험이 수반되므로 모든 사용자에게 적합하지 않을 수 있습니다. 이러한 시장에서의 거래는 다음과 같은 중대한 위험을 수반합니다. 자금의 전액 손실(포지션 가치가 0이 될 수 있음), 시장 및 결과 판정 위험(각 시장의 규칙에 따라 결과가 확정되며 예상과 다를 수 있음), 유동성 위험(원하는 가격에 매도하지 못하거나 아예 매도하지 못할 수 있음), 스마트 계약 위험(코드 취약점)이 포함됩니다. 거래를 진행하기 전에 이러한 위험을 신중하게 평가하고 각 시장의 작동 방식을 충분히 이해하시기 바랍니다. 자세한 정보는 <termsLink>이용 약관</termsLink>을 참조하세요.",
+        "checkbox" : "위의 면책 조항을 읽고 이해했으며, 예측 시장 거래에 따른 위험을 감수하는 데 동의합니다.",
+        "cta" : "동의 및 계속"
+      },
+      "consent" : {
+        "title" : "MoonPay를 통한 Polymarket 클리어 서명 거래",
+        "description" : "거래에 서명하고 예측 거래 잔액을 출금할 Ledger Wallet 주소를 선택하세요.",
+        "bullets" : {
+          "dedicatedWallet" : "전용 거래 지갑: MoonPay Trade에서 사용자의 폴리마켓(Polymarket) 거래를 위한 전용 지갑을 생성합니다. 실제 거래에 사용할 금액만 입금하세요. 폴리마켓 직접 로그인은 지원되지 않습니다.",
+          "secureSigning" : "안전한 서명: 모든 거래 요청은 선택한 Ledger Wallet 주소를 통해 클리어 서명됩니다.",
+          "withdraw" : "언제든 출금 가능: 원할 때 언제든지 거래 잔액을 Ledger Wallet으로 다시 이체할 수 있습니다."
+        },
+        "checkbox" : "계속 진행하면 MoonPay Trade 지갑 주소 생성에 동의하며, 거래 요청에 서명하고 출금 시 자금을 수신할 권한을 선택하신 Ledger Wallet 주소에 부여하게 됩니다.",
+        "cta" : "계속",
+        "footer" : "암호화폐 트랜잭션 서비스는 서드파티 서비스 제공업체 MoonPay에서 제공합니다. Ledger는 서비스 사용에 대한 조언이나 권유를 하지 않습니다."
+      }
     }
   }
 }

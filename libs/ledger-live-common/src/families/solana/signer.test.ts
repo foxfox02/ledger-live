@@ -4,16 +4,23 @@ import { createSigner, solanaGetAddress } from "./signer";
 jest.mock("@ledgerhq/live-signer-solana");
 jest.mock("../../hw/dmkUtils");
 
-import { LegacySignerSolana, DmkSignerSol } from "@ledgerhq/live-signer-solana";
+import { DmkSignerSol } from "@ledgerhq/live-signer-solana";
 import { isDmkTransport } from "../../hw/dmkUtils";
 import Transport from "@ledgerhq/hw-transport";
+import { VersionedTransaction } from "@solana/web3.js";
 import { getCryptoCurrencyById } from "@domain/entity-currency-crypto";
-import type { DeviceManagementKit } from "@ledgerhq/device-management-kit";
+import { DeviceManagementKit } from "@ledgerhq/device-management-kit";
+import { DmkTransportRequired } from "../../errors";
 
-const MockedLegacySignerSolana = LegacySignerSolana as jest.MockedClass<typeof LegacySignerSolana>;
 const MockedDmkSignerSol = DmkSignerSol as jest.MockedClass<typeof DmkSignerSol>;
 const mockedIsDmkTransport = isDmkTransport as jest.MockedFunction<typeof isDmkTransport>;
 const mockTransport = {} as Transport;
+
+const CRAFTED_TX_BASE64 =
+  "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAEDNzWs4isgmR+LEHY8ZcgBBLMnC4ckD1iuhSa2/Y+69I91oyGFaAZ/9w4srgx9KoqiHtPM6Vur7h4D6XVoSgrEhAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAALt5JNk+MAN8BXYrlkxMEL1C/sM3+ZFYwZw4eofBOKp4BAgIAAQwCAAAAgJaYAAAAAAA=";
+const CRAFTED_MESSAGE = Buffer.from(
+  VersionedTransaction.deserialize(Buffer.from(CRAFTED_TX_BASE64, "base64")).message.serialize(),
+);
 
 describe("createSigner", () => {
   let mockGetAddress: jest.Mock;
@@ -23,64 +30,21 @@ describe("createSigner", () => {
     mockGetAddress = jest.fn();
     mockSignTransaction = jest.fn();
     mockedIsDmkTransport.mockReturnValue(false);
-    MockedLegacySignerSolana.mockImplementation(
-      () =>
-        ({
-          getAddress: mockGetAddress,
-          signTransaction: mockSignTransaction,
-        }) as unknown as LegacySignerSolana,
-    );
   });
 
   afterEach(() => {
     jest.clearAllMocks();
   });
 
-  describe("legacy transport", () => {
-    describe("getAddress", () => {
-      it("returns { address: Buffer } from the legacy signer", async () => {
-        const addressBuffer = Buffer.from("deadbeef", "hex");
-        mockGetAddress.mockResolvedValue({ address: addressBuffer });
-
-        const signer = createSigner(mockTransport);
-        const result = await signer.getAddress("44'/501'/0'/0'");
-
-        expect(MockedLegacySignerSolana).toHaveBeenCalledWith(mockTransport);
-        expect(mockGetAddress).toHaveBeenCalledWith("44'/501'/0'/0'");
-        expect(result).toEqual({ address: addressBuffer });
-      });
-
-      it("forwards the verify flag to the signer", async () => {
-        const addressBuffer = Buffer.from("cafebabe", "hex");
-        mockGetAddress.mockResolvedValue({ address: addressBuffer });
-
-        const signer = createSigner(mockTransport);
-        await signer.getAddress("44'/501'/0'/0'", true);
-
-        expect(mockGetAddress).toHaveBeenCalledWith("44'/501'/0'/0'", true);
-      });
-    });
-
-    describe("signTransaction", () => {
-      it("decodes base64 tx, calls signer with Buffer, returns hex signature", async () => {
-        const signatureBuffer = Buffer.from("aabbcc", "hex");
-        mockSignTransaction.mockResolvedValue({ signature: signatureBuffer });
-
-        const signer = createSigner(mockTransport);
-        const txBase64 = Buffer.from("fake transaction bytes").toString("base64");
-        const result = await signer.signTransaction("44'/501'/0'/0'", txBase64);
-
-        expect(mockSignTransaction).toHaveBeenCalledWith(
-          "44'/501'/0'/0'",
-          Buffer.from(txBase64, "base64"),
-        );
-        expect(result).toBe("aabbcc");
-      });
+  describe("transport without a DMK session", () => {
+    it("throws DmkTransportRequired", () => {
+      expect(() => createSigner(mockTransport)).toThrow(DmkTransportRequired);
+      expect(MockedDmkSignerSol).not.toHaveBeenCalled();
     });
   });
 
   describe("DMK transport", () => {
-    const mockDmk = {} as DeviceManagementKit;
+    const mockDmk = Object.create(DeviceManagementKit.prototype) as DeviceManagementKit;
     const mockSessionId = "test-session-id";
     const dmkTransport = {
       dmk: mockDmk,
@@ -100,7 +64,9 @@ describe("createSigner", () => {
 
     it("creates a DmkSignerSol when transport is DMK", () => {
       createSigner(dmkTransport);
-      expect(MockedDmkSignerSol).toHaveBeenCalledWith(mockDmk, mockSessionId);
+      expect(MockedDmkSignerSol).toHaveBeenCalledWith(mockDmk, mockSessionId, {
+        transactionChecks: false,
+      });
     });
 
     it("delegates getAddress to the DMK signer", async () => {
@@ -110,7 +76,27 @@ describe("createSigner", () => {
       const signer = createSigner(dmkTransport);
       const result = await signer.getAddress("44'/501'/0'/0'");
 
-      expect(result).toEqual({ address: addressBuffer });
+      expect(result).toEqual({ address: addressBuffer, publicKey: bs58.encode(addressBuffer) });
+    });
+
+    it("forwards the verify flag to the signer", async () => {
+      const addressBuffer = Buffer.from("cafebabe", "hex");
+      mockGetAddress.mockResolvedValue({ address: addressBuffer });
+
+      const signer = createSigner(dmkTransport);
+      await signer.getAddress("44'/501'/0'/0'", true);
+
+      expect(mockGetAddress).toHaveBeenCalledWith("44'/501'/0'/0'", true);
+    });
+
+    it("does not display the address when handed the framework's options object", async () => {
+      const addressBuffer = Buffer.from("cafebabe", "hex");
+      mockGetAddress.mockResolvedValue({ address: addressBuffer });
+
+      const signer = createSigner(dmkTransport);
+      await signer.getAddress("44'/501'/0'/0'", { derivationMode: "solanaMain" });
+
+      expect(mockGetAddress).toHaveBeenCalledWith("44'/501'/0'/0'", false);
     });
 
     it("delegates signTransaction to the DMK signer", async () => {
@@ -118,10 +104,22 @@ describe("createSigner", () => {
       mockSignTransaction.mockResolvedValue({ signature: signatureBuffer });
 
       const signer = createSigner(dmkTransport);
-      const txBase64 = Buffer.from("fake transaction bytes").toString("base64");
+      const txBase64 = CRAFTED_TX_BASE64;
       const result = await signer.signTransaction("44'/501'/0'/0'", txBase64);
 
       expect(result).toBe("aabbcc");
+    });
+
+    it("forwards the resolution so a swap is clear-signed as one", async () => {
+      mockSignTransaction.mockResolvedValue({ signature: Buffer.from("aabbcc", "hex") });
+
+      const signer = createSigner(dmkTransport);
+      const txBase64 = CRAFTED_TX_BASE64;
+      await signer.signTransaction("44'/501'/0'/0'", txBase64, { templateId: "swap-template" });
+
+      expect(mockSignTransaction).toHaveBeenCalledWith("44'/501'/0'/0'", CRAFTED_MESSAGE, {
+        templateId: "swap-template",
+      });
     });
   });
 });

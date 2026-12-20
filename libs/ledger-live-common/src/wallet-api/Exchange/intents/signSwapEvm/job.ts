@@ -1,10 +1,12 @@
 import { concat, defer, from, of, type Observable } from "rxjs";
 import { catchError, switchMap } from "rxjs/operators";
-import { craftTransaction } from "@ledgerhq/coin-evm/logic/craftTransaction";
+import { craftTransaction } from "@ledgerhq/coin-evm/logic";
+import type { EvmConfigInfo } from "@ledgerhq/coin-evm/config";
 import type { CryptoCurrency } from "@domain/entity-currency-crypto";
 import type { Account } from "@ledgerhq/types-live";
-import type { DeviceConnectionResult, Job } from "@ledgerhq/device-intent";
+import type { DeviceConnectionResult, Job } from "@features/platform-device-intent";
 import { getCryptoCurrencyById } from "@domain/entity-currency-crypto";
+import { buildContext } from "../../../../bridge/generic-coin-framework/api/context";
 import { runSignTransactionEvm } from "../shared/signTransactionEvm";
 import type { DexTransactionData } from "../../dex";
 import type { SignSwapEvmIntentInput, SignSwapEvmJobState } from "./types";
@@ -24,7 +26,7 @@ async function buildUnsignedSwapTxHex(
   const calldataHex = transactionData.data.replace(/^0x/, "");
   const data = calldataHex.length > 0 ? Buffer.from(calldataHex, "hex") : Buffer.alloc(0);
 
-  const { transaction } = await craftTransaction(currency, {
+  const { transaction } = await craftTransaction(buildContext<EvmConfigInfo>(currency.id), {
     transactionIntent: {
       intentType: "transaction",
       type: "send-eip1559",

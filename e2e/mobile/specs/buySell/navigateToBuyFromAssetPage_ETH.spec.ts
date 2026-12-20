@@ -1,5 +1,5 @@
 import { Account } from "@ledgerhq/live-e2e-shared/enum/Account";
-import { runNavigateToBuyFromAssetPageTest } from "./buySell";
+import { runNavigateToBuyFromAssetPageTest } from "@e2e/specs/buySell/buySell";
 import { OperationType } from "@ledgerhq/live-e2e-shared/enum/OperationType";
 
 const ethBuySell = {
@@ -22,4 +22,9 @@ const tags = [
   "@family-evm",
 ];
 
-runNavigateToBuyFromAssetPageTest(ethBuySell, paymentMethod, ["B2CQA-3392"], tags);
+runNavigateToBuyFromAssetPageTest({
+  buySell: ethBuySell,
+  paymentMethod,
+  tmsLinks: ["B2CQA-3392"],
+  tags,
+});

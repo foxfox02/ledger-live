@@ -4,11 +4,15 @@ import {
   Bluetooth,
   DocumentCode,
   Bug,
+  Clock,
   Information,
   SpeedFast,
   Planet,
+  Servers,
+  Wallet,
 } from "@ledgerhq/lumen-ui-react/symbols";
 import { Category, ValueOf } from "@devtools/registry";
+import { RECENT_TAB, type ToolTab } from "./utils/toolTabs";
 
 // IconProps and IconSize are not exported from @ledgerhq/lumen-ui-react.
 // Settings is already imported and shares the same props shape as all lumen symbols,
@@ -24,4 +28,11 @@ export const CATEGORY_ICONS: Record<ValueOf<typeof Category>, IconComponent> = {
   [Category.INFORMATION]: Information,
   [Category.PERFORMANCE]: SpeedFast,
   [Category.PLAYGROUND]: Planet,
+  [Category.ACCOUNTS]: Wallet,
+  [Category.APIS]: Servers,
+};
+
+export const TAB_ICONS: Record<ToolTab, IconComponent> = {
+  ...CATEGORY_ICONS,
+  [RECENT_TAB]: Clock,
 };

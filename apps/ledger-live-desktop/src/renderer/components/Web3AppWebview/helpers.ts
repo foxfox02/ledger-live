@@ -9,23 +9,30 @@ import {
   useState,
 } from "react";
 import { LiveAppManifest } from "@ledgerhq/live-common/platform/types";
-import { getInitialURL } from "@ledgerhq/live-common/wallet-api/helpers";
+import { resolveInitialURL } from "@ledgerhq/live-common/wallet-api/helpers";
 import { isUrlAllowedByManifestDomains } from "@ledgerhq/live-common/wallet-api/manifestDomainUtils";
 import {
-  SetCurrentAccountHistDb,
-  safeGetRefValue,
-  useDAppManifestCurrencyIds,
-} from "@ledgerhq/live-common/wallet-api/react";
+  UNRESTRICTED_ORIGINS,
+  serializeAllowedOrigins,
+  serializeDomainCheckReport,
+} from "~/bridge/webviewAllowedOrigins";
+import { SetCurrentAccountHistDb } from "@ledgerhq/live-common/wallet-api/react/types";
+import { useDAppManifestCurrencyIds } from "@ledgerhq/live-common/wallet-api/react/useDAppManifestCurrencyIds";
 import { WalletAPIServer } from "@ledgerhq/live-common/wallet-api/types";
-import { track } from "~/renderer/analytics/segment";
+import { track } from "@shared/analytics";
 import { setDrawer } from "~/renderer/drawers/Provider";
+import {
+  reportBlockedInitialLoad,
+  reportGoToURLFallback,
+  reportRejectedLoadURL,
+} from "./domainCheckReport";
 import { WebviewAPI, WebviewState, WebviewTag } from "./types";
-import { useDappCurrentAccount } from "@ledgerhq/live-common/wallet-api/useDappLogic";
-import { currentRouteNameRef } from "~/renderer/analytics/screenRefs";
+import { useDappCurrentAccount } from "@ledgerhq/live-common/wallet-api/react/useDappCurrentAccount";
 import { AccountLike } from "@ledgerhq/types-live";
 import { useDispatch } from "LLD/hooks/redux";
 import { setFlowValue, setSourceValue } from "~/renderer/reducers/modularDialog";
-import { useOpenAssetAndAccount } from "LLD/features/ModularDialog/Web3AppWebview/AssetAndAccountDrawer";
+import { useOpenAssetAndAccount } from "LLD/features/ModularDialog/hooks/useOpenAssetAndAccount";
+import { getTrackingRouteLiveAppSource } from "./analytics";
 
 export const initialWebviewState: WebviewState = {
   url: "",
@@ -39,7 +46,10 @@ export const initialWebviewState: WebviewState = {
 type UseWebviewStateParams = {
   manifest: LiveAppManifest;
   inputs?: Record<string, string | boolean | undefined>;
-  /** When true, loadURL only allows URLs matching manifest.domains (same as lldWebviewManifestDomainCheck) */
+  /**
+   * When true, the main process only lets the main frame load origins from manifest.domains,
+   * and loadURL rejects other URLs (lldWebviewManifestDomainCheck)
+   */
   manifestDomainCheckEnabled?: boolean;
 };
 
@@ -47,10 +57,35 @@ type WebviewPartition = {
   partition?: string;
 };
 
+/**
+ * Electron drops a `<webview>`'s guest as soon as the element leaves the DOM, and every
+ * guest-forwarded method then throws "The WebView must be attached to the DOM and the
+ * dom-ready event emitted before this method can be called." A holder of the ref (a top
+ * bar button, the network error retry, the wallet-api reload hook) can still reach the
+ * node during a teardown race, so probe liveness with `getWebContentsId` — the cheapest
+ * forwarded call — and let callers no-op instead of throwing.
+ */
+export function getAttachedWebview(ref: RefObject<WebviewTag | null>): WebviewTag | null {
+  const webview = ref.current;
+  if (!webview) {
+    return null;
+  }
+
+  try {
+    webview.getWebContentsId();
+  } catch {
+    return null;
+  }
+
+  return webview;
+}
+
 type UseWebviewStateReturn = {
   webviewState: WebviewState;
   webviewProps: {
     src: string;
+    /** Carries the allowed main-frame origins and the domain check report context to main */
+    webpreferences: string;
   };
   webviewRef: RefObject<WebviewTag | null>;
   setWebviewRef: (node: WebviewTag) => () => void;
@@ -65,7 +100,11 @@ export function useWebviewState(
 ): UseWebviewStateReturn {
   const webviewRef = useRef<WebviewTag>(null);
   const { manifest, inputs, manifestDomainCheckEnabled } = params;
-  const initialURL = useMemo(() => getInitialURL(inputs, manifest), [manifest, inputs]);
+  const { url: initialURL, rejectedGoToURL } = useMemo(
+    () =>
+      resolveInitialURL(inputs, manifest, { enforceManifestDomains: manifestDomainCheckEnabled }),
+    [manifest, inputs, manifestDomainCheckEnabled],
+  );
 
   // Mirror mobile's originWhitelist: if the feature flag is on, only load URLs that pass
   // the manifest.domains whitelist. Fall back to manifest.url if initialURL is rejected,
@@ -89,47 +128,42 @@ export function useWebviewState(
   useImperativeHandle(webviewAPIRef, () => {
     return {
       reload: () => {
-        const webview = safeGetRefValue(webviewRef);
-
-        webview.reload();
+        getAttachedWebview(webviewRef)?.reload();
       },
       goBack: () => {
-        const webview = safeGetRefValue(webviewRef);
-
-        webview.goBack();
+        getAttachedWebview(webviewRef)?.goBack();
       },
       goForward: () => {
-        const webview = safeGetRefValue(webviewRef);
-
-        webview.goForward();
+        getAttachedWebview(webviewRef)?.goForward();
       },
       openDevTools: () => {
-        const webview = safeGetRefValue(webviewRef);
-
-        webview.openDevTools();
+        getAttachedWebview(webviewRef)?.openDevTools();
       },
       loadURL: (url: string): Promise<void> => {
         if (
           manifestDomainCheckEnabled &&
           !isUrlAllowedByManifestDomains(url, manifest.domains ?? [])
         ) {
+          reportRejectedLoadURL(manifest.id, url);
           return Promise.reject(new Error("URL not allowed by manifest domains"));
         }
-        const webview = safeGetRefValue(webviewRef);
+        const webview = getAttachedWebview(webviewRef);
+        if (!webview) {
+          // Callers fall back to router navigation when the webview cannot be driven.
+          return Promise.reject(new Error("Webview is not attached"));
+        }
 
         return webview.loadURL(url);
       },
       clearHistory: () => {
-        const webview = safeGetRefValue(webviewRef);
-
-        webview.clearHistory();
+        getAttachedWebview(webviewRef)?.clearHistory();
       },
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       notify: (method: `event.${string}`, params: any) => {
         serverRef?.current?.sendMessage(method, params);
       },
     };
-  }, [manifest.domains, manifestDomainCheckEnabled, serverRef]);
+  }, [manifest.id, manifest.domains, manifestDomainCheckEnabled, serverRef]);
 
   // Track the actual webview DOM node via a callback ref. Unlike a plain ref,
   // a state update re-triggers the listener-attach effect exactly when the
@@ -190,6 +224,14 @@ export function useWebviewState(
 
   const isBlockedByDomainCheck = manifestDomainCheckEnabled && webviewSrc === "about:blank";
 
+  useEffect(() => {
+    if (isBlockedByDomainCheck) reportBlockedInitialLoad(manifest, initialURL);
+  }, [isBlockedByDomainCheck, manifest, initialURL]);
+
+  useEffect(() => {
+    if (rejectedGoToURL !== undefined) reportGoToURLFallback(manifest.id, rejectedGoToURL);
+  }, [manifest.id, rejectedGoToURL]);
+
   const handleDidStartLoading = useCallback(() => {
     setState(oldState => ({
       ...oldState,
@@ -226,6 +268,11 @@ export function useWebviewState(
 
   const handleFailLoad = useCallback((errorEvent: Electron.DidFailLoadEvent) => {
     const { errorCode, validatedURL, isMainFrame } = errorEvent;
+
+    // ERR_ABORTED (-3) means the navigation was cancelled (e.g. user closed the drawer
+    // before the webview finished loading). This is intentional — not an error.
+    if (errorCode === -3) return;
+
     const fullURL = new URL(validatedURL);
     const errorInfo = {
       errorCode,
@@ -252,8 +299,7 @@ export function useWebviewState(
   }, []);
 
   const handleRefresh = useCallback(() => {
-    const webview = safeGetRefValue(webviewRef);
-    webview.reload();
+    getAttachedWebview(webviewRef)?.reload();
   }, [webviewRef]);
 
   useEffect(() => {
@@ -294,8 +340,20 @@ export function useWebviewState(
     webviewNode,
   ]);
 
+  const webpreferences = useMemo(
+    () =>
+      [
+        serializeAllowedOrigins(
+          manifestDomainCheckEnabled ? (manifest.domains ?? []) : UNRESTRICTED_ORIGINS,
+        ),
+        serializeDomainCheckReport({ manifestId: manifest.id, domains: manifest.domains ?? [] }),
+      ].join(","),
+    [manifest.domains, manifest.id, manifestDomainCheckEnabled],
+  );
+
   const props = {
     src: webviewSrc,
+    webpreferences,
   };
 
   const webviewPartition = useMemo(() => {
@@ -354,10 +412,7 @@ export function useSelectAccount({
   const { openAssetAndAccount } = useOpenAssetAndAccount();
 
   const onSelectAccount = useCallback(() => {
-    const source =
-      currentRouteNameRef.current === "Platform Catalog"
-        ? "Discover"
-        : (currentRouteNameRef.current ?? "Unknown");
+    const source = getTrackingRouteLiveAppSource();
 
     dispatch(setFlowValue(flow));
     dispatch(setSourceValue(source));

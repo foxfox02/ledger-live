@@ -1,13 +1,21 @@
-import { createApi } from ".";
-import { type CardanoConfig } from "../config";
 import type { StringMemo, TransactionIntent } from "@ledgerhq/coin-module-framework/api/index";
+import type { Context } from "@ledgerhq/coin-module-framework/config";
+import { createApi } from ".";
+import type { CardanoCoinConfig } from "../config";
+import { cardanoCoinConfig } from "../fixtures/config";
 
-const config: CardanoConfig = { maxFeesWarning: 0, maxFeesError: 0 };
+const config = cardanoCoinConfig;
+const mockCtx: Context<CardanoCoinConfig> = {
+  config: async () => config,
+  logger: () => {},
+};
 
 describe("craftTransactionData", () => {
   it("reports no transaction data — Cardano carries none", () => {
-    const api = createApi(config, "cardano");
+    const api = createApi("cardano");
 
-    expect(api.craftTransactionData({} as TransactionIntent<StringMemo>)).toEqual({ type: "none" });
+    expect(api.craftTransactionData(mockCtx, {} as TransactionIntent<StringMemo>)).toEqual({
+      type: "none",
+    });
   });
 });

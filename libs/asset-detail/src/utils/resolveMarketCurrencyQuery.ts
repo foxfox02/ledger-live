@@ -1,4 +1,4 @@
-import { dadaIdToMarketId } from "@ledgerhq/live-common/market/utils/index";
+import { parseMarketRef, toMarketId } from "@domain/api-aggregated-assets";
 
 /** Cap ledger ids in the query string to keep /v3/markets URLs within safe length. */
 export const MAX_MARKET_LEDGER_IDS = 10;
@@ -11,21 +11,8 @@ export function isCoingeckoStyleMarketId(id: string): boolean {
 export function resolveCoingeckoIdForIdsQuery(marketApiId: string | undefined): string | undefined {
   if (!marketApiId) return undefined;
   if (isCoingeckoStyleMarketId(marketApiId)) return marketApiId;
-  const converted = dadaIdToMarketId(marketApiId);
+  const converted = toMarketId(parseMarketRef(marketApiId));
   return isCoingeckoStyleMarketId(converted) ? converted : undefined;
-}
-
-/**
- * Prefer the legacy `ids` filter whenever a CoinGecko-style id can be derived
- * (including from DADA URNs). Fall back to `ledgerIds` only when `ids` cannot
- * resolve the asset (e.g. token ledger ids like `ethereum/erc20/shiba_inu`).
- */
-export function shouldFetchMarketByLedgerIds(
-  marketApiId: string | undefined,
-  knownLedgerIds: readonly string[] | undefined,
-): boolean {
-  if (!knownLedgerIds?.length) return false;
-  return resolveCoingeckoIdForIdsQuery(marketApiId) == null;
 }
 
 export function getMarketLedgerIdsForQuery(knownLedgerIds: readonly string[]): string[] {
@@ -47,19 +34,14 @@ export function buildMarketCurrencyQueryArgs({
   knownLedgerIds?: readonly string[];
   counterCurrency: string;
 }): { args: MarketCurrencyQueryArgs; skip: boolean } {
-  const fetchByLedgerIds = shouldFetchMarketByLedgerIds(marketApiId, knownLedgerIds);
-  const idsQueryId = resolveCoingeckoIdForIdsQuery(marketApiId);
-
-  if (fetchByLedgerIds && knownLedgerIds?.length) {
+  if (knownLedgerIds?.length) {
     return {
-      args: {
-        ledgerIds: getMarketLedgerIdsForQuery(knownLedgerIds),
-        counterCurrency,
-      },
+      args: { ledgerIds: getMarketLedgerIdsForQuery(knownLedgerIds), counterCurrency },
       skip: false,
     };
   }
 
+  const idsQueryId = resolveCoingeckoIdForIdsQuery(marketApiId);
   return {
     args: { id: idsQueryId ?? marketApiId ?? "", counterCurrency },
     skip: !idsQueryId && !marketApiId,

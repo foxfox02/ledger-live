@@ -1,15 +1,12 @@
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import invariant from "invariant";
+import { isStakingAccount } from "@ledgerhq/types-live";
 import React, { useCallback, useMemo } from "react";
 import { useTranslation, Trans } from "react-i18next";
 import { useAccountBridge } from "@ledgerhq/live-common/bridge/useAccountBridge";
 import { StepProps } from "../types";
-import {
-  CosmosDelegationInfo,
-  CosmosMappedDelegation,
-  Transaction,
-} from "@ledgerhq/live-common/families/cosmos/types";
-import TrackPage from "~/renderer/analytics/TrackPage";
+import { CosmosMappedDelegation, Transaction } from "@ledgerhq/live-common/families/cosmos/types";
+import { TrackScreen } from "@shared/analytics-react";
 import Box from "~/renderer/components/Box";
 import Button from "~/renderer/components/Button";
 import { ValidatorField, AmountField } from "../fields";
@@ -17,8 +14,12 @@ import Text from "~/renderer/components/Text";
 import Alert from "~/renderer/components/Alert";
 import ErrorBanner from "~/renderer/components/ErrorBanner";
 import AccountFooter from "~/renderer/modals/Send/AccountFooter";
-import cryptoFactory from "@ledgerhq/coin-cosmos/chain/chain";
+import cryptoFactory from "@ledgerhq/live-common/families/cosmos/chain";
 import NotEnoughFundsToUnstake from "~/renderer/components/NotEnoughFundsToUnstake";
+import {
+  getValAddress,
+  resolveTransactionValidators,
+} from "@ledgerhq/live-common/families/cosmos/buildTransaction";
 
 export default function StepAmount({
   account,
@@ -28,57 +29,35 @@ export default function StepAmount({
   error,
   onClose,
 }: StepProps) {
-  invariant(account && transaction && transaction.validators, "account and transaction required");
+  invariant(account && transaction, "account and transaction required");
   const bridge = useAccountBridge<Transaction>(account);
-  const updateValidator = useCallback(
-    (validatorFields: Partial<CosmosDelegationInfo>) => {
-      onUpdateTransaction(tx =>
-        bridge.updateTransaction(tx, {
-          ...tx,
-          validators:
-            tx.validators && tx.validators.length > 0
-              ? [
-                  {
-                    ...tx.validators[0],
-                    ...validatorFields,
-                  },
-                ]
-              : [validatorFields as CosmosDelegationInfo],
-        }),
-      );
-    },
-    [onUpdateTransaction, bridge],
-  );
   const onChangeValidator = useCallback(
     (delegation?: CosmosMappedDelegation | null) => {
       if (!delegation) return;
       const { validatorAddress, amount } = delegation;
-      updateValidator({
-        address: validatorAddress,
-        amount,
-      });
+      onUpdateTransaction(tx =>
+        bridge.updateTransaction(tx, { valAddress: validatorAddress, amount }),
+      );
     },
-    [updateValidator],
+    [onUpdateTransaction, bridge],
   );
   const onChangeAmount = useCallback(
     (amount: BigNumber) => {
-      updateValidator({
-        amount,
-      });
+      onUpdateTransaction(tx => bridge.updateTransaction(tx, { amount }));
     },
-    [updateValidator],
+    [onUpdateTransaction, bridge],
   );
   const validator = useMemo(
-    () => transaction.validators && transaction.validators[0],
+    () => ({ address: getValAddress(transaction), amount: transaction.amount }),
     [transaction],
   );
-  const amount = useMemo(() => (validator ? validator.amount : BigNumber(0)), [validator]);
+  const amount = transaction.amount;
   const crypto = cryptoFactory(account.currency.id);
   const notEnoughFundsError = status.errors?.amount?.name === "NotEnoughBalance";
 
   return (
     <Box flow={1}>
-      <TrackPage
+      <TrackScreen
         category="Undelegation Flow"
         name="Step 1"
         flow="stake"
@@ -129,12 +108,23 @@ export function StepAmountFooter({
   onClose,
   status,
   bridgePending,
+  transaction,
 }: StepProps) {
   const { t } = useTranslation();
-  invariant(account, "account required");
+  invariant(account && transaction, "account and transaction required");
+  invariant(isStakingAccount(account), "cosmos staking account required");
   const { errors } = status;
   const hasErrors = Object.keys(errors).length;
-  const canNext = !bridgePending && !hasErrors;
+  const requestedDelegation = resolveTransactionValidators(transaction)[0];
+  const currentDelegation = account.stakingResources.delegations.find(
+    delegation => delegation.validatorAddress === requestedDelegation?.address,
+  );
+  const hasValidAmount =
+    !!requestedDelegation &&
+    !!currentDelegation &&
+    requestedDelegation.amount.gt(0) &&
+    requestedDelegation.amount.lte(currentDelegation.amount);
+  const canNext = !bridgePending && !hasErrors && hasValidAmount;
   return (
     <>
       <AccountFooter parentAccount={parentAccount} account={account} status={status} />

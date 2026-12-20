@@ -1,3 +1,4 @@
+import { track } from "@shared/analytics";
 import { useCallback } from "react";
 import { useNavigation } from "@react-navigation/native";
 import { getOperationAmountNumber } from "@ledgerhq/live-common/operation";
@@ -5,7 +6,6 @@ import { getMainAccount, getAccountCurrency } from "@ledgerhq/live-common/accoun
 import { formatAddress } from "@ledgerhq/live-common/utils/addressUtils";
 import { Account, AccountLike, Operation } from "@ledgerhq/types-live";
 import { ScreenName } from "~/const";
-import { track } from "~/analytics";
 import { BaseNavigation } from "~/components/RootNavigator/types/helpers";
 import { useAccountUnit } from "LLM/hooks/useAccountUnit";
 import { isOperationUnread } from "LLM/features/OperationsHistory/utils/unreadOperations";
@@ -17,6 +17,7 @@ type Params = {
   parentAccount: Account | undefined;
   accountByAddress: Map<string, AccountLike>;
   lastSeenTs: number | null;
+  trackingProps?: Readonly<Record<string, unknown>>;
 };
 
 type AmountColorType = "base" | "success";
@@ -27,6 +28,7 @@ export function useOperationsListItemViewModel({
   parentAccount,
   accountByAddress,
   lastSeenTs,
+  trackingProps,
 }: Params) {
   const navigation = useNavigation<BaseNavigation>();
 
@@ -57,14 +59,14 @@ export function useOperationsListItemViewModel({
   const amountColor: AmountColorType = isOutgoing ? "base" : "success";
 
   const onPress = useCallback(() => {
-    track("transaction_clicked", { transaction: operation.type });
+    track("transaction_clicked", { transaction: operation.type, ...trackingProps });
     navigation.navigate(ScreenName.OperationDetails, {
       accountId: account.id,
       parentId: parentAccount?.id,
       operation,
       key: operation.id,
     });
-  }, [operation, account.id, parentAccount?.id, navigation]);
+  }, [operation, account.id, parentAccount?.id, navigation, trackingProps]);
   const accountName = useMaybeAccountName(account);
 
   return {

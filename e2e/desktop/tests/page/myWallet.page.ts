@@ -1,6 +1,7 @@
-import { AppPage } from "./abstractClasses";
-import { step } from "../misc/reporters/step";
+import { AppPage } from "tests/page/abstractClasses";
+import { step } from "tests/misc/reporters/step";
 import { expect } from "@playwright/test";
+import { matchesAppPath } from "tests/utils/urlUtils";
 
 export class MyWalletPage extends AppPage {
   private readonly avatarTrigger = this.page.getByRole("button", { name: /^my wallet$/i });
@@ -18,6 +19,7 @@ export class MyWalletPage extends AppPage {
     "topbar-action-button-notifications",
   );
   private readonly myLedgerItemInPopover = this.myWalletPopover.getByTestId("my-wallet-my-ledger");
+  private readonly contactsButton = this.myWalletPopover.getByTestId("my-wallet-contacts-button");
   private readonly modalCloseButton = this.page.getByTestId("modal-close-button");
 
   @step("Open My Wallet popover from avatar")
@@ -29,7 +31,7 @@ export class MyWalletPage extends AppPage {
   }
 
   @step("Expect My Wallet popover to be closed")
-  async waitForMyWalletPopoverToClose() {
+  private async waitForMyWalletPopoverToClose() {
     await expect(this.popoverActionsList).toBeHidden();
   }
 
@@ -64,6 +66,14 @@ export class MyWalletPage extends AppPage {
     await this.waitForMyWalletPopoverToClose();
   }
 
+  @step("Open Contacts")
+  async openContacts() {
+    await this.openMyWalletPopover();
+    await this.contactsButton.click();
+    await this.waitForMyWalletPopoverToClose();
+    await expect(this.page).toHaveURL(/\/contacts(?:\/|$|\?)/);
+  }
+
   @step("Expect Ledger Recover discovery modal to be displayed")
   async expectRecoverDiscoveryModalDisplayed() {
     await expect(this.modalCloseButton).toBeVisible();
@@ -75,18 +85,22 @@ export class MyWalletPage extends AppPage {
     await expect(this.modalCloseButton).toBeHidden();
   }
 
+  private async expectPath(expectedPath: RegExp) {
+    await expect(this.page).toHaveURL(matchesAppPath(expectedPath));
+  }
+
   @step("Expect Referral live app to be loaded")
   async expectReferralLiveAppLoaded() {
-    await expect(this.page).toHaveURL(/\/refer(?:-a-friend)?(?:\/|$|\?)/);
+    await this.expectPath(/^(?:\/platform)?\/refer(?:-a-friend)?(?:\/|$|\?)/);
   }
 
   @step("Expect Help section to be displayed")
   async expectHelpSectionDisplayed() {
-    await expect(this.page).toHaveURL(/\/settings\/help(?:\/|$|\?)/);
+    await this.expectPath(/^\/settings\/help(?:\/|$|\?)/);
   }
 
   @step("Expect Settings page to be displayed")
   async expectSettingsPageDisplayed() {
-    await expect(this.page).toHaveURL(/\/settings(?:\/|$|\?)/);
+    await this.expectPath(/^\/settings(?:$|\?)/);
   }
 }

@@ -1,5 +1,6 @@
 import React, { useCallback } from "react";
 import { compose } from "redux";
+import styled from "styled-components";
 import { connect } from "react-redux";
 import { withTranslation } from "react-i18next";
 import { TFunction } from "i18next";
@@ -16,7 +17,7 @@ import {
   useFilterTokenOperationsZeroAmount,
 } from "~/renderer/actions/settings";
 import { countervalueFirstSelector } from "~/renderer/reducers/settings";
-import TrackPage from "~/renderer/analytics/TrackPage";
+import { TrackScreen } from "@shared/analytics-react";
 import Box from "~/renderer/components/Box";
 import OperationsList from "~/renderer/components/OperationsList";
 import useTheme from "~/renderer/hooks/useTheme";
@@ -24,6 +25,7 @@ import BalanceSummary from "./BalanceSummary";
 import { AccountWarningBanner, AccountWarningCustomBanner } from "./AccountWarningBanner";
 import AccountHeaderActions from "./AccountHeaderActions";
 import AccountHeaderRow from "./AccountHeaderRow";
+import { PerpsAccountBanner } from "LLD/features/Accounts/components/PerpsAccountBanner";
 import EmptyStateAccount from "./EmptyStateAccount";
 import TokensList from "./TokensList";
 import { AccountStakeBanner } from "~/renderer/screens/account/AccountStakeBanner";
@@ -32,9 +34,16 @@ import { State } from "~/renderer/reducers";
 import { useLLDCoinFamily } from "~/renderer/families";
 import NftEntryPoint from "LLD/features/NftEntryPoint";
 import { useAddressPoisoningOperationsFamilies } from "@ledgerhq/live-common/hooks/useAddressPoisoningOperationsFamilies";
-import { useWalletFeaturesConfig } from "@features/platform-feature-flags";
-import { getAccountsSidebarPath } from "LLD/components/SideBar/utils";
+import { ACCOUNTS_SIDEBAR_PATH } from "LLD/components/SideBar/utils";
 import { useAccountBackNavigation } from "./hooks/useAccountBackNavigation";
+import { useAccountIdFromRoute } from "~/renderer/hooks/useAccountIdFromRoute";
+import { getAccountRouteSegments } from "LLD/features/AccountDetail/utils/getAccountRouteSegments";
+
+const AccountHeaderActionsRow = styled(Box)`
+  &:empty {
+    display: none;
+  }
+`;
 
 type Params = {
   id?: string;
@@ -85,9 +94,8 @@ const AccountPage = ({
   countervalueFirst,
   setCountervalueFirst,
 }: Props) => {
-  const { shouldDisplayAssetSection } = useWalletFeaturesConfig("desktop");
   const { showBackButton, navigateBack } = useAccountBackNavigation();
-  const fallbackPath = getAccountsSidebarPath(shouldDisplayAssetSection);
+  const fallbackPath = ACCOUNTS_SIDEBAR_PATH;
   const mainAccount = account ? getMainAccount(account, parentAccount) : null;
   const bridge = useAccountBridgeOrNull(account ?? null, parentAccount);
   const specific = useLLDCoinFamily(mainAccount?.currency.family);
@@ -125,7 +133,7 @@ const AccountPage = ({
 
   return (
     <Box key={account.id}>
-      <TrackPage
+      <TrackScreen
         category="Account"
         currency={currency.id}
         operationsLength={account.operations.length}
@@ -137,7 +145,7 @@ const AccountPage = ({
         showBackButton={showBackButton}
         onBack={navigateBack}
       />
-      <Box
+      <AccountHeaderActionsRow
         horizontal
         pb={3}
         flow={4}
@@ -148,9 +156,10 @@ const AccountPage = ({
         }}
       >
         <AccountHeaderActions account={account} parentAccount={parentAccount} />
-      </Box>
+      </AccountHeaderActionsRow>
       <AccountWarningBanner currency={currency} />
       <AccountWarningCustomBanner currency={currency} />
+      <PerpsAccountBanner currency={currency} />
       {AccountSubHeader ? (
         <AccountSubHeader account={account} parentAccount={parentAccount} />
       ) : null}
@@ -202,12 +211,13 @@ const ConnectedAccountPage = compose<React.ComponentType<OwnProps>>(
   withTranslation(),
 )(AccountPage);
 
-// Wrapper component that extracts route params and passes them to the connected component
+// Wrapper component that resolves the aliased route params and passes them to the connected component
 const AccountPageWrapper = () => {
-  const { id, parentId, "*": splat } = useParams<Params & { "*"?: string }>();
-  const fullId =
-    id && parentId && splat && splat.indexOf("account/") === -1 ? `${id}/${splat}` : id;
-  return <ConnectedAccountPage id={fullId} parentId={parentId} />;
+  const { accountSegment, parentSegment } =
+    getAccountRouteSegments(useParams<Params & { "*"?: string }>());
+  const accountId = useAccountIdFromRoute(accountSegment);
+  const parentAccountId = useAccountIdFromRoute(parentSegment);
+  return <ConnectedAccountPage id={accountId} parentId={parentAccountId} />;
 };
 
 export default AccountPageWrapper;

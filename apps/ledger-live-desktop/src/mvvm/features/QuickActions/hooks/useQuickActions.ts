@@ -1,6 +1,5 @@
 import { useCallback, useMemo } from "react";
 import { useOpenSendFlow } from "LLD/features/Send/hooks/useOpenSendFlow";
-import { openModal } from "~/renderer/actions/modals";
 import { useDispatch, useSelector } from "LLD/hooks/redux";
 import { useLocation, useNavigate } from "react-router";
 import {
@@ -16,12 +15,12 @@ import { useAccountStatus } from "LLD/hooks/useAccountStatus";
 import { QuickAction } from "../types";
 import { useOpenAssetFlow } from "../../ModularDialog/hooks/useOpenAssetFlow";
 import { ModularDrawerLocation } from "@ledgerhq/live-common/modularDrawer/enums";
-import { track } from "~/renderer/analytics/segment";
+import { track } from "@shared/analytics";
 import { hasOnboardedDeviceSelector } from "~/renderer/reducers/settings";
 import { useLazyOnboardingActions } from "LLD/hooks/useLazyOnboardingActions";
-import { useWalletFeaturesConfig } from "@features/platform-feature-flags";
-import { getAccountsSidebarPath } from "LLD/components/SideBar/utils";
+import { ACCOUNTS_SIDEBAR_PATH } from "LLD/components/SideBar/utils";
 
+import { openReceiveFlow } from "LLD/features/Receive";
 export const useQuickActions = (trackingPageName: string): { actionsList: QuickAction[] } => {
   const openSendFlow = useOpenSendFlow();
   const dispatch = useDispatch();
@@ -31,8 +30,6 @@ export const useQuickActions = (trackingPageName: string): { actionsList: QuickA
   const { hasAccount, hasFunds } = useAccountStatus();
   const hasOnboardedDevice = useSelector(hasOnboardedDeviceSelector);
   const { handleConnect, handleBuyDevice } = useLazyOnboardingActions();
-  const { shouldDisplayAssetSection } = useWalletFeaturesConfig("desktop");
-  const accountsPath = getAccountsSidebarPath(shouldDisplayAssetSection);
 
   const { openAssetFlow } = useOpenAssetFlow(
     { location: ModularDrawerLocation.ADD_ACCOUNT },
@@ -49,8 +46,8 @@ export const useQuickActions = (trackingPageName: string): { actionsList: QuickA
   );
 
   const maybeRedirectToAccounts = useCallback(() => {
-    return location.pathname === "/manager" && push(accountsPath);
-  }, [accountsPath, location.pathname, push]);
+    return location.pathname === "/manager" && push(ACCOUNTS_SIDEBAR_PATH);
+  }, [location.pathname, push]);
 
   const onSend = useCallback(() => {
     track("button_clicked", {
@@ -68,6 +65,8 @@ export const useQuickActions = (trackingPageName: string): { actionsList: QuickA
       button: "receive",
       buttonLocation: "quick_action",
       page: trackingPageName,
+      flow: "receive",
+      source: trackingPageName,
     });
     maybeRedirectToAccounts();
 
@@ -76,7 +75,7 @@ export const useQuickActions = (trackingPageName: string): { actionsList: QuickA
       return;
     }
 
-    dispatch(openModal("MODAL_RECEIVE", { sourcePage: trackingPageName }));
+    dispatch(openReceiveFlow({ sourcePage: trackingPageName }));
   }, [maybeRedirectToAccounts, hasAccount, dispatch, openAssetFlow, trackingPageName]);
 
   const onBuy = useCallback(() => {

@@ -1,34 +1,12 @@
-module.exports = {
-  passWithNoTests: true,
-  transform: {
-    "^.+\\.(t|j)sx?$": [
-      "@swc/jest",
-      {
-        jsc: {
-          target: "esnext",
-        },
-      },
-    ],
-  },
-  collectCoverageFrom: [
-    "src/**/*.ts",
-    "!src/**/*.test.ts",
-    "!src/**/*.spec.ts",
-    "!src/test/**/*.ts",
-    "!src/index.ts",
-  ],
-  coverageReporters: ["json", ["lcov", { file: "lcov.info", projectRoot: "../../../" }], "text"],
-  testEnvironment: "node",
-  testPathIgnorePatterns: ["lib/", "lib-es/", ".*\\.(integ|integration)\\.test\\.[tj]s"],
+const { createLibsCoinJestConfig, libsCoinDefaults } = require("@support/jest/libs-coin");
+
+module.exports = createLibsCoinJestConfig({
+  rootDir: __dirname,
+  collectCoverageFrom: [...libsCoinDefaults.collectCoverageFrom, "!src/index.ts"],
   setupFilesAfterEnv: [
     "@ledgerhq/wallet-framework-test-setup",
-    "jest-expect-message",
     "dotenv/config",
-    // "@ledgerhq/disable-network-setup"
+    // "@ledgerhq/disable-network-setup",
+    "@ledgerhq/test-quarantine/jest-retries",
   ],
-  reporters: [
-    "default",
-    ...(process.env.CI ? ["github-actions"] : []),
-    ["jest-sonar", { outputName: "sonar-executionTests-report.xml", reportedFilePath: "absolute" }],
-  ],
-};
+});

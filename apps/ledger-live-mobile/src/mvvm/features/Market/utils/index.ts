@@ -1,11 +1,8 @@
 import { MarketListRequestParams } from "@ledgerhq/live-common/market/utils/types";
 import { getSortParam } from "@ledgerhq/live-common/market/utils/index";
-import { rangeDataTable } from "@ledgerhq/live-common/cg-client/utils/rangeDataTable";
 import { findFiatCurrencyByTicker } from "@domain/entity-currency-fiat";
 import type { Unit } from "@domain/entity-currency-unit";
 import type { TFunction } from "i18next";
-
-export const RANGES = Object.keys(rangeDataTable).filter(key => key !== "1h");
 
 const indexes: [string, number][] = [
   ["d", 1],
@@ -176,14 +173,6 @@ export function getAnalyticsProperties<P extends object>(
     view: requestParams.liveCompatible ? "Only Live Supported" : "All coins",
   };
 }
-
-export const isDataStale = (lastUpdate: number, refreshRate: number) => {
-  const currentTime = new Date();
-  const updatedAt = new Date(lastUpdate);
-  const elapsedTime = currentTime.getTime() - updatedAt.getTime();
-
-  return elapsedTime > refreshRate;
-};
 
 export function getCurrentPage(indexPosition: number, pageSize: number): number {
   return Math.floor(indexPosition / pageSize) + 1;

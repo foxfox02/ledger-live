@@ -1,0 +1,55 @@
+{
+  "name": "@ledgerhq/hw-transport-http",
+  "version": "6.38.0",
+  "private": true,
+  "description": "Ledger Hardware Wallet communication layer over http",
+  "keywords": [
+    "Ledger",
+    "LedgerWallet",
+    "proxy",
+    "http",
+    "NanoS",
+    "Blue",
+    "Hardware Wallet"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/LedgerHQ/ledger-live.git"
+  },
+  "bugs": {
+    "url": "https://github.com/LedgerHQ/ledger-live/issues"
+  },
+  "homepage": "https://github.com/LedgerHQ/ledger-live/tree/develop/libs/hw-transport-http",
+  "exports": {
+    ".": "./src/withStaticURLs.ts",
+    "./*": "./src/*.ts",
+    "./WebSocketTransport": "./src/WebSocketTransport.ts",
+    "./package.json": "./package.json"
+  },
+  "license": "Apache-2.0",
+  "dependencies": {
+    "@ledgerhq/hw-transport": "catalog:",
+    "@ledgerhq/logs": "catalog:",
+    "axios": "catalog:",
+    "ws": "catalog:"
+  },
+  "scripts": {
+    "lint": "oxlint ./src",
+    "lint:fix": "pnpm lint --fix",
+    "test": "jest",
+    "coverage": "jest --coverage"
+  },
+  "gitHead": "dd0dea64b58e5a9125c8a422dcffd29e5ef6abec",
+  "devDependencies": {
+    "@ledgerhq/test-quarantine": "workspace:*",
+    "@swc/core": "catalog:",
+    "@swc/jest": "catalog:",
+    "@types/jest": "catalog:",
+    "@types/node": "catalog:",
+    "@typescript/native": "catalog:",
+    "typescript": "catalog:",
+    "jest": "catalog:",
+    "rimraf": "4.4.1",
+    "oxlint": "catalog:"
+  }
+}

@@ -1,3 +1,4 @@
+import { TrackScreen } from "@shared/analytics-react";
 import type {
   EditType,
   Transaction as BtcTransaction,
@@ -13,7 +14,6 @@ import { getEnv } from "@shared/env";
 import { Flex } from "@ledgerhq/native-ui";
 import { urls } from "~/utils/urls";
 import React, { memo, useCallback, useEffect, useState } from "react";
-import { TrackScreen } from "~/analytics";
 import MethodSelectionList from "~/components/EditTransaction/MethodSelectionList";
 import type { StackNavigatorProps } from "~/components/RootNavigator/types/helpers";
 import { ScreenName } from "~/const";
@@ -92,7 +92,7 @@ function MethodSelectionComponent({ navigation, route }: Props) {
 
   const [selectedMethod, setSelectedMethod] = useState<EditType | null>(null);
 
-  const isOldestEditableOperation = isOldestBitcoinPendingOperation(mainAccount, operation.date);
+  const isOldestEditableOperation = isOldestBitcoinPendingOperation(mainAccount, operation);
 
   const onSelect = useCallback(
     async (option: EditType) => {

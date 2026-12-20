@@ -1,8 +1,7 @@
 import { createHash } from "crypto";
-import { Transaction as SDKTransaction, TransactionId } from "@hashgraph/sdk";
+import { Transaction as SDKTransaction, TransactionId } from "@hiero-ledger/sdk";
 import type { AssetInfo, TransactionIntent } from "@ledgerhq/coin-module-framework/api/types";
 import { getCryptoCurrencyById } from "@ledgerhq/ledger-wallet-framework/currencies";
-import { getEnv, setEnv } from "@ledgerhq/live-env";
 import BigNumber from "bignumber.js";
 import hederaConfig from "../config";
 import {
@@ -13,16 +12,6 @@ import {
   STAKING_REWARD_HASH_SUFFIX,
 } from "../constants";
 import { rpcClient } from "../network/rpc";
-
-// Mock preloadData module before importing
-jest.mock("../preload-data", () => ({
-  ...jest.requireActual("../preload-data"),
-  getCurrentHederaPreloadData: jest.fn(),
-}));
-
-import * as preloadData from "../preload-data";
-
-const mockGetCurrentHederaPreloadData = preloadData.getCurrentHederaPreloadData as jest.Mock;
 import { getMockedAccount, getMockedTokenAccount } from "../test/fixtures/account.fixture";
 import { getMockedConfig } from "../test/fixtures/config.fixture";
 import { getMockedEnrichedERC20Transfer } from "../test/fixtures/common.fixture";
@@ -32,15 +21,8 @@ import {
 } from "../test/fixtures/currency.fixture";
 import { getMockedMirrorTransaction } from "../test/fixtures/mirror.fixture";
 import { getMockedOperation } from "../test/fixtures/operation.fixture";
-import { getMockedValidator } from "../test/fixtures/validator.fixture";
-import type {
-  HederaAccount,
-  HederaMemo,
-  HederaPreloadData,
-  HederaTxData,
-  HederaValidator,
-  Transaction,
-} from "../types";
+import { getMockedMirrorNode, getMockedValidator } from "../test/fixtures/validator.fixture";
+import type { HederaMemo, HederaTxData, HederaValidator, Transaction } from "../types";
 import {
   serializeSignature,
   deserializeSignature,
@@ -48,7 +30,7 @@ import {
   deserializeTransaction,
   extractInitiator,
   extractFeesPayer,
-  getOperationValue,
+  getOperationFields,
   getMemoFromBase64,
   sendRecipientCanNext,
   isValidExtra,
@@ -63,8 +45,8 @@ import {
   getBlockHash,
   isStakingTransaction,
   extractCompanyFromNodeDescription,
+  mapMirrorNodesToValidators,
   sortValidators,
-  getValidatorFromAccount,
   getDefaultValidator,
   getDelegationStatus,
   filterValidatorBySearchTerm,
@@ -94,19 +76,10 @@ jest.mock("../network/rpc", () => ({
 const mockedHederaConfig = jest.mocked(hederaConfig);
 
 describe("logic utils", () => {
-  let oldStakingLedgerNodeIdEnv: number;
   const mockConfig = getMockedConfig();
 
   beforeEach(() => {
     jest.clearAllMocks();
-  });
-
-  afterEach(() => {
-    setEnv("HEDERA_STAKING_LEDGER_NODE_ID", oldStakingLedgerNodeIdEnv);
-  });
-
-  beforeAll(() => {
-    oldStakingLedgerNodeIdEnv = getEnv("HEDERA_STAKING_LEDGER_NODE_ID");
   });
 
   afterAll(async () => {
@@ -163,49 +136,234 @@ describe("logic utils", () => {
     });
   });
 
-  describe("getOperationValue", () => {
+  describe("getOperationFields", () => {
     const nativeAsset: AssetInfo = { type: "native" };
     const tokenAsset: AssetInfo = { type: "hts", assetReference: "0.0.1234" };
+    const account = "0.0.1234";
+    const peer = "0.0.5678";
 
     it("should return 0 for FEES operations", () => {
       const operation = getMockedOperation({
         type: "FEES",
-        value: BigNumber(0),
+        value: BigNumber(100),
         fee: BigNumber(100),
       });
 
-      expect(getOperationValue({ asset: nativeAsset, operation })).toBe(BigInt(0));
-      expect(getOperationValue({ asset: tokenAsset, operation })).toBe(BigInt(0));
+      expect(
+        getOperationFields({ asset: nativeAsset, operation, accountAddress: account }).value,
+      ).toBe(BigInt(0));
+      expect(
+        getOperationFields({ asset: tokenAsset, operation, accountAddress: account }).value,
+      ).toBe(BigInt(0));
     });
 
-    it("should subtract fee from native operations that exclude fees", () => {
+    it("should keep token and REWARD operations as they are", () => {
+      const tokenOperation = getMockedOperation({
+        type: "OUT",
+        value: BigNumber(500),
+        fee: BigNumber(20),
+        senders: [account],
+        recipients: [peer],
+      });
+      const reward = getMockedOperation({
+        type: "REWARD",
+        value: BigNumber(800),
+        senders: ["0.0.800"],
+        recipients: [account],
+      });
+
+      expect(
+        getOperationFields({
+          asset: tokenAsset,
+          operation: tokenOperation,
+          accountAddress: account,
+          feesPayer: account,
+        }),
+      ).toEqual({ type: "OUT", value: BigInt(500), senders: [account], recipients: [peer] });
+      expect(
+        getOperationFields({
+          asset: nativeAsset,
+          operation: reward,
+          accountAddress: account,
+          feesPayer: account,
+        }),
+      ).toEqual({
+        type: "REWARD",
+        value: BigInt(800),
+        senders: ["0.0.800"],
+        recipients: [account],
+      });
+    });
+
+    it("should subtract the fee from self-paid native operations that exclude fees", () => {
       OP_TYPES_EXCLUDING_FEES.forEach(type => {
         const operation = getMockedOperation({
           type,
           value: BigNumber(1000),
           fee: BigNumber(100),
+          senders: [account],
+          recipients: [peer],
         });
 
-        expect(getOperationValue({ asset: nativeAsset, operation })).toBe(BigInt(900));
+        expect(
+          getOperationFields({
+            asset: nativeAsset,
+            operation,
+            accountAddress: account,
+            feesPayer: account,
+          }),
+        ).toEqual({ type, value: BigInt(900), senders: [account], recipients: [peer] });
       });
     });
 
-    it("should return value for other operations", () => {
-      const operationOut = getMockedOperation({
+    it("should not subtract an external payer's fee from a native OUT operation", () => {
+      const operation = getMockedOperation({
         type: "OUT",
-        value: BigNumber(500),
-        fee: BigNumber(20),
+        value: BigNumber(10000),
+        fee: BigNumber(1056079),
+        senders: ["0.0.453351", "0.0.356354"],
       });
 
-      const operationIn = getMockedOperation({
+      expect(
+        getOperationFields({
+          asset: nativeAsset,
+          operation,
+          accountAddress: "0.0.453351",
+          feesPayer: "0.0.356354",
+        }).value,
+      ).toBe(BigInt(10000));
+    });
+
+    it("should return 0 for a failed self-paid native operation", () => {
+      const operation = getMockedOperation({
+        type: "OUT",
+        value: BigNumber(100),
+        fee: BigNumber(100),
+        senders: [account],
+        hasFailed: true,
+      });
+
+      expect(
+        getOperationFields({
+          asset: nativeAsset,
+          operation,
+          accountAddress: account,
+          feesPayer: account,
+        }).value,
+      ).toBe(BigInt(0));
+    });
+
+    it("should return a negative value when another account paid part of the fees of a contract call", () => {
+      // mirror node transaction 0.0.453351-1665468776-125049344: the account paid 34507603 of the 35040000 fees
+      const operation = getMockedOperation({
+        type: "CONTRACT_CALL",
+        value: BigNumber(34507603),
+        fee: BigNumber(35040000),
+        senders: ["0.0.1077627", "0.0.453351"],
+        recipients: ["0.0.98"],
+      });
+
+      expect(
+        getOperationFields({
+          asset: nativeAsset,
+          operation,
+          accountAddress: "0.0.453351",
+          feesPayer: "0.0.453351",
+        }),
+      ).toEqual({
+        type: "CONTRACT_CALL",
+        value: BigInt(-532397),
+        senders: ["0.0.1077627", "0.0.453351"],
+        recipients: ["0.0.98"],
+      });
+    });
+
+    it("should keep a self-paid contract call that credited the account outgoing, with a negative value", () => {
+      const operation = getMockedOperation({
+        type: "CONTRACT_CALL",
+        value: BigNumber(5000),
+        fee: BigNumber(100),
+        senders: [peer],
+        recipients: [account],
+      });
+
+      expect(
+        getOperationFields({
+          asset: nativeAsset,
+          operation,
+          accountAddress: account,
+          feesPayer: account,
+        }),
+      ).toEqual({
+        type: "CONTRACT_CALL",
+        value: BigInt(-5100),
+        senders: [peer, account],
+        recipients: [account],
+      });
+    });
+
+    it("should map someone else's contract call that credited the account to an IN operation", () => {
+      const operation = getMockedOperation({
+        type: "CONTRACT_CALL",
+        value: BigNumber(5000),
+        fee: BigNumber(100),
+        senders: [peer],
+        recipients: [account],
+      });
+
+      expect(
+        getOperationFields({
+          asset: nativeAsset,
+          operation,
+          accountAddress: account,
+          feesPayer: peer,
+        }),
+      ).toEqual({ type: "IN", value: BigInt(5000), senders: [peer], recipients: [account] });
+    });
+
+    it("should add the fee to a native IN operation the account paid for", () => {
+      const operation = getMockedOperation({
         type: "IN",
-        value: BigNumber(800),
-        fee: BigNumber(30),
+        value: BigNumber(5000),
+        fee: BigNumber(100),
+        senders: [peer],
+        recipients: [account],
       });
 
-      expect(getOperationValue({ asset: tokenAsset, operation: operationOut })).toBe(BigInt(500));
-      expect(getOperationValue({ asset: tokenAsset, operation: operationIn })).toBe(BigInt(800));
-      expect(getOperationValue({ asset: nativeAsset, operation: operationIn })).toBe(BigInt(800));
+      expect(
+        getOperationFields({
+          asset: nativeAsset,
+          operation,
+          accountAddress: account,
+          feesPayer: account,
+        }).value,
+      ).toBe(BigInt(5100));
+      expect(
+        getOperationFields({
+          asset: nativeAsset,
+          operation,
+          accountAddress: account,
+          feesPayer: peer,
+        }).value,
+      ).toBe(BigInt(5000));
+    });
+
+    it("should keep the value of other native operations", () => {
+      const operation = getMockedOperation({
+        type: "ASSOCIATE_TOKEN",
+        value: BigNumber(100),
+        fee: BigNumber(100),
+        senders: [account],
+      });
+
+      expect(
+        getOperationFields({
+          asset: nativeAsset,
+          operation,
+          accountAddress: account,
+          feesPayer: account,
+        }).value,
+      ).toBe(BigInt(100));
     });
   });
 
@@ -386,6 +544,27 @@ describe("logic utils", () => {
 
       const newUrl = getTransactionExplorer(explorerView, mockedOperation);
       expect(newUrl).toBe("https://hashscan.io/mainnet/transaction/0.0.1234567-123-123");
+    });
+
+    it.each([
+      ["standard", Buffer.alloc(48, 0xfb).toString("base64")],
+      ["url-safe", base64ToUrlSafeBase64(Buffer.alloc(48, 0xfb).toString("base64"))],
+    ])(
+      "Tx explorer URL uses the hex hash (decoded from %s base64) if no id is available",
+      (_, hash) => {
+        const explorerView = getCryptoCurrencyById("hedera").explorerViews[0];
+        const mockedOperation = getMockedOperation({ hash });
+
+        const newUrl = getTransactionExplorer(explorerView, mockedOperation);
+        expect(newUrl).toBe(`https://hashscan.io/mainnet/transaction/${"fb".repeat(48)}`);
+      },
+    );
+
+    it("Tx explorer URL is undefined if neither id nor a valid hash is available", () => {
+      const explorerView = getCryptoCurrencyById("hedera").explorerViews[0];
+      const mockedOperation = getMockedOperation({ hash: "" });
+
+      expect(getTransactionExplorer(explorerView, mockedOperation)).toBeUndefined();
     });
   });
 
@@ -725,65 +904,95 @@ describe("logic utils", () => {
 
   describe("sortValidators", () => {
     it("sorts validators by active stake DESC, Ledger node first if set", () => {
-      setEnv("HEDERA_STAKING_LEDGER_NODE_ID", 2);
-
       const validators = [
-        { nodeId: 3, activeStake: new BigNumber(1000) },
-        { nodeId: 2, activeStake: new BigNumber(2000) },
-        { nodeId: 1, activeStake: new BigNumber(3000) },
+        { id: "3", activeStake: new BigNumber(1000) },
+        { id: "2", activeStake: new BigNumber(2000), isLedgerNode: true },
+        { id: "1", activeStake: new BigNumber(3000) },
       ] as HederaValidator[];
 
       const sorted = sortValidators(validators);
 
-      expect(sorted[0].nodeId).toBe(2);
-      expect(sorted[1].nodeId).toBe(1);
-      expect(sorted[2].nodeId).toBe(3);
+      expect(sorted[0].id).toBe("2");
+      expect(sorted[1].id).toBe("1");
+      expect(sorted[2].id).toBe("3");
     });
   });
 
-  describe("getValidatorFromAccount", () => {
-    const mockValidator = { nodeId: 1 };
-    const mockPreload = { validators: [mockValidator] } as HederaPreloadData;
+  describe("mapMirrorNodesToValidators", () => {
+    it("maps mirror nodes to validators", () => {
+      const [validator] = mapMirrorNodesToValidators([getMockedMirrorNode()], "1");
 
-    beforeEach(() => {
-      jest.clearAllMocks();
-
-      mockGetCurrentHederaPreloadData.mockReturnValue(mockPreload);
+      expect(validator).toMatchObject({
+        id: "0",
+        address: "0.0.3",
+        minStake: new BigNumber(1000),
+        maxStake: new BigNumber(100000),
+        activeStake: new BigNumber(30000),
+        overstaked: false,
+        isLedgerNode: false,
+      });
     });
 
-    it("returns validator matching delegation nodeId", () => {
-      const mockAccount = {
-        currency: "hedera",
-        hederaResources: { delegation: { nodeId: 1 } },
-      } as unknown as HederaAccount;
+    it("sets isLedgerNode for the configured node id and clears it otherwise", () => {
+      const validators = mapMirrorNodesToValidators(
+        [
+          getMockedMirrorNode({ node_id: 0 }),
+          getMockedMirrorNode({ node_id: 1, node_account_id: "0.0.4" }),
+        ],
+        "1",
+      );
 
-      expect(getValidatorFromAccount(mockAccount)).toEqual(mockValidator);
+      expect(validators.find(v => v.id === "0")?.isLedgerNode).toBe(false);
+      expect(validators.find(v => v.id === "1")?.isLedgerNode).toBe(true);
     });
 
-    it("returns null if no delegation", () => {
-      const mockAccount = {
-        currency: "hedera",
-        hederaResources: {},
-      } as unknown as HederaAccount;
+    it("sets activeStakePercentage to 0 when maxStake is 0", () => {
+      const [validator] = mapMirrorNodesToValidators(
+        [getMockedMirrorNode({ max_stake: 0, stake_rewarded: 0 })],
+        "1",
+      );
 
-      expect(getValidatorFromAccount(mockAccount)).toBeNull();
+      expect(validator.activeStakePercentage).toEqual(new BigNumber(0));
+    });
+
+    it("rounds activeStakePercentage up (ROUND_CEIL)", () => {
+      const [validator] = mapMirrorNodesToValidators(
+        [getMockedMirrorNode({ max_stake: 300, stake_rewarded: 100 })],
+        "1",
+      );
+
+      // 100 / 300 * 100 = 33.33... -> rounds up to 34
+      expect(validator.activeStakePercentage).toEqual(new BigNumber(34));
+    });
+
+    it("marks validator as overstaked when activeStake >= maxStake", () => {
+      const [validator] = mapMirrorNodesToValidators(
+        [getMockedMirrorNode({ max_stake: 1000, stake_rewarded: 2000 })],
+        "1",
+      );
+
+      expect(validator.overstaked).toBe(true);
+    });
+
+    it("returns an empty array for an empty node list", () => {
+      expect(mapMirrorNodesToValidators([], "1")).toEqual([]);
     });
   });
 
   describe("getDefaultValidator", () => {
     const mockValidators = [
-      { nodeId: 1, activeStake: new BigNumber(2000) },
-      { nodeId: 2, activeStake: new BigNumber(1000) },
-      { nodeId: 3, activeStake: new BigNumber(10000) },
+      { id: "1", activeStake: new BigNumber(2000) },
+      { id: "2", activeStake: new BigNumber(1000), isLedgerNode: true },
+      { id: "3", activeStake: new BigNumber(10000) },
     ] as HederaValidator[];
 
     it("returns Ledger validator if present", () => {
-      setEnv("HEDERA_STAKING_LEDGER_NODE_ID", 2);
-      expect(getDefaultValidator(mockValidators)?.nodeId).toBe(2);
+      expect(getDefaultValidator(mockValidators)?.id).toBe("2");
     });
 
     it("returns null if no Ledger validator is present", () => {
       expect(getDefaultValidator([])).toBeNull();
+      expect(getDefaultValidator([{ id: "1" }] as HederaValidator[])).toBeNull();
     });
   });
 
@@ -807,12 +1016,12 @@ describe("logic utils", () => {
 
   describe("filterValidatorBySearchTerm", () => {
     const mockValidator = getMockedValidator({
-      nodeId: 123,
+      id: "123",
       name: "Validator Test",
       address: "0.0.456",
     });
 
-    it("should match by nodeId", () => {
+    it("should match by id", () => {
       expect(filterValidatorBySearchTerm(mockValidator, "123")).toBe(true);
     });
 

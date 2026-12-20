@@ -1,10 +1,11 @@
+import { track } from "@shared/analytics";
+import { TrackScreen } from "@shared/analytics-react";
 import React, { useCallback, memo, useMemo } from "react";
 import { useNavigation, useRoute } from "@react-navigation/native";
 import { Flex, Icons, SlideIndicator } from "@ledgerhq/native-ui";
 import { useSelector, useDispatch } from "~/context/hooks";
 import { NavigatorName, ScreenName } from "~/const";
 import { ConnectDevice } from "./setupDevice/scenes";
-import { TrackScreen, track } from "~/analytics";
 import SeedWarning from "../shared/SeedWarning";
 import {
   completeOnboarding,
@@ -13,7 +14,7 @@ import {
   setIsReborn,
   setOnboardingHasDevice,
 } from "~/actions/settings";
-import { useNotifications } from "LLM/features/NotificationsPrompt";
+import { useNotificationsPrompt } from "LLM/features/NotificationsPrompt";
 import {
   RootComposite,
   StackNavigatorNavigation,
@@ -63,7 +64,11 @@ const ImageHeader = ({ showSlideIndicator }: { showSlideIndicator: boolean }) =>
       width="100%"
       height={48}
     >
-      <Button Icon={renderArrowLeft} onPress={() => navigation.goBack()} />
+      <Button
+        Icon={renderArrowLeft}
+        onPress={() => navigation.goBack()}
+        testID="onboarding-pair-new-back"
+      />
       {showSlideIndicator && <SlideIndicator slidesLength={10} activeIndex={8} />}
       <Flex width={48}>
         <Button
@@ -80,10 +85,16 @@ export default memo(function () {
   const route = useRoute<NavigationProps["route"]>();
 
   const dispatch = useDispatch();
-  const { tryTriggerPushNotificationDrawerAfterAction } = useNotifications();
+  const { notifyFlowCompleted } = useNotificationsPrompt();
 
-  const { deviceModelId, showSeedWarning, isProtectFlow, fromAccessExistingWallet, isRestoreSeed } =
-    route.params;
+  const {
+    deviceModelId,
+    showSeedWarning,
+    isProtectFlow,
+    fromAccessExistingWallet,
+    resetPostOnboardingRedirect,
+    isRestoreSeed,
+  } = route.params;
   const hasCompletedOnboarding = useSelector(hasCompletedOnboardingSelector);
   const onboardingType = useSelector(onboardingTypeSelector);
 
@@ -136,11 +147,11 @@ export default memo(function () {
     }
 
     dispatch(setHasBeenUpsoldProtect(false));
-    if (!fromAccessExistingWallet) {
+    if (!fromAccessExistingWallet || resetPostOnboardingRedirect) {
       dispatch(setHasBeenRedirectedToPostOnboarding(false));
     }
 
-    tryTriggerPushNotificationDrawerAfterAction("onboarding");
+    notifyFlowCompleted("onboarding");
   }, [
     isProtectFlow,
     deviceModelId,
@@ -148,7 +159,8 @@ export default memo(function () {
     hasCompletedOnboarding,
     navigation,
     fromAccessExistingWallet,
-    tryTriggerPushNotificationDrawerAfterAction,
+    resetPostOnboardingRedirect,
+    notifyFlowCompleted,
     isFundWalletNewSetup,
     seedConfiguration,
   ]);

@@ -1,7 +1,8 @@
 import { useCallback, useMemo } from "react";
 import { useMarketData } from "@ledgerhq/live-common/market/hooks/useMarketDataProvider";
-import { useUsdToFiatRate } from "@ledgerhq/live-common/counterValues/hooks/useUsdToFiatRate";
-import { useResolveMarketCounterCurrency } from "@ledgerhq/live-common/market/hooks/useResolveMarketCounterCurrency";
+import { useMarketCounterValueRate } from "@ledgerhq/live-common/market/hooks/useMarketCounterValueRate";
+import { resolveMarketListRefreshRate } from "@ledgerhq/live-common/market/utils/timers";
+import { useFeature } from "@features/platform-feature-flags";
 import { useLocale, useTranslation } from "~/context/Locale";
 import { useSelector } from "~/context/hooks";
 import { counterValueCurrencySelector } from "~/reducers/settings";
@@ -24,11 +25,6 @@ import {
   getMarketDataForDisplay,
 } from "./marketAssetsHelpers";
 import { useMarketAssetCategoryState } from "./useMarketAssetCategoryState";
-import {
-  getNextPaginationState,
-  type PaginationParams,
-  useMarketAssetPagination,
-} from "./useMarketAssetPagination";
 
 const PAGE_SIZE = 20;
 
@@ -47,6 +43,7 @@ export interface MarketAssetsResult {
   isError: boolean;
   emptyState: EmptyState;
   onEndReached: () => void;
+  resetToFirstPage: () => void;
 }
 
 export function useMarketAssets({
@@ -60,50 +57,34 @@ export function useMarketAssets({
   const { t } = useTranslation();
   const counterValueCurrency = useSelector(counterValueCurrencySelector);
   const settingsCounterValue = counterValueCurrency.ticker.toLowerCase();
-  const {
-    requestCounterCurrency,
-    displayCounterCurrency = settingsCounterValue,
-    needsUsdFallback,
-    isResolutionLoading,
-  } = useResolveMarketCounterCurrency({
-    counterCurrency: settingsCounterValue,
-    fallbackForCryptoCountervalues: true,
-    isCryptoCountervalue: counterValueCurrency.type === "CryptoCurrency",
-  });
   const counterValueUnit = counterValueCurrency.units[0];
   const normalizedSearch = search.trim();
   const {
     isFavoritesCategory,
     isStocksCategory,
     marketCategoriesParam,
-    sortedFavoriteIds,
-    favoriteIdsKey,
+    favoriteIds,
     hasFavoriteIds,
     shouldFetchAssets,
   } = useMarketAssetCategoryState({ category, normalizedSearch, starredMarketCoins });
-  const paginationParams = useMemo<PaginationParams>(
-    () => ({
-      search: normalizedSearch,
-      category,
-      favoriteIdsKey,
-      sorting,
-      timeframe,
-    }),
-    [category, favoriteIdsKey, normalizedSearch, sorting, timeframe],
-  );
-  const { page, requestedPage, setPagination } = useMarketAssetPagination({
-    params: paginationParams,
-    shouldFetchAssets,
+  const {
+    requestCounterCurrency,
+    rate,
+    isResolutionLoading,
+    isLoading: isCounterValueLoading,
+    isError: isCounterValueError,
+  } = useMarketCounterValueRate({
+    counterCurrency: settingsCounterValue,
+    fallbackForCryptoCountervalues: true,
+    isCryptoCountervalue: counterValueCurrency.type === "CryptoCurrency",
+    skip: !shouldFetchAssets,
   });
   const requestRange = getMarketListRequestRange(timeframe);
   const displayRange = getMarketListDisplayRange(timeframe);
   const order = getMarketListOrder(sorting);
+  const refreshMarketData = useFeature("llmRefreshMarketData");
+  const refreshRate = resolveMarketListRefreshRate(refreshMarketData?.params?.refreshTime);
   const shouldFetchMarketData = shouldFetchAssets && !isResolutionLoading;
-  const { rate: usdToCounterValueRate, status: rateStatus } = useUsdToFiatRate(
-    needsUsdFallback ? displayCounterCurrency : "usd",
-    { skip: !shouldFetchAssets || isResolutionLoading },
-  );
-  const rate = needsUsdFallback ? usdToCounterValueRate : 1;
 
   const result = useMarketData(
     {
@@ -112,13 +93,13 @@ export function useMarketAssets({
       order,
       limit: PAGE_SIZE,
       liveCompatible: true,
-      page: requestedPage,
       search: normalizedSearch,
       categories: marketCategoriesParam,
-      starred: sortedFavoriteIds,
+      starred: favoriteIds,
     },
-    { enabled: shouldFetchMarketData },
+    { enabled: shouldFetchMarketData, refreshRate },
   );
+  const { fetchNextPage, resetToFirstPage } = result;
   const marketData = getMarketDataForDisplay(result.data, shouldFetchMarketData);
 
   const assets = useMemo(
@@ -137,14 +118,12 @@ export function useMarketAssets({
   );
 
   const hasData = assets.length > 0;
-  const canLoadMore = shouldFetchAssets && marketData.length >= page * PAGE_SIZE;
-  const isRateLoading = needsUsdFallback && rateStatus === "loading";
-  const isRateError = needsUsdFallback && rateStatus === "error";
+  const canLoadMore = shouldFetchAssets && result.hasNextPage;
   const loading =
     shouldFetchAssets &&
-    (isResolutionLoading || result.isLoading || result.isPending || isRateLoading) &&
+    (isCounterValueLoading || result.isLoading || result.isPending) &&
     !hasData;
-  const isFetchingNextPage = shouldFetchAssets && page > 1 && result.isFetching && hasData;
+  const isFetchingNextPage = shouldFetchAssets && result.isFetchingNextPage;
 
   const onEndReached = useCallback(() => {
     if (
@@ -153,21 +132,20 @@ export function useMarketAssets({
         canLoadMore,
         loading,
         isFetchingNextPage,
-        isError: result.isError || isRateError,
+        isError: result.isError || isCounterValueError,
       })
     ) {
       return;
     }
 
-    setPagination(current => getNextPaginationState(current, paginationParams));
+    fetchNextPage();
   }, [
     canLoadMore,
+    fetchNextPage,
+    isCounterValueError,
     isFetchingNextPage,
-    isRateError,
     loading,
-    paginationParams,
     result.isError,
-    setPagination,
     shouldFetchAssets,
   ]);
 
@@ -175,8 +153,9 @@ export function useMarketAssets({
     assets,
     loading,
     isFetchingNextPage,
-    isError: shouldFetchAssets && (result.isError || isRateError),
+    isError: shouldFetchAssets && (result.isError || isCounterValueError),
     emptyState: getEmptyState({ isFavoritesCategory, hasFavoriteIds, isStocksCategory }),
     onEndReached,
+    resetToFirstPage,
   };
 }

@@ -1,7 +1,6 @@
 import { useMemo } from "react";
 import { useDistribution } from "~/renderer/actions/general";
-import { useStablecoinTickers } from "@ledgerhq/live-common/dada-client/hooks/useStablecoinTickers";
-import { useStockAssetIds } from "@ledgerhq/live-common/dada-client/hooks/useStockAssetIds";
+import { useStablecoinTickers, useStockAssetIds } from "@features/platform-aggregated-assets";
 import {
   useCategorizedAssets,
   type CategorizedAssetItem,
@@ -11,18 +10,14 @@ import {
   blacklistedTokenIdsSelector,
   hideEmptyTokenAccountsSelector,
 } from "~/renderer/reducers/settings";
-import { useWalletFeaturesConfig } from "@features/platform-feature-flags";
 
 export function useCategorizedAssetsFromPortfolio() {
-  const { shouldDisplayAggregatedAssets, shouldDisplayAssetDiscoverability } =
-    useWalletFeaturesConfig("desktop");
   const hideEmptyTokenAccount = useSelector(hideEmptyTokenAccountsSelector);
   const blacklistedTokenIds = useSelector(blacklistedTokenIdsSelector);
 
   const distribution = useDistribution({
     showEmptyAccounts: true,
     hideEmptyTokenAccount,
-    groupBy: shouldDisplayAggregatedAssets ? "asset" : undefined,
   });
 
   const {
@@ -35,7 +30,7 @@ export function useCategorizedAssetsFromPortfolio() {
     ids: stockAssetIds,
     isLoading: isLoadingStockIds,
     isError: isStockIdsError,
-  } = useStockAssetIds("lld", __APP_VERSION__, !shouldDisplayAssetDiscoverability);
+  } = useStockAssetIds("lld", __APP_VERSION__);
 
   const rawCategorizedAssets = useCategorizedAssets(distribution, stablecoinTickers);
 
@@ -52,7 +47,7 @@ export function useCategorizedAssetsFromPortfolio() {
       if (blacklistedTokenIdsSet.has(item.currency.id)) {
         continue;
       }
-      if (shouldDisplayAssetDiscoverability && stockAssetIds.has(item.currency.id)) {
+      if (stockAssetIds.has(item.currency.id)) {
         stocks.push(item);
       } else {
         cryptos.push(item);
@@ -64,12 +59,7 @@ export function useCategorizedAssetsFromPortfolio() {
     );
 
     return { cryptos, stablecoins, stocks };
-  }, [
-    rawCategorizedAssets,
-    blacklistedTokenIdsSet,
-    stockAssetIds,
-    shouldDisplayAssetDiscoverability,
-  ]);
+  }, [rawCategorizedAssets, blacklistedTokenIdsSet, stockAssetIds]);
 
   return {
     categorizedAssets,

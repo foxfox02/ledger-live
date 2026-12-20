@@ -2,20 +2,27 @@ import type { DeviceManagementKit, DiscoveredDevice } from "@ledgerhq/device-man
 import { registerTransportModule } from "@ledgerhq/live-common/hw/index";
 import type { DeviceModelId } from "@ledgerhq/types-devices";
 import { dmkToLedgerDeviceIdMap } from "@ledgerhq/live-dmk-shared";
-import { firstValueFrom } from "rxjs";
+import type { SpeculosTarget } from "@ledgerhq/live-dmk-shared/transport/speculosTarget";
+import { firstValueFrom, from, TimeoutError } from "rxjs";
 import { filter, timeout } from "rxjs/operators";
 import { WalletCliDmkTransport } from "./wallet-cli-dmk-transport";
+import { WalletCliDeviceError } from "./wallet-cli-device-error";
+import { getActiveSpeculosTarget, setUsbOnly } from "./speculos-target";
 import type { WalletCliDmk } from "./dmk";
 import {
   hasWalletCliDeviceInterruptScope,
   withWalletCliDeviceInterruptScope,
 } from "./interrupt-scope";
+import { createTestSeam } from "../shared/test-seam";
 import { restoreTerminalCursor } from "../shared/ui";
+import { DeviceConnectionFailedError, DeviceDiscoveryFailedError } from "./usb-session-open-error";
 
 /** Device id passed to live-common `withDevice` / bridge methods for the first USB Ledger (DMK node WebUSB). */
 export const WALLET_CLI_DMK_DEVICE_ID = "wallet-cli-dmk";
 
 const CONNECT_TIMEOUT_MS = 60_000;
+/** Speculos answers discovery without any I/O, so the connect is the first HTTP call to bound. */
+const SPECULOS_CONNECT_TIMEOUT_MS = 10_000;
 
 /**
  * Bound on the dispose-time `dmk.disconnect`: under SIGINT / process exit the
@@ -26,7 +33,6 @@ const DISPOSE_DISCONNECT_TIMEOUT_MS = 1_000;
 const DISPOSE_DESTROY_TIMEOUT_MS = 1_000;
 
 const MODULE_ID = "wallet-cli-dmk-webusb";
-const NO_LEDGER_DEVICE_FOUND_MESSAGE = "No Ledger device found. Unlock the device and try again.";
 const INITIAL_SESSION_BUSY_MESSAGE =
   "[wallet-cli] The Ledger device did not respond to the initial ping. " +
   "Please run the command again — the retry usually succeeds.";
@@ -43,20 +49,37 @@ let persistentDmk: Promise<WalletCliDmk> | null = null;
 let pendingTransport: Promise<WalletCliDmkTransport> | null = null;
 let exitHooksRegistered = false;
 
-let _testTransport: WalletCliDmkTransport | null = null;
-
 class InitialSessionBusyError extends Error {
   constructor() {
     super(INITIAL_SESSION_BUSY_MESSAGE);
   }
 }
 
-/** @internal Test seam — install before the CLI starts (e.g. from dmk-intercept.ts) to bypass USB discovery. */
-export function _setTestDmkTransport(t: WalletCliDmkTransport | null): void {
-  _testTransport = t;
+const testTransport = createTestSeam<WalletCliDmkTransport | null>(null, () => {
   singleton = null;
   pendingTransport = null;
-}
+});
+
+/** @internal Test seam — install before the CLI starts (as `runCli` does for `WALLET_CLI_MOCK_DMK=1`) to bypass USB discovery. */
+export const _setTestDmkTransport = testTransport.set;
+
+type CreateWalletCliDmk = (speculos: SpeculosTarget | null) => Promise<WalletCliDmk>;
+
+/** Loads `./dmk` on the first open rather than at startup: it pulls node-usb. */
+const createRealDmk: CreateWalletCliDmk = async speculos =>
+  (await import("./dmk")).createDeviceManagementKit(speculos);
+const createDmk = createTestSeam(createRealDmk, () => {
+  // Dropped unclosed, a cached kit would keep its node-usb/Speculos handles and the process alive.
+  if (persistentDmk) {
+    throw new Error("Dispose the cached DMK kit (disposeWalletCliDmkTransportFully) first");
+  }
+});
+
+/**
+ * @internal Test seam — builds a fake kit instead of loading `./dmk`; `null` restores the real one.
+ * Throws while a kit is cached, so the next open always uses the new factory.
+ */
+export const _setTestDmk = createDmk.set;
 
 function closeDmkQuietly(dmk: DeviceManagementKit): void {
   try {
@@ -79,12 +102,13 @@ function terminateWalletCliFromSignal(code: number): void {
 }
 
 function getOrCreatePersistentDmk(): Promise<WalletCliDmk> {
-  return (persistentDmk ??= import("./dmk")
-    .then(({ createDeviceManagementKit }) => createDeviceManagementKit())
+  persistentDmk ??= createDmk
+    .get()(getActiveSpeculosTarget())
     .catch(error => {
       persistentDmk = null;
       throw error;
-    }));
+    });
+  return persistentDmk;
 }
 
 /**
@@ -108,7 +132,7 @@ async function disconnectHeldDmk(held: Singleton | null, mode: "reset" | "dispos
   if (!held) return;
 
   const disconnect = held.dmk.disconnect({ sessionId: held.transport.sessionId });
-  if (mode === "reset" || _testTransport) {
+  if (mode === "reset" || testTransport.get()) {
     await disconnect.catch(() => {});
     return;
   }
@@ -124,7 +148,7 @@ async function destroyHeldDmk(held: Singleton | null, mode: "reset" | "dispose")
   // reconnecting while one is still in flight would race/corrupt the next session.
   // dispose is process-exit, where a wedged transfer must not keep us alive, so it
   // is bounded by DISPOSE_DESTROY_TIMEOUT_MS instead.
-  if (mode === "reset" || _testTransport) {
+  if (mode === "reset" || testTransport.get()) {
     await held.destroyTransport().catch(() => {});
   } else {
     await awaitWithTimeout(held.destroyTransport(), DISPOSE_DESTROY_TIMEOUT_MS);
@@ -166,23 +190,60 @@ async function teardownPersistentDmk(
   persistentDmk = null;
 }
 
+/**
+ * The Speculos transport always discovers its device, so a dead emulator only shows on connect.
+ * Its first APDU has no HTTP timeout, hence the bound; the cause stays in the message, since a
+ * running Speculos in an unexpected state rejects here too.
+ */
+async function connectSpeculos(connecting: Promise<string>, speculos: SpeculosTarget) {
+  try {
+    return await firstValueFrom(from(connecting).pipe(timeout(SPECULOS_CONNECT_TIMEOUT_MS)));
+  } catch (error) {
+    if (error instanceof TimeoutError) {
+      throw new WalletCliDeviceError(
+        { code: "timeout", speculosUrl: speculos.url },
+        { cause: error },
+      );
+    }
+    throw new WalletCliDeviceError(
+      { code: "disconnected", speculosUrl: speculos.url, detail: describeCause(error) },
+      { cause: error },
+    );
+  }
+}
+
+/** DMK errors are not `Error`s: they carry a `_tag` and wrap the cause in `originalError`. */
+function describeCause(error: unknown): string | undefined {
+  if (error instanceof Error) return error.message || error.name;
+  if (typeof error !== "object" || error === null || !("_tag" in error)) return undefined;
+  const tag = String(error._tag);
+  const cause = "originalError" in error ? describeCause(error.originalError) : undefined;
+  return cause ? `${tag}: ${cause}` : tag;
+}
+
 async function connectFirstUsbDevice(dmk: DeviceManagementKit): Promise<string> {
   const discovered = await firstValueFrom(
     dmk.listenToAvailableDevices({}).pipe(
       filter((list: DiscoveredDevice[]) => list.length > 0),
       timeout(CONNECT_TIMEOUT_MS),
     ),
-  ).catch(() => {
-    throw new Error(NO_LEDGER_DEVICE_FOUND_MESSAGE);
+  ).catch((cause: unknown) => {
+    throw new DeviceDiscoveryFailedError(cause);
   });
   const device = discovered[0];
   if (!device) {
-    throw new Error(NO_LEDGER_DEVICE_FOUND_MESSAGE);
+    throw new DeviceDiscoveryFailedError();
   }
-  const sessionId = await dmk.connect({
+  const connecting = dmk.connect({
     device,
     sessionRefresherOptions: { isRefresherDisabled: true },
   });
+  const speculos = getActiveSpeculosTarget();
+  const sessionId = speculos
+    ? await connectSpeculos(connecting, speculos)
+    : await connecting.catch((cause: unknown) => {
+        throw new DeviceConnectionFailedError(cause);
+      });
 
   const sessionState = await firstValueFrom(dmk.getDeviceSessionState({ sessionId })).catch(
     () => null,
@@ -230,12 +291,9 @@ async function createWalletCliDmkTransport(): Promise<WalletCliDmkTransport> {
  */
 export function ensureWalletCliDmkTransport(): Promise<WalletCliDmkTransport> {
   return withWalletCliDeviceInterruptScope(async () => {
-    if (_testTransport) {
-      singleton ??= {
-        dmk: _testTransport.dmk,
-        transport: _testTransport,
-        destroyTransport: async () => {},
-      };
+    const transport = testTransport.get();
+    if (transport) {
+      singleton ??= { dmk: transport.dmk, transport, destroyTransport: async () => {} };
       return singleton.transport;
     }
 
@@ -263,7 +321,7 @@ async function teardownDmk(mode: "reset" | "dispose"): Promise<void> {
 
   await disconnectHeldDmk(held, mode);
 
-  if (_testTransport) return;
+  if (testTransport.get()) return;
 
   await destroyHeldDmk(held, mode);
   await teardownPersistentDmk(held, mode);
@@ -326,7 +384,9 @@ function registerWalletCliDmkProcessExitHooks(): void {
 
 let registered = false;
 
-export function registerWalletCliDmkTransport(): void {
+/** `usbOnly` ignores `SPECULOS_*` and always opens a USB Ledger; the latest call decides. */
+export function registerWalletCliDmkTransport(options: { usbOnly?: boolean } = {}): void {
+  setUsbOnly(options.usbOnly ?? false);
   if (registered) {
     return;
   }

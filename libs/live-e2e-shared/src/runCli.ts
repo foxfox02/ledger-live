@@ -108,7 +108,12 @@ function parseGetAddressCliOutput(output: string): GetAddressResult {
   return parsed as GetAddressResult;
 }
 
-function parseCliFlag(command: string, flag: string): string | undefined {
+const CLI_ERROR_LABEL = "🧾 CLI Error :";
+
+type CliFlagOptions = { command: string; flag: string };
+
+function parseCliFlag(options: CliFlagOptions): string | undefined {
+  const { command, flag } = options;
   const parts = command.split("+");
   const idx = parts.findIndex(p => p === `--${flag}`);
   return idx !== -1 && idx + 1 < parts.length ? parts[idx + 1] : undefined;
@@ -121,11 +126,11 @@ function parseCliFlag(command: string, flag: string): string | undefined {
  * A re-spawn re-fetches the confirmed nonce and re-broadcasts.
  */
 export function isRetryableError(message: string): boolean {
+  const cliError = message.split(CLI_ERROR_LABEL)[1] ?? message;
   const retryablePatterns = [
-    /503/i,
-    /502/i,
-    /504/i,
+    /\b50[234]\b/,
     /GeneralDmkError/i,
+    /DeviceSessionNotFound/i,
     /ECONNREFUSED/i,
     /ETIMEDOUT/i,
     /ECONNRESET/i,
@@ -136,10 +141,11 @@ export function isRetryableError(message: string): boolean {
     /nonce (is )?too low/i,
     /not confirmed within/i,
   ];
-  return retryablePatterns.some(pattern => pattern.test(message));
+  return retryablePatterns.some(pattern => pattern.test(cliError));
 }
 
-export function runCliCommand(command: string): Promise<string> {
+/** Aborting `signal` kills the CLI; the promise still settles only once it has exited. */
+export function runCliCommand(command: string, signal?: AbortSignal): Promise<string> {
   console.warn(`[CLI] Executing: ledger-live ${command.replace(/\+/g, " ")}`);
 
   return new Promise((resolve, reject) => {
@@ -149,6 +155,7 @@ export function runCliCommand(command: string): Promise<string> {
       stdio: "pipe",
       env: process.env,
     });
+    signal?.addEventListener("abort", () => child.kill("SIGKILL"), { once: true });
 
     let output = "";
     let errorOutput = "";
@@ -165,8 +172,8 @@ export function runCliCommand(command: string): Promise<string> {
       if (code === 0) {
         resolve(output);
       } else {
-        const currency = parseCliFlag(command, "currency");
-        const index = parseCliFlag(command, "index");
+        const currency = parseCliFlag({ command, flag: "currency" });
+        const index = parseCliFlag({ command, flag: "index" });
         const indexText = index && index !== "undefined" ? index : "N/A";
 
         const errorDetails = [
@@ -175,7 +182,7 @@ export function runCliCommand(command: string): Promise<string> {
           `💱 Currency: ${currency}`,
           `🔢 Index: ${indexText}`,
           `🔢 Exit Code: ${code}`,
-          errorOutput ? `🧾 CLI Error : ${errorOutput.trim()}` : "",
+          errorOutput ? `${CLI_ERROR_LABEL} ${errorOutput.trim()}` : "",
         ].join("\n");
 
         reject(sanitizeError(errorDetails));
@@ -188,13 +195,15 @@ export function runCliCommand(command: string): Promise<string> {
   });
 }
 
+type CliRetryOptions = { retries?: number; delayMs?: number };
+
 export async function runCliCommandWithRetry(
   command: string,
-  retries: number = 3,
-  delayMs: number = 3000,
+  options: CliRetryOptions = {},
 ): Promise<string> {
+  const { retries = 3, delayMs = 3000 } = options;
   let lastError: Error | null = null;
-  const currency = parseCliFlag(command, "currency");
+  const currency = parseCliFlag({ command, flag: "currency" });
 
   for (let attempt = 1; attempt <= retries; attempt++) {
     try {
@@ -224,7 +233,8 @@ export function runCliLiveData(opts: LiveDataOpts): Promise<string> {
   if (opts.currency) cliOpts.push(`--currency+${opts.currency}`);
   if (opts.index !== undefined) cliOpts.push(`--index+${opts.index}`);
   if (opts.appjson) cliOpts.push(`--appjson+${opts.appjson}`);
-  if (opts.scheme) cliOpts.push(`--scheme+${opts.scheme}`);
+  // An empty scheme is meaningful: the CLI then scans only the legacy (BIP44) derivation.
+  if (opts.scheme !== undefined) cliOpts.push(`--scheme+${opts.scheme}`);
   if (opts.add) cliOpts.push("--add");
   return runCliCommandWithRetry(cliOpts.join("+"));
 }
@@ -241,11 +251,11 @@ export async function runCliGetAddress(opts: GetAddressOpts): Promise<GetAddress
 }
 
 /**
- * `retries` defaults to 3 for standalone callers. Token-approval flows that
- * drive the device prompt themselves pass `retries: 1` and retry one level up
- * (see {@link approveTokenCommand}), so each re-broadcast re-drives the device.
+ * Token-approval flows that drive the device prompt themselves run it once with
+ * {@link runCliCommand} and retry one level up (see {@link approveTokenCommand}),
+ * so each re-broadcast re-drives the device.
  */
-export function runCliTokenApproval(opts: TokenApprovalOpts, retries: number = 3): Promise<string> {
+export function tokenApprovalCommand(opts: TokenApprovalOpts): string {
   const cliOpts = ["tokenApproval"];
   cliOpts.push(`--currency+${opts.currency}`);
   cliOpts.push(`--mode+${opts.mode}`);
@@ -254,7 +264,11 @@ export function runCliTokenApproval(opts: TokenApprovalOpts, retries: number = 3
   cliOpts.push(`--index+${opts.index}`);
   if (opts.approveAmount) cliOpts.push(`--approveAmount+${opts.approveAmount}`);
   if (opts.waitConfirmation) cliOpts.push("--wait-confirmation");
-  return runCliCommandWithRetry(cliOpts.join("+"), retries);
+  return cliOpts.join("+");
+}
+
+export function runCliTokenApproval(opts: TokenApprovalOpts): Promise<string> {
+  return runCliCommandWithRetry(tokenApprovalCommand(opts));
 }
 
 export function runCliGetTokenAllowance(opts: GetTokenAllowanceOpts): Promise<string> {

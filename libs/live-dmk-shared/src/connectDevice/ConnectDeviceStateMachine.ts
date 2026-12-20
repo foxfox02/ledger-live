@@ -1,19 +1,14 @@
-import { Subscription } from "rxjs";
+import type { Unsubscribable } from "rxjs";
 import { assign, createActor, fromPromise, setup } from "xstate";
 import type { DeviceManagementKit } from "@ledgerhq/device-management-kit";
 import {
-  BaseDiscoveryErrorTypes,
   ConnectDeviceStateMachineEventTypes,
   ConnectDeviceUIStateTypes,
-  type BaseConnectionError,
-  type BaseDiscoveryError,
   type ConnectDeviceStateMachineContext,
   type ConnectDeviceStateMachineEvent,
   type ConnectDeviceStateMachineInput,
-  type DeviceDiscoveryService,
   type KnownDevice,
   type MatchedDevice,
-  type UnknownDiscoveryError,
 } from "./types";
 import {
   getSelectedMatchedDeviceFromDiscoveryEvent,
@@ -21,7 +16,14 @@ import {
   getFirstMatchedDeviceFromDiscoveryEvent,
   buildDisplayedDevices,
 } from "./utils";
-import { dmkToLedgerDeviceIdMap } from "../config/dmkToLedgerDeviceIdMap";
+import {
+  type BaseConnectionError,
+  type BaseDiscoveryError,
+  BaseDiscoveryErrorTypes,
+  type DeviceDiscoveryService,
+  type UnknownDiscoveryError,
+} from "../deviceConnectivity/types";
+import { disconnectOtherSessions } from "../deviceConnectivity/disconnectOtherSessions";
 
 const WAITING_FOR_SELECTED_DEVICE_TIMEOUT = 30000;
 
@@ -51,16 +53,23 @@ const createConnectDeviceStateMachine = <
       connectDevice: fromPromise(
         async ({
           input,
+          signal,
         }: {
           input: {
             dmk: DeviceManagementKit;
             matchedDevice: MatchedDevice;
           };
+          signal: AbortSignal;
         }): Promise<string> => {
+          disconnectOtherSessions(input.dmk, input.matchedDevice.discoveredDevice);
           const sessionId = await input.dmk.connect({
             device: input.matchedDevice.discoveredDevice,
             sessionRefresherOptions: { isRefresherDisabled: true },
           });
+          if (signal.aborted) {
+            await input.dmk.disconnect({ sessionId }).catch(() => undefined);
+            throw new Error("Connect aborted");
+          }
           return sessionId;
         },
       ),
@@ -143,35 +152,28 @@ const createConnectDeviceStateMachine = <
         selectedKnownDevice: () => null,
         selectedMatchedDevice: () => null,
       }),
-      ignoreDiscoveryError: assign({
-        skipTransportIds: ({ context }) => {
-          const transportId = context.discoveryError!.transportId;
-          if (!transportId || context.skipTransportIds.includes(transportId)) {
-            return context.skipTransportIds;
-          }
-          return [...context.skipTransportIds, transportId];
-        },
-      }),
-      startDiscovery: assign({
-        isDiscovering: ({ context }) => {
-          if (!context.isDiscovering) {
-            context.deviceDiscoveryService.start({
-              ignoreTransportIdentifiers: context.skipTransportIds,
-            });
-          }
-
-          return true;
-        },
-      }),
-      stopDiscovery: assign({
-        isDiscovering: ({ context }) => {
-          if (context.isDiscovering) {
-            context.deviceDiscoveryService.stop();
-          }
-
-          return false;
-        },
-      }),
+      ignoreDiscoveryError: ({ context }) => {
+        const { ignoredTransportIds } = context.deviceDiscoveryService;
+        const transportId = context.discoveryError!.transportId;
+        context.deviceDiscoveryService.start({
+          ignoreTransportIdentifiers:
+            !transportId || ignoredTransportIds.includes(transportId)
+              ? ignoredTransportIds
+              : [...ignoredTransportIds, transportId],
+        });
+      },
+      startDiscovery: ({ context }) => {
+        if (!context.deviceDiscoveryService.isRunning) {
+          context.deviceDiscoveryService.start({
+            ignoreTransportIdentifiers: context.deviceDiscoveryService.ignoredTransportIds,
+          });
+        }
+      },
+      stopDiscovery: ({ context }) => {
+        if (context.deviceDiscoveryService.isRunning) {
+          context.deviceDiscoveryService.stop();
+        }
+      },
       emitNoKnownDevice: ({ context }) => {
         context.observer.next({ type: ConnectDeviceUIStateTypes.NoKnownDevice });
       },
@@ -229,7 +231,6 @@ const createConnectDeviceStateMachine = <
           connectedDevice,
           dmk: context.dmk,
           compatDeviceId: context.buildCompatDeviceId?.(connectedDevice) ?? connectedDevice.id,
-          compatDeviceModelId: dmkToLedgerDeviceIdMap[connectedDevice.modelId],
           compatDeviceName: connectedDevice.name,
           compatDeviceWired: connectedDevice.type === "USB",
         });
@@ -243,10 +244,8 @@ const createConnectDeviceStateMachine = <
       matchedDevices: [],
       selectedKnownDevice: null,
       selectedMatchedDevice: null,
-      isDiscovering: false,
       discoveryError: null,
       connectionError: null,
-      skipTransportIds: [],
     }),
     states: {
       Startup: {
@@ -459,7 +458,12 @@ export class DefaultConnectDeviceStateMachine<
     TConnectionError
   >["matchDiscoveredDevices"];
 
-  private subscriptions: Array<Subscription> = [];
+  private readonly observer: ConnectDeviceStateMachineInput<
+    ConnectDeviceStateMachineDiscoveryError<TDiscoveryError>,
+    TConnectionError
+  >["observer"];
+
+  private subscriptions: Array<Unsubscribable> = [];
 
   constructor(
     input: ConnectDeviceStateMachineInput<
@@ -467,6 +471,7 @@ export class DefaultConnectDeviceStateMachine<
       TConnectionError
     >,
   ) {
+    this.observer = input.observer;
     this.deviceDiscoveryService = input.deviceDiscoveryService;
     this.knownDevices = input.knownDevices;
     this.matchDiscoveredDevices = input.matchDiscoveredDevices;
@@ -498,14 +503,20 @@ export class DefaultConnectDeviceStateMachine<
     const errorsSubscription = this.deviceDiscoveryService.errors.subscribe(error => {
       this.actor.send({ type: ConnectDeviceStateMachineEventTypes.DiscoveryError, error });
     });
+    // Without an error observer, XState rethrows the error outside the use case.
+    const actorErrorsSubscription = this.actor.subscribe({
+      error: error => this.observer.error(error),
+    });
+    this.subscriptions.push(
+      discoveredDevicesSubscription,
+      errorsSubscription,
+      actorErrorsSubscription,
+    );
     this.actor.start();
-    this.subscriptions.push(discoveredDevicesSubscription, errorsSubscription);
   }
 
   stop(): void {
-    const snapshot = this.actor.getSnapshot();
-
-    if (snapshot.context.isDiscovering) {
+    if (this.deviceDiscoveryService.isRunning) {
       this.deviceDiscoveryService.stop();
     }
     this.actor.stop();

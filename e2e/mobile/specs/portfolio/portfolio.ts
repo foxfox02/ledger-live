@@ -1,56 +1,36 @@
-import { ApplicationOptions } from "page";
-import { Account } from "@ledgerhq/live-e2e-shared/enum/Account";
+import { ApplicationOptions } from "@e2e/page/index";
 import { Team } from "@ledgerhq/live-e2e-shared/enum/Team";
-import { setTeamOwner } from "../../helpers/allure/allure-helper";
-import { isQ2WithOperationsList } from "../../utils/featureFlagUtils";
+import { setTeamOwner } from "@e2e/helpers/allure/allure-helper";
+import type { TestMetaOptions } from "@e2e/models/testOptions";
+import { liveDataOnEachApp } from "@e2e/utils/seedAccounts";
 
 async function beforeAllFunction(options: ApplicationOptions) {
   await app.init({
-    userdata: options.userdata,
     speculosApp: options.speculosApp,
     cliCommands: options.cliCommands,
+    cliCommandsOnApp: options.cliCommandsOnApp,
     speculosForSetupOnly: true,
   });
   await app.mainNavigation.waitForWallet40Ready();
 }
-export function runPortfolioTransactionsHistoryTest(
-  account: Account,
-  tmsLinks: string[],
-  tags: string[],
-  operationRowAccountName?: string,
-) {
-  (isQ2WithOperationsList() ? describe.skip : describe)("Portfolio transaction history", () => {
+
+export function runPortfolioChartsAndAssetsTest(options: TestMetaOptions) {
+  const { tmsLinks, tags } = options;
+  describe("Portfolio", () => {
     beforeAll(async () => {
       await beforeAllFunction({
-        userdata: "skip-onboarding",
-        speculosApp: account.currency.speculosApp,
-        cliCommands: [liveDataCommand(account)],
+        cliCommandsOnApp: liveDataOnEachApp([
+          Account.ETH_1,
+          Account.BTC_NATIVE_SEGWIT_1,
+          Account.POL_1,
+        ]),
       });
     });
 
     setTeamOwner(Team.WALLET_XP);
     tmsLinks.forEach(link => $TmsLink(link));
     tags.forEach(tag => $Tag(tag));
-    it(`[${account.currency.ticker}] Transaction history displayed when user added his accounts`, async () => {
-      await app.portfolio.checkTransactionHistorySection();
-      await app.portfolio.selectAndClickOnLastOperation(/(Fees|Sent).*/i, operationRowAccountName);
-      await app.operationDetails.checkTransactionDetailsVisibility(account.accountName);
-    });
-  });
-}
-
-export function runPortfolioChartsAndAssetsTest(tmsLinks: string[], tags: string[]) {
-  describe("Portfolio charts and assets", () => {
-    beforeAll(async () => {
-      await beforeAllFunction({
-        userdata: "speculos-tests-app",
-      });
-    });
-
-    setTeamOwner(Team.WALLET_XP);
-    tmsLinks.forEach(link => $TmsLink(link));
-    tags.forEach(tag => $Tag(tag));
-    it("Charts and assets section are displayed when user added his accounts", async () => {
+    it("Charts and assets section are displayed after adding accounts", async () => {
       await app.mainNavigation.openPortfolioViaDeeplink();
       await app.portfolio.checkQuickActionButtonsVisibility();
       await app.portfolio.checkAssetAllocationSection();

@@ -1,6 +1,6 @@
 {
   "name": "@devtools/registry",
-  "version": "0.1.7",
+  "version": "0.12.0",
   "private": true,
   "description": "Static registry of lazy-loaded DevTools modules",
   "main": "src/index.ts",
@@ -9,18 +9,55 @@
   "scripts": {
     "format": "oxfmt src",
     "format:check": "oxfmt src --check",
+    "add-tool": "nx g @ledgerhq/generators:devtool && oxfmt src",
+    "reformat": "nx g @ledgerhq/generators:reformat-devtool-registry && oxfmt src",
     "typecheck": "tsc --noEmit",
-    "coverage": "echo \"no tests in @devtools/registry\""
+    "coverage": "echo \"no tests in @devtools/registry\"",
+    "lint": "oxlint src"
   },
   "dependencies": {
+    "zod": "catalog:",
     "@devtools/feature-flags": "workspace:*",
-    "zod": "catalog:"
+    "@devtools/env": "workspace:*",
+    "@devtools/pay-card": "workspace:*",
+    "@devtools/trustchain": "workspace:*",
+    "@devtools/cloud-sync": "workspace:*",
+    "@devtools/device-onboarding": "workspace:*",
+    "@devtools/account-balance": "workspace:*",
+    "@devtools/account-staking": "workspace:*",
+    "@devtools/account-operation": "workspace:*",
+    "@devtools/account-balance-history": "workspace:*",
+    "@devtools/account-portfolio": "workspace:*",
+    "@devtools/account-descriptor": "workspace:*",
+    "@devtools/account-data": "workspace:*",
+    "@devtools/account-source-portfolio": "workspace:*",
+    "@devtools/app-config": "workspace:*",
+    "@devtools/account-name": "workspace:*",
+    "@devtools/account-receive": "workspace:*",
+    "@devtools/account-existence": "workspace:*",
+    "@devtools/account-gate": "workspace:*",
+    "@devtools/mock-accounts": "workspace:*",
+    "@devtools/account-detail": "workspace:*",
+    "@devtools/account-discovery": "workspace:*",
+    "@devtools/coin-config": "workspace:*",
+    "@devtools/receive": "workspace:*",
+    "@devtools/predictions": "workspace:*",
+    "@devtools/intent-wallet-sync": "workspace:*",
+    "@devtools/app-toggles": "workspace:*",
+    "@devtools/modular-drawer": "workspace:*",
+    "@devtools/crypto-assets-list": "workspace:*",
+    "@devtools/wallet-features": "workspace:*",
+    "@devtools/contacts": "workspace:*"
   },
   "peerDependencies": {
     "react": ">=19"
   },
   "devDependencies": {
     "@types/react": "catalog:",
+    "@typescript/native": "catalog:",
+    "nx": "catalog:",
+    "oxfmt": "catalog:",
+    "oxlint": "catalog:",
     "react": "catalog:",
     "typescript": "catalog:"
   }

@@ -1,5 +1,6 @@
-import { getCryptoCurrencyById } from "@ledgerhq/ledger-wallet-framework/currencies";
-import { type CardanoConfig } from "../config";
+import type { Context } from "@ledgerhq/coin-module-framework/config";
+import type { CardanoCoinConfig } from "../config";
+import { cardanoCoinConfig } from "../fixtures/config";
 import { getValidators } from "../logic/getValidators";
 import { createApi } from ".";
 
@@ -9,30 +10,33 @@ jest.mock("../logic/getValidators", () => ({
 
 const mockGetValidators = jest.mocked(getValidators);
 
-const config: CardanoConfig = { maxFeesWarning: 0, maxFeesError: 0 };
-const currency = getCryptoCurrencyById("cardano");
+const config = cardanoCoinConfig;
+const mockCtx: Context<CardanoCoinConfig> = {
+  config: async () => config,
+  logger: () => {},
+};
 
 describe("api.getValidators", () => {
   beforeEach(() => {
     jest.clearAllMocks();
   });
 
-  it("delegates to the getValidators logic with the resolved currency", async () => {
+  it("delegates to the getValidators logic with the resolved config", async () => {
     const page = { items: [], next: undefined };
     mockGetValidators.mockResolvedValue(page);
-    const api = createApi(config, "cardano");
+    const api = createApi("cardano");
 
-    const result = await api.getValidators();
+    const result = await api.getValidators(mockCtx);
 
     expect(mockGetValidators).toHaveBeenCalledTimes(1);
-    expect(mockGetValidators).toHaveBeenCalledWith(currency);
+    expect(mockGetValidators).toHaveBeenCalledWith(config);
     expect(result).toBe(page);
   });
 
   it("propagates errors thrown by the getValidators logic", async () => {
     mockGetValidators.mockRejectedValue(new Error("pool list fetch failed"));
-    const api = createApi(config, "cardano");
+    const api = createApi("cardano");
 
-    await expect(api.getValidators()).rejects.toThrow("pool list fetch failed");
+    await expect(api.getValidators(mockCtx)).rejects.toThrow("pool list fetch failed");
   });
 });

@@ -5,6 +5,7 @@ import {
   useRemoteLiveAppManifest,
 } from "@ledgerhq/live-common/platform/providers/RemoteLiveAppProvider/index";
 import { useLocalLiveAppManifest } from "@ledgerhq/live-common/wallet-api/LocalLiveAppProvider/index";
+import { useEarnAppLifecycleMonitoring } from "~/renderer/analytics/useEarnAppLifecycleMonitoring";
 import { useDeepLinkListener } from "./useDeepLinkListener";
 import Earn from ".";
 
@@ -23,6 +24,9 @@ jest.mock("@ledgerhq/live-common/wallet-api/LocalLiveAppProvider/index", () => (
 jest.mock("./useDeepLinkListener", () => ({
   useDeepLinkListener: jest.fn(),
 }));
+jest.mock("~/renderer/analytics/useEarnAppLifecycleMonitoring", () => ({
+  useEarnAppLifecycleMonitoring: jest.fn(),
+}));
 jest.mock("~/renderer/components/WebPlatformPlayer", () => ({
   __esModule: true,
   default: (props: unknown) => mockWebPlatformPlayer(props),
@@ -32,6 +36,7 @@ const mockedUseRemoteLiveAppManifest = jest.mocked(useRemoteLiveAppManifest);
 const mockedUseRemoteLiveAppContext = jest.mocked(useRemoteLiveAppContext);
 const mockedUseLocalLiveAppManifest = jest.mocked(useLocalLiveAppManifest);
 const mockedUseDeepLinkListener = jest.mocked(useDeepLinkListener);
+const mockedUseEarnAppLifecycleMonitoring = jest.mocked(useEarnAppLifecycleMonitoring);
 
 const manifest = {
   id: "earn-manifest-id",
@@ -147,6 +152,29 @@ describe("Earn screen", () => {
     useLocationSpy.mockRestore();
   });
 
+  it("passes simulate intent params in inputs like mobile route params", () => {
+    const useLocationSpy = jest.spyOn(require("react-router"), "useLocation").mockReturnValue({
+      pathname: "/earn",
+      search: "",
+      hash: "",
+      state: { intent: "simulate" },
+    });
+
+    render(<Earn />, {
+      initialState: withFlagOverrides({
+        ptxEarnLiveApp: { enabled: true, params: { manifest_id: "earn-manifest-id" } },
+        stakePrograms: { enabled: true, params: { list: [], redirects: {} } } as never,
+      }),
+    });
+
+    const lastCall = mockWebPlatformPlayer.mock.calls.at(-1)?.[0] as unknown as {
+      inputs: Record<string, string | undefined>;
+    };
+
+    expect(lastCall.inputs.intent).toBe("simulate");
+    useLocationSpy.mockRestore();
+  });
+
   it("passes uiVersion v3 when earn upselling is enabled", () => {
     render(<Earn />, {
       initialState: withFlagOverrides({
@@ -199,6 +227,40 @@ describe("Earn screen", () => {
     expect(lastCall.inputs.swapToEarn).toBe(JSON.stringify({ enabled: false }));
   });
 
+  it("passes stableSavings with enabled and params when the feature is enabled", () => {
+    render(<Earn />, {
+      initialState: withFlagOverrides({
+        ptxEarnLiveApp: { enabled: true, params: { manifest_id: "earn-manifest-id" } },
+        stakePrograms: { enabled: true, params: { list: [], redirects: {} } } as never,
+        stableSavings: { enabled: true, params: { cohort: "a" } },
+      }),
+    });
+
+    const lastCall = mockWebPlatformPlayer.mock.calls.at(-1)?.[0] as unknown as {
+      inputs: Record<string, string | undefined>;
+    };
+
+    expect(lastCall.inputs.stableSavings).toBe(
+      JSON.stringify({ enabled: true, params: { cohort: "a" } }),
+    );
+  });
+
+  it("passes stableSavings with enabled=false and no params key when the feature is disabled", () => {
+    render(<Earn />, {
+      initialState: withFlagOverrides({
+        ptxEarnLiveApp: { enabled: true, params: { manifest_id: "earn-manifest-id" } },
+        stakePrograms: { enabled: true, params: { list: [], redirects: {} } } as never,
+        stableSavings: { enabled: false },
+      }),
+    });
+
+    const lastCall = mockWebPlatformPlayer.mock.calls.at(-1)?.[0] as unknown as {
+      inputs: Record<string, string | undefined>;
+    };
+
+    expect(lastCall.inputs.stableSavings).toBe(JSON.stringify({ enabled: false }));
+  });
+
   it("passes uiVersion v4 when earn simulator is enabled", () => {
     render(<Earn />, {
       initialState: withFlagOverrides({
@@ -215,5 +277,22 @@ describe("Earn screen", () => {
 
     expect(lastCall.inputs.uiVersion).toBe("v4");
     expect(lastCall.inputs.lw40enabled).toBe("true");
+  });
+
+  it("monitors the lifecycle of the manifest it renders", () => {
+    render(<Earn />, {
+      initialState: withFlagOverrides({
+        ptxEarnLiveApp: { enabled: true, params: { manifest_id: "earn-manifest-id" } },
+      }),
+    });
+
+    expect(mockedUseEarnAppLifecycleMonitoring).toHaveBeenLastCalledWith("earn-manifest-id");
+  });
+
+  it("monitors nothing while no manifest resolves", () => {
+    mockedUseRemoteLiveAppManifest.mockReturnValue(undefined);
+    render(<Earn />);
+
+    expect(mockedUseEarnAppLifecycleMonitoring).toHaveBeenLastCalledWith(undefined);
   });
 });

@@ -1,3 +1,4 @@
+import { TrackScreen } from "@shared/analytics-react";
 import { getAccountCurrency, getMainAccount } from "@ledgerhq/live-common/account/index";
 import { useAccountBridge } from "@ledgerhq/live-common/bridge/useAccountBridge";
 import useBridgeTransaction from "@ledgerhq/live-common/bridge/useBridgeTransaction";
@@ -10,13 +11,12 @@ import {
 import { AccountLike } from "@ledgerhq/types-live";
 import { Text, Icons } from "@ledgerhq/native-ui";
 import { useTheme } from "@react-navigation/native";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import invariant from "invariant";
 import React, { ReactNode, useCallback, useEffect, useState } from "react";
 import { Trans } from "~/context/Locale";
 import { Animated, StyleSheet, View, TextStyle, StyleProp } from "react-native";
 import SafeAreaView from "~/components/SafeAreaView";
-import { TrackScreen } from "~/analytics";
 import { rgba } from "../../../colors";
 import Button from "~/components/Button";
 import Circle from "~/components/Circle";
@@ -46,9 +46,9 @@ export default function StakingSummary({ navigation, route }: Props) {
 
   invariant(account, "account must be defined");
 
-  const validators = useLedgerFirstShuffledValidatorsSui("");
-  const chosenValidator = validator || validators[0];
   const mainAccount = getMainAccount(account, parentAccount);
+  const validators = useLedgerFirstShuffledValidatorsSui(mainAccount.currency, "");
+  const chosenValidator = validator || validators[0];
   const bridge = useAccountBridge<SuiTransaction>(account, parentAccount);
 
   const { transaction, updateTransaction, setTransaction, status, bridgePending, bridgeError } =

@@ -1,4 +1,4 @@
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import type {
   Account,
   AccountBridge,
@@ -11,14 +11,16 @@ import type {
 } from "@ledgerhq/types-live";
 import { getCurrenciesResolver } from "../currencies/resolver";
 import { getCryptoAssetsStore } from "../cryptoAssetsStore";
-import { emptyHistoryCache, generateHistoryFromOperations } from "../account/balanceHistoryCache";
+import { emptyHistoryCache, refreshHistoryFromOperations } from "../account/balanceHistoryCache";
 import {
   compressBalanceHistoryCache,
   decompressBalanceHistoryCache,
 } from "../account/balanceHistoryCacheCompression";
 import { isAccountEmpty } from "../account/helpers";
+import { restoreAccountBalances, toAccountBalancesRaw } from "../account/balances";
 import { fromNFTRaw, toNFTRaw } from "./nft";
 import {
+  buildSubOperationIndex,
   fromOperationRaw,
   fromSwapOperationRaw,
   toOperationRaw,
@@ -31,6 +33,41 @@ export type FromFamiliyRaw = {
   assignFromTokenAccountRaw?: AccountBridge<TransactionCommon>["assignFromTokenAccountRaw"];
   fromOperationExtraRaw?: AccountBridge<TransactionCommon>["fromOperationExtraRaw"];
 };
+
+// Old account data that didn't have the field yet: an account is "used" iff it isn't empty.
+function resolveUsed(used: boolean | undefined, res: Account): boolean {
+  return used ?? !isAccountEmpty(res);
+}
+
+// Isolated so the nested `forEach`/`if` doesn't add to `fromAccountRaw`'s own complexity --
+// it is a self-contained pass, unrelated to how the rest of the account is built.
+function applyAssignFromTokenAccountRaw(
+  fromRaw: FromFamiliyRaw | undefined,
+  res: Account,
+  subAccountsRaw: AccountRaw["subAccounts"],
+): void {
+  if (!fromRaw?.assignFromTokenAccountRaw || !res.subAccounts) return;
+
+  // By id, not index: a token whose lookup failed is missing from `res.subAccounts`
+  const subAccountsRawById = new Map(subAccountsRaw?.map(raw => [raw.id, raw]));
+  res.subAccounts.forEach(subAcc => {
+    const subAccRaw = subAccountsRawById.get(subAcc.id);
+    if (subAcc.type === "TokenAccount" && subAccRaw?.type === "TokenAccountRaw") {
+      fromRaw.assignFromTokenAccountRaw?.(subAccRaw, subAcc);
+    }
+  });
+}
+
+// Isolated so the optional-field checks don't add to `fromAccountRaw`'s own complexity.
+function applyOptionalFromRaw(raw: AccountRaw, res: Account): void {
+  const { swapHistory, sellOperationIds, nfts, readiness, sequence, historyRecheck } = raw;
+  if (swapHistory) res.swapHistory = swapHistory.map(fromSwapOperationRaw);
+  if (sellOperationIds) res.sellOperationIds = sellOperationIds;
+  if (nfts) res.nfts = nfts.map(n => fromNFTRaw(n));
+  if (readiness) res.readiness = readiness;
+  if (sequence !== undefined) res.sequence = sequence;
+  if (historyRecheck !== undefined) res.historyRecheck = historyRecheck;
+}
 
 export async function fromAccountRaw(
   rawAccount: AccountRaw,
@@ -56,11 +93,9 @@ export async function fromAccountRaw(
     balance,
     balanceHistoryCache,
     spendableBalance,
+    balances,
     subAccounts: subAccountsRaw,
-    swapHistory,
     syncHash,
-    nfts,
-    readiness,
   } = rawAccount;
 
   const store = getCryptoAssetsStore();
@@ -84,8 +119,21 @@ export async function fromAccountRaw(
       ).then(results => results.filter(Boolean))
     : undefined;
 
+  // Built once for the whole account rather than once per operation: `fromOperationRaw` is called
+  // below for every restored operation *and* every pending operation, and would otherwise rescan
+  // every sub-account's operations for each of them.
+  const subOperationIndex = subAccounts
+    ? buildSubOperationIndex(subAccounts as TokenAccount[])
+    : undefined;
+
   const convertOperation = (op: OperationRaw) =>
-    fromOperationRaw(op, id, subAccounts as TokenAccount[], fromRaw?.fromOperationExtraRaw);
+    fromOperationRaw(
+      op,
+      id,
+      subAccounts as TokenAccount[],
+      fromRaw?.fromOperationExtraRaw,
+      subOperationIndex,
+    );
 
   const currency = getCurrenciesResolver().getCryptoCurrencyById(currencyId);
   const feesCurrency = feesCurrencyId
@@ -120,14 +168,11 @@ export async function fromAccountRaw(
       ? decompressBalanceHistoryCache(balanceHistoryCache)
       : emptyHistoryCache,
   };
-  res.balanceHistoryCache = generateHistoryFromOperations(res);
+  res.balanceHistoryCache = refreshHistoryFromOperations(res);
 
-  if (typeof used === "undefined") {
-    // old account data that didn't had the field yet
-    res.used = !isAccountEmpty(res);
-  } else {
-    res.used = used;
-  }
+  res.balances = restoreAccountBalances(balances, res);
+
+  res.used = resolveUsed(used, res);
 
   if (xpub) {
     res.xpub = xpub;
@@ -137,30 +182,13 @@ export async function fromAccountRaw(
     res.subAccounts = subAccounts as TokenAccount[];
   }
 
-  if (swapHistory) {
-    res.swapHistory = swapHistory.map(fromSwapOperationRaw);
-  }
-
-  if (nfts) {
-    res.nfts = nfts.map(n => fromNFTRaw(n));
-  }
-
-  if (readiness) {
-    res.readiness = readiness;
-  }
+  applyOptionalFromRaw(rawAccount, res);
 
   if (fromRaw?.assignFromAccountRaw) {
-    fromRaw.assignFromAccountRaw(rawAccount, res);
+    await fromRaw.assignFromAccountRaw(rawAccount, res);
   }
 
-  if (fromRaw?.assignFromTokenAccountRaw && res.subAccounts) {
-    res.subAccounts.forEach((subAcc, index) => {
-      const subAccRaw = subAccountsRaw?.[index];
-      if (subAcc.type === "TokenAccount" && subAccRaw?.type === "TokenAccountRaw") {
-        fromRaw.assignFromTokenAccountRaw?.(subAccRaw, subAcc);
-      }
-    });
-  }
+  applyAssignFromTokenAccountRaw(fromRaw, res, subAccountsRaw);
 
   return res;
 }
@@ -191,11 +219,15 @@ export function toAccountRaw(account: Account, toFamilyRaw?: ToFamiliyRaw): Acco
     balance,
     balanceHistoryCache,
     spendableBalance,
+    balances,
     subAccounts,
     swapHistory,
+    sellOperationIds,
     syncHash,
     nfts,
     readiness,
+    sequence,
+    historyRecheck,
   } = account;
 
   const convertOperation = (op: Operation) =>
@@ -222,6 +254,10 @@ export function toAccountRaw(account: Account, toFamilyRaw?: ToFamiliyRaw): Acco
 
   if (feesCurrency) {
     res.feesCurrencyId = feesCurrency.id;
+  }
+
+  if (balances) {
+    res.balances = toAccountBalancesRaw(balances);
   }
 
   if (balanceHistoryCache) {
@@ -254,12 +290,24 @@ export function toAccountRaw(account: Account, toFamilyRaw?: ToFamiliyRaw): Acco
     res.swapHistory = swapHistory.map(toSwapOperationRaw);
   }
 
+  if (sellOperationIds) {
+    res.sellOperationIds = sellOperationIds;
+  }
+
   if (nfts) {
     res.nfts = nfts.map(n => toNFTRaw(n));
   }
 
   if (readiness) {
     res.readiness = readiness;
+  }
+
+  if (sequence !== undefined) {
+    res.sequence = sequence;
+  }
+
+  if (historyRecheck !== undefined) {
+    res.historyRecheck = historyRecheck;
   }
 
   return res;
@@ -280,6 +328,7 @@ async function fromTokenAccountRaw(
     creationDate,
     balance,
     spendableBalance,
+    balances,
     balanceHistoryCache,
     swapHistory,
   } = raw;
@@ -306,7 +355,8 @@ async function fromTokenAccountRaw(
       ? decompressBalanceHistoryCache(balanceHistoryCache)
       : emptyHistoryCache,
   };
-  res.balanceHistoryCache = generateHistoryFromOperations(res as TokenAccount);
+  res.balanceHistoryCache = refreshHistoryFromOperations(res as TokenAccount);
+  res.balances = restoreAccountBalances(balances, res);
   return res;
 }
 function toTokenAccountRaw(
@@ -322,6 +372,7 @@ function toTokenAccountRaw(
     pendingOperations,
     balance,
     spendableBalance,
+    balances,
     balanceHistoryCache,
     swapHistory,
   } = ta;
@@ -341,6 +392,10 @@ function toTokenAccountRaw(
     pendingOperations: pendingOperations.map(convertOperation),
     swapHistory: swapHistory?.map(toSwapOperationRaw),
   };
+
+  if (balances) {
+    res.balances = toAccountBalancesRaw(balances);
+  }
 
   if (balanceHistoryCache) {
     res.balanceHistoryCache = compressBalanceHistoryCache(balanceHistoryCache);

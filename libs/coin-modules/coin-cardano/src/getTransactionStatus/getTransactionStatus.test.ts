@@ -2,11 +2,14 @@ import { AddressesSanctionedError } from "@ledgerhq/ledger-wallet-framework/sanc
 import * as sanction from "@ledgerhq/ledger-wallet-framework/sanction/index";
 import { Operation } from "@ledgerhq/types-live";
 import BigNumber from "bignumber.js";
-import coinConfig, { CardanoCoinConfig } from "../config";
-import { CardanoMemoExceededSizeError } from "../errors";
+import type { CardanoCoinConfig } from "../config";
+import { CardanoInvalidConfigError, CardanoMemoExceededSizeError } from "../errors";
+import { getCardanoAccountFixture } from "../fixtures/accounts";
+import { cardanoCoinConfig, createMockContext } from "../fixtures/config";
+import { getProtocolParamsFixture } from "../fixtures/protocolParams";
 import * as logicValidateMemo from "../logic/validateMemo";
 import { CardanoAccount, CardanoOutput, Transaction } from "../types";
-import { getTransactionStatus } from "./getTransactionStatus";
+import { buildGetTransactionStatus } from "./getTransactionStatus";
 import * as handler from "./handler";
 
 jest.mock("../logic/validateMemo");
@@ -23,13 +26,13 @@ describe("getTransactionStatus", () => {
   const spiedGetTransactionStatusByTransactionMode =
     handler.getTransactionStatusByTransactionMode as jest.Mock;
   const spiedIsAddressSanctioned = jest.spyOn(sanction, "isAddressSanctioned");
-  const spiedGetCoinConfig = jest.spyOn(coinConfig, "getCoinConfig");
+  let config: CardanoCoinConfig;
+  const getTransactionStatus = buildGetTransactionStatus(createMockContext(() => config));
 
   beforeEach(() => {
     spiedValidateMemo.mockClear();
     spiedGetTransactionStatusByTransactionMode.mockClear();
     spiedIsAddressSanctioned.mockClear();
-    spiedGetCoinConfig.mockClear();
 
     spiedValidateMemo.mockReturnValue(true);
     spiedIsAddressSanctioned.mockResolvedValue(false);
@@ -40,30 +43,16 @@ describe("getTransactionStatus", () => {
       totalSpent: BigNumber(0),
       estimatedFees: BigNumber(0),
     });
-    spiedGetCoinConfig.mockReturnValue({
-      maxFeesWarning: BigNumber(0),
-      maxFeesError: BigNumber(0),
-    } as unknown as CardanoCoinConfig);
+    config = { ...cardanoCoinConfig, maxFeesWarning: 0, maxFeesError: 0 };
   });
 
-  it("should return not enough funds error when there are no utxos", async () => {
+  it("should return not enough funds error for staking flows when there are no utxos", async () => {
     const initialAccount = {
       pendingOperations: [],
       cardanoResources: {
         utxos: [],
       },
     } as unknown as CardanoAccount;
-
-    const sendTx: Transaction = {
-      amount: new BigNumber(1000000),
-      recipient:
-        "addr1qxqm3nxwzf70ke9jqa2zrtrevjznpv6yykptxnv34perjc8a7zgxmpv5pgk4hhhe0m9kfnlsf5pt7d2ahkxaul2zygrq3nura9",
-      mode: "send",
-      family: "cardano",
-      poolId: undefined,
-    };
-    const sendTxRes = await getTransactionStatus(initialAccount, sendTx);
-    expect(sendTxRes.errors.amount.name).toBe("CardanoNotEnoughFunds");
 
     const delegateTx: Transaction = {
       amount: new BigNumber(0),
@@ -84,6 +73,84 @@ describe("getTransactionStatus", () => {
     };
     const undelegateTxRes = await getTransactionStatus(initialAccount, undelegateTx);
     expect(undelegateTxRes.errors.amount.name).toBe("CardanoNotEnoughFunds");
+  });
+
+  it("should return NotEnoughBalance for a send when the account only holds rewards", async () => {
+    spiedGetTransactionStatusByTransactionMode.mockImplementation(
+      jest.requireActual("./handler").getTransactionStatusByTransactionMode,
+    );
+    config = { ...cardanoCoinConfig, maxFeesWarning: 5e6, maxFeesError: 10e6 };
+    const account = getCardanoAccountFixture({
+      delegation: { dRepHex: "drepHex", rewards: BigNumber(17.4e6) },
+      utxos: [],
+    });
+    account.balance = BigNumber(17.4e6);
+    account.spendableBalance = BigNumber(0);
+    account.cardanoResources.protocolParams = getProtocolParamsFixture();
+
+    const status = await getTransactionStatus(account, {
+      family: "cardano",
+      mode: "send",
+      recipient:
+        "addr_test1qz7jw975stagnvs00wsjny6y6gpazn86yvwcm2vy02j3up7mt68vuzvz4nzgs00x0shrgywvy674v6r2zcs8fxvvq27qfjq8np",
+      amount: BigNumber(16e6),
+      fees: BigNumber(170_000),
+      poolId: undefined,
+      protocolParams: getProtocolParamsFixture(),
+    });
+
+    expect(status.errors.amount?.name).toBe("NotEnoughBalance");
+  });
+
+  describe("fee thresholds", () => {
+    const account = getCardanoAccountFixture({ utxos: [{} as CardanoOutput] });
+    const transaction = { mode: "send" } as Transaction;
+    const statusWithFees = (fees: number) => ({
+      errors: {},
+      warnings: {},
+      amount: BigNumber(0),
+      totalSpent: BigNumber(0),
+      estimatedFees: BigNumber(fees),
+    });
+    const thresholds = { ...cardanoCoinConfig, maxFeesWarning: 5e6, maxFeesError: 10e6 };
+
+    it("warns and fails on the thresholds of the account's currency config", async () => {
+      const resolve = jest.fn(() => thresholds);
+      const getStatus = buildGetTransactionStatus(createMockContext(resolve));
+
+      spiedGetTransactionStatusByTransactionMode.mockResolvedValueOnce(statusWithFees(6e6));
+      const warned = await getStatus(account, transaction);
+      expect(warned.warnings.feeTooHigh?.name).toBe("CardanoFeeHigh");
+      expect(resolve).toHaveBeenCalledWith(account.currency.id);
+
+      spiedGetTransactionStatusByTransactionMode.mockResolvedValueOnce(statusWithFees(11e6));
+      await expect(getStatus(account, transaction)).rejects.toThrow("CardanoFeeTooHigh");
+    });
+
+    it("resolves the config once and hands the mode handler a context pinned to it", async () => {
+      const resolve = jest
+        .fn<CardanoCoinConfig, [string?]>()
+        .mockReturnValueOnce(thresholds)
+        .mockReturnValue({ ...thresholds, maxFeesWarning: 1, maxFeesError: 1 });
+      const getStatus = buildGetTransactionStatus(createMockContext(resolve));
+      spiedGetTransactionStatusByTransactionMode.mockResolvedValueOnce(statusWithFees(2));
+
+      const status = await getStatus(account, transaction);
+
+      expect(status.warnings).toEqual({});
+      expect(resolve).toHaveBeenCalledTimes(1);
+      const [pinned] = spiedGetTransactionStatusByTransactionMode.mock.calls[0];
+      await expect(pinned.config("cardano_testnet")).resolves.toBe(thresholds);
+    });
+
+    it("rejects a warning threshold above the error threshold before building the status", async () => {
+      const getStatus = buildGetTransactionStatus(
+        createMockContext(() => ({ ...thresholds, maxFeesWarning: 11e6 })),
+      );
+
+      await expect(getStatus(account, transaction)).rejects.toThrow(CardanoInvalidConfigError);
+      expect(spiedGetTransactionStatusByTransactionMode).not.toHaveBeenCalled();
+    });
   });
 
   it("should return as sender error only sanctioned utxo addresses", async () => {
@@ -116,6 +183,7 @@ describe("getTransactionStatus", () => {
     ] as unknown as CardanoOutput[];
 
     const account = {
+      currency: { id: "cardano" },
       pendingOperations: [],
       cardanoResources: {
         utxos: utxos,
@@ -149,6 +217,7 @@ describe("getTransactionStatus", () => {
     ] as unknown as CardanoOutput[];
 
     const account = {
+      currency: { id: "cardano" },
       pendingOperations: [],
       cardanoResources: {
         utxos: utxos,
@@ -168,6 +237,7 @@ describe("getTransactionStatus", () => {
     spiedValidateMemo.mockReturnValueOnce(true);
 
     const account = {
+      currency: { id: "cardano" } as CardanoAccount["currency"],
       pendingOperations: [] as Operation[],
       cardanoResources: {
         utxos: [{} as CardanoOutput],
@@ -185,6 +255,7 @@ describe("getTransactionStatus", () => {
     spiedValidateMemo.mockReturnValueOnce(false);
 
     const account = {
+      currency: { id: "cardano" } as CardanoAccount["currency"],
       pendingOperations: [] as Operation[],
       cardanoResources: {
         utxos: [{} as CardanoOutput],

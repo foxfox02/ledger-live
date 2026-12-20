@@ -1,6 +1,7 @@
+import { TrackScreen } from "@shared/analytics-react";
 import React, { useMemo } from "react";
 import { View } from "react-native";
-import QRCode from "react-native-qrcode-svg";
+import { QrCode } from "@shared/ui-qr-code";
 import { Trans } from "~/context/Locale";
 import type { Account, TokenAccount } from "@ledgerhq/types-live";
 import { getMainAccount, getAccountCurrency } from "@ledgerhq/live-common/account/index";
@@ -8,7 +9,6 @@ import { CompositeScreenProps } from "@react-navigation/native";
 import styled, { useTheme } from "styled-components/native";
 import { Box, Flex, Text } from "@ledgerhq/native-ui";
 import getWindowDimensions from "~/logic/getWindowDimensions";
-import { TrackScreen } from "~/analytics";
 import CurrencyIcon from "~/components/CurrencyIcon";
 import NavigationScrollView from "~/components/NavigationScrollView";
 import Alert from "~/components/Alert";
@@ -40,7 +40,7 @@ export default function ReceiveConfirmation({ route }: Props) {
   const { account, parentAccount } = useAccountScreen(route);
 
   const mainAccount = account && getMainAccount(account, parentAccount);
-  const currency = account && getAccountCurrency(account);
+  const currency = route.params?.currency || (account && getAccountCurrency(account));
   const mainAccountName = useMaybeAccountName(mainAccount);
   const name = mainAccountName;
 
@@ -48,7 +48,7 @@ export default function ReceiveConfirmation({ route }: Props) {
     return mainAccount && getFreshAccountAddress(mainAccount);
   }, [mainAccount]);
 
-  if (!mainAccount || !account || !currency) return null;
+  if (!mainAccount || !account || !currency || currency.type === "FiatCurrency") return null;
 
   const address = mainAccount.freshAddress;
 
@@ -90,7 +90,6 @@ export default function ReceiveConfirmation({ route }: Props) {
                 <Flex
                   p={6}
                   borderRadius={24}
-                  position="relative"
                   bg="constant.white"
                   borderWidth={1}
                   borderColor="neutral.c40"
@@ -98,17 +97,20 @@ export default function ReceiveConfirmation({ route }: Props) {
                   justifyContent="center"
                   testID={"receive-qr-code-container-" + mainAccountName}
                 >
-                  <QRCode size={QRSize} value={freshAccountAddress} ecl="H" />
-                  <Flex
-                    alignItems="center"
-                    justifyContent="center"
-                    width={QRSize * 0.3}
-                    height={QRSize * 0.3}
-                    bg="constant.white"
-                    position="absolute"
-                  >
-                    <CurrencyIcon currency={currency} size={48} />
-                  </Flex>
+                  {freshAccountAddress ? (
+                    <QrCode
+                      value={freshAccountAddress}
+                      size={QRSize}
+                      foregroundColor={colors.constant.black}
+                      centerContent={
+                        <CurrencyIcon
+                          currency={currency}
+                          size={48}
+                          testID={"receive-currency-icon-" + currency.id}
+                        />
+                      }
+                    />
+                  ) : null}
                 </Flex>
                 <Text
                   testID="receive-fresh-address"
@@ -155,7 +157,11 @@ export default function ReceiveConfirmation({ route }: Props) {
                 }}
               />
             </Alert>
-            <ReceiveConfirmationTokenAlert account={account} mainAccount={mainAccount} />
+            <ReceiveConfirmationTokenAlert
+              account={account}
+              mainAccount={mainAccount}
+              token={currency.type === "TokenCurrency" ? currency : undefined}
+            />
           </Flex>
         </Flex>
       </NavigationScrollView>

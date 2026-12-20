@@ -1,9 +1,9 @@
 import { WebsocketConnectionError } from "../errors";
 import axios from "axios";
-import WS from "isomorphic-ws";
 import { Observable } from "rxjs";
 import { getEnv } from "@shared/env";
 import serviceStatusApi from "../notifications/ServiceStatusProvider/api/api";
+import { redactSecureChannelToken } from "../socket";
 
 export type TroubleshootStatus = {
   title: string;
@@ -57,16 +57,16 @@ export function troubleshoot(): Troubleshoot[] {
   ];
 }
 
-function httpGet(url) {
+function httpGet(url: string) {
   return {
     technicalDescription: "fetching " + url,
     job: axios.get(url, { timeout: 30000 }),
   };
 }
 
-function websocketConnects(url) {
+function websocketConnects(url: string) {
   const job = new Promise((resolve, reject) => {
-    const ws = new WS(url);
+    const ws = new WebSocket(url);
     const timeout = setTimeout(() => {
       ws.close();
       reject(new Error("timeout"));
@@ -84,7 +84,10 @@ function websocketConnects(url) {
     };
   });
   return {
-    technicalDescription: "connecting to " + url,
+    // A scriptrunner url can carry a session token — `BASE_SOCKET_URL` is
+    // overridden with the mock server's secure channel in mock transport mode —
+    // and this description is rendered in the troubleshooting UI.
+    technicalDescription: "connecting to " + redactSecureChannelToken(url),
     job,
   };
 }

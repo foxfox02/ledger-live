@@ -1,7 +1,7 @@
+import { TrackScreen } from "@shared/analytics-react";
 import React from "react";
 import { useTranslation } from "~/context/Locale";
 import { IconsLegacy, Alert as AlertBox, Flex } from "@ledgerhq/native-ui";
-import { TrackScreen } from "~/analytics";
 import SettingsRow from "~/components/SettingsRow";
 import { ScreenName } from "~/const";
 import SettingsNavigationScrollView from "../SettingsNavigationScrollView";
@@ -74,26 +74,14 @@ export default function DebugSettings({
         onPress={() => navigate(ScreenName.DebugPlayground)}
       />
       <SettingsRow
-        title="Wallet Features Dev Tool"
-        desc="Toggle Wallet 4.0 features for desktop (lwdWallet40 feature flag)"
-        iconLeft={<IconsLegacy.WalletMedium size={24} color="black" />}
-        onPress={() => navigate(ScreenName.DebugWallet40)}
-      />
-      <SettingsRow
-        title="Contacts"
-        desc="Toggle Contacts rollout flag (lwmContacts) and its parameters"
-        iconLeft={<IconsLegacy.UserMedium size={24} color="black" />}
-        onPress={() => navigate(ScreenName.DebugContacts)}
-      />
-      <SettingsRow
         title="DevTools"
         desc="Feature flags and dev tools panel"
         iconLeft={<IconsLegacy.ToolsMedium size={24} color="black" />}
         onPress={() => navigate(ScreenName.DebugDevTools)}
       />
       <SettingsRow
-        title="Analytics opt-in consent — QA"
-        desc="Inspect consent state and simulate portfolio drawer scenarios"
+        title="Analytics consent QA"
+        desc="Policy bumps, consent state, drawer preview"
         iconLeft={<IconsLegacy.ChartNetworkMedium size={24} color="black" />}
         onPress={() => navigate(ScreenName.DebugAnalyticsConsentQA)}
       />

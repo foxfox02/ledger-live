@@ -1,4 +1,5 @@
 import { renderHook, act } from "@testing-library/react-native";
+import { AssetCategory } from "@domain/api-aggregated-assets";
 import { useOpenReceiveDrawer } from "../index";
 import { HOOKS_TRACKING_LOCATIONS } from "~/analytics/hooks/variables";
 import { mockEthCryptoCurrency } from "@ledgerhq/live-common/modularDrawer/__mocks__/currencies.mock";
@@ -21,6 +22,13 @@ jest.mock("../../ModularDrawer", () => ({
   useModularDrawerController: () => ({
     openDrawer: mockOpenDrawer,
   }),
+}));
+
+jest.mock("../hooks/useReceiveRoute", () => ({
+  useReceiveRoute: () => (params: object) => [
+    "ReceiveFunds",
+    { screen: "ReceiveConfirmation", params },
+  ],
 }));
 
 jest.mock("../useReceiveOptionsDrawerController", () => ({
@@ -145,6 +153,26 @@ describe("useOpenReceiveDrawer", () => {
         enableAccountSelection: true,
         onAccountSelected: expect.any(Function),
       });
+    });
+
+    it("should forward asset categories to the modular drawer for a category-filtered flow", () => {
+      const { result } = renderHook(() =>
+        useOpenReceiveDrawer(
+          createTestProps({ currency: undefined, categories: [AssetCategory.Stablecoins] }),
+        ),
+      );
+
+      act(() => {
+        result.current.handleOpenReceiveDrawer();
+      });
+
+      expect(mockOpenDrawer).toHaveBeenCalledWith(
+        expect.objectContaining({
+          currencies: [],
+          categories: [AssetCategory.Stablecoins],
+          areCurrenciesFiltered: false,
+        }),
+      );
     });
 
     it("should give currencyIds priority over currency when both are provided", () => {
@@ -274,6 +302,7 @@ describe("useOpenReceiveDrawer", () => {
           currency: mockEthCryptoCurrency,
           accountId: mockAccount.id,
           hideBackButton: true,
+          source: "test_screen",
         },
       });
     });
@@ -300,6 +329,7 @@ describe("useOpenReceiveDrawer", () => {
           currency: mockEthCryptoCurrency,
           accountId: mockAccount.id,
           hideBackButton: false,
+          source: "test_screen",
         },
       });
     });
@@ -354,7 +384,6 @@ describe("useOpenReceiveDrawer", () => {
         operationsCount: 0,
         operations: [],
         pendingOperations: [],
-        starred: false,
         balanceHistoryCache: {
           HOUR: { latestDate: null, balances: [] },
           DAY: { latestDate: null, balances: [] },
@@ -382,6 +411,7 @@ describe("useOpenReceiveDrawer", () => {
           currency: mockEthCryptoCurrency,
           accountId: mockTokenAccount.parentId,
           hideBackButton: true,
+          source: "test_screen",
         },
       });
     });

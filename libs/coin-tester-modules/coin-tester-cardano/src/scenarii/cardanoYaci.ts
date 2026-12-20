@@ -3,7 +3,13 @@ import type { Scenario } from "@ledgerhq/coin-tester/main";
 import type { GenericTransaction } from "@ledgerhq/live-common/bridge/generic-coin-framework/types";
 import type { Account } from "@ledgerhq/types-live";
 import BigNumber from "bignumber.js";
-import { CARDANO_TESTNET, FRESH_ADDRESS_PATH, makeAccount } from "../fixtures";
+import {
+  CARDANO_TESTNET,
+  FRESH_ADDRESS_PATH,
+  makeAccount,
+  MOCK_ENDPOINTS,
+  TUNING,
+} from "../fixtures";
 import { getBridges, TESTNET } from "../helpers";
 import { buildSigner } from "../signer";
 import { resetDevnet, topup } from "../yaci";
@@ -41,7 +47,16 @@ export const scenarioCardanoYaci: Scenario<GenericTransaction, Account> = {
     LiveConfig.setConfig({
       config_currency_cardano_testnet: {
         type: "object",
-        default: { status: { type: "active" }, maxFeesWarning: 0, maxFeesError: 0 },
+        default: {
+          status: { type: "active" },
+          name: "Cardano (Testnet)",
+          unit: { name: "ada", code: "tADA", magnitude: 6 },
+          maxFeesWarning: 0,
+          maxFeesError: 0,
+          ...TUNING,
+          testnet: true,
+          ...MOCK_ENDPOINTS,
+        },
       },
     });
 

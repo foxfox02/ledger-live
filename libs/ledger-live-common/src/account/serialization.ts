@@ -1,5 +1,6 @@
 import memoize from "lodash/memoize";
 import { getCryptoCurrencyById } from "@domain/entity-currency-crypto";
+import { getDefaultAccountNameForCurrencyIndex } from "@domain/entity-account-name";
 import type {
   Account,
   AccountBridge,
@@ -19,8 +20,8 @@ import {
   fromOperationRaw as commonFromOperationRaw,
   toOperationRaw as commonToOperationRaw,
 } from "@ledgerhq/ledger-wallet-framework/serialization/index";
-import { getAccountBridge } from "../bridge";
 import { getAccountBridgeByFamily } from "../bridge/impl";
+import { checkAccountSupported } from "./support";
 
 export function toBalanceHistoryRaw(b: BalanceHistory): BalanceHistoryRaw {
   return b.map(({ date, value }) => [date.toISOString(), value.toString()]);
@@ -78,7 +79,15 @@ export async function toAccountRaw(
   account: Account,
   userData?: AccountUserData,
 ): Promise<AccountRaw> {
-  const bridge = await getAccountBridge(account);
+  // getAccountBridge() runs this same check before resolving the bridge; it is repeated here
+  // because the bridge is resolved by family, so an unregistered coin module or an
+  // unsupported derivation mode still rejects on save.
+  const supportedError = checkAccountSupported(account);
+  if (supportedError) {
+    throw supportedError;
+  }
+
+  const bridge = await getAccountBridgeByFamily(account.currency.family, account.id);
 
   const commonAccountRaw = commonToAccountRaw(account, {
     assignToAccountRaw: bridge.assignToAccountRaw,
@@ -89,14 +98,21 @@ export async function toAccountRaw(
   // extend with user data fields
   if (userData) {
     commonAccountRaw.name = userData.name;
-    commonAccountRaw.starred = userData.starredIds.includes(commonAccountRaw.id);
-    for (const tokenAccount of commonAccountRaw.subAccounts || []) {
-      tokenAccount.starred = userData.starredIds.includes(tokenAccount.id);
-    }
   }
 
   return commonAccountRaw;
 }
+
+export const accountRawToAccountUserData = (raw: AccountRaw): AccountUserData => {
+  const { id } = raw;
+  const name =
+    raw.name ||
+    getDefaultAccountNameForCurrencyIndex({
+      currency: getCryptoCurrencyById(raw.currencyId),
+      index: raw.index,
+    });
+  return { id, name };
+};
 
 const inferFamilyFromAccountId: (accountId: string) => string | null | undefined = memoize(
   accountId => {

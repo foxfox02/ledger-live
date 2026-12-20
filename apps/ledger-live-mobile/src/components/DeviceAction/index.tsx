@@ -56,7 +56,7 @@ import {
 } from "./rendering";
 import { useStuckDeviceActionHint } from "../StuckDeviceActionHint/useStuckDeviceActionHint";
 import { ThorSwapIncompatibility } from "./ThorSwapIncompatibility";
-import { WalletState } from "@ledgerhq/live-wallet/store";
+import type { WalletState } from "~/reducers/wallet";
 import { DeviceId, identitiesSlice } from "@domain/entity-client-identity";
 import { SettingsState } from "~/reducers/types";
 import { Theme } from "~/colors";
@@ -69,8 +69,9 @@ import {
 import { DeviceModelId, getDeviceModel } from "@ledgerhq/devices";
 import { FlowName, getCurrencyName, getFlowName } from "./utils";
 import { useFeature } from "@features/platform-feature-flags";
+import { BootloaderDiscovered } from "LLM/features/OsUpdate/components/BootloaderDiscovered";
 
-type Status = PartialNullable<{
+export type Status = PartialNullable<{
   appAndVersion: AppAndVersion;
   device: Device;
   unresponsive: boolean;
@@ -135,11 +136,7 @@ type Props<H extends Status, P> = {
   analyticsPropertyFlow?: string;
   location?: HOOKS_TRACKING_LOCATIONS;
   onClose?: () => void;
-  /*
-   * Defines in what type of component this action will be rendered in.
-   *
-   * Used to adapt the UI to either a drawer or a view.
-   */
+  renderExchangeConfirmation?: () => React.JSX.Element;
 };
 
 export default function DeviceAction<R, H extends Status, P>({
@@ -180,6 +177,7 @@ export function DeviceActionDefaultRendering<R, H extends Status, P>({
   payload,
   location,
   onClose,
+  renderExchangeConfirmation,
 }: Props<H, P> & {
   request?: R;
 }): React.JSX.Element | null {
@@ -187,6 +185,7 @@ export function DeviceActionDefaultRendering<R, H extends Status, P>({
   const { colors: colorsFromStyled } = useThemeFromStyledComponents();
 
   const llmNanoSDeprecation = useFeature("llmNanoSDeprecation");
+  const isLdmkOsUpdatesEnabled = useFeature("ldmkOsUpdates")?.enabled ?? false;
   const dispatch = useDispatch();
   const theme: "dark" | "light" = dark ? "dark" : "light";
   const { t } = useTranslation();
@@ -399,7 +398,7 @@ export function DeviceActionDefaultRendering<R, H extends Status, P>({
   if (llmNanoSDeprecation?.enabled) {
     const flowName = getFlowName(location, request);
     const isToDeprecate = [FlowName.send, FlowName.receive, FlowName.staking].includes(flowName);
-    if (currencyName == "Aptos" || currencyName == "Hedera") {
+    if (llmNanoSDeprecation.params?.currencies?.includes(currencyName)) {
       if (device?.modelId === DeviceModelId.nanoS && isToDeprecate) {
         return (
           <DeviceDeprecationScreen
@@ -577,6 +576,8 @@ export function DeviceActionDefaultRendering<R, H extends Status, P>({
   }
 
   if (completeExchangeStarted && !completeExchangeResult && !completeExchangeError) {
+    if (renderExchangeConfirmation) return renderExchangeConfirmation();
+
     const swapRequest = {
       ...request,
       colors,
@@ -713,10 +714,10 @@ export function DeviceActionDefaultRendering<R, H extends Status, P>({
   }
 
   if (deviceInfo && deviceInfo.isBootloader) {
-    return renderBootloaderStep({
-      onAutoRepair: onAutoRepair!,
-      t,
-    });
+    if (isLdmkOsUpdatesEnabled && device) {
+      return <BootloaderDiscovered device={device} />;
+    }
+    return renderBootloaderStep({ onAutoRepair: onAutoRepair!, t });
   }
 
   if (request && device && deviceSignatureRequested) {

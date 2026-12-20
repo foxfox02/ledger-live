@@ -2,13 +2,13 @@ import { useAccountBridge } from "@ledgerhq/live-common/bridge/useAccountBridge"
 import invariant from "invariant";
 import React from "react";
 import { Trans } from "react-i18next";
-import TrackPage from "~/renderer/analytics/TrackPage";
+import { TrackScreen } from "@shared/analytics-react";
 import Box from "~/renderer/components/Box";
 import Button from "~/renderer/components/Button";
 import ErrorBanner from "~/renderer/components/ErrorBanner";
 import LedgerByFigmentTC from "../components/LedgerByFigmentTCLink";
 import ValidatorGroupsField from "../fields/ValidatorGroupsField";
-import { isDefaultValidatorGroupAddress } from "@ledgerhq/live-common/families/celo/logic";
+import { isLedgerByFigmentGroupAddress } from "@ledgerhq/live-common/families/celo/logic";
 import { Transaction } from "@ledgerhq/live-common/families/celo/types";
 import { StepProps } from "../types";
 export const StepValidatorGroupFooter = ({
@@ -22,7 +22,7 @@ export const StepValidatorGroupFooter = ({
   invariant(account, "account required");
   const canNext =
     !bridgePending && transaction?.recipient && !status.errors.sender && !status.errors.recipient;
-  const displayTC = isDefaultValidatorGroupAddress(transaction.recipient);
+  const displayTC = isLedgerByFigmentGroupAddress(transaction.recipient);
   return (
     <>
       {displayTC && <LedgerByFigmentTC />}
@@ -65,7 +65,7 @@ const StepValidatorGroup = ({
   const chosenValidatorGroupAddress = transaction.recipient;
   return (
     <Box flow={1}>
-      <TrackPage
+      <TrackScreen
         category="Celo Vote"
         name="Step ValidatorGroup"
         flow="stake"

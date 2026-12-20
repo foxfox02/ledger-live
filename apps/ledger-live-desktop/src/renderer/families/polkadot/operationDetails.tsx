@@ -1,10 +1,10 @@
 /* eslint-disable consistent-return */
 import startCase from "lodash/startCase";
 import React, { useMemo } from "react";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { Currency } from "@domain/entity-currency";
 import { OperationType } from "@ledgerhq/types-live";
-import { getDefaultExplorerView, getAddressExplorer } from "@ledgerhq/live-common/explorers";
+import { getDefaultExplorerView, getAddressExplorer } from "@domain/entity-currency-crypto";
 import { openURL } from "~/renderer/linking";
 import {
   OpDetailsTitle,
@@ -15,7 +15,7 @@ import {
 } from "~/renderer/drawers/OperationDetails/styledComponents";
 import { Trans } from "react-i18next";
 import Box from "~/renderer/components/Box/Box";
-import { usePolkadotPreloadData } from "@ledgerhq/live-common/families/polkadot/react";
+import { usePolkadotValidators } from "@ledgerhq/live-common/families/polkadot/react";
 import { PolkadotAccount, PolkadotOperation } from "@ledgerhq/live-common/families/polkadot/types";
 import Text from "~/renderer/components/Text";
 import FormattedVal from "~/renderer/components/FormattedVal";
@@ -48,13 +48,16 @@ function getURLWhatIsThis({
 }
 function formatPalletMethod(palletMethod?: string | null): string {
   if (!palletMethod) return "";
-  return palletMethod.split(".").map(startCase).join(" - ");
+  return palletMethod
+    .split(".")
+    .map(part => startCase(part))
+    .join(" - ");
 }
 const redirectAddress = (currency: Currency, address: string) => () => {
   const url =
     currency.type === "CryptoCurrency" &&
     getAddressExplorer(getDefaultExplorerView(currency), address);
-  if (url) openURL(url);
+  if (url) openURL(url, "OpenURL", {}, { sensitive: true });
 };
 type OperationDetailsValidatorsProps = {
   validators: string[];
@@ -67,7 +70,7 @@ export const OperationDetailsValidators = ({
   isTransactionField,
 }: OperationDetailsValidatorsProps) => {
   const { currency } = account;
-  const { validators: polkadotValidators } = usePolkadotPreloadData();
+  const polkadotValidators = usePolkadotValidators(currency);
   const mappedValidators = useMemo(
     () =>
       (validators || [])
@@ -113,7 +116,7 @@ export const OperationDetailsRewardFrom = ({
   account,
 }: OperationDetailsRewardFromProps) => {
   const { currency } = account;
-  const { validators: polkadotValidators } = usePolkadotPreloadData();
+  const polkadotValidators = usePolkadotValidators(currency);
   const validator = useMemo(
     () => polkadotValidators.find(v => v.address === validatorStash),
     [validatorStash, polkadotValidators],

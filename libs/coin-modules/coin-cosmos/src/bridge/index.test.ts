@@ -1,16 +1,11 @@
-import { getCryptoCurrencyById } from "@ledgerhq/ledger-wallet-framework/currencies";
-import { LiveConfig } from "@ledgerhq/live-config/LiveConfig";
 import { CryptoCurrency } from "@ledgerhq/ledger-wallet-framework/types";
 import { CosmosValidatorsManager } from "../CosmosValidatorsManager";
-import cosmosCoinConfig, { cosmosConfig } from "../config";
+import cryptoFactory from "../chain/chain";
+import cosmosCoinConfig from "../config";
+import { cosmosDefaultsFor } from "../test/cosmosDefaults";
 import { asSafeCosmosPreloadData, setCosmosPreloadData } from "../preloadedData";
 import { CosmosCurrencyConfig, CosmosValidatorItem } from "../types";
 import { hydrate } from "./preload";
-
-jest.mock("@ledgerhq/ledger-wallet-framework/currencies", () => ({
-  ...jest.requireActual("@ledgerhq/ledger-wallet-framework/currencies"),
-  getCryptoCurrencyById: jest.fn(),
-}));
 
 jest.mock("../preloadedData", () => ({
   setCosmosPreloadData: jest.fn(),
@@ -30,10 +25,7 @@ describe("hydrate", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    LiveConfig.setConfig(cosmosConfig);
-    cosmosCoinConfig.setCoinConfig(
-      currency => LiveConfig.getValueByKey(`config_currency_${currency?.id}`) ?? {},
-    );
+    cosmosCoinConfig.setCoinConfig(cosmosDefaultsFor);
   });
 
   it("should return undefined if data is corrupted", () => {
@@ -54,12 +46,27 @@ describe("hydrate", () => {
     const data = { config: mockConfig, validators: mockValidators };
     hydrate(data, mockCurrency);
 
-    expect(getCryptoCurrencyById).toHaveBeenCalledWith(mockCurrency.id);
-    expect(CosmosValidatorsManager).toHaveBeenCalledWith(getCryptoCurrencyById(mockCurrency.id));
+    expect(CosmosValidatorsManager).toHaveBeenCalledWith(mockCurrency);
     expect(setCosmosPreloadData).toHaveBeenCalledWith(
       mockCurrency.id,
       asSafeCosmosPreloadData(data),
     );
+  });
+
+  it("should hydrate a zero-gas chain instead of treating the zero as a missing config", () => {
+    // Regression test: `minGasPrice: 0` is legitimate on a fee-less chain (e.g. nyx) and must
+    // not be mistaken for an absent config by the falsy guard in preload.ts.
+    const zeroGasConfig = { lcd: "http://lcd-endpoint", minGasPrice: 0 } as CosmosCurrencyConfig;
+    const data = { config: zeroGasConfig, validators: mockValidators };
+    hydrate(data, mockCurrency);
+
+    expect(CosmosValidatorsManager).toHaveBeenCalledWith(mockCurrency);
+    expect(setCosmosPreloadData).toHaveBeenCalledWith(
+      mockCurrency.id,
+      asSafeCosmosPreloadData(data),
+    );
+    expect(cryptoFactory(mockCurrency.id).lcd).toBe("http://lcd-endpoint");
+    expect(cryptoFactory(mockCurrency.id).minGasPrice).toBe(0);
   });
 
   it("should return undefined if config is invalid", () => {

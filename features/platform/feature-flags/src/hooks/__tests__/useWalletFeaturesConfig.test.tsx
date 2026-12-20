@@ -36,15 +36,7 @@ const makeConfig = (
 ): WalletFeaturesConfig => ({
   isEnabled: value,
   shouldUseLazyOnboarding: value,
-  shouldDisplayTour: value,
-  shouldDisplayQ2Tour: value,
-  shouldDisplayAssetSection: value,
   shouldDisplayBrazePlacement: value,
-  shouldDisplayOperationsList: value,
-  shouldDisplayMyWallet: value,
-  shouldDisplayAggregatedAssets: value,
-  shouldDisplayPnl: value,
-  shouldDisplayAssetDiscoverability: value,
   shouldDisplayEarnUpselling: value,
   shouldDisplayEarnSimulator: value,
   ...overrides,
@@ -52,15 +44,7 @@ const makeConfig = (
 
 const makeParams = (value: boolean): Wallet40Params => ({
   lazyOnboarding: value,
-  tour: value,
-  q2Tour: value,
-  assetSection: value,
   brazePlacement: value,
-  operationsList: value,
-  aggregatedAssets: value,
-  myWallet: value,
-  pnl: value,
-  assetDiscoverability: value,
   earnUpselling: value,
   earnSimulator: value,
 });
@@ -104,19 +88,15 @@ describe("useWalletFeaturesConfig hook", () => {
     describe.each(PLATFORMS)("on %s platform", platform => {
       it.each<[string, Wallet40Params, Partial<WalletFeaturesConfig>]>([
         ["lazyOnboarding", { lazyOnboarding: true }, { shouldUseLazyOnboarding: true }],
-        ["tour", { tour: true }, { shouldDisplayTour: true }],
-        ["q2Tour", { q2Tour: true }, { shouldDisplayQ2Tour: true }],
-        ["assetSection", { assetSection: true }, { shouldDisplayAssetSection: true }],
         ["brazePlacement", { brazePlacement: true }, { shouldDisplayBrazePlacement: true }],
-        ["operationsList", { operationsList: true }, { shouldDisplayOperationsList: true }],
-        ["aggregatedAssets", { aggregatedAssets: true }, { shouldDisplayAggregatedAssets: true }],
-        ["myWallet", { myWallet: true }, { shouldDisplayMyWallet: true }],
-        ["pnl", { pnl: true }, { shouldDisplayPnl: true }],
         ["earnUpselling", { earnUpselling: true }, { shouldDisplayEarnUpselling: true }],
         ["earnSimulator", { earnSimulator: true }, { shouldDisplayEarnSimulator: true }],
       ])("returns the correct config when only %s is enabled", (_, params, expectedOverrides) => {
         const { result } = renderWalletFeaturesConfig(platform, { enabled: true, params });
-        expectConfig(result, { ...ENABLED_NO_PARAMS_CONFIG, ...expectedOverrides });
+        expectConfig(result, {
+          ...ENABLED_NO_PARAMS_CONFIG,
+          ...expectedOverrides,
+        });
       });
 
       it("handles missing params gracefully", () => {
@@ -129,7 +109,10 @@ describe("useWalletFeaturesConfig hook", () => {
           enabled: true,
           params: { lazyOnboarding: true },
         });
-        expectConfig(result, { ...ENABLED_NO_PARAMS_CONFIG, shouldUseLazyOnboarding: true });
+        expectConfig(result, {
+          ...ENABLED_NO_PARAMS_CONFIG,
+          shouldUseLazyOnboarding: true,
+        });
       });
     });
   });

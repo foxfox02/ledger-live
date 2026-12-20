@@ -1,10 +1,10 @@
+import { track } from "@shared/analytics";
 import React, { useState, useCallback, useEffect, useMemo, forwardRef } from "react";
 import { useSelector } from "~/context/hooks";
-import VersionNumber from "react-native-version-number";
-import { ActivityIndicator, Linking, Platform, StyleSheet, View } from "react-native";
+import { appVersion } from "LLM/utils/appVersion";
+import { ActivityIndicator, Platform, StyleSheet, View } from "react-native";
 import { WebView as RNWebView, WebViewMessageEvent } from "react-native-webview";
-import { useNavigation } from "@react-navigation/native";
-import { JSONRPCRequest } from "json-rpc-2.0";
+import { useNavigation, useRoute } from "@react-navigation/native";
 import { UserRefusedOnDevice } from "@ledgerhq/ledger-wallet-framework/errors";
 import { Account, AccountLike, Operation } from "@ledgerhq/types-live";
 import type {
@@ -23,6 +23,7 @@ import {
   signMessageLogic,
 } from "@ledgerhq/live-common/platform/logic";
 import { useJSONRPCServer } from "@ledgerhq/live-common/platform/JSONRPCServer";
+import { withPlatformAPIPermissions } from "@ledgerhq/live-common/platform/permissions";
 import { accountToPlatformAccount } from "@ledgerhq/live-common/platform/converters";
 import {
   serializePlatformAccount,
@@ -35,21 +36,29 @@ import {
 import trackingWrapper from "@ledgerhq/live-common/platform/tracking";
 import { INTERNAL_APP_IDS } from "@ledgerhq/live-common/wallet-api/constants";
 import { useInternalAppIds } from "@ledgerhq/live-common/hooks/useInternalAppIds";
-import { safeGetRefValue } from "@ledgerhq/live-common/wallet-api/react";
 import { useFeature } from "@features/platform-feature-flags";
 import { useFeatureFlaggedCurrencies } from "@features/platform-currencies";
 import useEnv from "@features/platform-env";
 import { NavigatorName, ScreenName } from "~/const";
 import { broadcastSignedTx } from "~/logic/screenTransactionHooks";
 import { flattenAccountsSelector } from "~/reducers/accounts";
-import { track } from "~/analytics/segment";
 import prepareSignTransaction from "./liveSDKLogic";
 import { RootNavigationComposite, StackNavigatorNavigation } from "../RootNavigator/types/helpers";
 import { BaseNavigatorStackParamList } from "../RootNavigator/types/BaseNavigator";
 import { WebviewAPI, WebviewProps } from "./types";
+import { BridgeSessionClosed } from "@ledgerhq/live-common/errors";
+import type { BridgeSession } from "@ledgerhq/live-common/wallet-api/bridgeSession";
 import { useWebviewState } from "./helpers";
+import { acceptWebviewMessage, useBridgeAllowedDomains, useWebviewBridgeSession } from "./bridge";
+import { closePlatformExchange } from "./closePlatformExchange";
+import { closeLiveAppFlows } from "./closeLiveAppFlows";
+import { getTrackingRouteLiveAppSource } from "./analytics";
+import { reportDroppedBridgeMessage, reportIfStrictlyDisallowed } from "./domainCheckReport";
 import { NetworkError } from "./NetworkError";
-import { currentRouteNameRef } from "~/analytics/screenRefs";
+import {
+  MANIFEST_DOMAIN_CHECK_ORIGIN_WHITELIST,
+  openWindowExternally,
+} from "./manifestDomainGuard";
 import { walletSelector } from "~/reducers/wallet";
 import { WebViewOpenWindowEvent } from "react-native-webview/lib/WebViewTypes";
 import { useModularDrawerController } from "LLM/features/ModularDrawer";
@@ -63,7 +72,7 @@ import {
 } from "~/e2e/webviewNetworkLogCapture";
 import { webviewLogStore } from "~/e2e/webviewLogStore";
 
-const APPLICATION_NAME = `ledgerlivemobile/${VersionNumber.appVersion} llm-${Platform.OS}/${VersionNumber.appVersion}`;
+const APPLICATION_NAME = `ledgerlivemobile/${appVersion} llm-${Platform.OS}/${appVersion}`;
 
 function renderLoading() {
   return (
@@ -73,33 +82,37 @@ function renderLoading() {
   );
 }
 export const PlatformAPIWebview = forwardRef<WebviewAPI, WebviewProps>(
-  ({ manifest, inputs = {}, onStateChange, onScroll }, ref) => {
+  ({ manifest, inputs = {}, onStateChange, onScroll, hideKeyboardAccessoryView = false }, ref) => {
     const tracking = useMemo(
       () =>
         trackingWrapper((eventName: string, properties?: Record<string, unknown> | null) =>
           track(eventName, {
             ...properties,
-            flowInitiatedFrom:
-              currentRouteNameRef.current === "Platform Catalog"
-                ? "Discover"
-                : currentRouteNameRef.current,
+            flowInitiatedFrom: getTrackingRouteLiveAppSource(),
           }),
         ),
       [],
     );
 
     const manifestDomainCheckEnabled = useFeature("llmWebviewManifestDomainCheck")?.enabled;
+    const enforcePermissions = !!useFeature("platformApiEnforcePermissions")?.enabled;
 
-    const { webviewProps, webviewRef, onShouldStartLoadWithRequest, isBlockedByDomainCheck } =
-      useWebviewState(
-        {
-          manifest,
-          inputs,
-          manifestDomainCheckEnabled,
-        },
-        ref,
-        onStateChange,
-      );
+    const {
+      webviewProps,
+      webviewRef,
+      onShouldStartLoadWithRequest,
+      isBlockedByDomainCheck,
+      retryAfterDomainCheckBlock,
+      mainFrameUrl,
+    } = useWebviewState(
+      {
+        manifest,
+        inputs,
+        manifestDomainCheckEnabled,
+      },
+      ref,
+      onStateChange,
+    );
 
     const walletState = useSelector(walletSelector);
 
@@ -108,8 +121,9 @@ export const PlatformAPIWebview = forwardRef<WebviewAPI, WebviewProps>(
       useNavigation<
         RootNavigationComposite<StackNavigatorNavigation<BaseNavigatorStackParamList>>
       >();
+    const route = useRoute();
     const [device, setDevice] = useState<Device>();
-    const listAccounts = useListPlatformAccounts(walletState, accounts);
+    const listAccounts = useListPlatformAccounts(walletState.accountNames, accounts);
     const { deactivatedCurrencyIds } = useFeatureFlaggedCurrencies(!!useEnv("MOCK"));
     const deactivatedCurrencyIdsSet = useMemo(
       () => new Set(deactivatedCurrencyIds),
@@ -117,7 +131,24 @@ export const PlatformAPIWebview = forwardRef<WebviewAPI, WebviewProps>(
     );
     const listPlatformCurrencies = useListPlatformCurrencies(deactivatedCurrencyIdsSet);
 
-    const { openDrawer: openModularDrawer } = useModularDrawerController();
+    const {
+      openDrawer: openModularDrawer,
+      closeDrawer: closeModularDrawer,
+      isOpen: isModularDrawerOpen,
+    } = useModularDrawerController();
+
+    // The drawer and flows a Live App opened are closed when its main frame moves to another
+    // origin, and the device of its exchange is forgotten.
+    const closeLiveAppFlowsAndDrawers = useCallback(() => {
+      if (isModularDrawerOpen) {
+        closeModularDrawer();
+      }
+      setDevice(undefined);
+      closeLiveAppFlows(navigation, route.key);
+    }, [closeModularDrawer, isModularDrawerOpen, navigation, route.key]);
+
+    const bridge = useWebviewBridgeSession(webviewRef, mainFrameUrl, closeLiveAppFlowsAndDrawers);
+    const allowedDomains = useBridgeAllowedDomains(manifest.domains, manifestDomainCheckEnabled);
 
     const requestAccount = useCallback(
       ({
@@ -156,7 +187,7 @@ export const PlatformAPIWebview = forwardRef<WebviewAPI, WebviewProps>(
             tracking.platformRequestAccountSuccess(manifest);
             resolve(
               serializePlatformAccount(
-                accountToPlatformAccount(walletState, account, parentAccount),
+                accountToPlatformAccount(walletState.accountNames, account, parentAccount),
               ),
             );
           };
@@ -167,19 +198,16 @@ export const PlatformAPIWebview = forwardRef<WebviewAPI, WebviewProps>(
             enableAccountSelection: true,
             onAccountSelected: onSuccess,
             flow: manifest.name,
-            source:
-              currentRouteNameRef.current === "Platform Catalog"
-                ? "Discover"
-                : (currentRouteNameRef.current ?? "Unknown"),
+            source: getTrackingRouteLiveAppSource(),
           });
         }),
-      [tracking, manifest, deactivatedCurrencyIds, walletState, openModularDrawer],
+      [tracking, manifest, deactivatedCurrencyIds, walletState.accountNames, openModularDrawer],
     );
 
     const receiveOnAccount = useCallback(
       ({ accountId }: { accountId: string }) =>
         receiveOnAccountLogic(
-          walletState,
+          walletState.accountNames,
           { manifest, accounts, tracking },
           accountId,
           (account, parentAccount, accountAddress) =>
@@ -203,31 +231,34 @@ export const PlatformAPIWebview = forwardRef<WebviewAPI, WebviewProps>(
               });
             }),
         ),
-      [walletState, manifest, accounts, navigation, tracking],
+      [walletState.accountNames, manifest, accounts, navigation, tracking],
     );
 
     const signTransaction = useCallback(
-      ({
-        accountId,
-        transaction,
-        params,
-      }: // TODO: use type SignTransactionParams from LedgerLiveApiSdk
-      // }: SignTransactionParams) => {
-      {
-        accountId: string;
-        transaction: RawPlatformTransaction;
-        params?: {
-          /**
-           * The name of the Ledger Nano app to use for the signing process
-           */
-          useApp: string;
-        };
-      }) =>
+      (
+        {
+          accountId,
+          transaction,
+          params,
+        }: // TODO: use type SignTransactionParams from LedgerLiveApiSdk
+        // }: SignTransactionParams) => {
+        {
+          accountId: string;
+          transaction: RawPlatformTransaction;
+          params?: {
+            /**
+             * The name of the Ledger Nano app to use for the signing process
+             */
+            useApp: string;
+          };
+        },
+        session: BridgeSession,
+      ) =>
         signTransactionLogic(
           { manifest, accounts, tracking },
           accountId,
           transaction,
-          async (account, parentAccount, { liveTx }) => {
+          session.whileOpen(async (account, parentAccount, { liveTx }) => {
             let tx: Transaction;
             try {
               tx = await prepareSignTransaction(account, parentAccount, liveTx);
@@ -235,6 +266,7 @@ export const PlatformAPIWebview = forwardRef<WebviewAPI, WebviewProps>(
               tracking.platformSignTransactionFail(manifest);
               throw error;
             }
+            if (!session.isOpen) throw new BridgeSessionClosed();
 
             return new Promise((resolve, reject) => {
               let done = false;
@@ -266,24 +298,27 @@ export const PlatformAPIWebview = forwardRef<WebviewAPI, WebviewProps>(
                 onError,
               });
             });
-          },
+          }),
         ),
       [manifest, accounts, navigation, tracking],
     );
 
     const broadcastTransaction = useCallback(
-      ({
-        accountId,
-        signedTransaction,
-      }: {
-        accountId: string;
-        signedTransaction: RawPlatformSignedTransaction;
-      }) =>
+      (
+        {
+          accountId,
+          signedTransaction,
+        }: {
+          accountId: string;
+          signedTransaction: RawPlatformSignedTransaction;
+        },
+        session: BridgeSession,
+      ) =>
         broadcastTransactionLogic(
           { manifest, accounts, tracking },
           accountId,
           signedTransaction,
-          async (account, parentAccount, signedOperation) => {
+          session.whileOpen(async (account, parentAccount, signedOperation) => {
             let optimisticOperation: Operation = signedOperation.operation;
 
             if (!getEnv("DISABLE_TRANSACTION_BROADCAST")) {
@@ -301,13 +336,16 @@ export const PlatformAPIWebview = forwardRef<WebviewAPI, WebviewProps>(
             }
 
             return optimisticOperation.hash;
-          },
+          }),
         ),
       [manifest, accounts, tracking],
     );
 
     const startExchange = useCallback(
-      ({ exchangeType, provider }: { exchangeType: number; provider?: string }) => {
+      (
+        { exchangeType, provider }: { exchangeType: number; provider?: string },
+        session: BridgeSession,
+      ) => {
         tracking.platformStartExchangeRequested(manifest);
 
         return new Promise((resolve, reject) => {
@@ -326,14 +364,12 @@ export const PlatformAPIWebview = forwardRef<WebviewAPI, WebviewProps>(
 
                 if (result.startExchangeResult) {
                   tracking.platformStartExchangeSuccess(manifest);
-                  setDevice(result.device);
+                  if (session.isOpen) setDevice(result.device);
                   resolve(result.startExchangeResult.nonce);
                 }
 
-                const n =
-                  navigation.getParent<StackNavigatorNavigation<BaseNavigatorStackParamList>>() ||
-                  navigation;
-                n.pop();
+                // Once the session is closed, its flow is already gone: do not pop another one.
+                if (session.isOpen) closePlatformExchange(navigation);
               },
             },
           });
@@ -343,114 +379,127 @@ export const PlatformAPIWebview = forwardRef<WebviewAPI, WebviewProps>(
     );
 
     const completeExchange = useCallback(
-      (request: {
-        provider: string;
-        fromAccountId: string;
-        toAccountId: string;
-        transaction: RawPlatformTransaction;
-        binaryPayload: string;
-        signature: string;
-        feesStrategy: string;
-        exchangeType: number;
-        amountExpectedTo?: number;
-      }) =>
+      (
+        request: {
+          provider: string;
+          fromAccountId: string;
+          toAccountId: string;
+          transaction: RawPlatformTransaction;
+          binaryPayload: string;
+          signature: string;
+          feesStrategy: string;
+          exchangeType: number;
+          amountExpectedTo?: number;
+        },
+        session: BridgeSession,
+      ) =>
         completeExchangeLogic(
           { manifest, accounts, tracking },
           request,
-          ({
-            provider,
-            exchange,
-            transaction,
-            binaryPayload,
-            signature,
-            feesStrategy,
-            exchangeType,
-          }): Promise<Operation> =>
-            new Promise((resolve, reject) => {
-              navigation.navigate(NavigatorName.PlatformExchange, {
-                screen: ScreenName.PlatformCompleteExchange,
-                params: {
-                  request: {
-                    exchangeType,
-                    provider,
-                    exchange,
-                    transaction: transaction as Transaction,
-                    binaryPayload,
-                    signature,
-                    feesStrategy,
+          session.whileOpen(
+            ({
+              provider,
+              exchange,
+              transaction,
+              binaryPayload,
+              signature,
+              feesStrategy,
+              exchangeType,
+            }): Promise<Operation> =>
+              new Promise((resolve, reject) => {
+                navigation.navigate(NavigatorName.PlatformExchange, {
+                  screen: ScreenName.PlatformCompleteExchange,
+                  params: {
+                    request: {
+                      exchangeType,
+                      provider,
+                      exchange,
+                      transaction: transaction as Transaction,
+                      binaryPayload,
+                      signature,
+                      feesStrategy,
+                    },
+                    device,
+                    onResult: (result: { operation?: Operation; error?: Error }) => {
+                      if (result.error) {
+                        tracking.platformStartExchangeFail(manifest);
+                        reject(result.error);
+                      }
+                      if (result.operation) {
+                        tracking.platformStartExchangeSuccess(manifest);
+                        resolve(result.operation);
+                      }
+                      // Once the session is closed, its flow is already gone: do not pop
+                      // the exchange the next origin may have opened.
+                      if (!session.isOpen) return;
+                      setDevice(undefined);
+                      closePlatformExchange(navigation);
+                    },
                   },
-                  device,
-                  onResult: (result: { operation?: Operation; error?: Error }) => {
-                    if (result.error) {
-                      tracking.platformStartExchangeFail(manifest);
-                      reject(result.error);
-                    }
-                    if (result.operation) {
-                      tracking.platformStartExchangeSuccess(manifest);
-                      resolve(result.operation);
-                    }
-                    setDevice(undefined);
-                    const n =
-                      navigation.getParent<
-                        StackNavigatorNavigation<BaseNavigatorStackParamList>
-                      >() || navigation;
-                    n.pop();
-                  },
-                },
-              });
-            }),
+                });
+              }),
+          ),
         ),
       [accounts, manifest, navigation, device, tracking],
     );
 
     const signMessage = useCallback(
-      ({ accountId, message }: { accountId: string; message: string }) =>
+      ({ accountId, message }: { accountId: string; message: string }, session: BridgeSession) =>
         signMessageLogic(
           { manifest, accounts, tracking },
           accountId,
           message,
-          ({ id: accountId }, message) =>
-            new Promise((resolve, reject) => {
-              navigation.navigate(NavigatorName.SignMessage, {
-                screen:
-                  message.standard === "EIP712"
-                    ? ScreenName.SignSelectDevice
-                    : ScreenName.SignSummary,
-                params: {
-                  message,
-                  accountId,
-                  onConfirmationHandler: (message: string) => {
-                    tracking.platformSignMessageSuccess(manifest);
-                    resolve(message);
+          session.whileOpen(
+            ({ id: accountId }, message) =>
+              new Promise((resolve, reject) => {
+                navigation.navigate(NavigatorName.SignMessage, {
+                  screen:
+                    message.standard === "EIP712"
+                      ? ScreenName.SignSelectDevice
+                      : ScreenName.SignSummary,
+                  params: {
+                    message,
+                    accountId,
+                    onConfirmationHandler: (message: string) => {
+                      tracking.platformSignMessageSuccess(manifest);
+                      resolve(message);
+                    },
+                    onFailHandler: (error: Error) => {
+                      tracking.platformSignMessageFail(manifest);
+                      reject(error);
+                    },
                   },
-                  onFailHandler: (error: Error) => {
-                    tracking.platformSignMessageFail(manifest);
-                    reject(error);
+                  onClose: () => {
+                    tracking.platformSignMessageUserRefused(manifest);
+                    reject(new UserRefusedOnDevice());
                   },
-                },
-                onClose: () => {
-                  tracking.platformSignMessageUserRefused(manifest);
-                  reject(new UserRefusedOnDevice());
-                },
-              });
-            }),
+                });
+              }),
+          ),
         ),
       [accounts, manifest, navigation, tracking],
     );
 
     const handlers = useMemo(
-      () => ({
-        "account.list": listAccounts,
-        "currency.list": listPlatformCurrencies,
-        "account.request": requestAccount,
-        "account.receive": receiveOnAccount,
-        "transaction.sign": signTransaction,
-        "transaction.broadcast": broadcastTransaction,
-        "exchange.start": startExchange,
-        "exchange.complete": completeExchange,
-        "message.sign": signMessage,
-      }),
+      () =>
+        withPlatformAPIPermissions(
+          {
+            "account.list": listAccounts,
+            "currency.list": listPlatformCurrencies,
+            "account.request": requestAccount,
+            "account.receive": receiveOnAccount,
+            "transaction.sign": signTransaction,
+            "transaction.broadcast": broadcastTransaction,
+            "exchange.start": startExchange,
+            "exchange.complete": completeExchange,
+            "message.sign": signMessage,
+          },
+          manifest,
+          enforcePermissions,
+        ),
       [
+        manifest,
+        enforcePermissions,
         listAccounts,
         listPlatformCurrencies,
         requestAccount,
@@ -462,24 +511,23 @@ export const PlatformAPIWebview = forwardRef<WebviewAPI, WebviewProps>(
         signMessage,
       ],
     );
-    const handleSend = useCallback(
-      (request: JSONRPCRequest): Promise<void> => {
-        const webview = safeGetRefValue(webviewRef);
-        webview.postMessage(JSON.stringify(request));
+    useJSONRPCServer(handlers, bridge.session);
 
-        return Promise.resolve();
-      },
-      [webviewRef],
-    );
-    const [receive] = useJSONRPCServer(handlers, handleSend);
+    const { accept } = bridge;
     const handleMessage = useCallback(
       (e: WebViewMessageEvent) => {
         const data = e.nativeEvent?.data;
         if (!data) return;
+        reportIfStrictlyDisallowed({
+          manifest,
+          url: e.nativeEvent.url,
+          frameType: "unknown",
+          kind: "bridge",
+        });
 
-        try {
-          const msg = JSON.parse(data);
-          if (Config.DETOX) {
+        if (Config.DETOX) {
+          try {
+            const msg = JSON.parse(data);
             if (msg.type === E2E_WEBVIEW_NETWORK_LOG_TYPE) {
               webviewLogStore.addNetworkLog(msg.payload);
               return;
@@ -488,13 +536,16 @@ export const PlatformAPIWebview = forwardRef<WebviewAPI, WebviewProps>(
               webviewLogStore.addConsoleLog(msg.payload);
               return;
             }
+          } catch {
+            // Not an E2E log: handled below.
           }
-          void receive(msg);
-        } catch {
-          void receive(data); // let JSON-RPC handle / error-respond
         }
+
+        acceptWebviewMessage(e, allowedDomains, accept, sender =>
+          reportDroppedBridgeMessage(manifest, sender),
+        )?.receive(data);
       },
-      [receive],
+      [accept, allowedDomains, manifest],
     );
 
     const handleError = useCallback(
@@ -514,12 +565,12 @@ export const PlatformAPIWebview = forwardRef<WebviewAPI, WebviewProps>(
       [manifest, tracking],
     );
 
-    const onOpenWindow = useCallback((event: WebViewOpenWindowEvent) => {
-      const { targetUrl } = event.nativeEvent;
-      // Don't use canOpenURL as we cannot check unknown apps on the phone
-      // Without listing everything in plist and android manifest
-      Linking.openURL(targetUrl);
-    }, []);
+    const onOpenWindow = useCallback(
+      (event: WebViewOpenWindowEvent) => {
+        openWindowExternally(event.nativeEvent.targetUrl, !!manifestDomainCheckEnabled);
+      },
+      [manifestDomainCheckEnabled],
+    );
 
     useEffect(() => {
       tracking.platformLoad(manifest);
@@ -530,7 +581,7 @@ export const PlatformAPIWebview = forwardRef<WebviewAPI, WebviewProps>(
     const javaScriptCanOpenWindowsAutomatically = internalAppIds.includes(manifest.id);
 
     if (isBlockedByDomainCheck) {
-      return <NetworkError handleTryAgain={() => {}} />;
+      return <NetworkError handleTryAgain={retryAfterDomainCheckBlock} />;
     }
 
     return (
@@ -539,11 +590,14 @@ export const PlatformAPIWebview = forwardRef<WebviewAPI, WebviewProps>(
         onScroll={onScroll}
         decelerationRate={Platform.OS === "ios" ? "normal" : 0.998}
         allowsBackForwardNavigationGestures
+        hideKeyboardAccessoryView={hideKeyboardAccessoryView}
         startInLoadingState={true}
         showsHorizontalScrollIndicator={false}
         showsVerticalScrollIndicator={false}
         renderLoading={renderLoading}
-        originWhitelist={manifestDomainCheckEnabled ? undefined : manifest.domains}
+        originWhitelist={
+          manifestDomainCheckEnabled ? MANIFEST_DOMAIN_CHECK_ORIGIN_WHITELIST : manifest.domains
+        }
         onShouldStartLoadWithRequest={
           manifestDomainCheckEnabled ? onShouldStartLoadWithRequest : undefined
         }
@@ -558,7 +612,7 @@ export const PlatformAPIWebview = forwardRef<WebviewAPI, WebviewProps>(
         scrollEnabled={true}
         style={styles.webview}
         javaScriptCanOpenWindowsAutomatically={javaScriptCanOpenWindowsAutomatically}
-        webviewDebuggingEnabled={__DEV__}
+        webviewDebuggingEnabled={__DEV__ || !!Config.E2E}
         applicationNameForUserAgent={APPLICATION_NAME}
         injectedJavaScriptBeforeContentLoaded={
           Config.DETOX ? E2E_WEBVIEW_NETWORK_CAPTURE_SCRIPT : undefined

@@ -1,13 +1,12 @@
+import { track } from "@shared/analytics";
 import { useRoute } from "@react-navigation/native";
-import { act, renderHook, withFlagOverrides } from "@tests/test-renderer";
-import { track } from "~/analytics";
+import { act, renderHook } from "@tests/test-renderer";
 import { createMarketAssetDisplayData } from "../../../__tests__/helpers";
 import { useMarketAssets } from "../useMarketAssets";
 import { useMarketScreenViewModel } from "../useMarketScreenViewModel";
 import { ScreenName } from "~/const";
 import type { State } from "~/reducers/types";
 
-jest.mock("~/analytics", () => ({ track: jest.fn() }));
 jest.mock("@react-navigation/native", () => ({
   ...jest.requireActual("@react-navigation/native"),
   useRoute: jest.fn(),
@@ -43,17 +42,9 @@ function mockMarketAssets(overrides: Partial<ReturnType<typeof useMarketAssets>>
     isError: false,
     emptyState: undefined,
     onEndReached: jest.fn(),
+    resetToFirstPage: jest.fn(),
     ...overrides,
   });
-}
-
-function withAssetDiscoverability(enabled: boolean, baseTransform?: (state: State) => State) {
-  return {
-    overrideInitialState: withFlagOverrides(
-      { lwmWallet40: { params: { assetDiscoverability: enabled } } },
-      baseTransform,
-    ),
-  };
 }
 
 const defaultMarketAssetsParams = {
@@ -73,6 +64,15 @@ describe("useMarketScreenViewModel", () => {
 
   afterEach(() => {
     jest.useRealTimers();
+  });
+
+  it("resets the asset list to its first page when the screen mounts", () => {
+    const resetToFirstPage = jest.fn();
+    mockMarketAssets({ resetToFirstPage });
+
+    renderHook(() => useMarketScreenViewModel());
+
+    expect(resetToFirstPage).toHaveBeenCalledTimes(1);
   });
 
   it("exposes the highlight card layout", () => {
@@ -174,16 +174,12 @@ describe("useMarketScreenViewModel", () => {
     const starredMarketCoins = ["bitcoin"];
     mockMarketListRoute("starred");
 
-    const { result } = renderHook(
-      () => useMarketScreenViewModel(),
-      withAssetDiscoverability(
-        true,
-        (state: State): State => ({
-          ...state,
-          settings: { ...state.settings, starredMarketCoins },
-        }),
-      ),
-    );
+    const { result } = renderHook(() => useMarketScreenViewModel(), {
+      overrideInitialState: (state: State): State => ({
+        ...state,
+        settings: { ...state.settings, starredMarketCoins },
+      }),
+    });
 
     expect(result.current.assetsList.categories.selectedCategory).toBe("starred");
     expect(mockedUseMarketAssets).toHaveBeenLastCalledWith({
@@ -225,16 +221,12 @@ describe("useMarketScreenViewModel", () => {
   it("maps the active sorting and starred category into the page tracking properties", () => {
     mockMarketListRoute("starred");
 
-    const { result } = renderHook(
-      () => useMarketScreenViewModel(),
-      withAssetDiscoverability(
-        true,
-        (state: State): State => ({
-          ...state,
-          marketListConfig: { ...state.marketListConfig, sorting: "losers", timeframe: "7D" },
-        }),
-      ),
-    );
+    const { result } = renderHook(() => useMarketScreenViewModel(), {
+      overrideInitialState: (state: State): State => ({
+        ...state,
+        marketListConfig: { ...state.marketListConfig, sorting: "losers", timeframe: "7D" },
+      }),
+    });
 
     expect(result.current.pageTracking).toEqual({
       sortVolume: "desc",
@@ -282,7 +274,7 @@ describe("useMarketScreenViewModel", () => {
   it("uses a valid route category as the initial category", () => {
     mockMarketListRoute("stocks");
 
-    const { result } = renderHook(() => useMarketScreenViewModel(), withAssetDiscoverability(true));
+    const { result } = renderHook(() => useMarketScreenViewModel());
 
     expect(result.current.assetsList.categories.selectedCategory).toBe("stocks");
   });
@@ -290,7 +282,7 @@ describe("useMarketScreenViewModel", () => {
   it("supports the starred route category", () => {
     mockMarketListRoute("starred");
 
-    const { result } = renderHook(() => useMarketScreenViewModel(), withAssetDiscoverability(true));
+    const { result } = renderHook(() => useMarketScreenViewModel());
 
     expect(result.current.assetsList.categories.selectedCategory).toBe("starred");
   });
@@ -298,7 +290,7 @@ describe("useMarketScreenViewModel", () => {
   it("allows switching category even when a category is pre-selected", () => {
     mockMarketListRoute("stocks");
 
-    const { result } = renderHook(() => useMarketScreenViewModel(), withAssetDiscoverability(true));
+    const { result } = renderHook(() => useMarketScreenViewModel());
     expect(result.current.assetsList.categories.selectedCategory).toBe("stocks");
 
     act(() => result.current.assetsList.categories.onSelectCategory("all"));
@@ -311,7 +303,7 @@ describe("useMarketScreenViewModel", () => {
   });
 
   it("defaults to the all category when there is no route category", () => {
-    const { result } = renderHook(() => useMarketScreenViewModel(), withAssetDiscoverability(true));
+    const { result } = renderHook(() => useMarketScreenViewModel());
 
     expect(result.current.assetsList.categories.selectedCategory).toBe("all");
   });
@@ -319,18 +311,7 @@ describe("useMarketScreenViewModel", () => {
   it("defaults to the all category when the route category is invalid", () => {
     mockMarketListRoute("unknown");
 
-    const { result } = renderHook(() => useMarketScreenViewModel(), withAssetDiscoverability(true));
-
-    expect(result.current.assetsList.categories.selectedCategory).toBe("all");
-  });
-
-  it("ignores the route category when asset discoverability is disabled", () => {
-    mockMarketListRoute("stocks");
-
-    const { result } = renderHook(
-      () => useMarketScreenViewModel(),
-      withAssetDiscoverability(false),
-    );
+    const { result } = renderHook(() => useMarketScreenViewModel());
 
     expect(result.current.assetsList.categories.selectedCategory).toBe("all");
   });

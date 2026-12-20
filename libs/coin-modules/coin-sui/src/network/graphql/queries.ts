@@ -1,10 +1,13 @@
 /**
  * Hand-written GraphQL documents typed via `gql.tada`. Each export pairs
- * with a runtime mapper in `sdk.graphql.ts` that re-shapes results to JSON-RPC types.
+ * with a runtime mapper in `sdk.graphql.ts` that re-shapes results to the coin-sui network types.
  */
+import { parse } from "@0no-co/graphql.web";
+import type { TadaDocumentNode } from "gql.tada";
+import { CHECKPOINT_DIGEST_BATCH_SIZE } from "./constants";
 import { graphql, type ResultOf } from "./tada";
 
-/** GraphQL accepts only UInt53; digest lookups must stay on JSON-RPC. `null` sequence returns latest. */
+/** GraphQL accepts only UInt53; digest lookups route to gRPC. `null` sequence returns latest. */
 export const CHECKPOINT_BY_SEQUENCE = graphql(`
   query CheckpointBySequence($sequenceNumber: UInt53) {
     checkpoint(sequenceNumber: $sequenceNumber) {
@@ -78,11 +81,17 @@ export const BLOCK_BY_SEQUENCE = graphql(`
 
 export type BlockBySequenceResult = ResultOf<typeof BLOCK_BY_SEQUENCE>;
 
-/** Latest checkpoint's sequence number (`sui_getLatestCheckpointSequenceNumber` equivalent). */
+/**
+ * Latest checkpoint with the fields `getLastBlock` returns. Selecting them here rather than
+ * re-fetching by sequence avoids racing the indexer: between two queries the tip can advance past
+ * what the checkpoint index has, and `checkpoint(sequenceNumber:)` then answers null.
+ */
 export const LATEST_CHECKPOINT_SEQUENCE = graphql(`
   query LatestCheckpointSequence {
     checkpoint {
+      digest
       sequenceNumber
+      timestamp
     }
   }
 `);
@@ -143,9 +152,6 @@ export const EXCHANGE_RATE_AT_EPOCH = graphql(`
 export type ExchangeRateAtEpochResult = ResultOf<typeof EXCHANGE_RATE_AT_EPOCH>;
 
 /** 15-aliased batch of {@link EXCHANGE_RATE_AT_EPOCH}; alias count must stay in sync with `RATE_BATCH_CHUNK_SIZE`. */
-// @ts-expect-error TS2589 — gql.tada's type-instantiation depth overflows for 15 aliases.
-// SAFETY: structurally identical to 15× EXCHANGE_RATE_AT_EPOCH; runtime drift caught via
-// `parseExchangeRateNode`. Alias count vs `RATE_BATCH_CHUNK_SIZE` asserted in `utils.test.ts`.
 // prettier-ignore
 export const BATCH_RATES_15 = graphql(`
   query BatchExchangeRates(
@@ -256,13 +262,20 @@ export type StakingEventsByDigestResult = ResultOf<typeof STAKING_EVENTS_BY_DIGE
 
 /**
  * Paginated transaction history for an address. `affectedAddress` matches sender, sponsor, OR
- * recipient — collapsing the JSON-RPC IN+OUT merge into a single query. Backward pagination
- * (`last`/`before`) yields newest-first order; `beforeCheckpoint`/`afterCheckpoint` pin the
- * page boundary for `getListOperations`'s cursor translation.
+ * recipient — collapsing the JSON-RPC IN+OUT merge into a single query.
+ *
+ * Both directions are declared because the window the server picks has to match the direction of
+ * travel: `last`/`before` selects the newest slice of the filtered range (descending walks), while
+ * `first`/`after` selects the oldest (ascending walks). Sending `last` for an ascending walk returns
+ * the newest slice and silently skips everything older. Exactly one pair may be non-null per request —
+ * a Relay connection rejects `first` and `last` together. `beforeCheckpoint`/`afterCheckpoint` pin the
+ * page boundary for the cursor translation in `getListOperations`.
  */
 export const TRANSACTIONS_BY_AFFECTED_ADDRESS = graphql(`
   query TransactionsByAffectedAddress(
     $address: SuiAddress!
+    $first: Int
+    $after: String
     $last: Int
     $before: String
     $beforeCheckpoint: UInt53
@@ -275,12 +288,16 @@ export const TRANSACTIONS_BY_AFFECTED_ADDRESS = graphql(`
         beforeCheckpoint: $beforeCheckpoint
         afterCheckpoint: $afterCheckpoint
       }
+      first: $first
+      after: $after
       last: $last
       before: $before
     ) {
       pageInfo {
         hasPreviousPage
+        hasNextPage
         startCursor
+        endCursor
       }
       nodes {
         digest
@@ -310,7 +327,6 @@ export const TRANSACTIONS_BY_AFFECTED_ADDRESS = graphql(`
           }
           checkpoint {
             sequenceNumber
-            digest
           }
         }
       }
@@ -319,6 +335,22 @@ export const TRANSACTIONS_BY_AFFECTED_ADDRESS = graphql(`
 `);
 
 export type TransactionsByAffectedAddressResult = ResultOf<typeof TRANSACTIONS_BY_AFFECTED_ADDRESS>;
+
+const checkpointDigestIndexes = Array.from({ length: CHECKPOINT_DIGEST_BATCH_SIZE }, (_, i) => i);
+
+type CheckpointDigestsResult = Record<`c${number}`, { digest: string | null } | null>;
+type CheckpointDigestsVariables = Record<`s${number}`, number>;
+
+/**
+ * One aliased `checkpoint(sequenceNumber:)` lookup per batch slot. Built from a string with an
+ * explicit type: a `graphql()` literal of this size makes gql.tada's type-level parser dominate
+ * the desktop typecheck heap.
+ */
+export const CHECKPOINT_DIGESTS_50 = parse(`
+  query CheckpointDigests(${checkpointDigestIndexes.map(i => `$s${i}: UInt53!`).join(", ")}) {
+    ${checkpointDigestIndexes.map(i => `c${i}: checkpoint(sequenceNumber: $s${i}) { digest }`).join("\n    ")}
+  }
+`) as unknown as TadaDocumentNode<CheckpointDigestsResult, CheckpointDigestsVariables>;
 
 /**
  * Dry-run a transaction (replaces JSON-RPC `dryRunTransactionBlock`); accepts already-built BCS.

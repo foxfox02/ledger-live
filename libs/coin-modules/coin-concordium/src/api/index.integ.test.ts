@@ -1,6 +1,6 @@
-import type { CoinModuleApi } from "@ledgerhq/coin-module-framework/api/index";
-import type { ConcordiumMemo } from "../types";
-import { TESTNET_COIN_CONFIG } from "../test/fixtures";
+import { withDefaults, type CoinModuleApi } from "@ledgerhq/coin-module-framework/api/index";
+import { concordiumDefaults } from "../config";
+import type { ConcordiumCoinConfig, ConcordiumContext, ConcordiumMemo } from "../types";
 import { createApi } from ".";
 
 /**
@@ -10,7 +10,12 @@ import { createApi } from ".";
  * Tests cover all required CoinModuleApi methods as per API docs requirements.
  */
 describe("Concordium Api (testnet)", () => {
-  let api: CoinModuleApi<ConcordiumMemo>;
+  let api: CoinModuleApi<ConcordiumCoinConfig, ConcordiumMemo>;
+
+  const context: ConcordiumContext = {
+    config: async () => concordiumDefaults.concordium_testnet,
+    logger: () => {},
+  };
 
   // Test account with some balance and transactions
   // https://testnet.ccdscan.io/
@@ -18,12 +23,12 @@ describe("Concordium Api (testnet)", () => {
   const ADDRESS_PRISTINE = "4ox4d7b4S9Mi3qA696v3yYjBQB4f6GDEVATrH9oFnoHUd5zLgh";
 
   beforeAll(() => {
-    api = createApi(TESTNET_COIN_CONFIG, "concordium_testnet");
+    api = withDefaults(createApi());
   });
 
   describe("estimateFees", () => {
     it("returns fee estimation for simple transfer", async () => {
-      const result = await api.estimateFees({
+      const result = await api.estimateFees(context, {
         intentType: "transaction",
         asset: { type: "native" },
         type: "send",
@@ -42,7 +47,7 @@ describe("Concordium Api (testnet)", () => {
     });
 
     it("returns higher fee estimation for transfer with memo", async () => {
-      const resultWithoutMemo = await api.estimateFees({
+      const resultWithoutMemo = await api.estimateFees(context, {
         intentType: "transaction",
         asset: { type: "native" },
         type: "send",
@@ -56,7 +61,7 @@ describe("Concordium Api (testnet)", () => {
         },
       });
 
-      const resultWithMemo = await api.estimateFees({
+      const resultWithMemo = await api.estimateFees(context, {
         intentType: "transaction",
         asset: { type: "native" },
         type: "send",
@@ -76,7 +81,7 @@ describe("Concordium Api (testnet)", () => {
 
   describe("getBalance", () => {
     it("returns balance for account with funds", async () => {
-      const result = await api.getBalance(ADDRESS_WITH_BALANCE);
+      const result = await api.getBalance(context, ADDRESS_WITH_BALANCE);
 
       expect(result).toBeInstanceOf(Array);
       expect(result.length).toBeGreaterThanOrEqual(1);
@@ -85,7 +90,7 @@ describe("Concordium Api (testnet)", () => {
     });
 
     it("returns 0 balance for pristine account", async () => {
-      const result = await api.getBalance(ADDRESS_PRISTINE);
+      const result = await api.getBalance(context, ADDRESS_PRISTINE);
 
       expect(result).toEqual([{ value: BigInt(0), asset: { type: "native" } }]);
     });
@@ -93,7 +98,7 @@ describe("Concordium Api (testnet)", () => {
 
   describe("lastBlock", () => {
     it("returns last block info", async () => {
-      const result = await api.lastBlock();
+      const result = await api.lastBlock(context);
 
       expect(result.height).toBeGreaterThan(0);
       expect(result.hash).toMatch(/^[A-Fa-f0-9]{64}$/);
@@ -103,10 +108,10 @@ describe("Concordium Api (testnet)", () => {
 
   describe("getBlockInfo", () => {
     it("returns block info for specific height", async () => {
-      const lastBlock = await api.lastBlock();
+      const lastBlock = await api.lastBlock(context);
       const targetHeight = lastBlock.height - 10;
 
-      const result = await api.getBlockInfo(targetHeight);
+      const result = await api.getBlockInfo(context, targetHeight);
 
       expect(result.height).toBe(targetHeight);
       expect(result.hash).toMatch(/^[A-Fa-f0-9]{64}$/);
@@ -116,12 +121,12 @@ describe("Concordium Api (testnet)", () => {
 
   describe("getBlock", () => {
     it("returns block info matching getBlockInfo and a list of transactions", async () => {
-      const lastBlock = await api.lastBlock();
+      const lastBlock = await api.lastBlock(context);
       const targetHeight = lastBlock.height - 10;
 
       const [block, info] = await Promise.all([
-        api.getBlock(targetHeight),
-        api.getBlockInfo(targetHeight),
+        api.getBlock(context, targetHeight),
+        api.getBlockInfo(context, targetHeight),
       ]);
 
       expect(block.info).toEqual(info);
@@ -129,7 +134,7 @@ describe("Concordium Api (testnet)", () => {
     });
 
     it("maps a real CCD transfer to a signed operation pair with fees on the transaction", async () => {
-      const { items } = await api.listOperations(ADDRESS_WITH_BALANCE, {
+      const { items } = await api.listOperations(context, ADDRESS_WITH_BALANCE, {
         minHeight: 0,
         order: "desc",
         limit: 20,
@@ -139,7 +144,7 @@ describe("Concordium Api (testnet)", () => {
         throw new Error("no transfer found for ADDRESS_WITH_BALANCE to exercise getBlock");
       }
 
-      const block = await api.getBlock(transfer.tx.block.height);
+      const block = await api.getBlock(context, transfer.tx.block.height);
       const tx = block.transactions.find(t => t.hash === transfer.tx.hash);
 
       if (!tx) {
@@ -152,13 +157,38 @@ describe("Concordium Api (testnet)", () => {
       const transferOps = tx.operations.filter(op => op.type === "transfer");
       expect(transferOps.length).toBeGreaterThanOrEqual(2);
     });
+
+    it("reports the same fees and payer to both parties of a transfer as getBlock does", async () => {
+      const hash = "626bddccebc2a25625628be98072485fd726ca32a9c2d13d1c1ee8fbb2e28744";
+      const height = 39323112;
+      const payer = "2zJ1DNrhhdrcNN4XAGaWq3Ziw2pKvKgUC1Ua67aZVGg4A111PX";
+      const recipient = "3xMnezvQu5KmNPeHfuy3QhskSZZdYECLhQUTwZ8aD6JdYvLxAp";
+
+      const views = await Promise.all(
+        [payer, recipient].map(async address => {
+          const { items } = await api.listOperations(context, address, {
+            minHeight: height,
+            order: "asc",
+            limit: 20,
+          });
+          return items.find(op => op.tx.hash === hash);
+        }),
+      );
+      const block = await api.getBlock(context, height);
+      const blockTx = block.transactions.find(t => t.hash === hash);
+
+      expect(blockTx).toMatchObject({ fees: 1373330n, feesPayer: payer });
+      for (const view of views) {
+        expect(view?.tx).toMatchObject({ fees: blockTx?.fees, feesPayer: payer });
+      }
+    });
   });
 
   describe("craftTransaction", () => {
     const RECIPIENT = ADDRESS_PRISTINE;
 
     it("returns a hex-encoded raw transaction", async () => {
-      const { transaction } = await api.craftTransaction({
+      const { transaction } = await api.craftTransaction(context, {
         intentType: "transaction",
         asset: { type: "native" },
         type: "send",
@@ -178,7 +208,7 @@ describe("Concordium Api (testnet)", () => {
 
     it("crafts transaction with correct amount and recipient", async () => {
       const amount = BigInt(5000000);
-      const { transaction } = await api.craftTransaction({
+      const { transaction } = await api.craftTransaction(context, {
         intentType: "transaction",
         asset: { type: "native" },
         type: "send",
@@ -197,7 +227,7 @@ describe("Concordium Api (testnet)", () => {
     });
 
     it("crafts transaction with memo", async () => {
-      const { transaction: txWithoutMemo } = await api.craftTransaction({
+      const { transaction: txWithoutMemo } = await api.craftTransaction(context, {
         intentType: "transaction",
         asset: { type: "native" },
         type: "send",
@@ -211,7 +241,7 @@ describe("Concordium Api (testnet)", () => {
         },
       });
 
-      const { transaction: txWithMemo } = await api.craftTransaction({
+      const { transaction: txWithMemo } = await api.craftTransaction(context, {
         intentType: "transaction",
         asset: { type: "native" },
         type: "send",
@@ -229,7 +259,7 @@ describe("Concordium Api (testnet)", () => {
     });
 
     it("should use estimated fees when not provided", async () => {
-      const { transaction } = await api.craftTransaction({
+      const { transaction } = await api.craftTransaction(context, {
         intentType: "transaction",
         asset: { type: "native" },
         type: "send",
@@ -251,7 +281,7 @@ describe("Concordium Api (testnet)", () => {
     it("throws error for invalid transaction", async () => {
       const invalidTx = "deadbeef";
 
-      await expect(api.broadcast(invalidTx)).rejects.toThrow();
+      await expect(api.broadcast(context, invalidTx)).rejects.toThrow();
     });
   });
 
@@ -260,7 +290,7 @@ describe("Concordium Api (testnet)", () => {
       const transaction = "01".repeat(100);
       const signature = "02".repeat(64);
 
-      const result = await api.combine(transaction, signature);
+      const result = await api.combine(context, transaction, [signature]);
 
       const parsed = JSON.parse(result);
       expect(parsed).toHaveProperty("transactionBody");
@@ -270,17 +300,18 @@ describe("Concordium Api (testnet)", () => {
     });
   });
 
+  // Omitted by the module; withDefaults (applied by the resolver, and here) supplies the answer.
   describe("unsupported methods", () => {
     it("getStakes throws not supported error", async () => {
-      await expect(async () => api.getStakes(ADDRESS_WITH_BALANCE)).rejects.toThrow();
+      await expect(async () => api.getStakes(context, ADDRESS_WITH_BALANCE)).rejects.toThrow();
     });
 
     it("getRewards throws not supported error", async () => {
-      await expect(async () => api.getRewards(ADDRESS_WITH_BALANCE)).rejects.toThrow();
+      await expect(async () => api.getRewards(context, ADDRESS_WITH_BALANCE)).rejects.toThrow();
     });
 
     it("getValidators throws not supported error", async () => {
-      await expect(async () => api.getValidators()).rejects.toThrow();
+      await expect(async () => api.getValidators(context)).rejects.toThrow();
     });
   });
 });

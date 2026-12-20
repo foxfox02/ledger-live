@@ -1,5 +1,5 @@
 import { Account } from "@ledgerhq/live-e2e-shared/enum/Account";
-import { runPartnerDappPositionTest } from "./earnV2";
+import { runPartnerDappPositionTest } from "@e2e/specs/earn/earnV2";
 
 const testConfig = {
   account: Account.ETH_1,
@@ -10,9 +10,4 @@ const testConfig = {
   tags: ["@NanoSP", "@LNS", "@NanoX", "@Stax", "@Flex", "@NanoGen5", "@ethereum", "@family-evm"],
 };
 
-runPartnerDappPositionTest(
-  testConfig.account,
-  testConfig.dappUrlSubstring,
-  testConfig.tmsLinks,
-  testConfig.tags,
-);
+runPartnerDappPositionTest(testConfig);

@@ -1,0 +1,54 @@
+{
+  "name": "@ledgerhq/transaction-observability",
+  "version": "0.9.0",
+  "private": true,
+  "description": "Sign/broadcast transaction observability: normalized log events, a global observer registry, and error/staking-action classification, shared across all Ledger Live transaction routes",
+  "keywords": [
+    "Ledger"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/LedgerHQ/ledger-live.git"
+  },
+  "bugs": {
+    "url": "https://github.com/LedgerHQ/ledger-live/issues"
+  },
+  "homepage": "https://github.com/LedgerHQ/ledger-live/tree/develop/libs/transaction-observability",
+  "sideEffects": false,
+  "license": "Apache-2.0",
+  "dependencies": {
+    "@ledgerhq/evm-tools": "catalog:",
+    "@ledgerhq/types-live": "workspace:^",
+    "@shared/env": "workspace:*"
+  },
+  "devDependencies": {
+    "@ledgerhq/coin-module-framework": "catalog:",
+    "@ledgerhq/test-quarantine": "workspace:*",
+    "@support/jest": "workspace:*",
+    "@types/node": "catalog:",
+    "@types/jest": "catalog:",
+    "@swc/core": "catalog:",
+    "@swc/jest": "catalog:",
+    "jest": "catalog:",
+    "msw": "catalog:",
+    "oxfmt": "catalog:",
+    "oxlint": "catalog:",
+    "@typescript/native": "catalog:",
+    "typescript": "catalog:",
+    "rimraf": "catalog:"
+  },
+  "scripts": {
+    "lint": "oxlint ./src",
+    "lint:fix": "pnpm exec oxfmt ./src && oxlint ./src --fix --quiet",
+    "format": "pnpm exec oxfmt ./src",
+    "format:check": "pnpm exec oxfmt ./src --check",
+    "typecheck": "tsc --noEmit --customConditions node",
+    "test": "jest",
+    "test-integ": "jest --config=jest.integ.config.js",
+    "coverage": "jest --coverage"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./package.json": "./package.json"
+  }
+}

@@ -1,3 +1,55 @@
+# 4.32.0
+
+This release includes small security improvements, UI tweaks, and minor bug fixes.
+
+# 4.30.0
+
+This release includes small security improvements, UI tweaks, and minor bug fixes.
+
+# 4.28.0
+
+This release includes small security improvements, UI tweaks, and minor bug fixes.
+
+# 4.26.0
+
+This release includes small security improvements, UI tweaks, and minor bug fixes.
+
+# 4.24.1
+
+This release includes small security improvements.
+
+# 4.24.0
+
+This release includes small security improvements, UI tweaks, and minor bug fixes.
+
+# 4.23.0
+
+This release includes small security improvements, UI tweaks, and minor bug fixes.
+
+# 4.21.1
+
+This release includes small security improvements.
+
+# 4.21.0
+
+This release includes small security improvements, UI tweaks, and minor bug fixes.
+
+# 4.19.0
+
+This release includes small security improvements, UI tweaks, and minor bug fixes.
+
+# 4.17.1
+
+This release includes small security improvements.
+
+# 4.17.0
+
+This release includes small security improvements, UI tweaks, and minor bug fixes.
+
+# 4.15.0
+
+This release includes small security improvements, UI tweaks, and minor bug fixes.
+
 # 4.13.1
 
 This release includes a bug fix for Solana.
@@ -118,7 +170,7 @@ We fixed an issue that prevented Nano S users to send or swap USDT/stETH ERC-20 
 
 # 2.126.1
 
-We fixed an issue that prevented Nano S users to send or swap USDT/stETH ERC-20 tokens
+We fixed  an issue that prevented Nano S users to send or swap USDT/stETH ERC-20 tokens
 
 # 2.126.0
 

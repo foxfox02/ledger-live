@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { FIGMENT_SUI_VALIDATOR_ADDRESS } from "@ledgerhq/coin-sui/constants";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import {
   SuiAccount,
   SuiOperationExtra,
@@ -14,7 +13,11 @@ import { Unit } from "@domain/entity-currency-unit";
 import { formatCurrencyUnit } from "@ledgerhq/coin-module-framework/currencies";
 import { getCurrentSuiPreloadData } from "@ledgerhq/coin-sui/preload";
 import { getStakingExtraByDigest } from "@ledgerhq/coin-sui/getStakingExtraByDigest";
+import { resolveContext } from "@ledgerhq/coin-sui/config";
 import { OperationType } from "@ledgerhq/types-live";
+import type { CryptoCurrency } from "@domain/entity-currency-crypto";
+import { suiContext } from "./context";
+import { getSuiLedgerValidator } from "./logic";
 
 export function useSuiMappedStakingPositions(account: SuiAccount) {
   const { validators } = getCurrentSuiPreloadData();
@@ -59,10 +62,18 @@ export function useGetExtraDetails(
   useEffect(() => {
     if (!isStakingOp || synced || fetched?.digest === digest) return;
     let cancelled = false;
-    getStakingExtraByDigest(digest, type, currencyId).then(result => {
-      if (cancelled || !result) return;
-      setFetched({ digest, extra: result });
-    });
+    resolveContext(suiContext, currencyId)
+      .then(resolvedContext => getStakingExtraByDigest(resolvedContext, digest, type))
+      .then(result => {
+        if (cancelled || !result) return;
+        setFetched({ digest, extra: result });
+      })
+      .catch(error => {
+        if (cancelled) return;
+        suiContext.logger("warn", "sui:staking-details-lookup-failed", {
+          error: error instanceof Error ? error.message : String(error),
+        });
+      });
     return () => {
       cancelled = true;
     };
@@ -78,9 +89,9 @@ export function useGetExtraDetails(
   }, [synced, fetched, digest, validators]);
 }
 
-export function useLedgerFirstShuffledValidatorsSui(search: string) {
+export function useLedgerFirstShuffledValidatorsSui(currency: CryptoCurrency, search: string) {
   const { validators: unorderedValidators } = getCurrentSuiPreloadData();
-  const validators = reorderValidators(unorderedValidators);
+  const validators = reorderValidators(unorderedValidators, getSuiLedgerValidator(currency));
   return useMemo(() => {
     if (validators.length === 0 || !search || search === "") {
       return validators;
@@ -98,19 +109,17 @@ export function useLedgerFirstShuffledValidatorsSui(search: string) {
   }, [validators, search]);
 }
 
-function reorderValidators(validators: SuiValidator[]): SuiValidator[] {
+function reorderValidators(validators: SuiValidator[], ledgerAddress: string): SuiValidator[] {
   const sortedValidators = [...validators].sort((a, b) =>
     new BigNumber(b.stakingPoolSuiBalance).minus(new BigNumber(a.stakingPoolSuiBalance)).toNumber(),
   );
 
   // move Ledger validator to the first position
-  const ledgerValidator = sortedValidators.find(
-    v => v.suiAddress === FIGMENT_SUI_VALIDATOR_ADDRESS,
-  );
+  const ledgerValidator = sortedValidators.find(v => v.suiAddress === ledgerAddress);
 
   if (ledgerValidator) {
     const sortedValidatorsLedgerFirst = sortedValidators.filter(
-      v => v.suiAddress !== FIGMENT_SUI_VALIDATOR_ADDRESS,
+      v => v.suiAddress !== ledgerAddress,
     );
     sortedValidatorsLedgerFirst.unshift(ledgerValidator);
 

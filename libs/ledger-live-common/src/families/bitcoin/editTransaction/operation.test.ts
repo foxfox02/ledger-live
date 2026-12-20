@@ -1,23 +1,35 @@
 import type { Account, AccountLike, Operation } from "@ledgerhq/types-live";
-import { getEnv } from "@shared/env";
+import type { BitcoinCoinConfig } from "@ledgerhq/coin-bitcoin/config";
+import { addSellOperation } from "../../../exchange/sell/sellOperations";
+import { getBitcoinCoinConfig } from "../coinConfig";
 import { isEditableOperation, isStuckOperation, getStuckAccountAndOperation } from "./operation";
 
-// Deterministic stuck-timeout threshold, decoupled from the real env default.
+// Deterministic stuck-timeout threshold, decoupled from the module default.
 const STUCK_TIMEOUT = 20 * 60 * 1000;
 
-jest.mock("@shared/env", () => ({
-  getEnv: jest.fn(),
+jest.mock("../coinConfig", () => ({
+  getBitcoinCoinConfig: jest.fn(),
 }));
 
+const mockedGetBitcoinCoinConfig = jest.mocked(getBitcoinCoinConfig);
+const coinConfigWithFees = (fees: BitcoinCoinConfig["fees"] = {}): BitcoinCoinConfig => ({
+  status: { type: "active" },
+  name: "Bitcoin",
+  unit: { name: "bitcoin", code: "BTC", magnitude: 8 },
+  explorer: { url: "https://explorer.test.invalid" },
+  fees,
+});
+
 beforeEach(() => {
-  (getEnv as jest.Mock).mockImplementation((key: string) =>
-    key === "BITCOIN_STUCK_TRANSACTION_TIMEOUT" ? STUCK_TIMEOUT : undefined,
+  mockedGetBitcoinCoinConfig.mockReturnValue(
+    coinConfigWithFees({ stuckTransactionTimeoutMs: STUCK_TIMEOUT }),
   );
 });
 
 const makeOperation = (overrides: Partial<Operation> = {}): Operation =>
   ({
     id: "op-1",
+    accountId: "js:2:bitcoin:xpub:native_segwit",
     type: "OUT",
     blockHeight: null,
     date: new Date(),
@@ -62,6 +74,96 @@ describe("isEditableOperation", () => {
       false,
     );
   });
+
+  it("returns false for an operation broadcast by a sell flow", () => {
+    const sellAccount = makeAccount({ sellOperationIds: ["op-1"] });
+    expect(isEditableOperation(sellAccount, makeOperation({ id: "op-1" }))).toBe(false);
+    expect(isEditableOperation(sellAccount, makeOperation({ id: "op-2" }))).toBe(true);
+  });
+
+  describe("when a pending sell spends unconfirmed change", () => {
+    const send = makeOperation({ id: "send", hash: "a", extra: { inputs: ["confirmed-0"] } });
+    const relay = makeOperation({ id: "relay", hash: "b", extra: { inputs: ["a-1"] } });
+    const other = makeOperation({ id: "other", hash: "c", extra: { inputs: ["confirmed-1"] } });
+
+    it("returns false for the send the sell spends from", () => {
+      const sell = makeOperation({ id: "sell", hash: "d", extra: { inputs: ["a-1"] } });
+      const sellAccount = makeAccount({
+        sellOperationIds: ["sell"],
+        pendingOperations: [sell, send, other],
+      });
+
+      expect(isEditableOperation(sellAccount, send)).toBe(false);
+      expect(isEditableOperation(sellAccount, other)).toBe(true);
+    });
+
+    it("returns false for every unconfirmed transaction up the chain", () => {
+      const sell = makeOperation({ id: "sell", hash: "d", extra: { inputs: ["b-1"] } });
+      const sellAccount = makeAccount({
+        sellOperationIds: ["sell"],
+        pendingOperations: [sell, relay],
+        operations: [send, other],
+      });
+
+      expect(isEditableOperation(sellAccount, relay)).toBe(false);
+      expect(isEditableOperation(sellAccount, send)).toBe(false);
+      expect(isEditableOperation(sellAccount, other)).toBe(true);
+    });
+
+    it("returns false for the send as soon as the sell is broadcast, before any sync", () => {
+      const sell = makeOperation({ id: "sell", hash: "d", extra: { inputs: ["a-1"] } });
+      const beforeSell = makeAccount({
+        id: send.accountId,
+        pendingOperations: [send],
+      });
+
+      const afterSell = addSellOperation(beforeSell, sell);
+
+      expect(isEditableOperation(beforeSell, send)).toBe(true);
+      expect(isEditableOperation(afterSell, send)).toBe(false);
+    });
+
+    it("returns false for the send when only the explorer's copy of the sell lists its inputs", () => {
+      const optimisticSell = makeOperation({ id: "sell", hash: "d", extra: { inputs: [] } });
+      const explorerSell = makeOperation({ id: "sell", hash: "d", extra: { inputs: ["a-1"] } });
+      const sellAccount = makeAccount({
+        sellOperationIds: ["sell"],
+        pendingOperations: [optimisticSell, send],
+        operations: [explorerSell],
+      });
+
+      expect(isEditableOperation(sellAccount, send)).toBe(false);
+    });
+
+    it("scans the history once for repeated checks of the same account", () => {
+      const sell = makeOperation({ id: "sell", hash: "d", extra: { inputs: ["a-1"] } });
+      let historyReads = 0;
+      const sellAccount = makeAccount({ sellOperationIds: ["sell"], pendingOperations: [sell] });
+      Object.defineProperty(sellAccount, "operations", {
+        get: () => {
+          historyReads++;
+          return [send, other];
+        },
+      });
+
+      expect(isEditableOperation(sellAccount, send)).toBe(false);
+      expect(isEditableOperation(sellAccount, other)).toBe(true);
+      expect(isEditableOperation(sellAccount, send)).toBe(false);
+      expect(historyReads).toBe(1);
+    });
+
+    it("returns true once the sell is confirmed", () => {
+      const sell = makeOperation({
+        id: "sell",
+        hash: "d",
+        blockHeight: 123456,
+        extra: { inputs: ["a-1"] },
+      });
+      const sellAccount = makeAccount({ sellOperationIds: ["sell"], operations: [sell, send] });
+
+      expect(isEditableOperation(sellAccount, send)).toBe(true);
+    });
+  });
 });
 
 describe("isStuckOperation", () => {
@@ -70,6 +172,22 @@ describe("isStuckOperation", () => {
   });
 
   it("returns false when the operation is more recent than the stuck timeout", () => {
+    expect(isStuckOperation(makeOperation({ date: recentDate() }))).toBe(false);
+  });
+
+  it("reads the stuck timeout of the operation's currency from its coin config", () => {
+    mockedGetBitcoinCoinConfig.mockReturnValue(
+      coinConfigWithFees({ stuckTransactionTimeoutMs: 1 }),
+    );
+
+    expect(isStuckOperation(makeOperation({ date: recentDate() }))).toBe(true);
+    expect(mockedGetBitcoinCoinConfig).toHaveBeenCalledWith("bitcoin");
+  });
+
+  it("falls back to the module default when the coin config has no stuck timeout", () => {
+    mockedGetBitcoinCoinConfig.mockReturnValue(coinConfigWithFees());
+
+    expect(isStuckOperation(makeOperation({ date: stuckDate() }))).toBe(true);
     expect(isStuckOperation(makeOperation({ date: recentDate() }))).toBe(false);
   });
 });

@@ -1,14 +1,13 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock } from "bun:test";
+import { LiveConfig } from "@ledgerhq/live-config/LiveConfig";
+import { walletCliConfig } from "../../config";
 import type { AccountDescriptor } from "../models";
 import type { CommandOutput } from "../../output";
 import type { WalletAdapter } from "../index";
 import { EarnApiError } from "./api";
 import type { DefiProduct, EthTxStatus } from "./api.types";
-import { activateEarnApiMock, deactivateEarnApiMock } from "./__test-helpers__/earn-api-mock";
-import {
-  activateSignBroadcastMock,
-  deactivateSignBroadcastMock,
-} from "./__test-helpers__/sign-and-broadcast-mock";
+import { earnApiMock } from "./__test-helpers__/earn-api-mock";
+import { signBroadcastMock } from "./__test-helpers__/sign-and-broadcast-mock";
 
 const PRODUCT = {
   id: "usdc-vault",
@@ -76,7 +75,10 @@ const signAndBroadcastIntent = mock(async (params: { intent: { recipient: string
 // Scope these earn-api + sign-and-broadcast fakes to this file's tests only (see the mock helpers for
 // the why — Bun's mock.module is process-global, so we gate the overrides behind an active flag).
 beforeAll(() => {
-  activateEarnApiMock({
+  // depositEvm's chain guard reads chainId via getCurrencyConfiguration (LiveConfig); seed the real
+  // wallet-cli config so it resolves deterministically when this file runs in isolation.
+  LiveConfig.setConfig(walletCliConfig);
+  earnApiMock.activate({
     getDefiProducts: async () => [PRODUCT],
     postDefiApprove,
     postDefiDeposit,
@@ -85,7 +87,7 @@ beforeAll(() => {
     },
     getEthTxStatus,
   });
-  activateSignBroadcastMock({
+  signBroadcastMock.activate({
     signAndBroadcastIntent,
     prepareIntentDryRun: async () => ({}),
   });
@@ -96,8 +98,8 @@ const { depositEvm, pollEthTransactionStatus } = await import("./eth-vault-pipel
 afterAll(() => {
   // Release this file's fakes so they don't bleed into sibling test files when the whole directory runs
   // in one bun process.
-  deactivateEarnApiMock();
-  deactivateSignBroadcastMock();
+  earnApiMock.deactivate();
+  signBroadcastMock.deactivate();
 });
 
 const descriptor = {
@@ -134,7 +136,7 @@ describe("depositEvm full broadcast path", () => {
     statusSteps = ["success"];
     const result = await depositEvm({
       descriptor,
-      network: "ethereum:main",
+      network: "ethereum",
       productId: PRODUCT.id,
       amount: "100 USDC",
       dryRun: false,
@@ -165,7 +167,7 @@ describe("depositEvm dry-run with a pending approve", () => {
   it("validates the approve but skips the deposit build instead of hitting the 500", async () => {
     const result = await depositEvm({
       descriptor,
-      network: "ethereum:main",
+      network: "ethereum",
       productId: PRODUCT.id,
       amount: "100 USDC",
       dryRun: true,

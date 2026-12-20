@@ -15,8 +15,11 @@ export const Web3AppWebview = forwardRef<WebviewAPI, WebviewProps>(
       inputs,
       customHandlers,
       onWalletApiTransactionBroadcast,
+      onAccountRequestCancel,
+      onAccountRequestSuccess,
       onStateChange,
       allowsBackForwardNavigationGestures,
+      hideKeyboardAccessoryView,
       onScroll,
       Loader,
     },
@@ -34,8 +37,11 @@ export const Web3AppWebview = forwardRef<WebviewAPI, WebviewProps>(
           inputs={inputs}
           customHandlers={customHandlers}
           onWalletApiTransactionBroadcast={onWalletApiTransactionBroadcast}
+          onAccountRequestCancel={onAccountRequestCancel}
+          onAccountRequestSuccess={onAccountRequestSuccess}
           onStateChange={onStateChange}
           allowsBackForwardNavigationGestures={allowsBackForwardNavigationGestures}
+          hideKeyboardAccessoryView={hideKeyboardAccessoryView}
           Loader={Loader}
         />
       );
@@ -50,6 +56,7 @@ export const Web3AppWebview = forwardRef<WebviewAPI, WebviewProps>(
         manifest={manifest}
         inputs={inputs}
         onStateChange={onStateChange}
+        hideKeyboardAccessoryView={hideKeyboardAccessoryView}
       />
     );
   },

@@ -1,12 +1,13 @@
 import { Keypair } from "@solana/web3.js";
 import { getChainAPI } from "../../network";
-import { endpointByCurrencyId } from "../../utils";
+import { chainConfigFrom } from "../../utils";
 import { getBalance } from "../getBalance";
 import type { Balance } from "@ledgerhq/coin-module-framework/api/types";
+import { solanaDefaults } from "../../config";
 
-const api = getChainAPI({ endpoint: endpointByCurrencyId("solana") });
+const api = getChainAPI(chainConfigFrom(solanaDefaults.solana));
 
-const FUNDED_ADDRESS = "7V4CBuNyQaAhZVHf3fgsNxpk32bR61XRVZuAdR7isRu9";
+const FUNDED_ADDRESS = "248UcgYhsiuWZRRWodL6dH8FqLZQxWkqexMWZjUmUPjL";
 const UNFUNDED_ADDRESS = Keypair.generate().publicKey.toBase58();
 
 function expectStakeBalance(balance: Balance) {
@@ -25,7 +26,7 @@ function expectStakeBalance(balance: Balance) {
 
   expect(balance.stake?.actions.length).toBeGreaterThan(0);
   for (const action of balance.stake?.actions ?? []) {
-    expect(["delegate", "redelegate", "undelegate", "claim_reward"]).toContain(action);
+    expect(["delegate", "redelegate", "undelegate", "withdraw"]).toContain(action);
   }
 }
 
@@ -41,27 +42,34 @@ function expectTokenBalance(balance: Balance) {
 
 describe("getBalance (integration)", () => {
   it("returns native balance for a funded account", async () => {
-    const balances = await getBalance(api, FUNDED_ADDRESS);
+    const balances = await getBalance(api, solanaDefaults.solana, FUNDED_ADDRESS, {
+      token2022Enabled: solanaDefaults.solana.token2022Enabled,
+    });
 
     expect(balances.length).toBeGreaterThanOrEqual(1);
 
-    const [native, stake1, stake2, stake3, ...tokenBalances] = balances;
+    const [native, ...rest] = balances;
 
     expect(native.asset).toEqual({ type: "native" });
     expect(native.value).toBeGreaterThan(0n);
     expect(native.locked).toBeGreaterThan(0n);
 
-    expectStakeBalance(stake1);
-    expectStakeBalance(stake2);
-    expectStakeBalance(stake3);
+    // the funded address' stake account count changes on chain, so don't assert on positions
+    const stakeBalances = rest.filter(b => b.stake);
+    expect(stakeBalances.length).toBeGreaterThan(0);
+    for (const b of stakeBalances) {
+      expectStakeBalance(b);
+    }
 
-    for (const b of tokenBalances) {
+    for (const b of rest.filter(b => !b.stake)) {
       expectTokenBalance(b);
     }
   });
 
   it("returns zero balance for an unfunded account", async () => {
-    const balances = await getBalance(api, UNFUNDED_ADDRESS);
+    const balances = await getBalance(api, solanaDefaults.solana, UNFUNDED_ADDRESS, {
+      token2022Enabled: solanaDefaults.solana.token2022Enabled,
+    });
 
     expect(balances).toHaveLength(1);
     expect(balances[0].asset).toEqual({ type: "native" });

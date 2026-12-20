@@ -1,6 +1,6 @@
 {
   "name": "@shared/auth",
-  "version": "0.2.0",
+  "version": "0.10.0",
   "private": true,
   "description": "RTK Query authentication helpers",
   "main": "src/index.ts",
@@ -11,30 +11,31 @@
   },
   "sideEffects": false,
   "scripts": {
-    "lint": "oxlint -c ../../libs/oxc-live-libs/.oxlintrc.json ./src",
-    "lint:fix": "pnpm exec oxfmt -c ../../libs/oxc-live-libs/.oxfmtrc.json ./src && oxlint -c ../../libs/oxc-live-libs/.oxlintrc.json ./src --fix --quiet",
-    "format": "pnpm exec oxfmt -c ../../libs/oxc-live-libs/.oxfmtrc.json ./src",
-    "format:check": "pnpm exec oxfmt -c ../../libs/oxc-live-libs/.oxfmtrc.json ./src --check",
+    "lint": "oxlint ./src",
+    "lint:fix": "pnpm exec oxfmt ./src && oxlint ./src --fix --quiet",
+    "format": "pnpm exec oxfmt ./src",
+    "format:check": "pnpm exec oxfmt ./src --check",
     "typecheck": "tsc --noEmit",
     "test": "jest",
     "test:watch": "jest --watch",
-    "coverage": "jest --coverage",
-    "unimported": "pnpm knip --directory ../.. -W shared/auth"
+    "coverage": "jest --coverage"
   },
   "dependencies": {
     "@reduxjs/toolkit": "catalog:",
-    "@shared/feature-flags": "workspace:*",
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@ledgerhq/test-quarantine": "workspace:*",
     "@swc/core": "catalog:",
     "@swc/jest": "catalog:",
     "@types/jest": "catalog:",
     "@types/node": "catalog:",
+    "@typescript/native": "catalog:",
     "jest": "catalog:",
     "msw": "catalog:",
     "oxfmt": "catalog:",
     "oxlint": "catalog:",
-    "typescript": "catalog:"
+    "typescript": "catalog:",
+    "@support/jest": "workspace:*"
   }
 }

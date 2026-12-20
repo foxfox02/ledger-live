@@ -7,12 +7,16 @@ import {
   buildTransaction,
   CosmosTransactionParams,
   messageParamsFromTransaction,
+  resolveSourceValidator,
+  resolveTransactionValidators,
   txToMessages,
 } from "./buildTransaction";
-import cryptoFactory from "./chain/chain";
+import cryptoFactory, { resolveChainCurrencyId } from "./chain/chain";
+import cosmosCoinConfig, { type CosmosCoinConfig } from "./config";
 import { getMaxEstimatedBalance } from "./logic";
 import { CosmosAPI } from "./network/Cosmos";
-import { CosmosAccount, Transaction } from "./types";
+import { COSMOS_MEMO_TYPE, STAKING_DEFAULT_MEMO } from "./logic/transaction/intentAdapter";
+import { Transaction } from "./types";
 
 export const calculateFees: CacheRes<
   Array<{
@@ -31,17 +35,20 @@ export const calculateFees: CacheRes<
     gasWanted: BigNumber;
     gasWantedFees: BigNumber;
   }> => {
-    return await getEstimatedFees(messageParamsFromTransaction(account, transaction));
+    return await getEstimatedFees(
+      cosmosCoinConfig.getCoinConfig(resolveChainCurrencyId(account.currency.id)),
+      messageParamsFromTransaction(account, transaction),
+    );
   },
   ({ account, transaction }) =>
     `${account.id}_${account.currency.id}_${transaction.amount.toFixed()}_${
       transaction.recipient
-    }_${String(transaction.useAllAmount)}_${transaction.mode}_${
-      transaction.validators
-        ? transaction.validators.map(v => `${v.address}-${v.amount}`).join("_")
-        : ""
-    }_${transaction.memo ? transaction.memo.toString() : ""}_${
-      transaction.sourceValidator ? transaction.sourceValidator : ""
+    }_${String(transaction.useAllAmount)}_${transaction.mode}_${resolveTransactionValidators(
+      transaction,
+    )
+      .map(v => `${v.address}-${v.amount}`)
+      .join("_")}_${transaction.memoValue ? transaction.memoValue.toString() : ""}_${
+      resolveSourceValidator(transaction) ?? ""
     }`,
   {
     ttl: 1000 * 10, // 10 sec
@@ -49,15 +56,16 @@ export const calculateFees: CacheRes<
 );
 
 export const getEstimatedFees = async (
+  config: CosmosCoinConfig,
   params: CosmosTransactionParams,
 ): Promise<{
   gasWanted: BigNumber;
   gasWantedFees: BigNumber;
 }> => {
-  const chainInstance = cryptoFactory(params.currencyId);
+  const chainInstance = cryptoFactory(params.currencyId, config);
   let gasUsed = new BigNumber(chainInstance.defaultGas);
 
-  const cosmosAPI = new CosmosAPI(params.currencyId);
+  const cosmosAPI = new CosmosAPI(params.currencyId, undefined, config);
   const { protoMsgs } = txToMessages(params, chainInstance);
   const { sequence, pubKey, pubKeyType } = await cosmosAPI.getAccount(params.senderAddress);
 
@@ -102,36 +110,35 @@ export const prepareTransaction: AccountBridge<Transaction>["prepareTransaction"
   account,
   transaction,
 ) => {
-  let { memo, amount } = transaction;
+  let { amount } = transaction;
 
-  if (transaction.mode !== "send" && !transaction.memo) {
-    memo = "Ledger Live";
-  }
+  const usesDefaultMemo = transaction.mode !== "send" && !transaction.memoValue;
+  const transactionWithMemo: Transaction = usesDefaultMemo
+    ? { ...transaction, memoType: COSMOS_MEMO_TYPE, memoValue: STAKING_DEFAULT_MEMO }
+    : transaction;
 
   const { gasWanted, gasWantedFees } = await calculateFees({
     account,
     transaction: {
-      ...transaction,
+      ...transactionWithMemo,
       amount: transaction.useAllAmount
         ? account.spendableBalance.minus(new BigNumber(2500))
         : amount,
-      memo,
     },
   });
 
   if (transaction.useAllAmount) {
-    amount = getMaxEstimatedBalance(account as CosmosAccount, gasWantedFees);
+    amount = getMaxEstimatedBalance(account, gasWantedFees);
   }
 
   if (
-    transaction.memo !== memo ||
+    usesDefaultMemo ||
     !gasWantedFees.eq(transaction.fees || new BigNumber(0)) ||
     !gasWanted.eq(transaction.gas || new BigNumber(0)) ||
     !amount.eq(transaction.amount)
   ) {
     return {
-      ...transaction,
-      memo,
+      ...transactionWithMemo,
       fees: gasWantedFees,
       gas: gasWanted,
       amount,

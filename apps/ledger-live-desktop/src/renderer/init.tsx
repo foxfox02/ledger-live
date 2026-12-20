@@ -10,53 +10,83 @@ import { backfillOnboardingDate } from "~/renderer/components/PostOnboardingHub/
 import {
   LARGE_SCREEN_UPSELL_MODAL,
   restoreLargeScreenUpsellModalState,
-} from "@domain/entity-large-screen-upsell-modal";
-import i18n from "i18next";
-import { webFrame, ipcRenderer } from "electron";
+} from "@features/flow-large-screen-upsell";
+import { restorePayCardBalanceFilter } from "@features/flow-pay-balance/state";
+import { hasOnboardedWithDeviceSelector } from "LLD/features/AccountDetail/utils/hasOnboardedWithDevice";
+import { restoreAccountAnalyticsIntroductionFromStorage } from "./restoreAccountAnalyticsIntroduction";
+import { restorePayCardFeatureTour } from "@features/flow-pay-feature-tour/state";
+import { restoreReceiveVerifyHint } from "@features/flow-receive/state";
+import { restorePayCardLoginIntro } from "@features/flow-pay-card-auth/state";
+import { restorePayCardOnboardingWidget } from "@features/flow-pay-card-widget/state";
+import i18n from "~/renderer/i18n/init";
+import { setVisualZoomLevelLimits } from "~/renderer/webFrame";
+import { db, deeplink } from "~/renderer/bridge";
+import { startDomainCheckViolationReporting } from "~/renderer/components/Web3AppWebview/domainCheckReport";
 import each from "lodash/each";
-import { reload, getKey } from "~/renderer/storage";
+import { reload, getKey, flushPendingWrites } from "~/renderer/storage";
 import "~/renderer/styles/global";
 import { registerTransportModules } from "~/renderer/live-common-setup";
+import { bootstrapMockServerTransport } from "~/renderer/mockServerTransport";
+import { seedMockServerKnownDevice } from "~/renderer/reducers/knownDevices";
+import {
+  getDeviceManagementKit,
+  getMockServerSessionToken,
+  setFirmwareDistributionSalt,
+} from "@ledgerhq/live-dmk-desktop";
+import { speculosIdentifier } from "@ledgerhq/device-transport-kit-speculos";
 import { getLocalStorageEnvs } from "~/renderer/experimental";
-import "~/renderer/i18n/init";
+import "~/renderer/analytics/registerTransactionObserver";
+import "~/datadog/registerObservers";
 import { hydrateCurrency } from "~/renderer/bridge/cache";
-import { setupCryptoAssetsStore } from "~/config/bridge-setup";
+import { setupCryptoAssetsStore, setupRateLookups } from "~/config/bridge-setup";
+import { setSwapQuotesStore } from "@ledgerhq/live-common/wallet-api/Exchange/quotes/state-manager/store";
 import { findCryptoCurrencyById } from "@domain/entity-currency-crypto";
 import { restoreTokensToCache, parsePersistedCAL } from "@domain/api-currency-token";
-import logger, { enableDebugLogger } from "./logger";
+import logger, { enableDebugLogger, type LogEntry } from "./logger";
 import { enableGlobalTab, disableGlobalTab, isGlobalTabEnabled } from "~/config/global-tab";
 import { setEnvOnAllThreads } from "~/helpers/env";
-import dbMiddleware from "~/renderer/middlewares/db";
+import dbMiddleware, { flushCryptoAssetsCache } from "~/renderer/middlewares/db";
 import type { ReduxStore, AppDispatch } from "~/state-manager/configureStore";
 import createStore from "~/state-manager/configureStore";
+import { appCountervaluesSources } from "../state-manager/middleware/countervalues";
+import { startCountervaluesSync } from "@features/platform-market-countervalues";
+import type { CounterValuesStateRaw } from "@domain/entity-market-countervalues";
+import { bootstrapCardSession } from "./bootstrapCardSession";
 import { setupListeners } from "@reduxjs/toolkit/query";
-import events from "~/renderer/events";
 import { initAccounts } from "~/renderer/actions/accounts";
 import { fetchSettings, setDeepLinkUrl } from "~/renderer/actions/settings";
 import { lock, setOSDarkMode } from "~/renderer/actions/application";
 import {
+  crashReportingSelector,
   languageSelector,
   trackingEnabledSelector,
   hideEmptyTokenAccountsSelector,
   filterTokenOperationsZeroAmountSelector,
-  migrateLegacyCryptoCounterValue,
 } from "~/renderer/reducers/settings";
-import { liveBlindSigningReporter } from "@ledgerhq/live-dmk-shared";
+import { upgradeSavedSettings } from "LLD/features/Settings/persistence/savedSettingsUpgrades";
+import { splitSavedSettings } from "LLD/features/Settings/persistence/savedSettingsSections";
+import { liveBlindSigningReporter, syncFirmwareDistributionSalt } from "@ledgerhq/live-dmk-shared";
+import { evmAddressBookProvider } from "@ledgerhq/live-signer-evm";
+import { tronAddressBookProvider } from "@ledgerhq/live-signer-tron";
+import { toEvmAddressBook, toTronAddressBook } from "@features/platform-contacts";
+import { selectContacts } from "@domain/entity-contact";
 import ReactRoot from "~/renderer/ReactRoot";
 import AppError from "~/renderer/AppError";
 import { expectOperatingSystemSupportStatus } from "~/support/os";
 import { addDevice, removeDevice, resetDevices } from "~/renderer/actions/devices";
 import { Device } from "@ledgerhq/live-common/hw/actions/types";
 import { listCachedCurrencyIds } from "./bridge/cache";
-import { LogEntry } from "winston";
 import { importMarketState } from "./actions/market";
 import { importMarketBannerState } from "./reducers/marketBanner";
+import { restorePredictionsState } from "@domain/entity-predictions";
 import { importKnownDevices, mapPersistedKnownDeviceToKnownDevice } from "./reducers/knownDevices";
-import { fetchWallet } from "./actions/wallet";
 import { fetchTrustchain } from "./actions/trustchain";
-import { setupRecentAddressesStore } from "./recentAddresses";
+import { connectRecentAddressesStore } from "@domain/entity-recent-addresses";
+import { recentAddressesSelector } from "~/renderer/reducers/wallet";
+import { connectAccounts } from "~/config/account-data-setup";
 import { startAnalytics } from "./analytics/segment";
 import { initIdentities } from "~/renderer/helpers/identities";
+import { setIdentitiesStore } from "@ledgerhq/live-common/device/firmwareDistributionSalt";
 import {
   setAllOverrides,
   setBannerVisible,
@@ -65,19 +95,35 @@ import {
   type FeatureId,
 } from "@shared/feature-flags";
 import {
-  setAllCoinConfigOverrides,
+  setAllLiveConfigOverrides,
   sanitizePersistedOverrides,
-} from "~/renderer/reducers/coinConfigOverrides";
+} from "@shared/live-config-overrides";
 import { LiveConfig } from "@ledgerhq/live-config/LiveConfig";
 import { installLiveConfigProvider } from "~/firebase/remoteConfig";
 import { setAnalyticsFeatureFlagMethod } from "~/renderer/analytics/segment";
+import { getVersionedRedirects } from "LLD/hooks/useVersionedStakePrograms";
 import { initHistory } from "~/renderer/reducers/history";
+import {
+  installBorrowLifecycleHost,
+  installEarnLifecycleHost,
+} from "@ledgerhq/transaction-observability";
+import {
+  coinObservabilityConfigFor,
+  setCoinObservabilityConfigReader,
+} from "@features/platform-coin-observability";
+import { readOnlyConfigStorage } from "@shared/app-config";
+import { loadAppConfig } from "~/setup";
 
 const rootNode = document.getElementById("react-root");
 
 async function init() {
   // at this step. we know the app error handling will happen here. so we can unset the global onerror
   window.onerror = null;
+
+  db.onFlushRequest(() => {
+    flushCryptoAssetsCache();
+    return flushPendingWrites();
+  });
 
   const logVerbose = getEnv("VERBOSE");
 
@@ -99,7 +145,9 @@ async function init() {
         filters,
       })}`,
     );
-    enableDebugLogger((log: LogEntry) => everyLogs || (log?.type && filters.includes(log.type)));
+    enableDebugLogger(
+      (log: LogEntry) => everyLogs || Boolean(log?.type && filters.includes(log.type)),
+    );
   }
 
   checkLibs({
@@ -109,10 +157,11 @@ async function init() {
   });
 
   expectOperatingSystemSupportStatus();
+  let configStorage;
   if (getEnv("PLAYWRIGHT_RUN")) {
     const spectronData = await getKey("app", "PLAYWRIGHT_RUN", {});
     each(spectronData.localStorage, (value, key) => {
-      global.localStorage.setItem(key, value);
+      window.localStorage.setItem(key, value);
     });
     const envs = getLocalStorageEnvs();
     for (const k in envs) setEnvOnAllThreads(k, envs[k]);
@@ -124,15 +173,26 @@ async function init() {
         dateString: require("../../tests/time.js").default,
       });
     }
+    configStorage = {
+      selections: readOnlyConfigStorage(() => spectronData.appConfig),
+      devValues: readOnlyConfigStorage(() => spectronData.appConfigDevValues),
+    };
   }
   const store = createStore({
     dbMiddleware,
+    countervalues: appCountervaluesSources,
+    appConfig: loadAppConfig(configStorage),
   });
   const dispatch: AppDispatch = store.dispatch;
 
   setupListeners(store.dispatch);
-  setupRecentAddressesStore(store);
+  connectRecentAddressesStore(store, recentAddressesSelector);
+  connectAccounts(store);
   setupCryptoAssetsStore(store);
+  setupRateLookups();
+  setSwapQuotesStore(store.dispatch);
+  syncFirmwareDistributionSalt(store, setFirmwareDistributionSalt);
+  setIdentitiesStore(store);
 
   // Feature flags: install the LiveConfig provider (serves non-feature `config_*` keys) and
   // point analytics at the Redux slice. The middleware (wired at store creation) drives the
@@ -144,6 +204,42 @@ async function init() {
       typeof setAnalyticsFeatureFlagMethod
     >[0],
   );
+  store.subscribe(
+    installEarnLifecycleHost({
+      platform: "desktop",
+      readEnabled: () =>
+        selectFeature(store.getState(), "earnTxLifecycleMonitoring")?.enabled ?? false,
+      readStakePrograms: () => selectFeature(store.getState(), "stakePrograms"),
+      resolveVersionedRedirects: getVersionedRedirects,
+      readAppVersion: () => LiveConfig.instance.appVersion || "0.0.0",
+      readManifestId: () => {
+        const earnFlag = selectFeature(store.getState(), "ptxEarnLiveApp");
+        return earnFlag?.enabled
+          ? earnFlag.params?.manifest_id
+          : process.env.DEFAULT_EARN_MANIFEST_ID;
+      },
+      apiBaseUrl: process.env.EARN_API_BASE_URL,
+    }),
+  );
+  store.subscribe(
+    installBorrowLifecycleHost({
+      platform: "desktop",
+      readEnabled: () =>
+        selectFeature(store.getState(), "borrowTxLifecycleMonitoring")?.enabled ?? false,
+      readManifestId: () =>
+        selectFeature(store.getState(), "ptxBorrowLiveApp")?.params?.manifest_id ||
+        process.env.DEFAULT_BORROW_MANIFEST_ID,
+      apiBaseUrl: process.env.BORROW_API_BASE_URL,
+    }),
+  );
+  setCoinObservabilityConfigReader(() => {
+    const state = store.getState();
+    return coinObservabilityConfigFor({
+      consentGranted: crashReportingSelector(state),
+      datadogEnabled: selectFeature(state, "lldDatadog")?.enabled ?? false,
+      coinObservability: selectFeature(state, "coinObservability"),
+    });
+  });
 
   // Hydrate persisted crypto assets tokens from app.json
   // Cross-caching is automatic: tokens are cached under both ID and address lookups
@@ -152,8 +248,7 @@ async function init() {
     const persistedData = parsePersistedCAL(await getKey("app", "cryptoAssets"));
 
     if (persistedData) {
-      const TOKEN_CACHE_TTL = 24 * 60 * 60 * 1000; // 24 hours
-      await restoreTokensToCache(store.dispatch, persistedData, TOKEN_CACHE_TTL);
+      restoreTokensToCache(store.dispatch, persistedData);
     }
   } catch (error) {
     logger.error("Failed to load crypto assets tokens from app.json:", error);
@@ -163,36 +258,30 @@ async function init() {
     // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
     (window as Window & { __STORE__?: ReduxStore }).__STORE__ = store;
   }
+
+  // Dev and E2E only; packaged builds honor it only when launched with PLAYWRIGHT_RUN.
+  await bootstrapCardSession(dispatch);
+
   await initIdentities(store);
   let deepLinkUrl; // Nb In some cases `fetchSettings` runs after this, voiding the deep link.
   if (process.env.LEDGER_LIVE_DEEPLINK) {
     deepLinkUrl = process.env.LEDGER_LIVE_DEEPLINK;
     store.dispatch(setDeepLinkUrl(deepLinkUrl));
   }
-  ipcRenderer.once("deep-linking", (_, url: string) => {
+  const stopInitialDeepLinkListener = deeplink.onOpen((url: string) => {
+    stopInitialDeepLinkListener();
     store.dispatch(setDeepLinkUrl(url));
     deepLinkUrl = url;
   });
+  startDomainCheckViolationReporting();
   const initialSettings = (await getKey("app", "settings")) || {};
 
   liveBlindSigningReporter.setConsentSource(() => trackingEnabledSelector(store.getState()));
+  evmAddressBookProvider.setSource(() => toEvmAddressBook(selectContacts(store.getState())));
+  tronAddressBookProvider.setSource(() => toTronAddressBook(selectContacts(store.getState())));
 
-  const settingsToLoad = { ...initialSettings };
-
-  // Legacy crypto counter-values were persisted as ticker (BTC/ETH); migrate them to Ledger ids.
-  if (typeof settingsToLoad.counterValue === "string") {
-    settingsToLoad.counterValue = migrateLegacyCryptoCounterValue(settingsToLoad.counterValue);
-  }
-
-  // supportedCounterValues is now derived at runtime from @domain/entity-currency-fiat — strip stale persisted copy.
-  delete (settingsToLoad as Record<string, unknown>).supportedCounterValues;
-
-  // sentryLogs was renamed to crashReporting (LIVE-34932); migrate persisted value to avoid silent opt-in reset.
-  const legacySettings = settingsToLoad as Record<string, unknown>;
-  if (legacySettings.sentryLogs !== undefined && legacySettings.crashReporting === undefined) {
-    settingsToLoad.crashReporting = Boolean(legacySettings.sentryLogs);
-    delete legacySettings.sentryLogs;
-  }
+  const upgradedSettings = upgradeSavedSettings(initialSettings);
+  const { legacy: settingsToLoad, sectionActions } = splitSavedSettings(upgradedSettings);
 
   if (deepLinkUrl) {
     settingsToLoad.deepLinkUrl = deepLinkUrl;
@@ -213,6 +302,7 @@ async function init() {
   }
 
   fetchSettings(settingsToLoad)(store.dispatch);
+  sectionActions.forEach(action => store.dispatch(action));
   startAnalytics(store);
   const state = store.getState();
   const language = languageSelector(state);
@@ -224,6 +314,12 @@ async function init() {
   const filterTokenOperationsZeroAmount = filterTokenOperationsZeroAmountSelector(state);
   setEnvOnAllThreads("FILTER_ZERO_AMOUNT_ERC20_EVENTS", filterTokenOperationsZeroAmount);
 
+  const persistedCoinConfigOverrides = await getKey("app", "coinConfigOverrides");
+  const safeOverrides = sanitizePersistedOverrides(persistedCoinConfigOverrides?.overrides);
+  if (safeOverrides) {
+    store.dispatch(setAllLiveConfigOverrides(safeOverrides));
+  }
+
   // hydrate the store with the bridge/cache
   await Promise.allSettled(
     listCachedCurrencyIds().map(id => {
@@ -231,30 +327,16 @@ async function init() {
       return currency ? hydrateCurrency(currency) : null;
     }),
   );
-  const accountData = await getKey("app", "accounts", []);
+  const [accountData, walletData] = await Promise.all([
+    getKey("app", "accounts", []),
+    getKey("app", "wallet"),
+  ]);
   if (accountData) {
-    const e = initAccounts(accountData);
-    store.dispatch(e);
+    dispatch(initAccounts(accountData, walletData));
   } else {
     // if accountData is falsy, it's a lock case, we need to globally decrypted the app data, we use app.accounts as general safe guard for possible other app.* encrypted fields
     store.dispatch(lock());
   }
-
-  const persistedCoinConfigOverrides = await getKey("app", "coinConfigOverrides");
-  const safeOverrides = sanitizePersistedOverrides(persistedCoinConfigOverrides?.overrides);
-  if (safeOverrides) {
-    LiveConfig.setAllOverrides(safeOverrides);
-    store.dispatch(setAllCoinConfigOverrides(safeOverrides));
-  }
-
-  let lastCoinConfigOverrides = store.getState().coinConfigOverrides.overrides;
-  store.subscribe(() => {
-    const current = store.getState().coinConfigOverrides.overrides;
-    if (current !== lastCoinConfigOverrides) {
-      lastCoinConfigOverrides = current;
-      LiveConfig.setAllOverrides(current);
-    }
-  });
 
   const persistedFeatureFlags = await getKey("app", "featureFlags");
   if (persistedFeatureFlags) {
@@ -332,10 +414,35 @@ async function init() {
     store.dispatch(restoreLargeScreenUpsellModalState(largeScreenUpsellModalState));
   }
 
-  r(<ReactRoot store={store} language={language} initialCountervalues={initialCountervalues} />);
+  await restoreAccountAnalyticsIntroductionFromStorage(
+    store.dispatch,
+    hasOnboardedWithDeviceSelector(store.getState()),
+  );
+  const receiveVerifyHintState = await getKey("app", "receiveVerifyHint");
+  if (receiveVerifyHintState !== undefined) {
+    store.dispatch(restoreReceiveVerifyHint(receiveVerifyHintState));
+  }
+
+  const payCardState = await getKey("app", "payCard");
+  if (payCardState !== undefined) {
+    store.dispatch(restorePayCardFeatureTour(payCardState));
+    store.dispatch(restorePayCardBalanceFilter(payCardState));
+    store.dispatch(restorePayCardLoginIntro(payCardState));
+    store.dispatch(restorePayCardOnboardingWidget(payCardState));
+  }
+
+  // Seed the mock server session before the DMK is built, then record the device.
+  // Settings hydration has already run, so the known device cannot be seeded there.
+  const mockServerDevice = await bootstrapMockServerTransport();
+  if (mockServerDevice) store.dispatch(seedMockServerKnownDevice(mockServerDevice));
+
+  // Started right before the first render, so it shows the saved rates.
+  store.dispatch(
+    startCountervaluesSync({ savedState: initialCountervalues as CounterValuesStateRaw }),
+  );
+  r(<ReactRoot store={store} language={language} />);
 
   await dispatch(fetchTrustchain());
-  await dispatch(fetchWallet());
 
   const marketState = await getKey("app", "market");
   if (marketState) {
@@ -347,13 +454,15 @@ async function init() {
     store.dispatch(importMarketBannerState(marketBannerState));
   }
 
-  webFrame.setVisualZoomLevelLimits(1, 1);
+  const predictionsState = await getKey("app", "predictions");
+  if (predictionsState) {
+    store.dispatch(restorePredictionsState(predictionsState));
+  }
+
+  setVisualZoomLevelLimits(1, 1);
   const matcher = window.matchMedia("(prefers-color-scheme: dark)");
   const updateOSTheme = () => store.dispatch(setOSDarkMode(matcher.matches));
   matcher.addEventListener("change", updateOSTheme);
-  events({
-    store,
-  });
   window.addEventListener("keydown", (e: KeyboardEvent) => {
     if (e.key === "Tab") {
       if (!isGlobalTabEnabled()) enableGlobalTab();
@@ -401,7 +510,7 @@ async function init() {
     });
   }
 
-  registerTransportModules(store);
+  registerTransportModules();
 
   // expose stuff in Windows for DEBUG purpose
   window.ledger = {
@@ -414,6 +523,24 @@ async function init() {
     },
     resetDevices: () => {
       store.dispatch(resetDevices());
+    },
+    getMockServerSessionToken,
+    // E2E: a relaunched remote Speculos comes back on a new URL with a new session token, so the
+    // sessions to the previous one are closed.
+    setSpeculosTarget: async (address: string, sessionToken?: string) => {
+      process.env.SPECULOS_ADDRESS = address;
+      if (sessionToken) {
+        process.env.SPECULOS_SESSION_TOKEN = sessionToken;
+      } else {
+        delete process.env.SPECULOS_SESSION_TOKEN;
+      }
+      const dmk = getDeviceManagementKit();
+      await Promise.all(
+        dmk
+          .listConnectedDevices()
+          .filter(device => device.transport === speculosIdentifier)
+          .map(({ sessionId }) => dmk.disconnect({ sessionId }).catch(() => {})),
+      );
     },
   };
 }

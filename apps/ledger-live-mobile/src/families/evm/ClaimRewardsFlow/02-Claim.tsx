@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/consistent-type-assertions */
+import { TrackScreen } from "@shared/analytics-react";
 import invariant from "invariant";
 import React, { useCallback, useState } from "react";
 import { StyleSheet, TouchableOpacity, View } from "react-native";
@@ -7,16 +8,17 @@ import { Flex, Text } from "@ledgerhq/native-ui";
 import { useTheme } from "@react-navigation/native";
 import useBridgeTransaction from "@ledgerhq/live-common/bridge/useBridgeTransaction";
 import { useAccountBridge } from "@ledgerhq/live-common/bridge/useAccountBridge";
-import { hasCompound } from "@ledgerhq/live-common/families/evm/staking/logic";
-import { getStakingContractAddress } from "@ledgerhq/coin-evm/staking/index";
+import {
+  getStakingContractAddress,
+  hasCompound,
+} from "@ledgerhq/live-common/families/evm/staking/logic";
 import type {
   GenericTransaction,
   GenericTransactionMode,
 } from "@ledgerhq/live-common/bridge/generic-coin-framework/types";
 import type { Transaction } from "@ledgerhq/live-common/generated/types";
-import type { TransactionStatus } from "@ledgerhq/coin-evm/types/index";
+import type { TransactionStatus } from "@ledgerhq/live-common/families/evm/types";
 import { Trans } from "~/context/Locale";
-import { TrackScreen } from "~/analytics";
 import Button from "~/components/Button";
 import CounterValue from "~/components/CounterValue";
 import CurrencyUnitValue from "~/components/CurrencyUnitValue";

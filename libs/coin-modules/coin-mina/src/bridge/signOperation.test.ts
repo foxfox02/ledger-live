@@ -1,6 +1,6 @@
 import { FeeNotLoaded, UserRefusedOnDevice } from "@ledgerhq/ledger-wallet-framework/errors";
 import { encodeOperationId } from "@ledgerhq/ledger-wallet-framework/operation";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { firstValueFrom } from "rxjs";
 import { MINA_CANCEL_RETURN_CODE } from "../consts";
 import { reEncodeRawSignature } from "../logic/utils";
@@ -83,6 +83,19 @@ describe("signOperation", () => {
 
       expect(result.type).toBe("DELEGATE");
       expect(encodeOperationId).toHaveBeenCalledWith(mockAccount.id, "", "DELEGATE");
+    });
+
+    it("should build REDELEGATE operation when staking on an already delegating account", () => {
+      const stakeTx = createMockTransaction({ txType: "stake" });
+      const delegatingAccount = {
+        ...mockAccount,
+        resources: { stakingActive: true },
+      } as unknown as typeof mockAccount;
+
+      const result = buildOptimisticOperation(delegatingAccount, stakeTx, new BigNumber(10));
+
+      expect(result.type).toBe("REDELEGATE");
+      expect(encodeOperationId).toHaveBeenCalledWith(mockAccount.id, "", "REDELEGATE");
     });
 
     it("should build UNDELEGATE operation when txType is unstake", () => {

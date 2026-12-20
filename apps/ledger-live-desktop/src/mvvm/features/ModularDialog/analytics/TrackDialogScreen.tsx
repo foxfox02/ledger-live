@@ -1,5 +1,6 @@
 import React, { useMemo } from "react";
-import TrackPage from "~/renderer/analytics/TrackPage";
+import { TrackScreen } from "@shared/analytics-react";
+import { toTrackingFlow } from "@features/flow-receive";
 import { ModularDialogEventName } from "./modularDialog.types";
 import { EnhancedModularDrawerConfiguration } from "@ledgerhq/live-common/wallet-api/ModularDrawer/types";
 import { formatAssetsConfig, formatNetworksConfig } from "./utils";
@@ -30,7 +31,7 @@ const TrackDialogScreen = <T extends ModularDialogEventName>({
   const analyticsParams = useMemo(() => {
     return {
       source,
-      flow,
+      flow: toTrackingFlow(flow),
       ...(formatAssetConfig && { asset_component_features: formatAssetsConfig(assetsConfig) }),
       ...(formatNetworkConfig && {
         network_component_features: formatNetworksConfig(networksConfig),
@@ -38,7 +39,7 @@ const TrackDialogScreen = <T extends ModularDialogEventName>({
     };
   }, [source, flow, formatAssetConfig, assetsConfig, formatNetworkConfig, networksConfig]);
 
-  return <TrackPage category={page} {...analyticsParams} />;
+  return <TrackScreen category={page} {...analyticsParams} />;
 };
 
 export default React.memo(TrackDialogScreen);

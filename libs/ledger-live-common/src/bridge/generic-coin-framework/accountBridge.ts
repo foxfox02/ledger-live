@@ -7,6 +7,7 @@ import {
   updateTransaction,
 } from "@ledgerhq/ledger-wallet-framework/bridge/jsHelpers";
 import getAddressWrapper from "@ledgerhq/ledger-wallet-framework/bridge/getAddressWrapper";
+import { getBridgeApi } from "./bridge";
 import { getSigner } from "./signer";
 import { genericPrepareTransaction } from "./prepareTransaction";
 import { genericGetTransactionStatus } from "./getTransactionStatus";
@@ -16,6 +17,7 @@ import { genericBroadcast } from "./broadcast";
 import { genericSignOperation } from "./signOperation";
 import { genericSignRawOperation } from "./signRawOperation";
 import { postSync } from "./postSync";
+import { genericAccountBalances } from "./utils";
 import { genericValidateAddress } from "./validateAddress";
 import { getAccountRawAssignHooks } from "./accountRawAssign";
 import type { GenericTransaction, CoinFrameworkSigner } from "./types";
@@ -26,10 +28,34 @@ export async function getCoinFrameworkAccountBridge(
   customSigner?: CoinFrameworkSigner,
 ): Promise<AccountBridge<GenericTransaction>> {
   const signer = customSigner ?? (await getSigner(network));
-  const { assignFromAccountRaw, assignToAccountRaw } = await getAccountRawAssignHooks(network);
+  const {
+    assignFromAccountRaw,
+    assignToAccountRaw,
+    assignFromTokenAccountRaw,
+    assignToTokenAccountRaw,
+    fromOperationExtraRaw,
+    toOperationExtraRaw,
+  } = await getAccountRawAssignHooks(network);
   return {
-    sync: makeSync({ getAccountShape: genericGetAccountShape(network, kind), postSync }),
-    receive: makeAccountBridgeReceive(getAddressWrapper(signer.getAddress)),
+    sync: makeSync({
+      getAccountShape: genericGetAccountShape(network, kind),
+      postSync,
+      getAccountBalances: genericAccountBalances,
+      // Defaults to `false`: the shape already returns the merged list. Left on, the outer
+      // `mergeOps(stored, shape.operations)` re-adds every operation the store bound just dropped,
+      // undoing it, and resurrects the history a from-scratch resync deliberately discarded. A
+      // family that opts back in gives up the store bound.
+      shouldMergeOps: async account => {
+        const bridgeApi = await getBridgeApi(account.currency, network);
+        return bridgeApi.shouldMergeOps ?? false;
+      },
+    }),
+    receive: makeAccountBridgeReceive(getAddressWrapper(signer.getAddress), {
+      getAddressLookup: async currency => {
+        const bridgeApi = await getBridgeApi(currency, network);
+        return bridgeApi.addressLookup;
+      },
+    }),
     createTransaction: createTransaction,
     updateTransaction: updateTransaction<GenericTransaction>,
     prepareTransaction: genericPrepareTransaction(network, kind),
@@ -40,6 +66,10 @@ export async function getCoinFrameworkAccountBridge(
     signRawOperation: genericSignRawOperation(network, kind)(signer.context),
     assignFromAccountRaw,
     assignToAccountRaw,
+    assignFromTokenAccountRaw,
+    assignToTokenAccountRaw,
+    fromOperationExtraRaw,
+    toOperationExtraRaw,
     getSerializedAddressParameters, // NOTE: check whether it should be exposed by coin-module's api instead?
     validateAddress: genericValidateAddress(network, kind),
   } satisfies Partial<AccountBridge<GenericTransaction>>;

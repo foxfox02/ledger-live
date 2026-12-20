@@ -1,8 +1,6 @@
 import React, { useMemo, useContext, useCallback, useEffect, useState } from "react";
 import type { ComponentProps } from "react";
-import i18next from "i18next";
 import {
-  initReactI18next,
   // eslint-disable-next-line no-restricted-imports
   useTranslation as useReactI18nextTranslation,
   // eslint-disable-next-line no-restricted-imports
@@ -10,43 +8,34 @@ import {
 } from "react-i18next";
 import type { TFunction } from "i18next";
 import type { UseTranslationOptions, UseTranslationResponse } from "react-i18next";
-import { getTimeZone } from "react-native-localize";
+import i18next from "~/i18n/instance";
+import { getDeviceTimeZone } from "@shared/device-locale";
 import storage from "LLM/storage";
 import { I18nManager } from "react-native";
 import RNRestart from "react-native-restart";
 
-import { DEFAULT_LANGUAGE_LOCALE, getDefaultLanguageLocale, locales } from "../languages";
+import { DEFAULT_LANGUAGE_LOCALE, getDefaultLanguageLocale, supportedLocales } from "../languages";
 import { setLanguage } from "~/actions/settings";
 import { useDispatch } from "~/context/hooks";
 import { useSettings } from "~/hooks";
-import { useSupportedLocales } from "~/hooks/languages/useSupportedLocales";
 import { loadLocaleData } from "~/utils/localeLoader";
 
 try {
-  if ("__setDefaultTimeZone" in Intl.DateTimeFormat) {
+  const deviceTimeZone = getDeviceTimeZone();
+  if (deviceTimeZone && "__setDefaultTimeZone" in Intl.DateTimeFormat) {
     /** https://formatjs.io/docs/polyfills/intl-datetimeformat/#default-timezone */
     // eslint-disable-next-line no-underscore-dangle
     (
       Intl.DateTimeFormat as typeof Intl.DateTimeFormat & {
         __setDefaultTimeZone(_: string): void;
       }
-    ).__setDefaultTimeZone(getTimeZone());
+    ).__setDefaultTimeZone(deviceTimeZone);
   }
 } catch (error) {
   // eslint-disable-next-line no-console
   console.log(error);
 }
 
-i18next.use(initReactI18next).init({
-  fallbackLng: DEFAULT_LANGUAGE_LOCALE,
-  resources: locales,
-  supportedLngs: Object.keys(locales),
-  ns: ["common"],
-  defaultNS: "common",
-  interpolation: {
-    escapeValue: false, // not needed for react as it does escape per default to prevent xss!
-  },
-});
 export { i18next as i18n };
 
 // Wrapper around `useTranslation` that ensures the correct `i18next` instance is used
@@ -101,7 +90,6 @@ function getLocaleState(i18n: typeof i18next): LocaleState {
 const LocaleContext = React.createContext(getLocaleState(i18next));
 export default function LocaleProvider({ children }: Props) {
   const { language } = useSettings();
-  const supportedLocales = useSupportedLocales();
   const dispatch = useDispatch();
   const currentLanguage = supportedLocales.includes(language as SupportedLanguages)
     ? language
@@ -122,7 +110,7 @@ export default function LocaleProvider({ children }: Props) {
   // To be removed the day we want to support arabic again.
   if (I18nManager.isRTL) {
     I18nManager.forceRTL(false);
-    RNRestart.Restart();
+    RNRestart.restart();
   }
 
   const value: LocaleState = useMemo(

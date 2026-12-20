@@ -3,6 +3,7 @@ import { liveAppContext as remoteLiveAppContext } from "@ledgerhq/live-common/pl
 import { LiveAppRegistry } from "@ledgerhq/live-common/platform/providers/RemoteLiveAppProvider/types";
 import { liveAppContext as localLiveAppProviderContext } from "@ledgerhq/live-common/wallet-api/LocalLiveAppProvider/index";
 import { LiveAppManifest, Loadable } from "@ledgerhq/live-common/platform/types";
+import { getDappNetworkChainId } from "@ledgerhq/live-common/platform/dapp";
 import { appendQueryParamsToManifestURL } from "@ledgerhq/live-common/wallet-api/utils/appendQueryParamsToManifestURL";
 import type { Account, AccountLike, TokenAccount } from "@ledgerhq/types-live";
 import {
@@ -12,7 +13,7 @@ import {
 } from "@ledgerhq/ledger-wallet-framework/account/helpers";
 import { accountToWalletAPIAccount } from "@ledgerhq/live-common/wallet-api/converters";
 import { NavigatorName, ScreenName } from "~/const";
-import { WalletState } from "@ledgerhq/live-wallet/store";
+import { type WalletState } from "~/reducers/wallet";
 import { deriveAccountIdForManifest } from "@ledgerhq/live-common/wallet-api/utils/deriveAccountIdForManifest";
 import { useVersionedStakePrograms } from "./useVersionedStakePrograms";
 
@@ -114,9 +115,13 @@ export function useStake() {
       parentAccount?: Account,
       cryptoAssetId?: string,
     ) => {
-      const walletApiAccount = accountToWalletAPIAccount(walletState, account, parentAccount);
+      const walletApiAccount = accountToWalletAPIAccount(
+        walletState.accountNames,
+        account,
+        parentAccount,
+      );
       const parentWalletApiAccountId = parentAccount
-        ? accountToWalletAPIAccount(walletState, parentAccount)?.id
+        ? accountToWalletAPIAccount(walletState.accountNames, parentAccount)?.id
         : null;
 
       if (getAccountSpendableBalance(account).isZero()) {
@@ -151,14 +156,14 @@ export function useStake() {
 
       /** For some providers, we also need to pass the address of the specific asset being deposited: asset_id={chain_id}_{contract_address} */
       const tokenContractAddress = isTokenAccount(account) ? account.token.contractAddress : null;
-      const earningsAccountChainId = manifest.dapp?.networks?.find(
-        manifestNetwork =>
-          manifestNetwork.currency ===
-          (isTokenAccount(account) ? account.token.parentCurrencyId : account.currency.id),
-      )?.chainID;
-      const asset_id = tokenContractAddress
-        ? `${earningsAccountChainId}_${tokenContractAddress}`
-        : null;
+      const earningsAccountChainId = getDappNetworkChainId(
+        manifest,
+        isTokenAccount(account) ? account.token.parentCurrencyId : account.currency.id,
+      );
+      const asset_id =
+        earningsAccountChainId && tokenContractAddress
+          ? `${earningsAccountChainId}_${tokenContractAddress}`
+          : null;
 
       const accountIdForManifestVersion = deriveAccountIdForManifest(
         earningsAccountId,

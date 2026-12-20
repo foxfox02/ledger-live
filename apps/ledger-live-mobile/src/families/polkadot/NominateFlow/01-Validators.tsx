@@ -1,4 +1,4 @@
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import invariant from "invariant";
 import React, { useCallback, useState, useMemo } from "react";
 import {
@@ -20,11 +20,12 @@ import type {
 import { useAccountBridge } from "@ledgerhq/live-common/bridge/useAccountBridge";
 import { getMainAccount } from "@ledgerhq/live-common/account/index";
 import { formatCurrencyUnit } from "@ledgerhq/live-common/currencies/index";
-import { getDefaultExplorerView, getAddressExplorer } from "@ledgerhq/live-common/explorers";
+import { getDefaultExplorerView, getAddressExplorer } from "@domain/entity-currency-crypto";
 import useBridgeTransaction from "@ledgerhq/live-common/bridge/useBridgeTransaction";
 import {
   MAX_NOMINATIONS,
   hasMinimumBondBalance,
+  isNominationKeepable,
 } from "@ledgerhq/live-common/families/polkadot/logic";
 import {
   usePolkadotPreloadData,
@@ -77,7 +78,7 @@ function NominateSelectValidator({ navigation, route }: Props) {
     if (!tx) {
       const t = bridge.createTransaction(mainAccount);
       const initialValidators = (mainAccount.polkadotResources?.nominations || [])
-        .filter(nomination => !!nomination.status)
+        .filter(isNominationKeepable)
         .map(nomination => nomination.address);
       return {
         account,
@@ -108,14 +109,14 @@ function NominateSelectValidator({ navigation, route }: Props) {
   const nonValidators = useMemo(
     () =>
       (polkadotResources.nominations || [])
-        .filter(nomination => !nomination.status)
+        .filter(nomination => !isNominationKeepable(nomination))
         .map(nomination => nomination.address),
     [polkadotResources.nominations],
   );
-  const preloaded = usePolkadotPreloadData();
+  const preloaded = usePolkadotPreloadData(mainAccount.currency);
   const { staking, validators: polkadotValidators } = preloaded;
   const minimumBondBalance = BigNumber(preloaded.minimumBondBalance);
-  const hasMinBondBalance = hasMinimumBondBalance(mainAccount);
+  const hasMinBondBalance = hasMinimumBondBalance(mainAccount, minimumBondBalance);
   const unit = useAccountUnit(mainAccount);
 
   const minBondBalance = formatCurrencyUnit(unit, minimumBondBalance, {

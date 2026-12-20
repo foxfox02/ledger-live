@@ -1,40 +1,9 @@
 import { z } from "zod";
-import { CryptoCurrencyIdSchema } from "@shared/schema-primitives";
 import { UnitSchema } from "@domain/entity-currency-unit";
+import { ExplorerViewSchema } from "./schema.internals";
 
-/**
- * Blockchain explorer URL templates for a crypto currency.
- * Each field is a URL pattern where `$hash` or `$address` is replaced at runtime.
- */
-export const ExplorerViewSchema = z.object({
-  /** Transaction detail URL (e.g. `"https://blockstream.info/tx/$hash"`). */
-  tx: z.string().optional(),
-  /** Address detail URL (e.g. `"https://blockstream.info/address/$address"`). */
-  address: z.string().optional(),
-  /** Token detail URL. */
-  token: z.string().optional(),
-  /** Stake pool detail URL. */
-  stakePool: z.string().optional(),
-});
-
-/** EVM chain metadata, inferred from {@link EthereumLikeInfoSchema}. */
-export const EthereumLikeInfoSchema = z.object({
-  /** EIP-155 chain id (e.g. `1` for Ethereum mainnet, `137` for Polygon). */
-  chainId: z.number().int(),
-});
-
-/**
- * Bitcoin-like chain metadata used for address derivation and XPUB encoding.
- * Values correspond to the network's version bytes.
- */
-export const BitcoinLikeInfoSchema = z.object({
-  /** P2PKH version byte (e.g. `0` for Bitcoin mainnet). */
-  P2PKH: z.number().int(),
-  /** P2SH version byte (e.g. `5` for Bitcoin mainnet). */
-  P2SH: z.number().int(),
-  /** XPUB version bytes (e.g. `76066276` / `0x0488B21E` for Bitcoin mainnet). */
-  XPUBVersion: z.number().int().optional(),
-});
+/** Opaque identifier for a crypto currency (e.g. `"bitcoin"`, `"ethereum"`). Non-empty string. */
+export const CryptoCurrencyIdSchema = z.string().min(1).brand<"CryptoCurrencyId">();
 
 /**
  * Canonical Zod-first schema for a crypto currency entity.
@@ -61,10 +30,6 @@ export const CryptoCurrencySchema = z.object({
   units: z.array(UnitSchema).min(1),
   /** Optional currency symbol (e.g. `"Ƀ"`). Not all currencies have one. */
   symbol: z.string().optional(),
-  /** When `true`, countervalue display is disabled (e.g. colliding tickers). */
-  disableCountervalue: z.boolean().optional(),
-  /** When `true`, the currency has been delisted and should not appear in new flows. */
-  delisted: z.boolean().optional(),
   /** Search keywords (e.g. `["btc", "bitcoin"]`). */
   keywords: z.array(z.string()).optional(),
   /** Id of the currency this was forked from (e.g. `"bitcoin"` for Bitcoin Cash). */
@@ -90,28 +55,15 @@ export const CryptoCurrencySchema = z.object({
   supportsNativeSegwit: z.boolean().optional(),
   /** If set, this is a testnet for the currency with this id. */
   isTestnetFor: z.string().optional(),
-  /** Bitcoin-like chain metadata (version bytes). Present for `family: "bitcoin"`. */
-  bitcoinLikeInfo: BitcoinLikeInfoSchema.optional(),
-  /** EVM chain metadata. Present for `family: "ethereum"` and `family: "evm"`. */
-  ethereumLikeInfo: EthereumLikeInfoSchema.optional(),
   /** One or more blockchain explorer URL templates. */
   explorerViews: z.array(ExplorerViewSchema),
-  /** Ticker displayed on the device (when different from `ticker`). */
-  deviceTicker: z.string().optional(),
-  /**
-   * Id used to connect to the Ledger explorer endpoint (when different from the currency id and ticker).
-   * @deprecated Kept only for backward compatibility; the explorer-id concept is being phased out.
-   */
-  explorerId: z.string().optional(),
   /** Token standards supported by this chain (e.g. `["erc20"]`). */
   tokenTypes: z.array(z.string()).optional(),
 });
 
+/** A crypto currency id, inferred from {@link CryptoCurrencyIdSchema}. */
+export type CryptoCurrencyId = z.infer<typeof CryptoCurrencyIdSchema>;
 /** A crypto currency entity, inferred from {@link CryptoCurrencySchema}. */
 export type CryptoCurrency = z.infer<typeof CryptoCurrencySchema>;
 /** Explorer view value object, inferred from {@link ExplorerViewSchema}. */
 export type ExplorerView = z.infer<typeof ExplorerViewSchema>;
-/** EVM chain info value object, inferred from {@link EthereumLikeInfoSchema}. */
-export type EthereumLikeInfo = z.infer<typeof EthereumLikeInfoSchema>;
-/** Bitcoin-like chain info value object, inferred from {@link BitcoinLikeInfoSchema}. */
-export type BitcoinLikeInfo = z.infer<typeof BitcoinLikeInfoSchema>;

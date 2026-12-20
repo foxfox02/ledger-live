@@ -1,7 +1,7 @@
 {
   "name": "@ledgerhq/live-common",
   "description": "Common ground for the Ledger Live apps",
-  "version": "36.6.1",
+  "version": "39.0.0",
   "private": true,
   "repository": {
     "type": "git",
@@ -11,202 +11,59 @@
     "url": "https://github.com/LedgerHQ/ledger-live/issues"
   },
   "homepage": "https://github.com/LedgerHQ/ledger-live/tree/develop/libs/ledger-live-common",
-  "main": "lib-es/index.js",
-  "module": "lib-es/index.js",
-  "types": "lib-es/index.d.ts",
-  "typesVersions": {
-    "*": {
-      "*.json": [
-        "*.json"
-      ],
-      "exchange/transactionStatus": [
-        "lib-es/exchange/swapTransactionStatus/transactionStatus"
-      ],
-      "exchange/transactionStatus/index": [
-        "lib-es/exchange/swapTransactionStatus/transactionStatus"
-      ],
-      "exchange/transactionStatus/fetchSwapStatus": [
-        "lib-es/exchange/swapTransactionStatus/api/fetchSwapStatus"
-      ],
-      "exchange/transactionStatus/fromSwapOperation": [
-        "lib-es/exchange/swapTransactionStatus/history/fromSwapOperation"
-      ],
-      "exchange/transactionStatus/parseParams": [
-        "lib-es/exchange/swapTransactionStatus/params/parseParams"
-      ],
-      "exchange/transactionStatus/statusController": [
-        "lib-es/exchange/swapTransactionStatus/status/statusController"
-      ],
-      "exchange/transactionStatus/statusValues": [
-        "lib-es/exchange/swapTransactionStatus/status/statusValues"
-      ],
-      "exchange/transactionStatus/types": [
-        "lib-es/exchange/swapTransactionStatus/types"
-      ],
-      "exchange/swapTransactionStatus": [
-        "lib-es/exchange/swapTransactionStatus/index"
-      ],
-      "exchange/swapTransactionStatus/index": [
-        "lib-es/exchange/swapTransactionStatus/index"
-      ],
-      "exchange/swapTransactionStatus/transactionStatus": [
-        "lib-es/exchange/swapTransactionStatus/transactionStatus"
-      ],
-      "errors": [
-        "./src/errors.ts"
-      ],
-      "*": [
-        "lib-es/*"
-      ],
-      "lib-es/*": [
-        "lib-es/*"
-      ],
-      "test-helpers/*": [
-        "lib-es/test-helpers/*"
-      ]
-    }
-  },
   "exports": {
-    "./lib-es/*": "./lib-es/*.js",
-    "./lib-es/*.js": "./lib-es/*.js",
-    "./*": {
-      "@ledgerhq/source": [
-        "./src/*.ts",
-        "./src/*.tsx"
-      ],
-      "default": "./lib-es/*.js"
-    },
-    "./*.js": {
-      "@ledgerhq/source": [
-        "./src/*.ts",
-        "./src/*.tsx"
-      ],
-      "default": "./lib-es/*.js"
-    },
-    "./exchange/transactionStatus": {
-      "@ledgerhq/source": "./src/exchange/swapTransactionStatus/transactionStatus.ts",
-      "types": "./lib-es/exchange/swapTransactionStatus/transactionStatus.d.ts",
-      "default": "./lib-es/exchange/swapTransactionStatus/transactionStatus.js"
-    },
-    "./exchange/transactionStatus/index": {
-      "@ledgerhq/source": "./src/exchange/swapTransactionStatus/transactionStatus.ts",
-      "types": "./lib-es/exchange/swapTransactionStatus/transactionStatus.d.ts",
-      "default": "./lib-es/exchange/swapTransactionStatus/transactionStatus.js"
-    },
-    "./exchange/transactionStatus/fetchSwapStatus": {
-      "@ledgerhq/source": "./src/exchange/swapTransactionStatus/api/fetchSwapStatus.ts",
-      "types": "./lib-es/exchange/swapTransactionStatus/api/fetchSwapStatus.d.ts",
-      "default": "./lib-es/exchange/swapTransactionStatus/api/fetchSwapStatus.js"
-    },
-    "./exchange/transactionStatus/fromSwapOperation": {
-      "@ledgerhq/source": "./src/exchange/swapTransactionStatus/history/fromSwapOperation.ts",
-      "types": "./lib-es/exchange/swapTransactionStatus/history/fromSwapOperation.d.ts",
-      "default": "./lib-es/exchange/swapTransactionStatus/history/fromSwapOperation.js"
-    },
-    "./exchange/transactionStatus/parseParams": {
-      "@ledgerhq/source": "./src/exchange/swapTransactionStatus/params/parseParams.ts",
-      "types": "./lib-es/exchange/swapTransactionStatus/params/parseParams.d.ts",
-      "default": "./lib-es/exchange/swapTransactionStatus/params/parseParams.js"
-    },
-    "./exchange/transactionStatus/statusController": {
-      "@ledgerhq/source": "./src/exchange/swapTransactionStatus/status/statusController.ts",
-      "types": "./lib-es/exchange/swapTransactionStatus/status/statusController.d.ts",
-      "default": "./lib-es/exchange/swapTransactionStatus/status/statusController.js"
-    },
-    "./exchange/transactionStatus/statusValues": {
-      "@ledgerhq/source": "./src/exchange/swapTransactionStatus/status/statusValues.ts",
-      "types": "./lib-es/exchange/swapTransactionStatus/status/statusValues.d.ts",
-      "default": "./lib-es/exchange/swapTransactionStatus/status/statusValues.js"
-    },
-    "./exchange/transactionStatus/types": {
-      "@ledgerhq/source": "./src/exchange/swapTransactionStatus/types.ts",
-      "types": "./lib-es/exchange/swapTransactionStatus/types.d.ts",
-      "default": "./lib-es/exchange/swapTransactionStatus/types.js"
-    },
-    "./exchange/swapTransactionStatus": {
-      "@ledgerhq/source": "./src/exchange/swapTransactionStatus/index.ts",
-      "types": "./lib-es/exchange/swapTransactionStatus/index.d.ts",
-      "default": "./lib-es/exchange/swapTransactionStatus/index.js"
-    },
-    "./exchange/swapTransactionStatus/index": {
-      "@ledgerhq/source": "./src/exchange/swapTransactionStatus/index.ts",
-      "types": "./lib-es/exchange/swapTransactionStatus/index.d.ts",
-      "default": "./lib-es/exchange/swapTransactionStatus/index.js"
-    },
-    "./exchange/swapTransactionStatus/transactionStatus": {
-      "@ledgerhq/source": "./src/exchange/swapTransactionStatus/transactionStatus.ts",
-      "types": "./lib-es/exchange/swapTransactionStatus/transactionStatus.d.ts",
-      "default": "./lib-es/exchange/swapTransactionStatus/transactionStatus.js"
-    },
-    ".": {
-      "default": "./lib-es/index.js"
-    },
-    "./genericAwarenessModal": {
-      "@ledgerhq/source": "./src/genericAwarenessModal/index.ts",
-      "default": "./lib-es/genericAwarenessModal/index.js"
-    },
-    "./currencies/*": {
-      "@ledgerhq/source": "./src/currencies/*.ts",
-      "default": "./lib-es/currencies/*.js"
-    },
-    "./device-action/*": {
-      "@ledgerhq/source": "./src/device-action/*.ts",
-      "default": "./lib-es/device-action/*.js"
-    },
-    "./intents/signTransactionIntent": {
-      "@ledgerhq/source": "./src/intents/signTransactionIntent.ts",
-      "types": "./lib-es/intents/signTransactionIntent.d.ts",
-      "default": "./lib-es/intents/signTransactionIntent.js"
-    },
-    "./intents/*": {
-      "@ledgerhq/source": "./src/intents/*/index.ts",
-      "types": "./lib-es/intents/*/index.d.ts",
-      "default": "./lib-es/intents/*/index.js"
-    },
-    "./hooks": {
-      "default": "./lib-es/hooks/index.js"
-    },
-    "./featureFlags": {
-      "@ledgerhq/source": "./src/featureFlags/*.ts",
-      "default": "./lib-es/featureFlags/*.js"
-    },
-    "./bridge/descriptor/registry": {
-      "@ledgerhq/source": "./src/bridge/descriptor/registry.ts",
-      "default": "./lib-es/bridge/descriptor/registry.js"
-    },
-    "./bridge/descriptor/types": {
-      "@ledgerhq/source": "./src/bridge/descriptor/types.ts",
-      "default": "./lib-es/bridge/descriptor/types.js"
-    },
-    "./bridge/descriptor/send/features": {
-      "@ledgerhq/source": "./src/bridge/descriptor/send/features.ts",
-      "default": "./lib-es/bridge/descriptor/send/features.js"
-    },
-    "./bridge/descriptor/send/memo": {
-      "@ledgerhq/source": "./src/bridge/descriptor/send/memo.ts",
-      "default": "./lib-es/bridge/descriptor/send/memo.js"
-    },
-    "./test-helpers/cryptoAssetsStore": {
-      "@ledgerhq/source": "./src/test-helpers/cryptoAssetsStore.ts",
-      "types": "./lib-es/test-helpers/cryptoAssetsStore.d.ts",
-      "default": "./lib-es/test-helpers/cryptoAssetsStore.js"
-    },
-    "./test-helpers/*": {
-      "@ledgerhq/source": "./src/test-helpers/*.ts",
-      "types": "./lib-es/test-helpers/*.d.ts",
-      "default": "./lib-es/test-helpers/*.js"
-    },
-    "./modularDrawer/__mocks__/*": {
-      "@ledgerhq/source": "./src/modularDrawer/__mocks__/*.ts",
-      "types": "./lib-es/modularDrawer/__mocks__/*.d.ts",
-      "default": "./lib-es/modularDrawer/__mocks__/*.js"
-    },
+    "./__tests__/test-helpers/testUtils": "./src/__tests__/test-helpers/testUtils.tsx",
+    "./bridge/react/BridgeSync": "./src/bridge/react/BridgeSync.tsx",
+    "./flows/send/amount/SendAmountDisplayModeContext": "./src/flows/send/amount/SendAmountDisplayModeContext.tsx",
+    "./hoc/withRemountableWrapper": "./src/hoc/withRemountableWrapper.tsx",
+    "./modularDrawer/hooks/modules/useLeftApyModule": "./src/modularDrawer/hooks/modules/useLeftApyModule.tsx",
+    "./modularDrawer/hooks/modules/useLeftMarketTrendModule": "./src/modularDrawer/hooks/modules/useLeftMarketTrendModule.tsx",
+    "./modularDrawer/hooks/modules/useRightMarketTrendModule": "./src/modularDrawer/hooks/modules/useRightMarketTrendModule.tsx",
+    "./modularDrawer/hooks/useLeftAccounts": "./src/modularDrawer/hooks/useLeftAccounts.tsx",
+    "./modularDrawer/hooks/useLeftAccountsApy": "./src/modularDrawer/hooks/useLeftAccountsApy.tsx",
+    "./modularDrawer/hooks/useNetworkAccountCounts": "./src/modularDrawer/hooks/useNetworkAccountCounts.tsx",
+    "./modularDrawer/hooks/useRightBalanceAsset": "./src/modularDrawer/hooks/useRightBalanceAsset.tsx",
+    "./modularDrawer/hooks/useRightBalanceNetwork": "./src/modularDrawer/hooks/useRightBalanceNetwork.tsx",
+    "./modularDrawer/modules/__tests__/fixtures": "./src/modularDrawer/modules/__tests__/fixtures.tsx",
+    "./modularDrawer/utils/sortByBalance": "./src/modularDrawer/utils/sortByBalance.tsx",
+    "./notifications/ServiceStatusProvider/index": "./src/notifications/ServiceStatusProvider/index.tsx",
+    "./notifications/ToastProvider/index": "./src/notifications/ToastProvider/index.tsx",
+    "./platform/providers/RampCatalogProvider/index": "./src/platform/providers/RampCatalogProvider/index.tsx",
+    "./platform/providers/RemoteLiveAppProvider/index": "./src/platform/providers/RemoteLiveAppProvider/index.tsx",
+    "./portfolio/portfolioReact": "./src/portfolio/portfolioReact.tsx",
+    "./postOnboarding/PostOnboardingProvider": "./src/postOnboarding/PostOnboardingProvider.tsx",
+    "./wallet-api/LocalLiveAppProvider/index": "./src/wallet-api/LocalLiveAppProvider/index.tsx",
+    "./*": "./src/*.ts",
+    "./*.js": "./src/*.ts",
+    "./exchange/transactionStatus": "./src/exchange/swapTransactionStatus/transactionStatus.ts",
+    "./exchange/transactionStatus/index": "./src/exchange/swapTransactionStatus/transactionStatus.ts",
+    "./exchange/transactionStatus/fetchSwapStatus": "./src/exchange/swapTransactionStatus/api/fetchSwapStatus.ts",
+    "./exchange/transactionStatus/fromSwapOperation": "./src/exchange/swapTransactionStatus/history/fromSwapOperation.ts",
+    "./exchange/transactionStatus/parseParams": "./src/exchange/swapTransactionStatus/params/parseParams.ts",
+    "./exchange/transactionStatus/statusController": "./src/exchange/swapTransactionStatus/status/statusController.ts",
+    "./exchange/transactionStatus/statusValues": "./src/exchange/swapTransactionStatus/status/statusValues.ts",
+    "./exchange/transactionStatus/types": "./src/exchange/swapTransactionStatus/types.ts",
+    "./exchange/swapTransactionStatus": "./src/exchange/swapTransactionStatus/index.ts",
+    "./exchange/swapTransactionStatus/index": "./src/exchange/swapTransactionStatus/index.ts",
+    "./exchange/swapTransactionStatus/transactionStatus": "./src/exchange/swapTransactionStatus/transactionStatus.ts",
+    "./exchange/intents": "./src/exchange/intents/index.ts",
+    "./exchange/intents/index": "./src/exchange/intents/index.ts",
+    "./genericAwarenessModal": "./src/genericAwarenessModal/index.ts",
+    "./currencies/*": "./src/currencies/*.ts",
+    "./device-action/*": "./src/device-action/*.ts",
+    "./intents/signTransactionIntent": "./src/intents/signTransactionIntent.ts",
+    "./intents/*": "./src/intents/*/index.ts",
+    "./bridge/descriptor/registry": "./src/bridge/descriptor/registry.ts",
+    "./bridge/descriptor/types": "./src/bridge/descriptor/types.ts",
+    "./bridge/descriptor/send/features": "./src/bridge/descriptor/send/features.ts",
+    "./bridge/descriptor/send/memo": "./src/bridge/descriptor/send/memo.ts",
+    "./test-helpers/cryptoAssetsStore": "./src/test-helpers/cryptoAssetsStore.ts",
+    "./test-helpers/*": "./src/test-helpers/*.ts",
+    "./modularDrawer/__mocks__/*": "./src/modularDrawer/__mocks__/*.ts",
     "./package.json": "./package.json"
   },
   "license": "Apache-2.0",
   "scripts": {
-    "build": "rimraf lib lib-es && tsc --project src/tsconfig.build.json -m esnext --moduleResolution bundler --outDir lib-es",
-    "watch": "tsc --project src/tsconfig.build.json -m esnext --moduleResolution bundler --outDir lib-es --watch",
     "updateAppSupportsQuitApp": "node scripts/updateAppSupportsQuitApp.js",
     "lint": "oxlint src",
     "lint:ci": "oxlint src --quiet",
@@ -222,18 +79,10 @@
     "ci-test-integration": "env-cmd -f .ci.integration.env pnpm jest --ci --updateSnapshot --passWithNoTests",
     "ci-test-integration:debug": "env-cmd -f .ci.integration.env node --inspect-wait ./node_modules/jest/bin/jest.js --runInBand --ci --updateSnapshot --passWithNoTests",
     "ci-test-integration-weekly": "env-cmd -f .ci.integration.weekly.env pnpm jest --ci --updateSnapshot --passWithNoTests",
-    "test-bridge": "env-cmd -f .ci.bridge.env pnpm jest --ci --updateSnapshot --passWithNoTests --runInBand",
-    "test-bridge-update": "UPDATE_BACKEND_MOCKS=1 env-cmd -f .ci.integration.env pnpm jest --ci --updateSnapshot --passWithNoTests",
     "test-account-migration": "tsx src/__tests__/migration/account-migration.ts",
-    "unimported": "unimported",
     "coverage": "env-cmd -f .ci.unit.env pnpm jest --coverage --ci"
   },
-  "files": [
-    "lib-es",
-    "src"
-  ],
   "peerDependencies": {
-    "@tanstack/react-query": ">=5",
     "react": ">=16",
     "react-dom": ">=16",
     "react-native": ">=0.65.1",
@@ -261,17 +110,47 @@
     "https": false
   },
   "dependencies": {
-    "@blooo/hw-app-acre": "^1.1.1",
-    "@cardano-foundation/ledgerjs-hw-app-cardano": "^7.1.2",
+    "@cardano-foundation/ledgerjs-hw-app-cardano": "^8.0.0",
+    "@domain/api-account-data": "workspace:^",
+    "@domain/api-aggregated-assets": "workspace:^",
     "@domain/api-currency-token": "workspace:^",
+    "@domain/api-market-chart": "workspace:*",
+    "@domain/api-market-countervalues": "workspace:*",
+    "@domain/api-swap-quotes": "workspace:^",
+    "@domain/entity-account": "workspace:^",
+    "@domain/entity-account-balance": "workspace:^",
+    "@domain/entity-account-balance-history": "workspace:^",
+    "@domain/entity-account-data": "workspace:^",
+    "@domain/entity-account-context": "workspace:^",
+    "@domain/entity-account-descriptor": "workspace:^",
+    "@domain/entity-account-name": "workspace:^",
+    "@domain/entity-account-operation": "workspace:^",
+    "@domain/entity-account-receive": "workspace:^",
+    "@domain/entity-account-staking": "workspace:^",
+    "@domain/entity-account-existence": "workspace:^",
+    "@domain/entity-account-gate": "workspace:^",
     "@domain/entity-client-identity": "workspace:^",
     "@domain/entity-currency": "workspace:^",
     "@domain/entity-currency-crypto": "workspace:^",
     "@domain/entity-currency-fiat": "workspace:^",
     "@domain/entity-currency-token": "workspace:^",
     "@domain/entity-currency-unit": "workspace:^",
+    "@domain/entity-derivation-path": "workspace:^",
+    "@domain/entity-interest-rate": "workspace:^",
+    "@domain/entity-market-countervalues": "workspace:*",
+    "@domain/entity-network": "workspace:^",
+    "@domain/entity-recent-addresses": "workspace:^",
+    "@features/platform-account-analytics": "workspace:^",
+    "@features/platform-account-source-coin-module": "workspace:^",
+    "@features/platform-account-discovery": "workspace:^",
+    "@features/platform-aggregated-assets": "workspace:*",
+    "@features/platform-coin-observability": "workspace:^",
+    "@features/platform-device-intent": "workspace:^",
     "@features/platform-env": "workspace:^",
     "@features/platform-feature-flags": "workspace:^",
+    "@features/platform-feature-flags-firebase": "workspace:^",
+    "@features/platform-market-countervalues": "workspace:*",
+    "@features/platform-wallet-api-signature-cancel": "workspace:^",
     "@ledgerhq/asset-aggregation": "workspace:^",
     "@ledgerhq/coin-aleo": "workspace:^",
     "@ledgerhq/coin-algorand": "workspace:^",
@@ -283,7 +162,7 @@
     "@ledgerhq/coin-celo": "workspace:^",
     "@ledgerhq/coin-concordium": "workspace:^",
     "@ledgerhq/coin-cosmos": "workspace:^",
-    "@ledgerhq/coin-evm": "workspace:^",
+    "@ledgerhq/coin-evm": "catalog:",
     "@ledgerhq/coin-filecoin": "workspace:^",
     "@ledgerhq/coin-hedera": "workspace:^",
     "@ledgerhq/coin-hypercore": "catalog:",
@@ -299,7 +178,7 @@
     "@ledgerhq/coin-stacks": "workspace:^",
     "@ledgerhq/coin-stellar": "catalog:",
     "@ledgerhq/coin-sui": "workspace:^",
-    "@ledgerhq/coin-tezos": "workspace:^",
+    "@ledgerhq/coin-tezos": "catalog:",
     "@ledgerhq/coin-ton": "workspace:^",
     "@ledgerhq/coin-tron": "workspace:^",
     "@ledgerhq/coin-vechain": "workspace:^",
@@ -307,12 +186,11 @@
     "@ledgerhq/coin-zcash": "workspace:^",
     "@ledgerhq/context-module": "catalog:",
     "@ledgerhq/device-core": "workspace:^",
-    "@ledgerhq/device-intent": "workspace:^",
     "@ledgerhq/device-management-kit": "catalog:",
     "@ledgerhq/device-signer-kit-ethereum": "catalog:",
-    "@ledgerhq/devices": "workspace:*",
-    "@ledgerhq/domain-service": "workspace:^",
-    "@ledgerhq/evm-tools": "workspace:^",
+    "@ledgerhq/devices": "catalog:",
+    "@ledgerhq/domain-service": "catalog:",
+    "@ledgerhq/evm-tools": "catalog:",
     "@ledgerhq/hw-app-algorand": "workspace:^",
     "@ledgerhq/hw-app-aptos": "workspace:^",
     "@ledgerhq/hw-app-btc": "workspace:^",
@@ -331,20 +209,18 @@
     "@ledgerhq/hw-app-vet": "workspace:^",
     "@ledgerhq/hw-app-xrp": "workspace:^",
     "@ledgerhq/hw-bolos": "workspace:^",
-    "@ledgerhq/hw-transport": "workspace:*",
-    "@ledgerhq/hw-transport-mocker": "workspace:^",
+    "@ledgerhq/hw-transport": "catalog:",
+    "@ledgerhq/hw-transport-mocker": "catalog:",
     "@ledgerhq/ledger-cal-service": "workspace:^",
     "@ledgerhq/ledger-trust-service": "workspace:^",
     "@ledgerhq/ledger-wallet-framework": "workspace:^",
     "@ledgerhq/live-app-sdk": "^0.8.1",
-    "@ledgerhq/live-config": "workspace:^",
-    "@ledgerhq/live-countervalues": "workspace:^",
-    "@ledgerhq/live-countervalues-react": "workspace:^",
-    "@ledgerhq/live-currency-format": "workspace:^",
+    "@ledgerhq/live-config": "catalog:",
+    "@ledgerhq/live-currency-format": "catalog:",
     "@ledgerhq/live-dmk-shared": "workspace:^",
-    "@ledgerhq/live-hooks": "workspace:*",
-    "@ledgerhq/live-network": "workspace:^",
-    "@ledgerhq/live-promise": "workspace:^",
+    "@ledgerhq/live-env": "catalog:",
+    "@ledgerhq/live-network": "catalog:",
+    "@ledgerhq/live-promise": "catalog:",
     "@ledgerhq/live-signer-aleo": "workspace:^",
     "@ledgerhq/live-signer-canton": "workspace:^",
     "@ledgerhq/live-signer-celo": "workspace:^",
@@ -352,34 +228,35 @@
     "@ledgerhq/live-signer-cosmos": "workspace:^",
     "@ledgerhq/live-signer-evm": "workspace:^",
     "@ledgerhq/live-signer-hyperliquid": "workspace:^",
+    "@ledgerhq/live-signer-icp": "workspace:^",
+    "@ledgerhq/live-signer-polkadot": "workspace:^",
     "@ledgerhq/live-signer-solana": "workspace:^",
+    "@ledgerhq/live-signer-tron": "workspace:^",
+    "@ledgerhq/live-signer-xrp": "workspace:^",
     "@ledgerhq/live-signer-zcash": "workspace:^",
-    "@ledgerhq/live-wallet": "workspace:^",
-    "@ledgerhq/logs": "workspace:^",
+    "@ledgerhq/logs": "catalog:",
     "@ledgerhq/speculos-transport": "workspace:^",
-    "@ledgerhq/wallet-api-acre-module": "workspace:^",
-    "@ledgerhq/wallet-api-client": "^1.15.2",
-    "@ledgerhq/wallet-api-core": "^1.35.0",
+    "@ledgerhq/transaction-observability": "workspace:^",
+    "@ledgerhq/wallet-api-client": "catalog:",
+    "@ledgerhq/wallet-api-core": "catalog:",
     "@ledgerhq/wallet-api-exchange-module": "workspace:^",
-    "@ledgerhq/wallet-api-server": "^3.4.2",
+    "@ledgerhq/wallet-api-server": "catalog:",
     "@ledgerhq/wallet-btc": "workspace:^",
-    "@noble/curves": "^1.9.7",
-    "@noble/hashes": "1.8.0",
+    "@noble/curves": "catalog:",
+    "@noble/hashes": "catalog:",
     "@reduxjs/toolkit": "catalog:",
+    "@shared/env": "workspace:*",
     "@shared/feature-flags": "workspace:^",
     "@stellar/stellar-sdk": "^14.0.0",
     "@stricahq/typhonjs": "^3.0.0",
     "@ton-community/ton-ledger": "^7.3.0",
     "@ton/core": "^0.62.0",
     "@ton/crypto": "^3.3.0",
-    "@types/bchaddrjs": "^0.4.0",
     "@types/pako": "^2.0.0",
-    "@types/qs": "^6.9.7",
     "@types/redux-actions": "^2.6.2",
     "@xstate/react": "catalog:",
     "@zondax/ledger-casper": "^2.6.1",
     "@zondax/ledger-filecoin": "^3.0.6",
-    "@zondax/ledger-icp": "^0.7.0",
     "@zondax/ledger-mina-js": "0.0.2",
     "@zondax/ledger-stacks": "^1.0.2",
     "async": "^3.2.3",
@@ -387,25 +264,23 @@
     "bech32": "^1.1.3",
     "bignumber.js": "^9.1.2",
     "bip32": "^4.0.0",
-    "bip39": "^3.0.4",
+    "bip39": "catalog:",
     "bs58": "catalog:",
     "date-fns": "^2.23.0",
     "eip55": "^2.1.1",
     "ethers": "catalog:",
     "fuse.js": "^6.6.2",
     "invariant": "^2.2.2",
-    "isomorphic-ws": "catalog:",
     "jotai": "2.17.0",
     "jotai-family": "1.0.1",
     "json-rpc-2.0": "^0.2.19",
-    "lodash": "^4.17.21",
+    "lodash": "catalog:",
     "minimatch": "^5.1.0",
     "numeral": "^2.0.6",
     "pako": "^2.0.4",
     "prando": "^6.0.1",
     "qs": "^6.14.1",
     "reselect": "catalog:",
-    "rlp": "^3.0.0",
     "rxjs": "catalog:",
     "semver": "catalog:",
     "tldts": "7.0.19",
@@ -416,43 +291,43 @@
     "winston": "^3.4.0",
     "xstate": "catalog:",
     "yargs": "^17.0.0",
-    "zod": "catalog:",
-    "@shared/env": "workspace:*"
+    "zod": "catalog:"
   },
   "devDependencies": {
+    "@domain/entity-derivation-mode": "workspace:^",
     "@features/platform-currencies": "workspace:^",
     "@ledgerhq/device-react": "workspace:^",
+    "@ledgerhq/test-quarantine": "workspace:*",
     "@ledgerhq/types-devices": "workspace:^",
     "@ledgerhq/types-live": "workspace:^",
     "@ledgerhq/wallet-framework-test-setup": "workspace:^",
+    "@shared/api-services": "workspace:^",
+    "@shared/auth": "workspace:^",
     "@solana/web3.js": "catalog:",
-    "@svgr/core": "^5.5.0",
     "@swc/core": "catalog:",
     "@swc/jest": "catalog:",
-    "@tanstack/react-query": "^5.28.9",
     "@testing-library/dom": "catalog:",
     "@testing-library/react": "catalog:",
-    "@types/bs58": "catalog:",
-    "@types/cbor": "6.0.0",
-    "@types/invariant": "^2.2.36",
+    "@types/invariant": "2.2.37",
     "@types/jest": "catalog:",
-    "@types/lodash": "^4.14.179",
+    "@types/lodash": "catalog:",
+    "@types/minimatch": "5.1.2",
     "@types/node": "catalog:",
+    "@types/numeral": "2.0.5",
+    "@types/qs": "6.9.14",
     "@types/react": "catalog:",
-    "@types/uuid": "^8.3.4",
-    "benchmark": "^2.1.4",
-    "buffer": "6.0.3",
-    "camelcase": "^6.2.1",
-    "cross-env": "^7.0.3",
-    "env-cmd": "*",
+    "@types/semver": "catalog:",
+    "@typescript/native": "catalog:",
+    "buffer": "catalog:",
+    "camelcase": "6.3.0",
+    "cross-env": "catalog:",
+    "env-cmd": "10.1.0",
     "esbuild": "0.25.5",
-    "fs": "^0.0.1-security",
+    "fs": "0.0.1-security",
     "glob": "^7.2.0",
     "jest": "catalog:",
     "jest-environment-jsdom": "catalog:",
-    "jest-file-snapshot": "catalog:",
     "msw": "catalog:",
-    "nock": "^13.0.5",
     "oxfmt": "catalog:",
     "oxlint": "catalog:",
     "react": "catalog:",
@@ -461,17 +336,10 @@
     "react-redux": "catalog:",
     "react-test-renderer": "catalog:",
     "redux-actions": "2.6.5",
-    "timemachine": "^0.3.2",
-    "ts-node": "^10.4.0",
+    "rimraf": "catalog:",
+    "timemachine": "0.3.2",
     "typescript": "catalog:",
     "undici": "catalog:",
-    "uuid": "^8.3.2",
-    "ws": "catalog:"
-  },
-  "optionalDependencies": {
-    "@oxlint/binding-darwin-arm64": "1.51.0",
-    "@oxlint/binding-darwin-x64": "1.51.0",
-    "@oxlint/binding-linux-x64-gnu": "1.51.0",
-    "@oxlint/binding-win32-x64-msvc": "1.51.0"
+    "uuid": "catalog:"
   }
 }

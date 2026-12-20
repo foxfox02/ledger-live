@@ -1,16 +1,19 @@
 import { test } from "tests/fixtures/common";
 import { Team } from "@ledgerhq/live-e2e-shared/enum/Team";
+import { TestFolder } from "@ledgerhq/live-e2e-shared/enum/TestFolder";
+import { coinTeamOwner } from "@ledgerhq/live-e2e-shared/data/coinTeamOwner";
+import { ownedBy } from "tests/utils/allureUtils";
 import { Currency } from "@ledgerhq/live-e2e-shared/enum/Currency";
-import { addTmsLink } from "tests/utils/allureUtils";
-import { getDescription } from "tests/utils/customJsonReporter";
 import { getModularSelector } from "tests/utils/modularSelectorUtils";
-import { isAssetSectionEnabled } from "tests/utils/featureFlagUtils";
 import { buildTags } from "tests/utils/tagsUtils";
+import type { PartialFeatures } from "@shared/feature-flags";
+import { TIMEOUT } from "@ledgerhq/live-e2e-shared/timeouts";
 
 type AddAccountTestCase = {
   readonly currency: Currency;
   readonly xrayTicket: string;
   readonly portfolioAssetName?: string;
+  readonly featureFlags?: PartialFeatures;
 };
 
 const currencies: AddAccountTestCase[] = [
@@ -42,18 +45,23 @@ const currencies: AddAccountTestCase[] = [
     portfolioAssetName: Currency.ETH.name,
   },
   { currency: Currency.ZEC, xrayTicket: "B2CQA-4296, B2CQA-4297, B2CQA-4298" },
+  {
+    currency: Currency.BABY,
+    xrayTicket: "B2CQA-6629",
+    featureFlags: { currencyBabylon: { enabled: true } },
+  },
 ];
 
 for (const currency of currencies) {
-  test.describe("Add Accounts", () => {
+  const owner = ownedBy(coinTeamOwner(currency.currency.id), { folder: TestFolder.ACCOUNTS });
+  test.describe("Add account", owner, () => {
     test.use({
-      teamOwner: Team.WALLET_XP,
-      userdata: "skip-onboarding-with-last-seen-device",
       speculosApp: currency.currency.speculosApp,
+      featureFlags: currency.featureFlags,
     });
 
     test(
-      `[${currency.currency.name}] Add account`,
+      `[${currency.currency.testLabel}] - Add account`,
       {
         tag: buildTags({
           currencyId: currency.currency.id,
@@ -65,10 +73,9 @@ for (const currency of currencies) {
         },
       },
       async ({ app, userdataFile }) => {
-        await addTmsLink(getDescription(test.info().annotations, "TMS").split(", "));
-        const firstAccountName = `${currency.currency.name} 1`;
+        const firstAccountName = `${currency.currency.accountNameOverride ?? currency.currency.name} 1`;
 
-        await app.portfolio.waitForPortfolioEmptyState();
+        await app.portfolio.expectPortfolioEmptyState();
         await app.portfolio.clickAddAccountButton();
 
         const selector = await getModularSelector(app, "ASSET");
@@ -87,23 +94,18 @@ for (const currency of currencies) {
 
         await app.portfolio.checkOperationHistory();
         await app.portfolio.expectBalanceVisibility();
-        if (await isAssetSectionEnabled(app.getPage())) {
-          await app.portfolio.assetsView.waitForAssetsToLoad();
-          if (currency.portfolioAssetName) {
-            await app.portfolio.assetsView.expectSingleAggregatedRow(
-              "cryptos",
-              currency.portfolioAssetName,
-            );
-          } else {
-            await app.portfolio.assetsView.expectAssetVisibleInSection(
-              "cryptos",
-              currency.currency,
-            );
-          }
-          await app.portfolio.cryptoAddressesBanner.expectBannerVisible();
-          await app.portfolio.cryptoAddressesBanner.expectAddAccountCTANotVisible();
+        await app.portfolio.assetsView.waitForAssetsToLoad();
+        if (currency.portfolioAssetName) {
+          await app.portfolio.assetsView.expectSingleAggregatedRow(
+            "cryptos",
+            currency.portfolioAssetName,
+          );
+        } else {
+          await app.portfolio.assetsView.expectAssetVisibleInSection("cryptos", currency.currency);
         }
-        await app.portfolio.expectAccountsPersistedInAppJson(userdataFile, 1, 5000);
+        await app.portfolio.cryptoAddressesBanner.expectBannerVisible();
+        await app.portfolio.cryptoAddressesBanner.expectAddAccountCTANotVisible();
+        await app.portfolio.expectAccountsPersistedInAppJson(userdataFile, 1, TIMEOUT.small);
 
         await app.mainNavigation.openTargetFromMainNavigation("accounts");
         await app.accounts.navigateToAccountByName(firstAccountName);
@@ -117,10 +119,8 @@ for (const currency of currencies) {
   });
 }
 
-test.describe("Add Accounts - Aleo", () => {
+test.describe("Add account", ownedBy(Team.BST, { folder: TestFolder.ACCOUNTS }), () => {
   test.use({
-    teamOwner: Team.WALLET_XP,
-    userdata: "skip-onboarding-with-last-seen-device",
     speculosApp: Currency.ALEO.speculosApp,
     featureFlags: {
       // TODO: this can be removed once Aleo is released on production
@@ -131,7 +131,7 @@ test.describe("Add Accounts - Aleo", () => {
   });
 
   test(
-    `[${Currency.ALEO.name}] Add account`,
+    `[${Currency.ALEO.testLabel}] - Add account`,
     {
       tag: buildTags({ currencyId: Currency.ALEO.id, skipLNS: true }),
       annotation: {
@@ -140,10 +140,9 @@ test.describe("Add Accounts - Aleo", () => {
       },
     },
     async ({ app, userdataFile }) => {
-      await addTmsLink(getDescription(test.info().annotations, "TMS").split(", "));
       const firstAccountName = `${Currency.ALEO.name} 1`;
 
-      await app.portfolio.waitForPortfolioEmptyState();
+      await app.portfolio.expectPortfolioEmptyState();
       await app.portfolio.clickAddAccountButton();
 
       const selector = await getModularSelector(app, "ASSET");
@@ -163,7 +162,7 @@ test.describe("Add Accounts - Aleo", () => {
 
       await app.portfolio.checkOperationHistory();
       await app.portfolio.expectBalanceVisibility();
-      await app.portfolio.expectAccountsPersistedInAppJson(userdataFile, 1, 5000);
+      await app.portfolio.expectAccountsPersistedInAppJson(userdataFile, 1, TIMEOUT.small);
 
       await app.mainNavigation.openTargetFromMainNavigation("accounts");
       await app.accounts.navigateToAccountByName(firstAccountName);

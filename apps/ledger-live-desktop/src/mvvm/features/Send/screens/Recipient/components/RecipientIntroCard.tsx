@@ -9,7 +9,6 @@ import {
   LedgerDevices,
   CoinsCheck,
 } from "@ledgerhq/lumen-ui-react/symbols";
-import { cn } from "LLD/utils/cn";
 
 export function RecipientIntroCard() {
   const { t } = useTranslation();
@@ -20,10 +19,7 @@ export function RecipientIntroCard() {
   }, []);
 
   return (
-    <div
-      className={cn("pt-12", isOpen ? "mb-16" : "mt-32")}
-      data-testid="send-recipient-intro-card"
-    >
+    <div className="mt-auto pt-12" data-testid="send-recipient-intro-card">
       <div className="overflow-hidden rounded-sm bg-surface">
         <ListItem
           className="cursor-pointer py-16"
@@ -34,7 +30,7 @@ export function RecipientIntroCard() {
         >
           <div className="flex w-full items-center gap-8">
             <div className="flex min-w-0 flex-1 items-center">
-              <div className="flex h-40 w-40 shrink-0 items-center justify-center -mr-6">
+              <div className="flex h-40 w-40 shrink-0 items-center justify-center -me-6">
                 <Information size={24} />
               </div>
               <span className="body-2-semi-bold mx-12">{t("newSendFlow.securityInfo.title")}</span>

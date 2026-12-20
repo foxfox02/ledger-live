@@ -11,13 +11,15 @@ import {
 import { findSubAccountById } from "@ledgerhq/ledger-wallet-framework/account/index";
 import { AccountBridge } from "@ledgerhq/types-live";
 import { isValidSuiAddress } from "@mysten/sui/utils";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { ONE_SUI } from "../constants";
 import {
   OneSuiMinForStake,
   OneSuiMinForUnstake,
   OneSuiMinForUnstakeToBeLeft,
   SomeSuiForUnstake,
+  SuiStakeNotFound,
+  SuiUnstakeExceedsStake,
 } from "../errors";
 import type { SuiAccount, Transaction, TransactionStatus } from "../types";
 import { ensureAddressFormat } from "../utils";
@@ -55,7 +57,7 @@ export const getTransactionStatus: AccountBridge<
     estimatedFees = BigNumber(ONE_SUI).div(10);
   }
   const totalSpent = transaction.subAccountId ? amount : amount.plus(estimatedFees);
-  let accountBalance = account.balance;
+  let accountBalance = account.spendableBalance;
 
   if (transaction.subAccountId) {
     const subAccount = findSubAccountById(account, transaction.subAccountId);
@@ -75,13 +77,35 @@ export const getTransactionStatus: AccountBridge<
   if (transaction.mode === "undelegate") {
     const stakes = account.suiResources?.stakes?.flatMap(({ stakes }) => stakes) ?? [];
     const stake = stakes.find(s => s.stakedSuiId === transaction.stakedSuiId);
-    if (stake) {
-      if (!transaction.useAllAmount && amount.lt(ONE_SUI)) {
+
+    // `staking_pool::split` asserts the withdrawn amount is at most the principal
+    // (`EInsufficientSuiTokenBalance`) and that BOTH the withdrawn amount and the remainder reach
+    // 1 SUI (`EStakedSuiBelowThreshold`), so a partial unstake that breaks either rule aborts on
+    // chain; a full withdrawal takes the no-split path and is exempt. The amount side needs no
+    // account data, hence it runs first.
+    if (!transaction.useAllAmount) {
+      if (amount.lt(ONE_SUI)) {
         errors.amount = new OneSuiMinForUnstake();
       }
-      const stakeLeft = BigNumber(stake?.principal).minus(amount);
-      if (!transaction.useAllAmount && stakeLeft.lt(ONE_SUI) && stakeLeft.gt(0)) {
-        errors.amount = new OneSuiMinForUnstakeToBeLeft();
+
+      if (stake) {
+        const principal = BigNumber(stake.principal);
+        const stakeLeft = principal.minus(amount);
+        if (amount.gt(principal)) {
+          // Overwrites the sub-1-SUI error above on purpose: both apply to an overdraw of a
+          // position under 1 SUI, and naming the overdraw is the one that tells the user what to
+          // change.
+          errors.amount = new SuiUnstakeExceedsStake();
+        } else if (stakeLeft.lt(ONE_SUI) && stakeLeft.gt(0)) {
+          errors.amount = new OneSuiMinForUnstakeToBeLeft();
+        }
+      } else if (!errors.amount) {
+        // Fail closed on a split that cannot be verified: without the principal neither the
+        // remainder nor the overdraw is knowable, so a legal-looking amount may still abort on
+        // chain. A stale, degraded, or cleared sync is enough to lose the position. This is the
+        // last local guard — no transport rejects the build now, and `signOperation` reads
+        // `transaction.fees`, never this status.
+        errors.amount = new SuiStakeNotFound();
       }
     }
   } else {
@@ -101,7 +125,7 @@ export const getTransactionStatus: AccountBridge<
       errors.amount = new NotEnoughBalance();
     }
 
-    if (transaction.subAccountId && estimatedFees.gt(account.balance)) {
+    if (transaction.subAccountId && estimatedFees.gt(account.spendableBalance)) {
       errors.amount = new NotEnoughBalanceInParentAccount();
     }
 
@@ -125,8 +149,14 @@ export const getTransactionStatus: AccountBridge<
       errors.amount = new OneSuiMinForStake();
     }
 
-    // 0.1 SUI
-    if (account.balance.minus(transaction.amount).lt(ONE_SUI / 10))
+    // Gas is paid from the same liquid SUI, so the 0.1 SUI left for a later unstake is measured
+    // after the net fee. The gas budget is only reserved, and a max stake leaves exactly 0.1 SUI.
+    if (
+      account.spendableBalance
+        .minus(amount)
+        .minus(netFee)
+        .lt(ONE_SUI / 10)
+    )
       warnings.amount = new SomeSuiForUnstake();
   }
 

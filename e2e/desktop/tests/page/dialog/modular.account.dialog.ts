@@ -1,6 +1,8 @@
-import { step } from "../../misc/reporters/step";
-import { AccountType, getParentAccountName } from "@ledgerhq/live-e2e-shared/enum/Account";
-import { Dialog } from "../../component/dialog.component";
+import { expect } from "@playwright/test";
+import { step } from "tests/misc/reporters/step";
+import { Account, AccountType, getParentAccountName } from "@ledgerhq/live-e2e-shared/enum/Account";
+import { Dialog } from "tests/component/dialog.component";
+import { TIMEOUT } from "@ledgerhq/live-e2e-shared/timeouts";
 
 export class ModularAccountDialog extends Dialog {
   private dialogContent = this.page.getByTestId("modular-dialog-screen-ACCOUNT_SELECTION");
@@ -17,7 +19,7 @@ export class ModularAccountDialog extends Dialog {
   }
 
   @step("Wait for the account selection screen to appear (returns false if it does not)")
-  async waitForAccountSelectionVisible(timeout = 3000): Promise<boolean> {
+  async waitForAccountSelectionVisible(timeout = TIMEOUT.small): Promise<boolean> {
     try {
       await this.dialogContent.waitFor({ state: "visible", timeout });
       return true;
@@ -34,8 +36,14 @@ export class ModularAccountDialog extends Dialog {
     }
   }
 
-  @step("Click on add and existing account button")
-  async clickOnAddAndExistingAccountButton() {
+  @step("Select account by its row test id")
+  async selectAccountRow(account: Account) {
+    await expect(this.dialogContent).toBeVisible();
+    await this.page.getByTestId(`account-row-${getParentAccountName(account)}`).click();
+  }
+
+  @step("Click on add an existing account button")
+  async clickOnAddAnExistingAccountButton() {
     if (await this.isModularAccountDialogVisible()) {
       await this.addNewExistingAccountButton.click();
     }

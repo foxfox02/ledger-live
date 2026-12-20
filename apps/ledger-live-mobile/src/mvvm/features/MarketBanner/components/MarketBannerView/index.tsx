@@ -11,22 +11,22 @@ import { useTranslation } from "~/context/Locale";
 import { MarketItemPerformer } from "@ledgerhq/live-common/market/utils/types";
 import { PortfolioRange } from "@ledgerhq/types-live";
 import BannerItem, { ListItem } from "../BannerItem";
-import { FearAndGreed } from "LLM/components/FearAndGreed";
-import { useMoodIndexAvailability } from "LLM/components/FearAndGreed/useMoodIndexAvailability";
+import { FearAndGreed } from "@features/flow-fear-and-greed";
+import ArcGaugeIndicator from "LLM/components/ArcGaugeIndicator";
 import ViewAllTile from "../ViewAllTile";
 import { ErrorState } from "../ErrorState";
 import { SkeletonState } from "../SkeletonState";
 import { MarketBannerFilterDrawer } from "../MarketBannerFilterDrawer";
 import { MarketBannerFilterTrigger } from "../MarketBannerFilterTrigger";
-import { MARKET_BANNER_FILTER_LABEL_KEYS, MARKET_BANNER_TEST_IDS } from "../../constants";
+import { MARKET_BANNER_TEST_IDS } from "../../constants";
 import type { MarketBannerFilterController } from "../../hooks/useMarketBannerFilter";
 
 interface MarketBannerViewProps {
   items: MarketItemPerformer[];
   range: PortfolioRange;
   isError: boolean;
-  showFilter: boolean;
   bannerFilter: MarketBannerFilterController;
+  moodIndexAvailable: boolean;
   onTilePress: (item: MarketItemPerformer) => void;
   onViewAllPress: () => void;
   onSectionTitlePress: () => void;
@@ -42,15 +42,14 @@ const MarketBannerView = ({
   items,
   range,
   isError,
-  showFilter,
   bannerFilter,
+  moodIndexAvailable,
   onTilePress,
   onViewAllPress,
   onSectionTitlePress,
   testID = "market-banner-container",
 }: MarketBannerViewProps) => {
   const { t } = useTranslation();
-  const isMoodIndexAvailable = useMoodIndexAvailability();
 
   const renderItem = useCallback(
     (props: { item: ListItem; index: number }) => (
@@ -71,15 +70,13 @@ const MarketBannerView = ({
         >
           <SubheaderTitle>{t("marketBanner.title")}</SubheaderTitle>
           <SubheaderShowMore />
-          {showFilter ? (
-            <MarketBannerFilterTrigger
-              label={t(MARKET_BANNER_FILTER_LABEL_KEYS[bannerFilter.filter])}
-              onPress={bannerFilter.onOpen}
-              accessibilityLabel={t("marketBanner.filter.accessibilityLabel")}
-              accessibilityHint={t("marketBanner.filter.accessibilityHint")}
-              testID={MARKET_BANNER_TEST_IDS.filterButton}
-            />
-          ) : null}
+          <MarketBannerFilterTrigger
+            label={t(`marketBanner.filter.options.${bannerFilter.filter}`)}
+            onPress={bannerFilter.onOpen}
+            accessibilityLabel={t("marketBanner.filter.accessibilityLabel")}
+            accessibilityHint={t("marketBanner.filter.accessibilityHint")}
+            testID={MARKET_BANNER_TEST_IDS.filterButton}
+          />
         </SubheaderRow>
       </Subheader>
 
@@ -90,21 +87,21 @@ const MarketBannerView = ({
           data={items}
           renderItem={renderItem}
           keyExtractor={item => item.id}
-          ListHeaderComponent={isMoodIndexAvailable ? <FearAndGreed /> : null}
+          ListHeaderComponent={
+            moodIndexAvailable ? <FearAndGreed Gauge={ArcGaugeIndicator} /> : null
+          }
           ListFooterComponent={<ViewAllTile onPress={onViewAllPress} />}
           ListEmptyComponent={<SkeletonState />}
           horizontal
           showsHorizontalScrollIndicator={false}
           testID="market-banner-list"
-          ListHeaderComponentStyle={
-            isMoodIndexAvailable ? { marginRight: MARGIN_RIGHT } : undefined
-          }
+          ListHeaderComponentStyle={moodIndexAvailable ? { marginRight: MARGIN_RIGHT } : undefined}
           contentContainerStyle={{ paddingHorizontal: PADDING_HORIZONTAL, height: HEIGHT }}
           style={{ marginHorizontal: MARGIN_HORIZONTAL }}
         />
       )}
 
-      {showFilter ? <MarketBannerFilterDrawer controller={bannerFilter} /> : null}
+      <MarketBannerFilterDrawer controller={bannerFilter} />
     </Box>
   );
 };

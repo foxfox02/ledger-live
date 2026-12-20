@@ -1,27 +1,25 @@
-import { useCallback, useEffect, useMemo, useRef } from "react";
-import { trackPage } from "~/renderer/analytics/segment";
-import { getSendFlowTrackingProperties } from "../../../utils/tracking";
-import type { Account, Operation } from "@ledgerhq/types-live";
-import { useBroadcast } from "@ledgerhq/live-common/hooks/useBroadcast";
-import { addPendingOperation } from "@ledgerhq/live-common/account/index";
-import { useSendFlowSignatureCore } from "@ledgerhq/live-common/flows/send/hooks/useSendFlowSignatureCore";
-import { useDispatch, useSelector } from "LLD/hooks/redux";
-import { updateAccountWithUpdater } from "~/renderer/actions/accounts";
+import { useEffect, useRef } from "react";
+import { useSelector } from "LLD/hooks/redux";
 import { useTransactionAction } from "~/renderer/hooks/useConnectAppAction";
-import { useFlowWizard } from "../../../../FlowWizard/FlowWizardContext";
-import { useSendFlowActions, useSendFlowData } from "../../../context/SendFlowContext";
 import { selectIsBuyDeviceOpen } from "LLD/features/BuyDevice/buyDeviceDialog";
-import { hasOnboardedDeviceSelector, mevProtectionSelector } from "~/renderer/reducers/settings";
-import { broadcastLogger } from "~/datadog/logs";
+import { hasOnboardedDeviceSelector } from "~/renderer/reducers/settings";
+import { useSendFlowActions } from "../../../context/SendFlowContext";
+import { useSendSignatureSession } from "./useSendSignatureSession";
 
 export function useSignatureViewModel() {
-  const { navigation } = useFlowWizard();
-  const { operation, status, close } = useSendFlowActions();
-  const { state } = useSendFlowData();
-  const reduxDispatch = useDispatch();
+  const { close } = useSendFlowActions();
+  const {
+    account,
+    parentAccount,
+    transaction,
+    request,
+    onDeviceActionResult,
+    finishWithError,
+    onLockedDeviceShown,
+    onDeviceConfirmationShown,
+  } = useSendSignatureSession();
 
   const wasBuyDeviceOpenRef = useRef(false);
-
   const isBuyDeviceOpen = useSelector(selectIsBuyDeviceOpen);
   const hasOnboardedDevice = useSelector(hasOnboardedDeviceSelector);
 
@@ -36,63 +34,17 @@ export function useSignatureViewModel() {
     }
   }, [isBuyDeviceOpen, hasOnboardedDevice, close]);
 
-  const account = state.account.account;
-  const parentAccount = state.account.parentAccount;
-  const transaction = state.transaction.transaction;
-  const txStatus = state.transaction.status;
-  const currency = state.account.currency;
-
-  const sendFlowTrackingProperties = useMemo(
-    () => getSendFlowTrackingProperties(account, parentAccount ?? null),
-    [account, parentAccount],
-  );
-
-  const onDeviceConfirmationShown = useCallback(() => {
-    trackPage("Modal send - step device review", null, sendFlowTrackingProperties);
-  }, [sendFlowTrackingProperties]);
-
   const action = useTransactionAction();
-  const mevProtected = useSelector(mevProtectionSelector);
-
-  const broadcast = useBroadcast({
-    account,
-    parentAccount,
-    transaction,
-    broadcastConfig: {
-      mevProtected,
-      source: { type: "coin-module", name: "ledger-live-desktop", flags: { newSendFlow: true } },
-    },
-    logger: broadcastLogger,
-  });
-
-  const registerPendingOperation = useCallback(
-    (mainAccount: Account, op: Operation) => {
-      reduxDispatch(updateAccountWithUpdater(mainAccount.id, acc => addPendingOperation(acc, op)));
-    },
-    [reduxDispatch],
-  );
-
-  const { request, finishWithError, onDeviceActionResult } = useSendFlowSignatureCore({
-    account,
-    parentAccount,
-    transaction,
-    status: txStatus,
-    currency,
-    broadcast,
-    operation,
-    statusActions: status,
-    onFinish: navigation.goToNextStep,
-    registerPendingOperation,
-    recipientEnsName: state.recipient?.ensName,
-  });
 
   return {
     account,
+    parentAccount,
     transaction,
     action,
     request,
     onDeviceActionResult,
     finishWithError,
+    onLockedDeviceShown,
     onDeviceConfirmationShown,
   };
 }

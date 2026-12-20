@@ -134,6 +134,14 @@ export class TronEmptyPage extends Error {
   }
 }
 
+export class TronPageServedTwice extends Error {
+  override name = "TronPageServedTwice";
+  constructor(message?: string, fields?: Record<string, unknown>) {
+    super(message || "TronPageServedTwice");
+    if (fields) Object.assign(this, fields);
+  }
+}
+
 export class TronEmptyAccount extends Error {
   override name = "TronEmptyAccount";
   constructor(message?: string, fields?: Record<string, unknown>) {
@@ -154,6 +162,82 @@ export class NotEnoughGas extends Error {
   override name = "NotEnoughGas";
   constructor(message?: string, fields?: Record<string, unknown>) {
     super(message || "NotEnoughGas");
+    if (fields) Object.assign(this, fields);
+  }
+}
+
+/** Tronify's response or price is unusable. `resCode`: the REST error code; `rule`: the
+ * pre-signing check that refused the payment; `payCoinAmt`: what an order priced above the
+ * approved ceiling, but within the cap, charges. */
+export class TronifyApiError extends Error {
+  override name = "TronifyApiError";
+  resCode?: number;
+  rule?: string;
+  orderId?: string;
+  payCoinAmt?: string;
+  constructor(message?: string, fields?: Record<string, unknown>) {
+    super(message || "TronifyApiError");
+    if (fields) Object.assign(this, fields);
+  }
+}
+
+/** An energy-rent operation was requested but no provider is configured in coin-config. */
+export class EnergyRentProviderNotConfigured extends Error {
+  override name = "EnergyRentProviderNotConfigured";
+  constructor(message?: string, fields?: Record<string, unknown>) {
+    super(message || "EnergyRentProviderNotConfigured");
+    if (fields) Object.assign(this, fields);
+  }
+}
+
+/** Carries `paymentTxId` for the support/refund message. */
+export class EnergyDelegationTimeoutError extends Error {
+  override name = "EnergyDelegationTimeoutError";
+  paymentTxId?: string;
+  constructor(message?: string, fields?: Record<string, unknown>) {
+    super(message || "EnergyDelegationTimeoutError");
+    if (fields) Object.assign(this, fields);
+  }
+}
+
+export class EnergyDeliveryAbortedError extends Error {
+  override name = "EnergyDeliveryAbortedError";
+  constructor(message?: string, fields?: Record<string, unknown>) {
+    super(message || "EnergyDeliveryAbortedError");
+    if (fields) Object.assign(this, fields);
+  }
+}
+
+export class EnergyRentUnsupportedIntent extends Error {
+  override name = "EnergyRentUnsupportedIntent";
+  constructor(message?: string, fields?: Record<string, unknown>) {
+    super(message || "EnergyRentUnsupportedIntent");
+    if (fields) Object.assign(this, fields);
+  }
+}
+
+/** The USDT balance cannot cover the transfer plus the energy rent; raised before any order exists. */
+export class EnergyRentInsufficientBalance extends Error {
+  override name = "EnergyRentInsufficientBalance";
+  constructor(message?: string, fields?: Record<string, unknown>) {
+    super(message || "EnergyRentInsufficientBalance");
+    if (fields) Object.assign(this, fields);
+  }
+}
+
+/** The signed energy-rent payment is not signed by its owner key. */
+export class EnergyRentSignatureMismatch extends Error {
+  override name = "EnergyRentSignatureMismatch";
+  constructor(message?: string, fields?: Record<string, unknown>) {
+    super(message || "EnergyRentSignatureMismatch");
+    if (fields) Object.assign(this, fields);
+  }
+}
+
+export class InvalidRawDataHex extends Error {
+  override name = "InvalidRawDataHex";
+  constructor(message?: string, fields?: Record<string, unknown>) {
+    super(message || "InvalidRawDataHex");
     if (fields) Object.assign(this, fields);
   }
 }

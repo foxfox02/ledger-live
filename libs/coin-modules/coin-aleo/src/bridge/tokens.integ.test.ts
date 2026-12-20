@@ -1,8 +1,7 @@
 import BigNumber from "bignumber.js";
 import { getCryptoCurrencyById } from "@ledgerhq/ledger-wallet-framework/currencies";
 import type { TokenCurrency } from "@ledgerhq/ledger-wallet-framework/types";
-import aleoConfig from "../config";
-import { getTestnetIntegConfig } from "../__tests__/fixtures/config.fixture";
+import aleoConfig, { aleoDefaults } from "../config";
 import {
   TEST_TOKEN_PROGRAM_ID,
   testnetAddress,
@@ -12,13 +11,13 @@ import {
   testnetViewKey,
 } from "../__tests__/fixtures/api.fixture";
 import { setupCalStore } from "../__tests__/helpers/cal";
-import { listOperations } from "../logic/listOperations";
-import { getCalTokens } from "../logic/utils";
+import { listOperations } from "./listOperations";
+import { getCalTokens } from "./utils";
 import { buildSubAccountsFromPrivateRecords, resolveTokenSubAccounts } from "./tokens";
 import type { AleoOperation } from "../types";
 
 const currency = getCryptoCurrencyById("aleo_testnet");
-const config = { ...getTestnetIntegConfig(), enableTokens: true };
+const config = { ...aleoDefaults.aleo_testnet, enableTokens: true };
 const TEST_USAD_TOKEN_ID = "aleo_testnet/arc22/test_usad";
 
 let calTokens: Map<string, TokenCurrency>;
@@ -45,7 +44,6 @@ describe("resolveTokenSubAccounts", () => {
       currencyId: currency.id,
       address: testnetAddress,
       ledgerAccountId: testnetLedgerAccountId,
-      mode: "bridge",
       options: { minHeight: 0, limit: 50, order: "asc" },
     });
   });

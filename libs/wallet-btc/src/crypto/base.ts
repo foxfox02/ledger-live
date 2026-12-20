@@ -9,9 +9,28 @@ import { ICrypto } from "./types";
 import bs58 from "bs58";
 import bech32 from "bech32";
 import BIP32 from "./bip32";
+import { InvalidXpub } from "../errors";
 
 // https://developer.bitcoin.org/devguide/transactions.html#null-data
 export const OP_RETURN_DATA_SIZE_LIMIT = 83; // bytes
+
+export const XPUB_PAYLOAD_LENGTH = 78;
+
+export function decodeXpubOrThrow(
+  xpub: string,
+  context: { network: string; account: number; index: number },
+): Buffer {
+  const decoded = bs58.decodeUnsafe(xpub);
+  if (!decoded || decoded.length < XPUB_PAYLOAD_LENGTH) {
+    throw new InvalidXpub("xpub could not be decoded as base58", {
+      network: context.network,
+      account: context.account,
+      index: context.index,
+      length: xpub.length,
+    });
+  }
+  return Buffer.from(decoded);
+}
 
 export function fallbackValidateAddress(address: string): boolean {
   try {
@@ -48,7 +67,11 @@ class Base implements ICrypto {
     const keyRoot = `${this.network.name}-${xpub}`;
     let rootLevel = Base.bip32Cache.get(keyRoot);
     if (!rootLevel) {
-      const buffer: Buffer = bs58.decode(xpub);
+      const buffer: Buffer = decodeXpubOrThrow(xpub, {
+        network: String(this.network.name),
+        account,
+        index,
+      });
       const depth: number = buffer[4];
       const i: number = buffer.readUInt32BE(9);
       const chainCode: Buffer = buffer.slice(13, 45);
@@ -82,7 +105,7 @@ class Base implements ICrypto {
   // derive legacy address at account and index positions
   protected async getLegacyAddress(xpub: string, account: number, index: number): Promise<string> {
     const publicKeyBuffer: Buffer = await this.getPubkeyAt(xpub, account, index);
-    const publicKeyHash160: Buffer = bjs.crypto.hash160(publicKeyBuffer);
+    const publicKeyHash160 = bjs.crypto.hash160(publicKeyBuffer);
     return bjs.address.toBase58Check(publicKeyHash160, this.network.pubKeyHash);
   }
 
@@ -93,7 +116,7 @@ class Base implements ICrypto {
     index: number,
   ): Promise<string> {
     const publicKeyBuffer: Buffer = await this.getPubkeyAt(xpub, account, index);
-    const publicKeyHash160: Buffer = bjs.crypto.hash160(publicKeyBuffer);
+    const publicKeyHash160 = bjs.crypto.hash160(publicKeyBuffer);
     const words: number[] = bech32.toWords(publicKeyHash160);
     words.unshift(0x00);
     return bech32.encode(this.network.bech32, words);
@@ -102,11 +125,11 @@ class Base implements ICrypto {
   // derive SegWit at account and index positions
   private async getSegWitAddress(xpub: string, account: number, index: number): Promise<string> {
     const publicKeyBuffer: Buffer = await this.getPubkeyAt(xpub, account, index);
-    const redeemOutput: Buffer = bjs.script.compile([0, bjs.crypto.hash160(publicKeyBuffer)]);
-    const publicKeyHash160: Buffer = bjs.crypto.hash160(redeemOutput);
+    const redeemOutput = bjs.script.compile([0, bjs.crypto.hash160(publicKeyBuffer)]);
+    const publicKeyHash160 = bjs.crypto.hash160(redeemOutput);
     const payload: Buffer = Buffer.allocUnsafe(21);
     payload.writeUInt8(this.network.scriptHash, 0);
-    publicKeyHash160.copy(payload, 1);
+    payload.set(publicKeyHash160, 1);
     return bs58check.encode(payload);
   }
 
@@ -151,7 +174,7 @@ class Base implements ICrypto {
    * see https://developer.bitcoin.org/devguide/transactions.html for more details
    */
   toOutputScript(address: string): Buffer {
-    return btcAddress.toOutputScript(address, this.network);
+    return Buffer.from(btcAddress.toOutputScript(address, this.network));
   }
 
   /**
@@ -160,7 +183,7 @@ class Base implements ICrypto {
    */
   toOpReturnOutputScript(data: Buffer): Buffer {
     const script = bjs.payments.embed({ data: [data] });
-    return script.output!;
+    return Buffer.from(script.output!);
   }
 
   validateAddress(address: string): boolean {

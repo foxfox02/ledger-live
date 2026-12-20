@@ -2,14 +2,22 @@ import React, { useMemo, useCallback } from "react";
 import type { StepRegistry } from "@ledgerhq/live-common/flows/wizard/types";
 import {
   SEND_FLOW_STEP,
+  canSkipRecipientStep,
   type SendFlowStep,
   type SendFlowInitParams,
+  type SendFlowUiConfig,
 } from "@ledgerhq/live-common/flows/send/types";
 
 import { FlowStackNavigator } from "../FlowWizard/FlowStackNavigator";
 import { SendFlowProvider } from "./context/SendFlowContext";
+import { RecipientContactSelectionProvider } from "./context/RecipientContactSelectionContext";
+import { RecipientInputFocusProvider } from "./context/RecipientInputFocusContext";
+import { SendFlowTrackingProvider } from "./context/SendFlowTrackingContext";
+import { SendMemoResetProvider } from "./context/SendMemoResetContext";
 import { SendSignatureProvider, useSendSignature } from "./context/SendSignatureContext";
+import { SponsoredSendProvider } from "./context/SponsoredSendContext";
 import { SignatureOverlayHost } from "./components/SignatureOverlayHost";
+import { SponsoredFlowHost } from "./components/SponsoredFlowHost";
 import { useSendFlowBusinessLogic } from "./hooks/useSendFlowState";
 import type { SendStepConfig, SendFlowConfig } from "./types";
 
@@ -26,6 +34,21 @@ type SendFlowNavigatorProps = Readonly<{
   flowConfig: SendFlowConfig;
   onClose: () => void;
 }>;
+
+function getInitialSendFlowStep(
+  initParams: SendFlowInitParams | undefined,
+  uiConfig: SendFlowUiConfig,
+): SendFlowStep {
+  if (uiConfig.hasBalanceTypeStep) {
+    return SEND_FLOW_STEP.BALANCE_TYPE;
+  }
+
+  if (canSkipRecipientStep(initParams, uiConfig)) {
+    return SEND_FLOW_STEP.AMOUNT;
+  }
+
+  return SEND_FLOW_STEP.RECIPIENT;
+}
 
 function SendFlowNavigator({ stepRegistry, flowConfig, onClose }: SendFlowNavigatorProps) {
   const { isSigning } = useSendSignature();
@@ -66,22 +89,33 @@ export function SendFlowOrchestrator({
   const configuredFlowConfig = useMemo(
     () => ({
       ...flowConfig,
-      initialStep: SEND_FLOW_STEP.RECIPIENT,
+      initialStep: getInitialSendFlowStep(initParams, businessContext.uiConfig),
     }),
-    [flowConfig],
+    [businessContext.uiConfig, flowConfig, initParams],
   );
 
   return (
     <SendFlowProvider value={businessContext} onClose={onClose}>
-      <SendSignatureProvider>
-        <SendFlowNavigator
-          stepRegistry={stepRegistry}
-          flowConfig={configuredFlowConfig}
-          onClose={onClose}
-        />
-        <SignatureOverlayHost />
-        {children}
-      </SendSignatureProvider>
+      <SendFlowTrackingProvider>
+        <RecipientContactSelectionProvider>
+          <RecipientInputFocusProvider>
+            <SendMemoResetProvider>
+              <SendSignatureProvider>
+                <SponsoredSendProvider>
+                  <SendFlowNavigator
+                    stepRegistry={stepRegistry}
+                    flowConfig={configuredFlowConfig}
+                    onClose={onClose}
+                  />
+                  <SignatureOverlayHost />
+                  <SponsoredFlowHost />
+                  {children}
+                </SponsoredSendProvider>
+              </SendSignatureProvider>
+            </SendMemoResetProvider>
+          </RecipientInputFocusProvider>
+        </RecipientContactSelectionProvider>
+      </SendFlowTrackingProvider>
     </SendFlowProvider>
   );
 }

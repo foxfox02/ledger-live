@@ -127,6 +127,42 @@ const cases: Array<[string, ActionWithNonce, object]> = [
       nonce: 99,
     },
   ],
+  [
+    "userSetAbstraction",
+    {
+      nonce: 5,
+      action: {
+        type: "userSetAbstraction",
+        hyperliquidChain: "Mainnet",
+        signatureChainId: "0xa4b1",
+        user: "0xdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
+        abstraction: "unifiedAccount",
+      },
+    },
+    {
+      type: "userSetAbstraction",
+      hyperliquidChain: "Mainnet",
+      signatureChainId: "0xa4b1",
+      user: "0xdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
+      abstraction: "unifiedAccount",
+      nonce: 5,
+    },
+  ],
+  [
+    "setReferrer",
+    {
+      nonce: 6,
+      action: {
+        type: "setReferrer",
+        code: "LEDGER",
+      },
+    },
+    {
+      type: "setReferrer",
+      code: "LEDGER",
+      nonce: 6,
+    },
+  ],
 ];
 
 describe("convertAction", () => {

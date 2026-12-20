@@ -1,4 +1,4 @@
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { AccountAddresses } from "../../types";
 import { parseExtendedPublicKey } from "../kaspaAddresses";
 import { scanAddresses } from "../account/scanAddresses";
@@ -23,5 +23,5 @@ describe("scanAddresses function", () => {
 
     expect(accountAddresses.usedReceiveAddresses.length).toBeGreaterThan(0);
     expect(accountAddresses.totalBalance.eq(sumBalance)).toBe(true);
-  }, 10000);
+  });
 });

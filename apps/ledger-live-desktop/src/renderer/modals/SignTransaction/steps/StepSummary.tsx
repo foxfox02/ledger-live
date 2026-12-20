@@ -9,7 +9,7 @@ import {
   getFeesUnit,
   getMainAccount,
 } from "@ledgerhq/live-common/account/index";
-import TrackPage from "~/renderer/analytics/TrackPage";
+import { TrackScreen } from "@shared/analytics-react";
 import Box from "~/renderer/components/Box";
 import Button from "~/renderer/components/Button";
 import CryptoCurrencyIcon from "~/renderer/components/CryptoCurrencyIcon";
@@ -83,18 +83,14 @@ const StepSummary = (props: StepProps) => {
     (account.subAccounts || []).some(subAccount => subAccount.balance.gt(0));
   const SpecificSummaryNetworkFeesRow = specific?.StepSummaryNetworkFeesRow;
 
-  const memo = "memo" in transaction ? transaction.memo : undefined;
+  const memo =
+    specific?.getMemoValue?.(transaction) ?? ("memo" in transaction ? transaction.memo : undefined);
 
-  const isSolanaRawTransaction = "raw" in transaction && transaction.raw;
+  const hidesSummaryAmount = specific?.hidesSummaryAmount?.(transaction) ?? false;
 
   return (
     <Box flow={4} mx={40}>
-      <TrackPage category="Sign Flow" name="Step Summary" />
-      {isSolanaRawTransaction ? (
-        <Alert type="warning" title={t("send.steps.details.solanaRawTransaction.title")}>
-          <Trans i18nKey="send.steps.details.solanaRawTransaction.description" />
-        </Alert>
-      ) : null}
+      <TrackScreen category="Sign Flow" name="Step Summary" />
       {utxoLag ? (
         <Alert type="warning">
           <Trans i18nKey="send.steps.details.utxoLag" />
@@ -205,7 +201,7 @@ const StepSummary = (props: StepProps) => {
             </Ellipsis>
           </Box>
         )}
-        {!isSolanaRawTransaction ? (
+        {!hidesSummaryAmount ? (
           <Box horizontal justifyContent="space-between" mb={2}>
             <Text ff="Inter|Medium" color="neutral.c60" fontSize={4}>
               <Trans i18nKey="send.steps.details.amount" />
@@ -288,7 +284,7 @@ const StepSummary = (props: StepProps) => {
           </>
         )}
 
-        {!totalSpent.eq(amount) && !isSolanaRawTransaction ? (
+        {!totalSpent.eq(amount) && !hidesSummaryAmount ? (
           <>
             <Separator />
             <Box horizontal justifyContent="space-between">

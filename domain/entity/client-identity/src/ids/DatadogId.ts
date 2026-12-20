@@ -26,11 +26,11 @@ export class DatadogId {
     return this[DATADOG_ID_SYMBOL];
   }
 
-  exportDatadogIdForSentry(): string {
+  exportDatadogIdForRumUser(): string {
     return this[DATADOG_ID_SYMBOL];
   }
 
-  exportDatadogIdForRumUser(): string {
+  exportDatadogIdForElectronMain(): string {
     return this[DATADOG_ID_SYMBOL];
   }
 

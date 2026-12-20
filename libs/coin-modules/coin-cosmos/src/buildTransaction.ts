@@ -1,14 +1,8 @@
 import { AminoMsgSend, AminoMsgWithdrawDelegatorReward } from "@cosmjs/stargate";
-import {
-  MsgWrappedBeginRedelegate,
-  MsgWrappedDelegate,
-  MsgWrappedUndelegate,
-} from "@keplr-wallet/proto-types/babylon/epoching/v1/tx";
-import { PubKey } from "@keplr-wallet/proto-types/cosmos/crypto/secp256k1/keys";
-import { AuthInfo, Fee } from "@keplr-wallet/proto-types/cosmos/tx/v1beta1/tx";
 import type { Account } from "@ledgerhq/types-live";
 import type BigNumber from "bignumber.js";
 import { MsgSend } from "cosmjs-types/cosmos/bank/v1beta1/tx";
+import { PubKey } from "cosmjs-types/cosmos/crypto/secp256k1/keys";
 import { MsgWithdrawDelegatorReward } from "cosmjs-types/cosmos/distribution/v1beta1/tx";
 import {
   MsgBeginRedelegate,
@@ -16,9 +10,19 @@ import {
   MsgUndelegate,
 } from "cosmjs-types/cosmos/staking/v1beta1/tx";
 import { SignMode } from "cosmjs-types/cosmos/tx/signing/v1beta1/signing";
-import { TxBody, TxRaw } from "cosmjs-types/cosmos/tx/v1beta1/tx";
+import { AuthInfo, Fee, TxBody, TxRaw } from "cosmjs-types/cosmos/tx/v1beta1/tx";
 import CosmosBase, { StakingMessageType } from "./chain/cosmosBase";
-import { CosmosDelegationInfo, CosmosOperationMode, Transaction } from "./types";
+import {
+  MsgWrappedBeginRedelegate,
+  MsgWrappedDelegate,
+  MsgWrappedUndelegate,
+} from "./proto/babylonEpoching";
+import {
+  CosmosDelegationInfo,
+  CosmosLikeTransaction,
+  CosmosOperationMode,
+  Transaction,
+} from "./types";
 
 type ProtoMsg = {
   typeUrl: string;
@@ -276,6 +280,33 @@ export const txToMessages = (
   return { aminoMsgs, protoMsgs };
 };
 
+export function resolveTransactionValidators(
+  transaction: CosmosLikeTransaction,
+): CosmosDelegationInfo[] {
+  if (transaction.mode === "send") return [];
+  const address =
+    transaction.mode === "redelegate" ? getDstValAddress(transaction) : getValAddress(transaction);
+  return address ? [{ address, amount: transaction.amount }] : [];
+}
+
+/** Validator the transaction acts on (the source validator when redelegating), "" when it has none. */
+export function getValAddress(transaction: CosmosLikeTransaction): string {
+  return transaction.mode === "send" ? "" : transaction.valAddress;
+}
+
+/** Destination validator of a redelegation, "" for any other mode. */
+export function getDstValAddress(transaction: CosmosLikeTransaction): string {
+  return transaction.mode === "redelegate" ? transaction.dstValAddress : "";
+}
+
+export function resolveSourceValidator(transaction: CosmosLikeTransaction): string | undefined {
+  return transaction.mode === "redelegate" ? getValAddress(transaction) || undefined : undefined;
+}
+
+export function normalizeCosmosOperationMode(mode: CosmosOperationMode): CosmosOperationMode {
+  return mode === "compoundReward" ? "claimRewardCompound" : mode;
+}
+
 /**
  * Account/transaction-bridge adapter: derive {@link CosmosTransactionParams} from the `@types/live`
  * account/transaction the bridge holds, so `signOperation` / `prepareTransaction` keep feeding the
@@ -285,18 +316,28 @@ export function messageParamsFromTransaction(
   account: Account,
   transaction: Transaction,
 ): CosmosTransactionParams {
+  const sourceValidator = resolveSourceValidator(transaction);
   return {
-    mode: transaction.mode,
+    mode: normalizeCosmosOperationMode(transaction.mode),
     senderAddress: account.freshAddress,
     currencyId: account.currency.id,
     denom: account.currency.units[1].code,
     recipient: transaction.recipient,
     amount: transaction.amount,
-    memo: transaction.memo || "",
-    validators: transaction.validators,
-    ...(transaction.sourceValidator ? { sourceValidator: transaction.sourceValidator } : {}),
+    memo: transaction.memoValue || "",
+    validators: resolveTransactionValidators(transaction),
+    ...(sourceValidator ? { sourceValidator } : {}),
   };
 }
+
+// Malformed sequences (e.g. NaN from a bad LCD response) encode as 0, as the former protobufjs Long did.
+const toSequence = (sequence: string | number): bigint => {
+  try {
+    return BigInt(sequence);
+  } catch {
+    return 0n;
+  }
+};
 
 export const buildTransaction = ({
   protoMsgs,
@@ -312,7 +353,7 @@ export const buildTransaction = ({
   memo: string;
   pubKeyType: string;
   pubKey: string;
-  feeAmount: { amount: string; denom: string }[] | undefined;
+  feeAmount: readonly { amount: string; denom: string }[] | undefined;
   gasLimit: string | undefined;
   sequence: string | number;
   signature: Uint8Array;
@@ -322,7 +363,6 @@ export const buildTransaction = ({
       TxBody.fromPartial({
         messages: protoMsgs,
         memo,
-        timeoutHeight: undefined,
         extensionOptions: [],
         nonCriticalExtensionOptions: [],
       }),
@@ -340,14 +380,13 @@ export const buildTransaction = ({
             single: {
               mode: SignMode.SIGN_MODE_LEGACY_AMINO_JSON,
             },
-            multi: undefined,
           },
-          sequence: sequence.toString(),
+          sequence: toSequence(sequence),
         },
       ],
       fee: Fee.fromPartial({
-        amount: feeAmount,
-        gasLimit: gasLimit,
+        amount: feeAmount ? [...feeAmount] : undefined,
+        gasLimit: gasLimit === undefined ? undefined : BigInt(gasLimit),
       }),
     }).finish(),
     signatures: [signature],

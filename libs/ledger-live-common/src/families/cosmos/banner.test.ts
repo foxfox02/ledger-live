@@ -1,10 +1,16 @@
 /* eslint-disable @typescript-eslint/no-var-requires */
 
 import { getAccountBannerState } from "./banner";
-import * as preloadedData from "@ledgerhq/coin-cosmos/preloadedData";
-import type { CosmosAccount, CosmosValidatorItem } from "./types";
+import type { StakingAccount } from "@ledgerhq/types-live";
+import type {
+  CosmosAccount,
+  CosmosDelegation,
+  CosmosRedelegation,
+  CosmosUnbonding,
+  CosmosValidatorItem,
+} from "./types";
 import data from "@ledgerhq/coin-cosmos/preloadedData.mock";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { LiveConfig } from "@ledgerhq/live-config/LiveConfig";
 import { liveConfig } from "../../config/sharedConfig";
 import cryptoFactory from "@ledgerhq/coin-cosmos/chain/chain";
@@ -33,7 +39,24 @@ const cheapValidator: CosmosValidatorItem | undefined = data.validators.find(
   x => x.validatorAddress === "cosmosvaloper1qaa9zej9a0ge3ugpx3pxyx602lxh3ztqgfnp42",
 );
 
-const account: CosmosAccount = {
+const delegations: CosmosDelegation[] = [
+  {
+    amount: new BigNumber("50000"),
+    status: "bonded",
+    pendingRewards: new BigNumber("112"),
+    validatorAddress: "cosmosvaloper1c4k24jzduc365kywrsvf5ujz4ya6mwympnc4en",
+  },
+];
+const redelegations: CosmosRedelegation[] = [];
+const unbondings: CosmosUnbonding[] = [];
+const delegatedBalance = new BigNumber("0");
+const pendingRewardsBalance = new BigNumber("0");
+const unbondingBalance = new BigNumber("0");
+const validators = [expensiveValidator, cheapValidator, ledgerValidator].filter(
+  (validator): validator is CosmosValidatorItem => validator !== undefined,
+);
+
+const account: CosmosAccount & StakingAccount = {
   type: "Account",
   id: "js:2:cosmos:cosmos1f9y7wdychcdhwvyrhff3zvs3gy3qxcu2th4g8u:",
   used: false,
@@ -78,30 +101,15 @@ const account: CosmosAccount = {
     WEEK: { balances: [0, 393248], latestDate: 1661036400000 },
   },
   xpub: "cosmos1f9y7wdychcdhwvyrhff3zvs3gy3qxcu2th4g8u",
-  cosmosResources: {
-    delegations: [
-      {
-        amount: new BigNumber("50000"),
-        status: "bonded",
-        pendingRewards: new BigNumber("112"),
-        validatorAddress: "cosmosvaloper1c4k24jzduc365kywrsvf5ujz4ya6mwympnc4en",
-      },
-    ],
-    redelegations: [],
-    unbondings: [],
-    delegatedBalance: new BigNumber("0"),
-    pendingRewardsBalance: new BigNumber("0"),
-    unbondingBalance: new BigNumber("0"),
-    withdrawAddress: "",
-    sequence: 0,
-    publicKey: "",
-  },
-};
-
-const validators = [expensiveValidator, cheapValidator, ledgerValidator];
-const validatorsMap = {
-  cosmos: { validators } as {
-    validators: CosmosValidatorItem[];
+  sequence: 0,
+  stakingResources: {
+    delegations,
+    redelegations,
+    unbondings,
+    delegatedBalance,
+    pendingRewardsBalance,
+    unbondingBalance,
+    validators,
   },
 };
 
@@ -116,8 +124,14 @@ describe("cosmos/banner", () => {
     afterEach(() => {
       jest.restoreAllMocks();
     });
+    it("should throw for an account without staking resources", () => {
+      const { stakingResources: _stakingResources, ...nonStakingAccount } = account;
+      expect(() => getAccountBannerState(nonStakingAccount as CosmosAccount)).toThrow(
+        "cosmos staking account required",
+      );
+    });
+
     it("should not display the banner", async () => {
-      jest.spyOn(preloadedData, "getCurrentCosmosPreloadData").mockReturnValue(validatorsMap);
       require("@ledgerhq/coin-cosmos/logic").canDelegate.mockReturnValue(false);
       require("@ledgerhq/coin-cosmos/logic").canRedelegate.mockReturnValue(false);
       const result = getAccountBannerState(account);
@@ -129,7 +143,6 @@ describe("cosmos/banner", () => {
       });
     });
     it("should return display delegate mode", async () => {
-      jest.spyOn(preloadedData, "getCurrentCosmosPreloadData").mockReturnValue(validatorsMap);
       require("@ledgerhq/coin-cosmos/logic").canDelegate.mockReturnValue(true);
       require("@ledgerhq/coin-cosmos/logic").canRedelegate.mockReturnValue(false);
       const result = getAccountBannerState(account);
@@ -141,14 +154,13 @@ describe("cosmos/banner", () => {
       });
     });
     it("should return display redelegate mode", async () => {
-      jest.spyOn(preloadedData, "getCurrentCosmosPreloadData").mockReturnValue(validatorsMap);
       require("@ledgerhq/coin-cosmos/logic").canDelegate.mockReturnValue(false);
       require("@ledgerhq/coin-cosmos/logic").canRedelegate.mockReturnValue(true);
-      account.cosmosResources.redelegations.push({
+      account.stakingResources.redelegations.push({
         validatorSrcAddress: "xxxx",
         validatorDstAddress: expensiveValidator?.validatorAddress as string,
         amount: new BigNumber(1000),
-        completionDate: new Date(),
+        completionDate: new Date("2999-01-01T00:00:00.000Z"),
       });
       const accountWithSpendable5000 = {
         ...account,
@@ -163,16 +175,82 @@ describe("cosmos/banner", () => {
       });
     });
     it("should return not display redelegate mode", async () => {
-      jest.spyOn(preloadedData, "getCurrentCosmosPreloadData").mockReturnValue(validatorsMap);
       require("@ledgerhq/coin-cosmos/logic").canDelegate.mockReturnValue(false);
       require("@ledgerhq/coin-cosmos/logic").canRedelegate.mockReturnValue(false);
-      account.cosmosResources.redelegations.push({
+      account.stakingResources.redelegations.push({
         validatorSrcAddress: "xxxx",
         validatorDstAddress: expensiveValidator?.validatorAddress as string,
         amount: new BigNumber(1000),
-        completionDate: new Date(),
+        completionDate: new Date("2999-01-01T00:00:00.000Z"),
       });
       const result = getAccountBannerState(account);
+      expect(result).toStrictEqual({
+        display: false,
+        redelegate: false,
+        validatorSrcAddress: "",
+        ledgerValidator,
+      });
+    });
+
+    it("should guard the banner CTA from shared staking resources", () => {
+      require("@ledgerhq/coin-cosmos/logic").canDelegate.mockReturnValue(false);
+      require("@ledgerhq/coin-cosmos/logic").canRedelegate.mockReturnValue(true);
+      const genericAccount = {
+        ...account,
+        stakingResources: {
+          delegations: [
+            {
+              amount: new BigNumber("50000"),
+              status: "bonded",
+              pendingRewards: new BigNumber("112"),
+              validatorAddress: expensiveValidator?.validatorAddress as string,
+            },
+          ],
+          redelegations: [],
+          unbondings: [],
+          delegatedBalance: new BigNumber("50000"),
+          pendingRewardsBalance: new BigNumber("112"),
+          unbondingBalance: new BigNumber(0),
+          validators,
+        },
+      } satisfies CosmosAccount & StakingAccount;
+
+      const result = getAccountBannerState(genericAccount);
+
+      expect(result.display).toBe(true);
+      expect(result.redelegate).toBe(true);
+      expect(result.validatorSrcAddress).toBe(expensiveValidator?.validatorAddress);
+      expect(require("@ledgerhq/coin-cosmos/logic").canRedelegate).toHaveBeenCalledWith(
+        genericAccount,
+        expensiveValidator,
+      );
+    });
+
+    it("should ignore expired redelegations when selecting the banner CTA source", () => {
+      require("@ledgerhq/coin-cosmos/logic").canDelegate.mockReturnValue(false);
+      require("@ledgerhq/coin-cosmos/logic").canRedelegate.mockReturnValue(true);
+      const genericAccount = {
+        ...account,
+        stakingResources: {
+          delegations: [],
+          redelegations: [
+            {
+              validatorSrcAddress: "cosmosvaloper1origin",
+              validatorDstAddress: expensiveValidator?.validatorAddress as string,
+              amount: new BigNumber("50000"),
+              completionDate: new Date("2000-01-01T00:00:00.000Z"),
+            },
+          ],
+          unbondings: [],
+          delegatedBalance: new BigNumber(0),
+          pendingRewardsBalance: new BigNumber(0),
+          unbondingBalance: new BigNumber(0),
+          validators,
+        },
+      } satisfies CosmosAccount & StakingAccount;
+
+      const result = getAccountBannerState(genericAccount);
+
       expect(result).toStrictEqual({
         display: false,
         redelegate: false,

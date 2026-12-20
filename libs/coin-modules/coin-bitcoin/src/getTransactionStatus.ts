@@ -4,18 +4,10 @@ import {
   FeeNotLoaded,
   FeeTooHigh,
   FeeRequired,
-  InvalidAddress,
 } from "@ledgerhq/ledger-wallet-framework/errors";
-import {
-  DustLimit,
-  OpReturnDataSizeLimit,
-  TaprootNotActivated,
-  FeeTooLow,
-  ZcashSaplingRecipientNotSupported,
-} from "./errors";
-import { BigNumber } from "bignumber.js";
-import { log } from "@ledgerhq/logs";
-import type { Account, AccountBridge } from "@ledgerhq/types-live";
+import { DustLimit, OpReturnDataSizeLimit, TaprootNotActivated, FeeTooLow } from "./errors";
+import BigNumber from "bignumber.js";
+import type { Account } from "@ledgerhq/types-live";
 import type {
   BitcoinAccount,
   BitcoinInput,
@@ -27,13 +19,16 @@ import { calculateFees, validateRecipient, isTaprootRecipient } from "./cache";
 import { OP_RETURN_DATA_SIZE_LIMIT } from "@ledgerhq/wallet-btc/crypto/base";
 import cryptoFactory from "@ledgerhq/wallet-btc/crypto/factory";
 import { computeDustAmount } from "@ledgerhq/wallet-btc/utils";
-import { classifyZcashRecipient } from "./chain-adapters/zcash/address";
 import { Currency } from "@ledgerhq/wallet-btc/index";
 import { isAddressSanctioned } from "@ledgerhq/ledger-wallet-framework/sanction/index";
 import { AddressesSanctionedError } from "@ledgerhq/ledger-wallet-framework/sanction/errors";
-import { getChainAdapter } from "./chain-adapters/registry";
+import type { BitcoinCoinConfig } from "./config";
+import type { Logger } from "@ledgerhq/coin-module-framework/config";
 
 export const MAX_BLOCK_HEIGHT_FOR_TAPROOT = 709632;
+
+// Warn when the fees exceed 1/FEE_TOO_HIGH_RATIO of the amount sent.
+const FEE_TOO_HIGH_RATIO = 10;
 
 type ErrorMap = Record<string, Error>;
 
@@ -43,68 +38,20 @@ type FeeCalculation = {
   estimatedFees: BigNumber;
 };
 
-// Zcash shielded context: refine recipient validation only where the shared
-// validator gets it wrong. Gated on "sender" in transaction so the flag-off /
-// non-shielded path is unchanged. Returns whether the legacy Bitcoin fee
-// calculation must be skipped (a valid Orchard UA the legacy builder can't encode).
-//
-// We only OVERRIDE validateRecipient's result for a private (Orchard UA)
-// recipient. For transparent recipients we keep the shared result untouched:
-// classifyZcashRecipient checks only the prefix + length (not the Base58Check
-// checksum), so clearing errors here would let a malformed address slip through.
-//
-// NOTE: In the running app the Zcash chain adapter now handles the shielded
-// flows ("shielded", "shielded-to-transparent", "transparent-to-shielded") in
-// its own getTransactionStatus and short-circuits before this default path — so
-// the private-recipient (skip) branch below is only reachable when the adapter
-// is not registered. This refinement is still required for recipients that
-// resolve to transferType "transparent" (Sapling/invalid UAs), which the adapter
-// intentionally leaves to this legacy path, so it maps them to the precise error
-// (ZcashSaplingRecipientNotSupported / InvalidAddress).
-function refineZcashRecipient(
-  account: Account,
-  transaction: Transaction,
-  errors: ErrorMap,
-): boolean {
-  const isZcashShielded =
-    account.currency.id === "zcash" && "sender" in transaction && !!transaction.recipient;
-  if (!isZcashShielded) return false;
-
-  const cls = classifyZcashRecipient(transaction.recipient);
-  if ("error" in cls) {
-    errors.recipient =
-      cls.error === "sapling-unsupported"
-        ? new ZcashSaplingRecipientNotSupported()
-        : new InvalidAddress("", { currencyName: account.currency.name });
-    return false;
-  }
-
-  if (cls.recipientType === "private") {
-    delete errors.recipient;
-    return true;
-  }
-
-  return false;
-}
-
 async function validateRecipientAndChange(
   account: Account,
   transaction: Transaction,
   errors: ErrorMap,
   warnings: ErrorMap,
-): Promise<boolean> {
+): Promise<void> {
   const { recipientError, recipientWarning, changeAddressError, changeAddressWarning } =
     await validateRecipient(account.currency, transaction.recipient, transaction?.changeAddress);
 
   if (recipientError) errors.recipient = recipientError;
   if (recipientWarning) warnings.recipient = recipientWarning;
 
-  const skipLegacyFeeCalculation = refineZcashRecipient(account, transaction, errors);
-
   if (changeAddressError) errors.changeAddress = changeAddressError;
   if (changeAddressWarning) warnings.changeAddress = changeAddressWarning;
-
-  return skipLegacyFeeCalculation;
 }
 
 // Safeguard before Taproot activation
@@ -137,10 +84,11 @@ function getRelayFeePerByte(account: Account, transaction: Transaction): BigNumb
 }
 
 async function computeFees(
+  config: BitcoinCoinConfig,
+  logger: Logger,
   account: Account,
   transaction: Transaction,
   errors: ErrorMap,
-  skipLegacyFeeCalculation: boolean,
 ): Promise<FeeCalculation> {
   const empty: FeeCalculation = {
     txInputs: [],
@@ -162,12 +110,12 @@ async function computeFees(
     errors.feePerByte = new FeeTooLow();
     return empty;
   }
-  if (!transaction.recipient || errors.recipient || skipLegacyFeeCalculation) {
+  if (!transaction.recipient || errors.recipient) {
     return empty;
   }
 
   try {
-    const res = await calculateFees({ account, transaction });
+    const res = await calculateFees(config, logger, { account, transaction });
     return {
       txInputs: res.txInputs,
       txOutputs: res.txOutputs,
@@ -219,33 +167,26 @@ function checkDustLimit(
   }
 }
 
-export const getTransactionStatus: AccountBridge<
-  Transaction,
-  Account,
-  TransactionStatus
->["getTransactionStatus"] = async (account: Account, transaction: Transaction) => {
-  const adapter = getChainAdapter(account.currency.id);
-  const custom = adapter.getTransactionStatus?.(account, transaction);
-  if (custom) return custom;
-
+export const getTransactionStatus = async (
+  config: BitcoinCoinConfig,
+  logger: Logger,
+  account: Account,
+  transaction: Transaction,
+): Promise<TransactionStatus> => {
   const errors: ErrorMap = {};
   const warnings: ErrorMap = {};
   const useAllAmount = !!transaction.useAllAmount;
 
-  const skipLegacyFeeCalculation = await validateRecipientAndChange(
-    account,
-    transaction,
-    errors,
-    warnings,
-  );
+  await validateRecipientAndChange(account, transaction, errors, warnings);
 
   await applyTaprootSafeguard(account, transaction, errors);
 
   const { txInputs, txOutputs, estimatedFees } = await computeFees(
+    config,
+    logger,
     account,
     transaction,
     errors,
-    skipLegacyFeeCalculation,
   );
 
   const sumOfInputs = txInputs.reduce((sum, input) => sum.plus(input.value ?? 0), new BigNumber(0));
@@ -253,18 +194,18 @@ export const getTransactionStatus: AccountBridge<
     .filter(o => o.isChange)
     .reduce((sum, output) => sum.plus(output.value), new BigNumber(0));
 
-  log("bitcoin", `${txInputs.length} inputs, sum: ${sumOfInputs.toString()}`);
+  logger("bitcoin", `${txInputs.length} inputs, sum: ${sumOfInputs.toString()}`);
   const sanctionedAddresses = await collectSanctionedInputs(account, txInputs);
   if (sanctionedAddresses.length > 0) {
     errors.sender = new AddressesSanctionedError("AddressesSanctionedError", {
       addresses: sanctionedAddresses,
     });
   }
-  log("bitcoin", `${txOutputs.length} outputs, sum of changes: ${sumOfChanges.toString()}`);
+  logger("bitcoin", `${txOutputs.length} outputs, sum of changes: ${sumOfChanges.toString()}`);
 
   const totalSpent = sumOfInputs.minus(sumOfChanges);
   const amount = useAllAmount ? totalSpent.minus(estimatedFees) : transaction.amount;
-  log("bitcoin", `totalSpent ${totalSpent.toString()} amount ${amount.toString()}`);
+  logger("bitcoin", `totalSpent ${totalSpent.toString()} amount ${amount.toString()}`);
 
   // For RBF cancel transactions, we're sending the same amount as the original tx but to ourselves (change address)
   // The recipient is the change address, so the external amount is effectively cancelled
@@ -275,7 +216,7 @@ export const getTransactionStatus: AccountBridge<
     errors.amount = useAllAmount ? new NotEnoughBalance() : new AmountRequired();
   }
 
-  if (amount.gt(0) && estimatedFees.times(10).gt(amount)) {
+  if (amount.gt(0) && estimatedFees.times(FEE_TOO_HIGH_RATIO).gt(amount)) {
     warnings.feeTooHigh = new FeeTooHigh();
   }
 

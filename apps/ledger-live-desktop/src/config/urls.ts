@@ -4,6 +4,7 @@ export const supportLinkByTokenType = {
   trc20: "https://support.ledger.com/article/360013062159-zd",
   asa: "https://support.ledger.com/article/360015896040-zd",
   spl: "https://support.ledger.com/article/7723954701469-zd",
+  plt: "https://support.ledger.com/article/Managing-PLT-Tokens-in-Ledger-Wallet",
 };
 
 const errors: Record<string, string> = {
@@ -19,6 +20,7 @@ const errors: Record<string, string> = {
   TronStakingDisable: "https://support.ledger.com/article/9949980566173-zd",
   OperatingSystemOutdated: "https://support.ledger.com/article/8083692639901-zd",
   AddressesSanctionedError: "https://support.ledger.com/article/Why-Ledger-Complies-with-Sanctions",
+  XrpSendToIssuer: "https://support.ledger.com/article/115005177349-zd",
 };
 
 export const urls = {
@@ -64,6 +66,8 @@ export const urls = {
   feesMoreInfo: "https://support.ledger.com/article/360021039173-zd",
   feesEIP1559MoreInfo: "https://support.ledger.com/article/6018110754845-zd",
   feesTron: "https://support.ledger.com/article/6331588714141-zd",
+  // Support home until product publishes the gas sponsorship article.
+  gasSponsorship: "https://support.ledger.com/",
   recipientAddressInfo: "https://support.ledger.com/article/4404389453841-zd",
   managerAppLearnMore: "https://support.ledger.com/",
   privacyPolicy:
@@ -229,9 +233,6 @@ export const urls = {
   memoTag: {
     learnMore: "https://support.ledger.com/article/4409603715217-zd",
   },
-  geoBlock: {
-    learnMore: "https://support.ledger.com/article/Why-Ledger-Complies-with-Sanctions",
-  },
   sanctionCompliance: {
     learnMore: "https://support.ledger.com/article/Why-Ledger-Complies-with-Sanctions",
   },
@@ -241,6 +242,9 @@ export const urls = {
   aleo: {
     learnMore: "https://support.ledger.com/article/Aleo-ALEO",
   },
+  xrp: {
+    learnMore: "https://support.ledger.com/article/115005177349-zd",
+  },
   concordium: {
     learnMore: "https://support.ledger.com/article/Concordium-CCD",
   },
@@ -248,8 +252,4 @@ export const urls = {
     shop: "https://shop.ledger.com/pages/ledger-nano-s-upgrade-program",
     learnMore: "https://support.ledger.com/article/Ledger-Nano-S-Limitations",
   },
-};
-
-export const vaultSigner = {
-  help: "https://help.vault.ledger.com/developer-portal/content/signer/overview",
 };

@@ -1,5 +1,6 @@
 {
   "$schema": "../../../node_modules/oxlint/configuration_schema.json",
+  "extends": ["../../../support/lint/restricted-imports/lodash.json"],
   "env": {
     "browser": true,
     "es6": true,
@@ -26,15 +27,7 @@
     "eslint/no-empty-pattern": "warn",
     "eslint/no-constant-binary-expression": "warn",
     "eslint/no-unused-expressions": "warn",
-    "eslint/arrow-parens": "off",
     "eslint/no-console": "off",
-    "eslint/linebreak-style": ["error", "unix"],
-    "eslint/no-restricted-imports": [
-      "error",
-      {
-        "paths": ["lodash"]
-      }
-    ],
     "import/no-duplicates": "error",
     "import/no-named-as-default": "off",
     "unicorn/no-useless-fallback-in-spread": "off",
@@ -43,6 +36,10 @@
     "unicorn/no-array-sort": "off",
     "unicorn/no-array-reverse": "off",
     "oxc/only-used-in-recursion": "off",
+    "oxc/bad-match-all-arg": "warn",
+    "eslint/no-loss-of-precision": "warn",
+    "jest/valid-expect": "warn",
+    "unicorn/no-empty-file": "warn",
     "typescript/no-explicit-any": "warn",
     "typescript/no-namespace": [
       "error",

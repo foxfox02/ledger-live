@@ -1,28 +1,27 @@
 import { test } from "tests/fixtures/common";
 import { Team } from "@ledgerhq/live-e2e-shared/enum/Team";
-import { addTmsLink } from "tests/utils/allureUtils";
-import { getDescription } from "tests/utils/customJsonReporter";
-import { FF_LWD_WALLET_40_Q2 } from "tests/utils/featureFlagUtils";
-import { DEVICE_TAGS } from "tests/utils/tagsUtils";
+import { Account } from "@ledgerhq/live-e2e-shared/enum/Account";
+import { liveDataCommand } from "@ledgerhq/live-e2e-shared/cliCommandsUtils";
+import { buildTags } from "tests/utils/tagsUtils";
 
-test.describe("Operations list", () => {
+test.describe("Operations history", () => {
   test.use({
     teamOwner: Team.WALLET_XP,
-    userdata: "1AccountBTC1AccountETH",
-    featureFlags: FF_LWD_WALLET_40_Q2,
+    cliCommands: [liveDataCommand(Account.ETH_1)],
+    speculosApp: Account.ETH_1.currency.speculosApp,
+    speculosForSetupOnly: true,
   });
 
   test(
-    "Validate operations list entrypoints, layout, row rendering, details drawer and CSV export",
+    "Operations list entry points, layout, details drawer and CSV export",
     {
-      tag: [...DEVICE_TAGS],
+      tag: buildTags({ currencyId: Account.ETH_1.currency.id }),
       annotation: {
         type: "TMS",
         description: "B2CQA-5256, B2CQA-5266, B2CQA-5274, B2CQA-5276, B2CQA-5282, B2CQA-5331",
       },
     },
     async ({ app }) => {
-      await addTmsLink(getDescription(test.info().annotations, "TMS").split(", "));
       const { testId } = test.info();
 
       await app.mainNavigation.openTargetFromMainNavigation("home");
@@ -40,6 +39,7 @@ test.describe("Operations list", () => {
       await app.operationDrawer.expectOperationDetailsVisible(clickedRow);
       await app.operationDrawer.closeDrawer();
 
+      await app.layout.waitForSyncButtonToBeEnabled({ slowSync: true });
       await app.history.clickExportCsv();
       await app.history.selectFirstAccountForExport();
       await app.history.expectExportButtonEnabled();

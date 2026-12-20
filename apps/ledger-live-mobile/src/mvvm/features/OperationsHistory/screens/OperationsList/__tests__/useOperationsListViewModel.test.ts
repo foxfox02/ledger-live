@@ -1,11 +1,11 @@
+import { track } from "@shared/analytics";
 import { act } from "@testing-library/react-native";
 import { renderHook, withFlagOverrides } from "@tests/test-renderer";
 import { genAccount, genTokenAccount } from "@ledgerhq/ledger-wallet-framework/mocks/account";
 import { getCryptoCurrencyById } from "@domain/entity-currency-crypto";
 import { usdcToken, maticEth } from "@ledgerhq/live-common/modularDrawer/__mocks__/currencies.mock";
-import { calculate } from "@ledgerhq/live-countervalues/logic";
+import { calculate } from "@domain/entity-market-countervalues";
 import type { Account } from "@ledgerhq/types-live";
-import { track } from "~/analytics";
 import type { State } from "~/reducers/types";
 import { useOperationsListViewModel } from "../useOperationsListViewModel";
 
@@ -17,8 +17,8 @@ jest.mock("~/screens/Analytics/Operations/useOperationsV1", () => ({
   useOperationsV1: (...args: unknown[]) => mockUseOperationsV1(...args),
 }));
 
-jest.mock("@ledgerhq/live-countervalues/logic", () => ({
-  ...jest.requireActual("@ledgerhq/live-countervalues/logic"),
+jest.mock("@domain/entity-market-countervalues", () => ({
+  ...jest.requireActual("@domain/entity-market-countervalues"),
   calculate: jest.fn(),
 }));
 
@@ -88,8 +88,8 @@ describe("useOperationsListViewModel", () => {
       const { result, store } = renderHook(() => useOperationsListViewModel(), {
         overrideInitialState: (state: State) => ({
           ...state,
-          settings: {
-            ...state.settings,
+          settingsAssetManagement: {
+            ...state.settingsAssetManagement,
             hideSmallValueTokenOperations: true,
           },
         }),
@@ -109,7 +109,7 @@ describe("useOperationsListViewModel", () => {
         result.current.onToggleHideSmallValueTokenOperations();
       });
 
-      expect(store.getState().settings.hideSmallValueTokenOperations).toBe(true);
+      expect(store.getState().settingsAssetManagement.hideSmallValueTokenOperations).toBe(true);
     });
 
     it("starts disabled and toggles the setting from the options sheet when the feature flag is enabled", () => {
@@ -139,7 +139,7 @@ describe("useOperationsListViewModel", () => {
         result.current.onToggleHideSmallValueTokenOperations();
       });
 
-      expect(store.getState().settings.hideSmallValueTokenOperations).toBe(true);
+      expect(store.getState().settingsAssetManagement.hideSmallValueTokenOperations).toBe(true);
       expect(result.current.isOptionsSheetOpen).toBe(false);
       expect(result.current.dustFilterOption?.title).toBe("Show dust transactions");
       expect(result.current.dustFilterOption?.description).toBe(
@@ -161,8 +161,8 @@ describe("useOperationsListViewModel", () => {
           },
           (state: State) => ({
             ...state,
-            settings: {
-              ...state.settings,
+            settingsAssetManagement: {
+              ...state.settingsAssetManagement,
               hideSmallValueTokenOperations: true,
             },
           }),
@@ -178,7 +178,7 @@ describe("useOperationsListViewModel", () => {
         result.current.onToggleHideSmallValueTokenOperations();
       });
 
-      expect(store.getState().settings.hideSmallValueTokenOperations).toBe(false);
+      expect(store.getState().settingsAssetManagement.hideSmallValueTokenOperations).toBe(false);
       expect(result.current.dustFilterOption?.title).toBe("Hide dust transactions");
       expect(mockedTrack).toHaveBeenCalledWith("button_clicked", {
         button: "dust_filter",
@@ -229,6 +229,50 @@ describe("useOperationsListViewModel", () => {
       expect(result.current.hideSmallValueTokenOperations).toBe(false);
       expect(result.current.isDustFilterFeatureEnabled).toBe(false);
       expect(result.current.dustFilterOption).toBeUndefined();
+    });
+  });
+
+  describe("history export", () => {
+    it("offers no export and keeps the options sheet closed when no history option flag is enabled", () => {
+      const { result } = renderHook(() => useOperationsListViewModel());
+
+      expect(result.current.onExport).toBeUndefined();
+      expect(result.current.hasHistoryOptions).toBe(false);
+
+      act(() => result.current.openOptionsSheet());
+
+      expect(result.current.isOptionsSheetOpen).toBe(false);
+      expect(result.current.isExportOpen).toBe(false);
+    });
+
+    it("opens the options sheet with only the export flag enabled", () => {
+      const { result } = renderHook(() => useOperationsListViewModel(), {
+        overrideInitialState: withFlagOverrides({ lwmHistoryCsvExport: { enabled: true } }),
+      });
+
+      expect(result.current.isDustFilterFeatureEnabled).toBe(false);
+      expect(result.current.hasHistoryOptions).toBe(true);
+
+      act(() => result.current.openOptionsSheet());
+
+      expect(result.current.isOptionsSheetOpen).toBe(true);
+    });
+
+    it("closes the options sheet, tracks and opens the export, then closes it", () => {
+      const { result } = renderHook(() => useOperationsListViewModel(), {
+        overrideInitialState: withFlagOverrides({ lwmHistoryCsvExport: { enabled: true } }),
+      });
+
+      act(() => result.current.openOptionsSheet());
+      act(() => result.current.onExport?.());
+
+      expect(result.current.isOptionsSheetOpen).toBe(false);
+      expect(result.current.isExportOpen).toBe(true);
+      expect(mockedTrack).toHaveBeenCalledWith("ExportAccountOperations");
+
+      act(() => result.current.closeExport());
+
+      expect(result.current.isExportOpen).toBe(false);
     });
   });
 

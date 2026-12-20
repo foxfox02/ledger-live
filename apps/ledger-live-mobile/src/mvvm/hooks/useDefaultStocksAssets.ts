@@ -1,10 +1,10 @@
 import { useMemo } from "react";
-import { useStocksData } from "@ledgerhq/live-common/dada-client/hooks/useStocksData";
 import {
+  useStocksData,
   selectTopStocks,
   type StockSuggestion,
-} from "@ledgerhq/live-common/dada-client/utils/assetDiscovery";
-import VersionNumber from "react-native-version-number";
+} from "@features/platform-aggregated-assets";
+import { appVersion as nativeAppVersion } from "LLM/utils/appVersion";
 
 interface DefaultStocksAssets {
   stocks: StockSuggestion[];
@@ -15,7 +15,7 @@ interface DefaultStocksAssets {
 const EMPTY: DefaultStocksAssets = { stocks: [], isLoading: false, isError: false };
 
 export function useDefaultStocksAssets(enabled: boolean, maxStocks: number): DefaultStocksAssets {
-  const appVersion = VersionNumber.appVersion ?? "";
+  const appVersion = nativeAppVersion;
 
   const { data, isLoading, isError } = useStocksData({
     product: "llm",

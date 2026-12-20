@@ -1,5 +1,45 @@
 # @ledgerhq/coin-tester
 
+## 0.22.0
+
+### Minor Changes
+
+- [#25293](https://github.com/LedgerHQ/ledger-live/pull/25293) [`a8fa5ed`](https://github.com/LedgerHQ/ledger-live/commit/a8fa5ed0c6cc91f08c0b2f3cb7638de82ed66c3e) Thanks [@koda-apps](https://github.com/apps/koda-apps)! - Accept the preparing status of a coin-sandbox instance (images being pulled or built) and keep waiting for it.
+
+- [#25305](https://github.com/LedgerHQ/ledger-live/pull/25305) [`6f99261`](https://github.com/LedgerHQ/ledger-live/commit/6f992617634a052d86bb1ff059779009cc5c4da6) Thanks [@koda-apps](https://github.com/apps/koda-apps)! - accept the `stopping` status of a coin-sandbox instance and fail startSandbox with "is being stopped" instead of an unexpected answer
+
+- [#25302](https://github.com/LedgerHQ/ledger-live/pull/25302) [`fad072f`](https://github.com/LedgerHQ/ledger-live/commit/fad072fe09bf0f17548890472f1f123749d71351) Thanks [@renovate-operator-ledger](https://github.com/apps/renovate-operator-ledger)! - chore(deps): update dependency @types/node to v24.12.4
+
+  - Updated `@types/node` to `24.12.4`
+
+## 0.22.0-next.0
+
+### Minor Changes
+
+- [#25293](https://github.com/LedgerHQ/ledger-live/pull/25293) [`a8fa5ed`](https://github.com/LedgerHQ/ledger-live/commit/a8fa5ed0c6cc91f08c0b2f3cb7638de82ed66c3e) Thanks [@koda-apps](https://github.com/apps/koda-apps)! - Accept the preparing status of a coin-sandbox instance (images being pulled or built) and keep waiting for it.
+
+- [#25305](https://github.com/LedgerHQ/ledger-live/pull/25305) [`6f99261`](https://github.com/LedgerHQ/ledger-live/commit/6f992617634a052d86bb1ff059779009cc5c4da6) Thanks [@koda-apps](https://github.com/apps/koda-apps)! - accept the `stopping` status of a coin-sandbox instance and fail startSandbox with "is being stopped" instead of an unexpected answer
+
+- [#25302](https://github.com/LedgerHQ/ledger-live/pull/25302) [`fad072f`](https://github.com/LedgerHQ/ledger-live/commit/fad072fe09bf0f17548890472f1f123749d71351) Thanks [@renovate-operator-ledger](https://github.com/apps/renovate-operator-ledger)! - chore(deps): update dependency @types/node to v24.12.4
+
+  - Updated `@types/node` to `24.12.4`
+
+## 0.21.0
+
+### Minor Changes
+
+- [#23659](https://github.com/LedgerHQ/ledger-live/pull/23659) [`2a56df0`](https://github.com/LedgerHQ/ledger-live/commit/2a56df0d21a515958dbf18e652fe1ed0e594736e) Thanks [@qperrot](https://github.com/qperrot)! - Run the Bitcoin deterministic tester on coin-sandbox: the regtest node and Atlas are started through its `up` and funded by its airdrop, instead of the tester's own docker-compose, which is removed with the `docker-compose` dependency
+
+  The coin-tester awaits a transaction's `expect` when it returns a promise, so the next transaction and the last sync wait for it, and its failed assertions fail the scenario
+
+## 0.21.0-next.0
+
+### Minor Changes
+
+- [#23659](https://github.com/LedgerHQ/ledger-live/pull/23659) [`2a56df0`](https://github.com/LedgerHQ/ledger-live/commit/2a56df0d21a515958dbf18e652fe1ed0e594736e) Thanks [@qperrot](https://github.com/qperrot)! - Run the Bitcoin deterministic tester on coin-sandbox: the regtest node and Atlas are started through its `up` and funded by its airdrop, instead of the tester's own docker-compose, which is removed with the `docker-compose` dependency
+
+  The coin-tester awaits a transaction's `expect` when it returns a promise, so the next transaction and the last sync wait for it, and its failed assertions fail the scenario
+
 ## 0.20.0
 
 ### Minor Changes
@@ -138,424 +178,4 @@
 - Updated dependencies [[`adbabc7`](https://github.com/LedgerHQ/ledger-live/commit/adbabc7d3b7ed8915503120a027d19304adc1fc8), [`aadb3d5`](https://github.com/LedgerHQ/ledger-live/commit/aadb3d57f5719cc2cc397975eafec8094b160afe)]:
   - @ledgerhq/live-dmk-speculos@0.3.0-next.0
 
-## 0.13.1
-
-### Patch Changes
-
-- Updated dependencies []:
-  - @ledgerhq/live-dmk-speculos@0.2.1
-
-## 0.13.1-hotfix.0
-
-### Patch Changes
-
-- Updated dependencies []:
-  - @ledgerhq/live-dmk-speculos@0.2.1-hotfix.0
-
-## 0.13.0
-
-### Minor Changes
-
-- [#12563](https://github.com/LedgerHQ/ledger-live/pull/12563) [`b4a4e16`](https://github.com/LedgerHQ/ledger-live/commit/b4a4e160aae6fd64f944ab25633f6931dc4358d3) Thanks [@fAnselmi-Ledger](https://github.com/fAnselmi-Ledger)! - Add DMK speculos transport and device controller
-
-### Patch Changes
-
-- Updated dependencies [[`b4a4e16`](https://github.com/LedgerHQ/ledger-live/commit/b4a4e160aae6fd64f944ab25633f6931dc4358d3)]:
-  - @ledgerhq/live-dmk-speculos@0.2.0
-
-## 0.13.0-next.0
-
-### Minor Changes
-
-- [#12563](https://github.com/LedgerHQ/ledger-live/pull/12563) [`b4a4e16`](https://github.com/LedgerHQ/ledger-live/commit/b4a4e160aae6fd64f944ab25633f6931dc4358d3) Thanks [@fAnselmi-Ledger](https://github.com/fAnselmi-Ledger)! - Add DMK speculos transport and device controller
-
-### Patch Changes
-
-- Updated dependencies [[`b4a4e16`](https://github.com/LedgerHQ/ledger-live/commit/b4a4e160aae6fd64f944ab25633f6931dc4358d3)]:
-  - @ledgerhq/live-dmk-speculos@0.2.0-next.0
-
-## 0.12.0
-
-### Minor Changes
-
-- [#12499](https://github.com/LedgerHQ/ledger-live/pull/12499) [`48ad785`](https://github.com/LedgerHQ/ledger-live/commit/48ad785ce6f7f8fef27157b611e8c8e6e91bfe7e) Thanks [@qperrot](https://github.com/qperrot)! - Add tests on BTC coin tester regarding rbf and cancel
-
-## 0.12.0-next.0
-
-### Minor Changes
-
-- [#12499](https://github.com/LedgerHQ/ledger-live/pull/12499) [`48ad785`](https://github.com/LedgerHQ/ledger-live/commit/48ad785ce6f7f8fef27157b611e8c8e6e91bfe7e) Thanks [@qperrot](https://github.com/qperrot)! - Add tests on BTC coin tester regarding rbf and cancel
-
-## 0.11.0
-
-### Minor Changes
-
-- [#12321](https://github.com/LedgerHQ/ledger-live/pull/12321) [`63e8f34`](https://github.com/LedgerHQ/ledger-live/commit/63e8f342f6b951ab77bb710b9971f033c05e579e) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Bump axios version to 1.12.2
-
-- [#12316](https://github.com/LedgerHQ/ledger-live/pull/12316) [`ccf788d`](https://github.com/LedgerHQ/ledger-live/commit/ccf788d7c0239ca95e76c3cc340f9a6bd09ea726) Thanks [@qperrot](https://github.com/qperrot)! - Feature CoinTester Bitcoin and Currency regtest
-
-### Patch Changes
-
-- Updated dependencies [[`63e8f34`](https://github.com/LedgerHQ/ledger-live/commit/63e8f342f6b951ab77bb710b9971f033c05e579e)]:
-  - @ledgerhq/hw-transport-node-speculos-http@6.31.0
-
-## 0.11.0-next.0
-
-### Minor Changes
-
-- [#12321](https://github.com/LedgerHQ/ledger-live/pull/12321) [`63e8f34`](https://github.com/LedgerHQ/ledger-live/commit/63e8f342f6b951ab77bb710b9971f033c05e579e) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Bump axios version to 1.12.2
-
-- [#12316](https://github.com/LedgerHQ/ledger-live/pull/12316) [`ccf788d`](https://github.com/LedgerHQ/ledger-live/commit/ccf788d7c0239ca95e76c3cc340f9a6bd09ea726) Thanks [@qperrot](https://github.com/qperrot)! - Feature CoinTester Bitcoin and Currency regtest
-
-### Patch Changes
-
-- Updated dependencies [[`63e8f34`](https://github.com/LedgerHQ/ledger-live/commit/63e8f342f6b951ab77bb710b9971f033c05e579e)]:
-  - @ledgerhq/hw-transport-node-speculos-http@6.31.0-next.0
-
-## 0.10.1
-
-### Patch Changes
-
-- Updated dependencies []:
-  - @ledgerhq/hw-transport-node-speculos-http@6.30.2
-
-## 0.10.1-next.0
-
-### Patch Changes
-
-- Updated dependencies []:
-  - @ledgerhq/hw-transport-node-speculos-http@6.30.2-next.0
-
-## 0.10.0
-
-### Minor Changes
-
-- [#11677](https://github.com/LedgerHQ/ledger-live/pull/11677) [`f8092e3`](https://github.com/LedgerHQ/ledger-live/commit/f8092e3b3b5df2e4a7b8ba9f83d393701854d7f7) Thanks [@francois-guerin-ledger](https://github.com/francois-guerin-ledger)! - feat(coin-tester-evm): support the generic adapter
-
-- [#11809](https://github.com/LedgerHQ/ledger-live/pull/11809) [`2a3a861`](https://github.com/LedgerHQ/ledger-live/commit/2a3a861cbd6530f863824d0bab8ba8a170211e34) Thanks [@Antoine-bls83](https://github.com/Antoine-bls83)! - fix speculos waiting logs
-
-### Patch Changes
-
-- Updated dependencies []:
-  - @ledgerhq/hw-transport-node-speculos-http@6.30.1
-
-## 0.10.0-next.0
-
-### Minor Changes
-
-- [#11677](https://github.com/LedgerHQ/ledger-live/pull/11677) [`f8092e3`](https://github.com/LedgerHQ/ledger-live/commit/f8092e3b3b5df2e4a7b8ba9f83d393701854d7f7) Thanks [@francois-guerin-ledger](https://github.com/francois-guerin-ledger)! - feat(coin-tester-evm): support the generic adapter
-
-- [#11809](https://github.com/LedgerHQ/ledger-live/pull/11809) [`2a3a861`](https://github.com/LedgerHQ/ledger-live/commit/2a3a861cbd6530f863824d0bab8ba8a170211e34) Thanks [@Antoine-bls83](https://github.com/Antoine-bls83)! - fix speculos waiting logs
-
-### Patch Changes
-
-- Updated dependencies []:
-  - @ledgerhq/hw-transport-node-speculos-http@6.30.1-next.0
-
-## 0.9.3
-
-### Patch Changes
-
-- Updated dependencies [[`205458e`](https://github.com/LedgerHQ/ledger-live/commit/205458e2d3ca5ec1d7a50d30b63050a692a5e045)]:
-  - @ledgerhq/hw-transport-node-speculos-http@6.30.0
-
-## 0.9.3-next.0
-
-### Patch Changes
-
-- Updated dependencies [[`205458e`](https://github.com/LedgerHQ/ledger-live/commit/205458e2d3ca5ec1d7a50d30b63050a692a5e045)]:
-  - @ledgerhq/hw-transport-node-speculos-http@6.30.0-next.0
-
-## 0.9.2
-
-### Patch Changes
-
-- Updated dependencies []:
-  - @ledgerhq/hw-transport-node-speculos-http@6.29.10
-
-## 0.9.2-next.0
-
-### Patch Changes
-
-- Updated dependencies []:
-  - @ledgerhq/hw-transport-node-speculos-http@6.29.10-next.0
-
-## 0.9.1
-
-### Patch Changes
-
-- Updated dependencies [[`29d9828`](https://github.com/LedgerHQ/ledger-live/commit/29d9828ff1bde9e7a7171e8e37986ee52f01cd59)]:
-  - @ledgerhq/types-devices@6.27.0
-
-## 0.9.1-next.0
-
-### Patch Changes
-
-- Updated dependencies [[`29d9828`](https://github.com/LedgerHQ/ledger-live/commit/29d9828ff1bde9e7a7171e8e37986ee52f01cd59)]:
-  - @ledgerhq/types-devices@6.27.0-next.0
-
-## 0.9.0
-
-### Minor Changes
-
-- [#11223](https://github.com/LedgerHQ/ledger-live/pull/11223) [`9868c13`](https://github.com/LedgerHQ/ledger-live/commit/9868c1358cb80de41a70e876ab2285fb8102e9a6) Thanks [@francois-guerin-ledger](https://github.com/francois-guerin-ledger)! - refactor(coin-tester-evm): adapt for generic adapter
-
-### Patch Changes
-
-- Updated dependencies [[`67e2a7c`](https://github.com/LedgerHQ/ledger-live/commit/67e2a7c5a74d000f22684254778dfec5b8b5163d)]:
-  - @ledgerhq/types-devices@6.26.0
-  - @ledgerhq/hw-transport-node-speculos-http@6.29.9
-
-## 0.9.0-next.0
-
-### Minor Changes
-
-- [#11223](https://github.com/LedgerHQ/ledger-live/pull/11223) [`9868c13`](https://github.com/LedgerHQ/ledger-live/commit/9868c1358cb80de41a70e876ab2285fb8102e9a6) Thanks [@francois-guerin-ledger](https://github.com/francois-guerin-ledger)! - refactor(coin-tester-evm): adapt for generic adapter
-
-### Patch Changes
-
-- Updated dependencies [[`67e2a7c`](https://github.com/LedgerHQ/ledger-live/commit/67e2a7c5a74d000f22684254778dfec5b8b5163d)]:
-  - @ledgerhq/types-devices@6.26.0-next.0
-  - @ledgerhq/hw-transport-node-speculos-http@6.29.9-next.0
-
-## 0.8.0
-
-### Minor Changes
-
-- [#11073](https://github.com/LedgerHQ/ledger-live/pull/11073) [`b5cbffa`](https://github.com/LedgerHQ/ledger-live/commit/b5cbffac207569027e241db761a6aa70b3b1b636) Thanks [@Canestin](https://github.com/Canestin)! - update sonic manager app name
-
-## 0.8.0-next.0
-
-### Minor Changes
-
-- [#11073](https://github.com/LedgerHQ/ledger-live/pull/11073) [`b5cbffa`](https://github.com/LedgerHQ/ledger-live/commit/b5cbffac207569027e241db761a6aa70b3b1b636) Thanks [@Canestin](https://github.com/Canestin)! - update sonic manager app name
-
-## 0.7.1
-
-### Patch Changes
-
-- Updated dependencies []:
-  - @ledgerhq/hw-transport-node-speculos-http@6.29.8
-
-## 0.7.1-next.0
-
-### Patch Changes
-
-- Updated dependencies []:
-  - @ledgerhq/hw-transport-node-speculos-http@6.29.8-next.0
-
-## 0.7.0
-
-### Minor Changes
-
-- [#10225](https://github.com/LedgerHQ/ledger-live/pull/10225) [`e65c386`](https://github.com/LedgerHQ/ledger-live/commit/e65c386cfb3e53e3ee9f501dc08971a93eb5cf81) Thanks [@francois-guerin-ledger](https://github.com/francois-guerin-ledger)! - core(coin-solana,hw-app-solana): support SPL tokens dynamically
-
-### Patch Changes
-
-- Updated dependencies []:
-  - @ledgerhq/hw-transport-node-speculos-http@6.29.7
-
-## 0.7.0-next.0
-
-### Minor Changes
-
-- [#10225](https://github.com/LedgerHQ/ledger-live/pull/10225) [`e65c386`](https://github.com/LedgerHQ/ledger-live/commit/e65c386cfb3e53e3ee9f501dc08971a93eb5cf81) Thanks [@francois-guerin-ledger](https://github.com/francois-guerin-ledger)! - core(coin-solana,hw-app-solana): support SPL tokens dynamically
-
-### Patch Changes
-
-- Updated dependencies []:
-  - @ledgerhq/hw-transport-node-speculos-http@6.29.7-next.0
-
-## 0.6.0
-
-### Minor Changes
-
-- [#10385](https://github.com/LedgerHQ/ledger-live/pull/10385) [`1a4e5e5`](https://github.com/LedgerHQ/ledger-live/commit/1a4e5e5913fe5e12d6127b36f3849e4c81e5e50e) Thanks [@francois-guerin-ledger](https://github.com/francois-guerin-ledger)! - feat(solana-coin-tester): add SPL scenarios
-
-### Patch Changes
-
-- Updated dependencies []:
-  - @ledgerhq/hw-transport-node-speculos-http@6.29.6
-
-## 0.6.0-next.2
-
-### Patch Changes
-
-- Updated dependencies []:
-  - @ledgerhq/hw-transport-node-speculos-http@6.29.6-next.1
-
-## 0.6.0-next.1
-
-### Patch Changes
-
-- Updated dependencies []:
-  - @ledgerhq/hw-transport-node-speculos-http@6.29.6-next.0
-
-## 0.6.0-next.0
-
-### Minor Changes
-
-- [#10385](https://github.com/LedgerHQ/ledger-live/pull/10385) [`1a4e5e5`](https://github.com/LedgerHQ/ledger-live/commit/1a4e5e5913fe5e12d6127b36f3849e4c81e5e50e) Thanks [@francois-guerin-ledger](https://github.com/francois-guerin-ledger)! - feat(solana-coin-tester): add SPL scenarios
-
-## 0.5.1
-
-### Patch Changes
-
-- Updated dependencies []:
-  - @ledgerhq/hw-transport-node-speculos-http@6.29.5
-
-## 0.5.1-next.0
-
-### Patch Changes
-
-- Updated dependencies []:
-  - @ledgerhq/hw-transport-node-speculos-http@6.29.5-next.0
-
-## 0.5.0
-
-### Minor Changes
-
-- [#9919](https://github.com/LedgerHQ/ledger-live/pull/9919) [`5d6d223`](https://github.com/LedgerHQ/ledger-live/commit/5d6d223fe1691200911e81c8d83eec7b4ae0cd65) Thanks [@qperrot](https://github.com/qperrot)! - Move all coin tester into its own coin tester modules
-
-- [#9775](https://github.com/LedgerHQ/ledger-live/pull/9775) [`fe89dd5`](https://github.com/LedgerHQ/ledger-live/commit/fe89dd51cd35000c7b661d6364fe78f88bbf6c62) Thanks [@Canestin](https://github.com/Canestin)! - extract coin-tester-evm module
-
-## 0.5.0-next.0
-
-### Minor Changes
-
-- [#9919](https://github.com/LedgerHQ/ledger-live/pull/9919) [`5d6d223`](https://github.com/LedgerHQ/ledger-live/commit/5d6d223fe1691200911e81c8d83eec7b4ae0cd65) Thanks [@qperrot](https://github.com/qperrot)! - Move all coin tester into its own coin tester modules
-
-- [#9775](https://github.com/LedgerHQ/ledger-live/pull/9775) [`fe89dd5`](https://github.com/LedgerHQ/ledger-live/commit/fe89dd51cd35000c7b661d6364fe78f88bbf6c62) Thanks [@Canestin](https://github.com/Canestin)! - extract coin-tester-evm module
-
-## 0.4.0
-
-### Minor Changes
-
-- [#9248](https://github.com/LedgerHQ/ledger-live/pull/9248) [`94a59f2`](https://github.com/LedgerHQ/ledger-live/commit/94a59f2030b8b25962e183919017a1e25454fdfb) Thanks [@francois-guerin-ledger](https://github.com/francois-guerin-ledger)! - fix (coin-tester): stop EVM coin tester smoothly
-
-## 0.4.0-next.0
-
-### Minor Changes
-
-- [#9248](https://github.com/LedgerHQ/ledger-live/pull/9248) [`94a59f2`](https://github.com/LedgerHQ/ledger-live/commit/94a59f2030b8b25962e183919017a1e25454fdfb) Thanks [@francois-guerin-ledger](https://github.com/francois-guerin-ledger)! - fix (coin-tester): stop EVM coin tester smoothly
-
-## 0.3.0
-
-### Minor Changes
-
-- [#8412](https://github.com/LedgerHQ/ledger-live/pull/8412) [`0397e32`](https://github.com/LedgerHQ/ledger-live/commit/0397e32253ea2af6fc901d69b51f6a59896f3e6a) Thanks [@lambertkevin](https://github.com/lambertkevin)! - Coin-tester clean up. Fixing italian typo (sorry pasta bros), fixing Polkadot coin-tester log noise & docker-compose.
-
-## 0.3.0-next.0
-
-### Minor Changes
-
-- [#8412](https://github.com/LedgerHQ/ledger-live/pull/8412) [`0397e32`](https://github.com/LedgerHQ/ledger-live/commit/0397e32253ea2af6fc901d69b51f6a59896f3e6a) Thanks [@lambertkevin](https://github.com/lambertkevin)! - Coin-tester clean up. Fixing italian typo (sorry pasta bros), fixing Polkadot coin-tester log noise & docker-compose.
-
-## 0.2.5
-
-### Patch Changes
-
-- [#8206](https://github.com/LedgerHQ/ledger-live/pull/8206) [`9059f4b`](https://github.com/LedgerHQ/ledger-live/commit/9059f4bb1dd540f28e2e16d85d701d70a99b6c96) Thanks [@lambertkevin](https://github.com/lambertkevin)! - Remove some logs
-
-## 0.2.5-next.0
-
-### Patch Changes
-
-- [#8206](https://github.com/LedgerHQ/ledger-live/pull/8206) [`9059f4b`](https://github.com/LedgerHQ/ledger-live/commit/9059f4bb1dd540f28e2e16d85d701d70a99b6c96) Thanks [@lambertkevin](https://github.com/lambertkevin)! - Remove some logs
-
-## 0.2.4
-
-### Patch Changes
-
-- [#7883](https://github.com/LedgerHQ/ledger-live/pull/7883) [`f805d14`](https://github.com/LedgerHQ/ledger-live/commit/f805d1470f927824233f94eaba065b00d7af18cf) Thanks [@lambertkevin](https://github.com/lambertkevin)! - Update Axios to 1.7.7 following CVE: https://github.com/advisories/GHSA-8hc4-vh64-cxmj
-
-- Updated dependencies [[`f805d14`](https://github.com/LedgerHQ/ledger-live/commit/f805d1470f927824233f94eaba065b00d7af18cf)]:
-  - @ledgerhq/hw-transport-node-speculos-http@6.29.4
-
-## 0.2.4-next.1
-
-### Patch Changes
-
-- [#7883](https://github.com/LedgerHQ/ledger-live/pull/7883) [`f805d14`](https://github.com/LedgerHQ/ledger-live/commit/f805d1470f927824233f94eaba065b00d7af18cf) Thanks [@lambertkevin](https://github.com/lambertkevin)! - Update Axios to 1.7.7 following CVE: https://github.com/advisories/GHSA-8hc4-vh64-cxmj
-
-- Updated dependencies [[`f805d14`](https://github.com/LedgerHQ/ledger-live/commit/f805d1470f927824233f94eaba065b00d7af18cf)]:
-  - @ledgerhq/hw-transport-node-speculos-http@6.29.4-next.1
-
-## 0.2.4-next.0
-
-### Patch Changes
-
-- Updated dependencies []:
-  - @ledgerhq/hw-transport-node-speculos-http@6.29.4-next.0
-
-## 0.2.3
-
-### Patch Changes
-
-- [#7593](https://github.com/LedgerHQ/ledger-live/pull/7593) [`187293c`](https://github.com/LedgerHQ/ledger-live/commit/187293c6cf6093f15f07d5effc1ded0843a9e6ab) Thanks [@lambertkevin](https://github.com/lambertkevin)! - Update `axios` to fixed version `1.7.3`
-
-- Updated dependencies [[`187293c`](https://github.com/LedgerHQ/ledger-live/commit/187293c6cf6093f15f07d5effc1ded0843a9e6ab)]:
-  - @ledgerhq/hw-transport-node-speculos-http@6.29.3
-
-## 0.2.3-next.0
-
-### Patch Changes
-
-- [#7593](https://github.com/LedgerHQ/ledger-live/pull/7593) [`187293c`](https://github.com/LedgerHQ/ledger-live/commit/187293c6cf6093f15f07d5effc1ded0843a9e6ab) Thanks [@lambertkevin](https://github.com/lambertkevin)! - Update `axios` to fixed version `1.7.3`
-
-- Updated dependencies [[`187293c`](https://github.com/LedgerHQ/ledger-live/commit/187293c6cf6093f15f07d5effc1ded0843a9e6ab)]:
-  - @ledgerhq/hw-transport-node-speculos-http@6.29.3-next.0
-
-## 0.2.2
-
-### Patch Changes
-
-- Updated dependencies []:
-  - @ledgerhq/hw-transport-node-speculos-http@6.29.2
-
-## 0.2.2-hotfix.0
-
-### Patch Changes
-
-- Updated dependencies []:
-  - @ledgerhq/hw-transport-node-speculos-http@6.29.2-hotfix.0
-
-## 0.2.1
-
-### Patch Changes
-
-- [#7181](https://github.com/LedgerHQ/ledger-live/pull/7181) [`f0ed580`](https://github.com/LedgerHQ/ledger-live/commit/f0ed580b0e71c1f1aa1b38f6ef7a536f14a5e750) Thanks [@hzheng-ledger](https://github.com/hzheng-ledger)! - polkadot coin tester update
-
-- Updated dependencies []:
-  - @ledgerhq/hw-transport-node-speculos-http@6.29.1
-
-## 0.2.1-next.0
-
-### Patch Changes
-
-- [#7181](https://github.com/LedgerHQ/ledger-live/pull/7181) [`f0ed580`](https://github.com/LedgerHQ/ledger-live/commit/f0ed580b0e71c1f1aa1b38f6ef7a536f14a5e750) Thanks [@hzheng-ledger](https://github.com/hzheng-ledger)! - polkadot coin tester update
-
-- Updated dependencies []:
-  - @ledgerhq/hw-transport-node-speculos-http@6.29.1-next.0
-
-## 0.2.0
-
-### Minor Changes
-
-- [#7030](https://github.com/LedgerHQ/ledger-live/pull/7030) [`12a74b9`](https://github.com/LedgerHQ/ledger-live/commit/12a74b9f2f27285e44a5dca665422b3b8ecd4028) Thanks [@lambertkevin](https://github.com/lambertkevin)! - Add a `beforeSync` hook in Scenario
-
-### Patch Changes
-
-- Updated dependencies [[`77fa530`](https://github.com/LedgerHQ/ledger-live/commit/77fa530c8626df94fa7f9c0a8b3a99f2efa7cb11), [`f363430`](https://github.com/LedgerHQ/ledger-live/commit/f363430fe1a261f8adb79d3bf30e457cba839783)]:
-  - @ledgerhq/hw-transport-node-speculos-http@6.29.0
-
-## 0.2.0-next.0
-
-### Minor Changes
-
-- [#7030](https://github.com/LedgerHQ/ledger-live/pull/7030) [`12a74b9`](https://github.com/LedgerHQ/ledger-live/commit/12a74b9f2f27285e44a5dca665422b3b8ecd4028) Thanks [@lambertkevin](https://github.com/lambertkevin)! - Add a `beforeSync` hook in Scenario
-
-### Patch Changes
-
-- Updated dependencies [[`77fa530`](https://github.com/LedgerHQ/ledger-live/commit/77fa530c8626df94fa7f9c0a8b3a99f2efa7cb11), [`f363430`](https://github.com/LedgerHQ/ledger-live/commit/f363430fe1a261f8adb79d3bf30e457cba839783)]:
-  - @ledgerhq/hw-transport-node-speculos-http@6.29.0-next.0
+<!-- changelog-pruned: older entries were removed to keep this file small. Full history is in `git log -p CHANGELOG.md` and in the GitHub release for each version. -->

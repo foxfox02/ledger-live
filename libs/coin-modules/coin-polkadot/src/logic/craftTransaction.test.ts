@@ -1,7 +1,10 @@
 import { CryptoCurrency } from "@ledgerhq/ledger-wallet-framework/types";
 import { TypeRegistry } from "@polkadot/types";
+import { type PolkadotCoinConfig } from "../config";
 import { createFixtureAccount } from "../types/bridge.fixture";
 import { craftTransaction, defaultExtrinsicArg } from "./craftTransaction";
+
+const config = {} as PolkadotCoinConfig;
 
 const registry = new TypeRegistry();
 
@@ -21,8 +24,11 @@ jest.mock("../network", () => {
         registry: registry,
         extrinsics: mockExtrinsics(),
       }),
-    getTransactionParams: (currency?: CryptoCurrency, { force } = { force: false }) =>
-      mockGetTransactionParams(currency, force),
+    getTransactionParams: (
+      _config: PolkadotCoinConfig,
+      currency?: CryptoCurrency,
+      { force } = { force: false },
+    ) => mockGetTransactionParams(currency, force),
   };
 });
 
@@ -62,8 +68,9 @@ describe("craftTransaction", () => {
     });
 
     // WHEN
-    const result = (await craftTransaction(address, 0, defaultExtrinsicArg(amount, recipient)))
-      .unsigned;
+    const result = (
+      await craftTransaction(config, address, 0, defaultExtrinsicArg(amount, recipient))
+    ).unsigned;
 
     // THEN
     expect(spyRegistry).toHaveBeenCalledTimes(3);
@@ -120,7 +127,7 @@ describe("craftTransaction", () => {
     // WHEN
     const extrinsicArg = defaultExtrinsicArg(amount, recipient);
     extrinsicArg.useAllAmount = true;
-    const result = await craftTransaction(address, 0, extrinsicArg);
+    const result = await craftTransaction(config, address, 0, extrinsicArg);
 
     // THEN
     expect(mockTransferAll).toHaveBeenCalledTimes(1);
@@ -160,7 +167,7 @@ describe("craftTransaction", () => {
       const extrinsicArg = defaultExtrinsicArg(amount, recipient);
       extrinsicArg.mode = "withdrawUnbonded";
       extrinsicArg.numSlashingSpans = txNumSlashingSpans;
-      const result = await craftTransaction(address, 0, extrinsicArg);
+      const result = await craftTransaction(config, address, 0, extrinsicArg);
 
       // THEN
       expect(mockWithdrawUnbonded).toHaveBeenCalledTimes(1);
@@ -194,7 +201,7 @@ describe("craftTransaction", () => {
     // WHEN
     const extrinsicArg = defaultExtrinsicArg(amount, recipient);
     extrinsicArg.mode = "setController";
-    const result = await craftTransaction(address, 0, extrinsicArg);
+    const result = await craftTransaction(config, address, 0, extrinsicArg);
 
     // THEN
     expect(mockSetController).toHaveBeenCalledTimes(1);
@@ -204,6 +211,32 @@ describe("craftTransaction", () => {
     expect(mockGetTransactionParams).toHaveBeenCalledTimes(1);
     expect(mockGetTransactionParams.mock.lastCall[0]).toEqual(undefined);
     expect(mockGetTransactionParams.mock.lastCall[1]).toEqual(true);
+  });
+
+  it("crafts a bondExtra with the additional amount when the stash is already bonded", async () => {
+    const { freshAddress: address } = createFixtureAccount();
+    const expectExtrinsicMethodHex = "0x6666666666666666";
+    const mockBondExtra = jest.fn().mockReturnValue({
+      toHex: () => expectExtrinsicMethodHex,
+    });
+    (mockBondExtra as any).meta = {
+      args: [{ name: "maxAdditional" }],
+    };
+    mockExtrinsics.mockReturnValue({
+      staking: {
+        bondExtra: mockBondExtra,
+      },
+    });
+
+    const extrinsicArg = {
+      ...defaultExtrinsicArg(BigInt(10_000_000_000), "WHATEVER"),
+      mode: "bond" as const,
+      isFirstBond: false,
+    };
+    const result = await craftTransaction(config, address, 0, extrinsicArg);
+
+    expect(mockBondExtra.mock.calls).toEqual([["10000000000"]]);
+    expect(result.unsigned.method).toEqual(expectExtrinsicMethodHex);
   });
 
   it('returns an unsigned with first validator when transaction has mode "chill"', async () => {
@@ -227,7 +260,7 @@ describe("craftTransaction", () => {
     // WHEN
     const extrinsicArg = defaultExtrinsicArg(amount, recipient);
     extrinsicArg.mode = "chill";
-    const result = await craftTransaction(address, 0, extrinsicArg);
+    const result = await craftTransaction(config, address, 0, extrinsicArg);
 
     // THEN
     expect(mockChill).toHaveBeenCalledTimes(1);

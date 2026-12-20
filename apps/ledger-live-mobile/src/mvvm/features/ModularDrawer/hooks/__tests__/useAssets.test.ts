@@ -1,5 +1,6 @@
 import { renderHook, waitFor } from "@tests/test-renderer";
 import { http, HttpResponse, server } from "@tests/server";
+import { AssetCategory } from "@domain/api-aggregated-assets";
 import { useAssets } from "../useAssets";
 import {
   expectedAssetsSorted as expectedAssetsSortedFromMock,
@@ -37,12 +38,8 @@ describe("useAssets", () => {
     expect(result.current.loadingStatus).toBe(LoadingStatus.Success);
 
     const assets = result.current.assetsSorted?.map(a => a.asset);
-    const expectedAssetsWithoutMetaCurrencyId = expectedAssetsSortedFromMock.map(asset => {
-      const { metaCurrencyId: _metaCurrencyId, ...assetWithoutMetaCurrencyId } = asset;
-      return assetWithoutMetaCurrencyId;
-    });
 
-    expect(assets).toEqual(expectedAssetsWithoutMetaCurrencyId);
+    expect(assets).toEqual(expectedAssetsSortedFromMock);
 
     expect(result.current.sortedCryptoCurrencies.length).toBeGreaterThan(0);
     expect(result.current.sortedCryptoCurrencies[0].id).toBe("bitcoin");
@@ -86,5 +83,15 @@ describe("useAssets", () => {
     const searchParams = new URL(requests[0]).searchParams;
     expect(searchParams.get("currencyIds")).toBe("bitcoin");
     expect(searchParams.has("networkIds")).toBe(false);
+  });
+
+  it("forwards asset categories to the DADA request", async () => {
+    const requests = captureDadaRequests();
+    const { result } = renderHook(() => useAssets({ categories: [AssetCategory.Stablecoins] }));
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    const searchParams = new URL(requests[0]).searchParams;
+    expect(searchParams.get("categories")).toBe(AssetCategory.Stablecoins);
   });
 });

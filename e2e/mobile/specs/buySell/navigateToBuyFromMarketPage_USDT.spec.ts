@@ -1,4 +1,4 @@
-import { runNavigateToBuyFromMarketPageTest } from "./buySell";
+import { runNavigateToBuyFromMarketPageTest } from "@e2e/specs/buySell/buySell";
 import { OperationType } from "@ledgerhq/live-e2e-shared/enum/OperationType";
 
 const usdtBuySell = {
@@ -21,4 +21,9 @@ const tags = [
   "@family-evm",
 ];
 
-runNavigateToBuyFromMarketPageTest(usdtBuySell, paymentMethod, ["B2CQA-3414"], tags);
+runNavigateToBuyFromMarketPageTest({
+  buySell: usdtBuySell,
+  paymentMethod,
+  tmsLinks: ["B2CQA-3414"],
+  tags,
+});

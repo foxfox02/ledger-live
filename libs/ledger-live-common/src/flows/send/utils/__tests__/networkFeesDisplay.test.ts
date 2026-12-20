@@ -1,7 +1,7 @@
 /**
  * @jest-environment jsdom
  */
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import {
   formatFeesValue,
   joinFeeSublabelValues,
@@ -50,6 +50,45 @@ describe("networkFeesDisplay", () => {
 
     expect(context.displayUnit.code).toBe("USDC");
     expect(context.displayCurrency.ticker).toBe("USDC");
+  });
+
+  it("resolveFeeDisplayContext keeps the account unit when fees are paid in the native currency", () => {
+    const mbtcUnit = { name: "mBTC", code: "mBTC", magnitude: 5 };
+    const context = resolveFeeDisplayContext({
+      mainAccount,
+      accountCurrency: accountCurrency as never,
+      accountUnit: mbtcUnit,
+    });
+
+    expect(context.displayUnit.code).toBe("mBTC");
+    expect(context.displayCurrency.ticker).toBe("BTC");
+  });
+
+  it("resolveFeeDisplayContext uses the account fees currency when it differs from the account currency", () => {
+    const vetUnit = { name: "VeChain", code: "VET", magnitude: 18 };
+    const vthoToken = {
+      type: "TokenCurrency",
+      id: "vechain/vip180/vtho",
+      ticker: "VTHO",
+      units: [{ name: "VeThor", code: "VTHO", magnitude: 18 }],
+    };
+    const vechainCurrency = { id: "vechain", family: "vechain", ticker: "VET", units: [vetUnit] };
+    const vechainAccount = {
+      type: "Account",
+      id: "vechain-main",
+      currency: vechainCurrency,
+      feesCurrency: vthoToken,
+      subAccounts: [],
+    } as unknown as Account;
+
+    const context = resolveFeeDisplayContext({
+      mainAccount: vechainAccount,
+      accountCurrency: vechainCurrency as never,
+      accountUnit: vetUnit,
+    });
+
+    expect(context.displayUnit.code).toBe("VTHO");
+    expect(context.displayCurrency.ticker).toBe("VTHO");
   });
 
   const baseParams: {

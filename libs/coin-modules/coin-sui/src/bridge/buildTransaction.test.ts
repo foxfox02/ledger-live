@@ -1,7 +1,8 @@
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { craftTransaction } from "../logic";
 import type { SuiAccount, Transaction } from "../types";
 import { createFixtureAccount } from "../types/bridge.fixture";
+import { makeResolvedContext } from "../test/context";
 import { buildTransaction } from "./buildTransaction";
 
 // Mock the craftTransaction function
@@ -10,6 +11,8 @@ jest.mock("../logic", () => ({
 }));
 
 describe("buildTransaction", () => {
+  const context = makeResolvedContext();
+
   const mockAccount: SuiAccount = {
     id: "test-account-id",
     name: "Test Account",
@@ -66,10 +69,11 @@ describe("buildTransaction", () => {
   describe("buildTransaction", () => {
     it("should call craftTransaction with correct parameters for native asset", async () => {
       // WHEN
-      await buildTransaction(mockAccount, mockTransaction);
+      await buildTransaction(context, mockAccount, mockTransaction);
 
       // THEN
       expect(craftTransaction).toHaveBeenCalledWith(
+        makeResolvedContext(),
         {
           intentType: "transaction",
           sender: mockAccount.freshAddress,
@@ -104,7 +108,7 @@ describe("buildTransaction", () => {
       });
 
       // WHEN
-      await buildTransaction(account, {
+      await buildTransaction(context, account, {
         ...mockTransaction,
         subAccountId: "subAccountId",
         coinType: "0x3::usdt::USDT",
@@ -112,6 +116,7 @@ describe("buildTransaction", () => {
 
       // THEN
       expect(craftTransaction).toHaveBeenCalledWith(
+        expect.anything(),
         {
           intentType: "transaction",
           sender: account.freshAddress,
@@ -146,7 +151,7 @@ describe("buildTransaction", () => {
       });
 
       // WHEN
-      await buildTransaction(account, {
+      await buildTransaction(context, account, {
         ...mockTransaction,
         subAccountId: "subAccountId",
         coinType: "0x3::usdt::USDT",
@@ -156,6 +161,7 @@ describe("buildTransaction", () => {
 
       // THEN
       expect(craftTransaction).toHaveBeenCalledWith(
+        expect.anything(),
         {
           intentType: "transaction",
           sender: account.freshAddress,
@@ -183,7 +189,7 @@ describe("buildTransaction", () => {
       };
 
       // WHEN
-      const result = await buildTransaction(mockAccount, mockTransaction);
+      const result = await buildTransaction(context, mockAccount, mockTransaction);
 
       // THEN
       expect(result).toEqual(expectedResult);
@@ -197,10 +203,11 @@ describe("buildTransaction", () => {
       };
 
       // WHEN
-      await buildTransaction(mockAccount, transactionWithLargeAmount);
+      await buildTransaction(context, mockAccount, transactionWithLargeAmount);
 
       // THEN
       expect(craftTransaction).toHaveBeenCalledWith(
+        expect.anything(),
         expect.objectContaining({
           amount: BigInt("999999999999999999"),
         }),
@@ -216,10 +223,11 @@ describe("buildTransaction", () => {
       };
 
       // WHEN
-      await buildTransaction(mockAccount, transactionWithZeroAmount);
+      await buildTransaction(context, mockAccount, transactionWithZeroAmount);
 
       // THEN
       expect(craftTransaction).toHaveBeenCalledWith(
+        expect.anything(),
         expect.objectContaining({
           amount: BigInt("0"),
         }),
@@ -235,10 +243,11 @@ describe("buildTransaction", () => {
       };
 
       // WHEN
-      await buildTransaction(mockAccount, transactionWithDifferentMode);
+      await buildTransaction(context, mockAccount, transactionWithDifferentMode);
 
       // THEN
       expect(craftTransaction).toHaveBeenCalledWith(
+        expect.anything(),
         expect.objectContaining({
           type: "send",
         }),
@@ -254,10 +263,11 @@ describe("buildTransaction", () => {
       };
 
       // WHEN
-      await buildTransaction(mockAccount, transactionWithDifferentRecipient);
+      await buildTransaction(context, mockAccount, transactionWithDifferentRecipient);
 
       // THEN
       expect(craftTransaction).toHaveBeenCalledWith(
+        expect.anything(),
         expect.objectContaining({
           recipient: "0x9876543210fedcba",
         }),
@@ -273,10 +283,11 @@ describe("buildTransaction", () => {
       };
 
       // WHEN
-      await buildTransaction(accountWithDifferentAddress, mockTransaction);
+      await buildTransaction(context, accountWithDifferentAddress, mockTransaction);
 
       // THEN
       expect(craftTransaction).toHaveBeenCalledWith(
+        expect.anything(),
         expect.objectContaining({
           sender: "0xabcdef1234567890",
         }),
@@ -290,7 +301,7 @@ describe("buildTransaction", () => {
       (craftTransaction as jest.Mock).mockRejectedValue(error);
 
       // WHEN & THEN
-      await expect(buildTransaction(mockAccount, mockTransaction)).rejects.toThrow(
+      await expect(buildTransaction(context, mockAccount, mockTransaction)).rejects.toThrow(
         "Transaction creation failed",
       );
     });
@@ -299,7 +310,7 @@ describe("buildTransaction", () => {
       (craftTransaction as jest.Mock).mockResolvedValue(null);
 
       // WHEN
-      const result = await buildTransaction(mockAccount, mockTransaction);
+      const result = await buildTransaction(context, mockAccount, mockTransaction);
 
       // THEN
       expect(result).toBeNull();
@@ -309,7 +320,7 @@ describe("buildTransaction", () => {
       (craftTransaction as jest.Mock).mockResolvedValue(undefined);
 
       // WHEN
-      const result = await buildTransaction(mockAccount, mockTransaction);
+      const result = await buildTransaction(context, mockAccount, mockTransaction);
 
       // THEN
       expect(result).toBeUndefined();
@@ -324,10 +335,11 @@ describe("buildTransaction", () => {
       };
 
       // WHEN
-      await buildTransaction(mockAccount, transactionWithEmptyRecipient);
+      await buildTransaction(context, mockAccount, transactionWithEmptyRecipient);
 
       // THEN
       expect(craftTransaction).toHaveBeenCalledWith(
+        expect.anything(),
         expect.objectContaining({
           recipient: "",
         }),
@@ -344,10 +356,11 @@ describe("buildTransaction", () => {
       };
 
       // WHEN
-      await buildTransaction(mockAccount, transactionWithLongRecipient);
+      await buildTransaction(context, mockAccount, transactionWithLongRecipient);
 
       // THEN
       expect(craftTransaction).toHaveBeenCalledWith(
+        expect.anything(),
         expect.objectContaining({
           recipient: longAddress,
         }),

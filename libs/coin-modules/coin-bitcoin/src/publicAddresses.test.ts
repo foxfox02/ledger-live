@@ -8,13 +8,11 @@ const SUPPORTED_BITCOIN_COINS = [
   "bitcoin_cash",
   "dogecoin",
   "dash",
-  "zcash",
   "decred",
   "digibyte",
   "qtum",
   "bitcoin_gold",
   "komodo",
-  "zencash",
   "bitcoin_testnet",
   "bitcoin_regtest",
 ];

@@ -1,9 +1,10 @@
-import { setCoinConfig, EvmCoinConfig } from "@ledgerhq/coin-evm/config";
+import { createMockContext } from "../fixtures/config";
 import { getCryptoCurrencyById } from "@ledgerhq/ledger-wallet-framework/currencies";
 import { setCryptoAssetsStore } from "@ledgerhq/ledger-wallet-framework/cryptoAssetsStore";
-import type { CryptoAssetsStore } from "@ledgerhq/types-live";
 import BigNumber from "bignumber.js";
-import { getAccountShape } from "./synchronisation";
+import { makeGetAccountShape } from "./synchronisation";
+
+const getAccountShape = makeGetAccountShape(createMockContext());
 
 const defaultInfo = {
   address: "0xC6aE6b3678EA9617f690B76126522a3d103E66a9",
@@ -24,23 +25,7 @@ describe("Integration — getAccountShape with real implementations", () => {
       findTokenById: async () => undefined,
       findTokenByAddressInCurrency: async () => undefined,
       getTokensSyncHash: async () => "0",
-    } as CryptoAssetsStore);
-
-    setCoinConfig(
-      () =>
-        ({
-          info: {
-            node: {
-              type: "external",
-              uri: "https://celo.coin.ledger.com/archive",
-            },
-            explorer: {
-              type: "etherscan",
-              uri: "https://proxyetherscan.api.live.ledger.com/v2/api/42220",
-            },
-          },
-        }) as unknown as EvmCoinConfig,
-    );
+    });
   });
 
   it("should fetch account data with expected structure", async () => {

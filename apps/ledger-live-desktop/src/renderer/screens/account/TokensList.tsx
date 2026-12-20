@@ -6,7 +6,6 @@ import styled from "styled-components";
 import { useNavigate } from "react-router";
 import { getAccountUrl } from "~/renderer/utils";
 import { Account, AccountLike } from "@ledgerhq/types-live";
-import { openModal } from "~/renderer/actions/modals";
 import Box from "~/renderer/components/Box";
 import Text from "~/renderer/components/Text";
 import IconPlus from "~/renderer/icons/Plus";
@@ -15,15 +14,17 @@ import Button from "~/renderer/components/Button";
 import { supportLinkByTokenType } from "~/config/urls";
 import LabelWithExternalIcon from "~/renderer/components/LabelWithExternalIcon";
 import { openURL } from "~/renderer/linking";
-import { track } from "~/renderer/analytics/segment";
+import { track } from "@shared/analytics";
 import { RECEIVE_SOURCE_PAGE } from "LLD/features/Receive/types";
 import AccountContextMenu from "~/renderer/components/ContextMenu/AccountContextMenu";
 import { useTimeRange } from "~/renderer/actions/settings";
 import TableContainer, { TableHeader } from "~/renderer/components/TableContainer";
 import AngleDown from "~/renderer/icons/AngleDown";
 import { useLLDCoinFamily } from "~/renderer/families";
+import { useTokenTypes } from "~/renderer/families/useTokenTypes";
 import { blacklistedTokenIdsSelector } from "~/renderer/reducers/settings";
 
+import { openReceiveFlow } from "LLD/features/Receive";
 type Props = {
   account: Account;
 };
@@ -47,7 +48,7 @@ function TokensList({ account }: Props) {
   );
   const onReceiveClick = useCallback(() => {
     dispatch(
-      openModal("MODAL_RECEIVE", {
+      openReceiveFlow({
         account,
         receiveTokenMode: true,
         sourcePage: RECEIVE_SOURCE_PAGE.ACCOUNT_PAGE,
@@ -60,14 +61,14 @@ function TokensList({ account }: Props) {
   const family = currency.family;
   // Pass undefined when we're about to bail out so the hook returns the empty fallback instead of
   // triggering a dynamic import + Suspense for a component that immediately renders null.
-  const specific = useLLDCoinFamily(account.subAccounts ? family : undefined)?.tokenList;
+  const specific = useLLDCoinFamily(account.subAccounts ? family : undefined);
+  const tokenTypes = useTokenTypes(account.subAccounts ? currency : undefined);
   if (!account.subAccounts) return null;
 
   const subAccounts = listSubAccounts(account).filter(subAccount => {
     return !blacklistedTokenIds.includes(getAccountCurrency(subAccount).id);
   });
 
-  const tokenTypes = currency.tokenTypes || [];
   const isTokenAccount = tokenTypes.length > 0;
   const isEmpty = subAccounts.length === 0;
   const shouldSliceList = subAccounts.length >= 5;
@@ -76,8 +77,8 @@ function TokensList({ account }: Props) {
     ? // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
       supportLinkByTokenType[tokenTypes[0] as keyof typeof supportLinkByTokenType]
     : null;
-  const hasSpecificTokenWording = specific?.hasSpecificTokenWording;
-  const ReceiveButtonComponent = specific?.ReceiveButton || ReceiveButton;
+  const hasSpecificTokenWording = specific.tokenList?.hasSpecificTokenWording;
+  const ReceiveButtonComponent = specific.tokenList?.ReceiveButton || ReceiveButton;
   const titleLabel = t(hasSpecificTokenWording ? `tokensList.${family}.title` : "tokensList.title");
   const placeholderLabel = t(
     hasSpecificTokenWording ? `tokensList.${family}.placeholder` : "tokensList.placeholder",
@@ -125,17 +126,21 @@ function TokensList({ account }: Props) {
           <ReceiveButtonComponent onClick={onReceiveClick} account={account} />
         </EmptyState>
       )}
-      {subAccounts.slice(0, shouldSliceList && collapsed ? 3 : subAccounts.length).map(token => (
-        <AccountContextMenu key={token.id} account={token} parentAccount={account}>
-          <TokenRow
-            range={range}
-            account={token}
-            parentAccount={account}
-            onClick={onAccountClick}
-            disableRounding
-          />
-        </AccountContextMenu>
-      ))}
+      {subAccounts.slice(0, shouldSliceList && collapsed ? 3 : subAccounts.length).map(token => {
+        const tagKey = specific.getAssetTagI18nKey?.(token, account);
+        return (
+          <AccountContextMenu key={token.id} account={token} parentAccount={account}>
+            <TokenRow
+              range={range}
+              account={token}
+              parentAccount={account}
+              onClick={onAccountClick}
+              tag={tagKey ? t(tagKey) : undefined}
+              disableRounding
+            />
+          </AccountContextMenu>
+        );
+      })}
       {shouldSliceList && (
         <TokenShowMoreIndicator
           expanded={!collapsed}

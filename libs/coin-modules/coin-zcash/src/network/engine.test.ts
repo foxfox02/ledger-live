@@ -1,3 +1,4 @@
+import { log } from "@ledgerhq/logs";
 import type { ShieldedSyncResultRaw } from "./types";
 
 // ---------------------------------------------------------------------------
@@ -16,6 +17,8 @@ const mockBuildTransaction = jest.fn();
 const mockBuildIronwoodTransaction = jest.fn();
 const mockFinalizeTransaction = jest.fn();
 const mockBroadcastTransaction = jest.fn();
+const mockOrchardAddressFromUfvk = jest.fn<Promise<string>, [string]>();
+const mockTransactionDetails = jest.fn();
 
 // Mutable module object so individual tests can delete a PCZT method to
 // exercise the `getPcztModule` capability guard. `__esModule: true` makes the
@@ -30,6 +33,8 @@ const mockNativeModule: Record<string, unknown> = {
   buildIronwoodTransaction: (...args: unknown[]) => mockBuildIronwoodTransaction(...args),
   finalizeTransaction: (...args: unknown[]) => mockFinalizeTransaction(...args),
   broadcastTransaction: (...args: unknown[]) => mockBroadcastTransaction(...args),
+  orchardAddressFromUfvk: (...args: unknown[]) => mockOrchardAddressFromUfvk(...(args as [string])),
+  transactionDetails: (...args: unknown[]) => mockTransactionDetails(...args),
 };
 
 jest.mock("@ledgerhq/zcash-utils", () => mockNativeModule);
@@ -87,12 +92,15 @@ import {
   buildIronwoodTransactionJob,
   finalizeTransactionJob,
   broadcastTransactionJob,
+  transactionDetailsJob,
+  deriveShieldedAddress,
   type StartSyncJobArgs,
 } from "./engine";
 import type {
   BuildTransactionArgs,
   BuildIronwoodTransactionArgs,
   FinalizeTransactionArgs,
+  TransactionDetailsRequest,
 } from "./types";
 
 // ---------------------------------------------------------------------------
@@ -181,6 +189,21 @@ describe("startSyncJob", () => {
       transactions: [],
     });
     expect(mockStartSync).not.toHaveBeenCalled();
+  });
+
+  it("logs only the endpoint's origin, while the native engine gets the full URL", async () => {
+    const grpcUrl = "https://user:secret@grpc.example.com/token/abc?key=xyz";
+    mockGetChainTip.mockResolvedValue(50);
+
+    await startSyncJob({ ...baseArgs, grpcUrl }, jest.fn(), { isCancelled: () => false });
+
+    expect(mockGetChainTip).toHaveBeenCalledWith(grpcUrl);
+    expect(log).toHaveBeenCalledWith(
+      "zcash",
+      "syncShielded start",
+      expect.objectContaining({ grpcUrl: "https://grpc.example.com" }),
+    );
+    expect(JSON.stringify((log as jest.Mock).mock.calls)).not.toContain("secret");
   });
 
   it("short-circuits when cancelled before getChainTip resolves", async () => {
@@ -768,6 +791,51 @@ function makeRawPczt(overrides: Partial<Record<string, unknown>> = {}) {
   };
 }
 
+/**
+ * The Ironwood section of a raw parsePczt() result: an Orchard-shaped bundle
+ * whose actions carry the extra PCZT v2 `notePlaintextVersion` byte.
+ */
+function makeRawIronwoodBundle() {
+  return {
+    actions: [
+      {
+        cvNet: new Uint8Array([0]),
+        nullifier: new Uint8Array([0]),
+        rk: new Uint8Array([0]),
+        spendRecipient: new Uint8Array([0]),
+        spendValue: "90000", // string -> bigint
+        spendRho: new Uint8Array([0]),
+        spendRseed: new Uint8Array([0]),
+        alpha: new Uint8Array([0]),
+        signingPath: "m/32'/133'/0'",
+        cmx: new Uint8Array([0]),
+        ephemeralKey: new Uint8Array([0]),
+        encCiphertext: new Uint8Array([0]),
+        outCiphertext: new Uint8Array([0]),
+        recipient: new Uint8Array([0]),
+        value: 40000n, // bigint -> bigint
+        rseed: new Uint8Array([0]),
+        rcv: new Uint8Array([0]),
+        notePlaintextVersion: 3,
+      },
+    ],
+    flags: 7,
+    valueBalance: "-50000", // string -> bigint
+    anchor: new Uint8Array([0xcd]),
+  };
+}
+
+/** A raw parsePczt() result for a V6 transaction carrying an Ironwood bundle. */
+function makeRawPcztV6(overrides: Partial<Record<string, unknown>> = {}) {
+  const base = makeRawPczt();
+  return {
+    ...base,
+    global: { ...base.global, txVersion: 6 },
+    ironwoodBundle: makeRawIronwoodBundle(),
+    ...overrides,
+  };
+}
+
 const buildArgs: Omit<BuildTransactionArgs, "requestId"> = {
   grpcUrl: "https://grpc.example.com",
   ufvk: "uview1test",
@@ -840,6 +908,186 @@ describe("buildTransactionJob", () => {
     expect(pcztTransaction.orchardBundle).toBeNull();
   });
 
+  describe("user address receivers", () => {
+    const sapling = { typecode: 2, receiver: new Uint8Array(43).fill(0x22) };
+    const orchard = { typecode: 3, receiver: new Uint8Array(43).fill(0x33) };
+    const p2pkh = { typecode: 0, receiver: new Uint8Array(20).fill(0x11) };
+    const enteredUa = "u1entered";
+
+    it("passes the receivers on transparent outputs and on Orchard actions, without the address string", async () => {
+      mockBuildTransaction.mockResolvedValue(nativeBuildResult);
+      const raw = makeRawPczt();
+      mockParsePczt.mockReturnValue({
+        ...raw,
+        transparentOutputs: [
+          { ...raw.transparentOutputs[0], userAddress: enteredUa, userAddressReceivers: [sapling] },
+        ],
+        orchardBundle: {
+          ...raw.orchardBundle,
+          actions: [
+            {
+              ...raw.orchardBundle.actions[0],
+              userAddress: enteredUa,
+              userAddressReceivers: [p2pkh, sapling],
+            },
+          ],
+        },
+      });
+
+      const { pcztTransaction } = await buildTransactionJob(buildArgs);
+
+      expect(pcztTransaction.transparentOutputs[0].userAddressReceivers).toEqual([sapling]);
+      expect(pcztTransaction.orchardBundle?.actions[0].userAddressReceivers).toEqual([
+        p2pkh,
+        sapling,
+      ]);
+      expect(pcztTransaction.transparentOutputs[0]).not.toHaveProperty("userAddress");
+      expect(pcztTransaction.orchardBundle?.actions[0]).not.toHaveProperty("userAddress");
+    });
+
+    it("sets the receivers to null when none were recorded", async () => {
+      mockBuildTransaction.mockResolvedValue(nativeBuildResult);
+      mockParsePczt.mockReturnValue(makeRawPczt());
+
+      const { pcztTransaction } = await buildTransactionJob(buildArgs);
+
+      expect(pcztTransaction.transparentOutputs[0].userAddressReceivers).toBeNull();
+      expect(pcztTransaction.orchardBundle?.actions[0].userAddressReceivers).toBeNull();
+    });
+
+    it("keeps an empty receiver list distinct from null", async () => {
+      mockBuildTransaction.mockResolvedValue(nativeBuildResult);
+      const raw = makeRawPczt();
+      mockParsePczt.mockReturnValue({
+        ...raw,
+        transparentOutputs: [{ ...raw.transparentOutputs[0], userAddressReceivers: [] }],
+      });
+
+      const { pcztTransaction } = await buildTransactionJob(buildArgs);
+
+      expect(pcztTransaction.transparentOutputs[0].userAddressReceivers).toEqual([]);
+    });
+
+    it("passes the receivers on Ironwood actions, without the address string", async () => {
+      mockBuildIronwoodTransaction.mockResolvedValue({
+        pcztHex: "cafebeef",
+        feeZat: "15000",
+        anchorHeight: 3_000_000,
+        nActionsIronwood: 1,
+        nTransparentInputs: 0,
+        nTransparentOutputs: 0,
+      });
+      const raw = makeRawPcztV6();
+      mockParsePczt.mockReturnValue({
+        ...raw,
+        orchardBundle: null,
+        ironwoodBundle: {
+          ...raw.ironwoodBundle,
+          actions: [
+            {
+              ...raw.ironwoodBundle.actions[0],
+              userAddress: enteredUa,
+              userAddressReceivers: [orchard, sapling],
+            },
+          ],
+        },
+      });
+
+      const { pcztTransaction } = await buildIronwoodTransactionJob({
+        grpcUrl: "https://grpc.example.com",
+        ufvk: "uview1test",
+        seedFingerprint: "00".repeat(32),
+        accountIndex: 0,
+        feeZat: "15000",
+        spends: [],
+        transparentInputs: [],
+        outputs: [{ address: enteredUa, valueZat: "50000" }],
+      });
+
+      const action = pcztTransaction.ironwoodBundle?.actions[0];
+      expect(action?.userAddressReceivers).toEqual([orchard, sapling]);
+      expect(action).not.toHaveProperty("userAddress");
+    });
+
+    it("sets the Ironwood receivers to null when none were recorded", async () => {
+      mockBuildIronwoodTransaction.mockResolvedValue({
+        pcztHex: "cafebeef",
+        feeZat: "15000",
+        anchorHeight: 3_000_000,
+        nActionsIronwood: 1,
+        nTransparentInputs: 0,
+        nTransparentOutputs: 0,
+      });
+      mockParsePczt.mockReturnValue(makeRawPcztV6());
+
+      const { pcztTransaction } = await buildIronwoodTransactionJob({
+        grpcUrl: "https://grpc.example.com",
+        ufvk: "uview1test",
+        seedFingerprint: "00".repeat(32),
+        accountIndex: 0,
+        feeZat: "15000",
+        spends: [],
+        transparentInputs: [],
+        outputs: [{ address: "t1recipient", valueZat: "50000" }],
+      });
+
+      expect(pcztTransaction.ironwoodBundle?.actions[0].userAddressReceivers).toBeNull();
+    });
+  });
+
+  describe("output account derivation", () => {
+    const derivation = {
+      path: "32'/133'/3'",
+      seedFingerprint: new Uint8Array(32).fill(7),
+    };
+
+    it("keeps the output account derivation of Orchard and Ironwood actions", async () => {
+      const raw = makeRawPcztV6();
+      mockBuildIronwoodTransaction.mockResolvedValue({
+        pcztHex: "cafebeef",
+        feeZat: "15000",
+        anchorHeight: 3_000_000,
+        nActionsIronwood: 1,
+        nTransparentInputs: 0,
+        nTransparentOutputs: 0,
+      });
+      mockParsePczt.mockReturnValue({
+        ...raw,
+        orchardBundle: {
+          ...raw.orchardBundle,
+          actions: [{ ...raw.orchardBundle.actions[0], outputZip32Derivation: derivation }],
+        },
+        ironwoodBundle: {
+          ...raw.ironwoodBundle,
+          actions: [{ ...raw.ironwoodBundle.actions[0], outputZip32Derivation: derivation }],
+        },
+      });
+
+      const { pcztTransaction } = await buildIronwoodTransactionJob({
+        grpcUrl: "https://grpc.example.com",
+        ufvk: "uview1test",
+        seedFingerprint: "00".repeat(32),
+        accountIndex: 0,
+        feeZat: "15000",
+        spends: [],
+        transparentInputs: [],
+        outputs: [{ address: "u1recipient", valueZat: "50000", account: 3 }],
+      });
+
+      expect(pcztTransaction.orchardBundle?.actions[0].outputZip32Derivation).toEqual(derivation);
+      expect(pcztTransaction.ironwoodBundle?.actions[0].outputZip32Derivation).toEqual(derivation);
+    });
+
+    it("leaves actions without a declaration without one", async () => {
+      mockBuildTransaction.mockResolvedValue(nativeBuildResult);
+      mockParsePczt.mockReturnValue(makeRawPczt());
+
+      const { pcztTransaction } = await buildTransactionJob(buildArgs);
+
+      expect(pcztTransaction.orchardBundle?.actions[0].outputZip32Derivation).toBeUndefined();
+    });
+  });
+
   it("propagates errors from the native buildTransaction", async () => {
     mockBuildTransaction.mockRejectedValue(new Error("proving failed"));
     await expect(buildTransactionJob(buildArgs)).rejects.toThrow("proving failed");
@@ -882,6 +1130,81 @@ describe("broadcastTransactionJob", () => {
   it("propagates errors from the native broadcastTransaction", async () => {
     mockBroadcastTransaction.mockRejectedValue(new Error("gRPC rejected tx"));
     await expect(broadcastTransactionJob("url", "abcd")).rejects.toThrow("gRPC rejected tx");
+  });
+});
+
+// ── transactionDetailsJob ──────────────────────────────────────────────
+
+describe("transactionDetailsJob", () => {
+  const requests: TransactionDetailsRequest[] = [
+    {
+      txid: "aa".repeat(32),
+      height: 2_000_000,
+      prevouts: [{ txid: "bb".repeat(32), index: 0, value: "100000" }],
+    },
+    {
+      txid: "cc".repeat(32),
+      height: 2_000_001,
+      prevouts: [],
+    },
+  ];
+
+  it("delegates to native.transactionDetails with grpcUrl, requests, network and ufvk", async () => {
+    mockTransactionDetails.mockResolvedValue([]);
+
+    await transactionDetailsJob("https://grpc.example.com", requests, "mainnet", "uview1test");
+
+    expect(mockTransactionDetails).toHaveBeenCalledWith(
+      "https://grpc.example.com",
+      requests,
+      "mainnet",
+      "uview1test",
+    );
+  });
+
+  it("forwards an undefined ufvk when none is provided", async () => {
+    mockTransactionDetails.mockResolvedValue([]);
+
+    await transactionDetailsJob("https://grpc.example.com", requests, "mainnet");
+
+    expect(mockTransactionDetails).toHaveBeenCalledWith(
+      "https://grpc.example.com",
+      requests,
+      "mainnet",
+      undefined,
+    );
+  });
+
+  it("keeps an established fee and coerces a missing fee to null", async () => {
+    // First result carries a priced fee; second could not be priced (undefined)
+    // -> must surface as an explicit null rather than masquerading as zero.
+    mockTransactionDetails.mockResolvedValue([
+      { txid: "aa".repeat(32), fee: "1000", payees: ["u1payee"] },
+      { txid: "cc".repeat(32), fee: undefined, payees: [] },
+    ]);
+
+    const results = await transactionDetailsJob("url", requests, "mainnet", "uview1test");
+
+    expect(results).toEqual([
+      { txid: "aa".repeat(32), fee: "1000", payees: ["u1payee"] },
+      { txid: "cc".repeat(32), fee: null, payees: [] },
+    ]);
+  });
+
+  it("coerces a null fee to null", async () => {
+    mockTransactionDetails.mockResolvedValue([{ txid: "aa".repeat(32), fee: null, payees: [] }]);
+
+    const results = await transactionDetailsJob("url", requests, "mainnet");
+
+    expect(results[0].fee).toBeNull();
+  });
+
+  it("propagates errors from native.transactionDetails", async () => {
+    mockTransactionDetails.mockRejectedValue(new Error("gRPC unavailable"));
+
+    await expect(transactionDetailsJob("url", requests, "mainnet")).rejects.toThrow(
+      "gRPC unavailable",
+    );
   });
 });
 
@@ -944,6 +1267,39 @@ describe("mapNativeTx (Ironwood notes via startSyncJob)", () => {
     expect(iwOut.nullifier).toBe("aa".repeat(32));
   });
 
+  it("includes the recipient field on a shielded note when present", async () => {
+    mockGetChainTip.mockResolvedValue(200);
+    const tx = makeNativeTx({
+      orchardNotes: [
+        {
+          amount: 42_000n,
+          memo: "with-recipient",
+          transferType: "outgoing",
+          recipient: "ee".repeat(43),
+        },
+      ],
+      saplingNotes: [],
+    });
+    const stream = makeMockStream([tx]);
+    mockStartSync.mockResolvedValue(stream);
+
+    const onChunk = jest.fn();
+    await startSyncJob(
+      {
+        grpcUrl: "https://grpc.example.com",
+        network: "main",
+        viewingKey: "vk",
+        startBlockHeight: 100,
+        maxBatchSize: 500,
+      },
+      onChunk,
+      { isCancelled: () => false },
+    );
+
+    const orchardOut = onChunk.mock.calls[0][0].transactions[0].decryptedData.orchard_outputs[0];
+    expect(orchardOut.recipient).toBe("ee".repeat(43));
+  });
+
   it("omits ironwood_outputs key when ironwoodNotes is absent or empty", async () => {
     mockGetChainTip.mockResolvedValue(200);
     // tx without ironwoodNotes at all
@@ -998,7 +1354,7 @@ describe("buildIronwoodTransactionJob", () => {
 
   it("calls native.buildIronwoodTransaction, parsePczt, and returns the adapted result", async () => {
     mockBuildIronwoodTransaction.mockResolvedValue(nativeIwBuildResult);
-    mockParsePczt.mockReturnValue(makeRawPczt());
+    mockParsePczt.mockReturnValue(makeRawPcztV6());
 
     const result = await buildIronwoodTransactionJob(iwBuildArgs);
 
@@ -1015,7 +1371,7 @@ describe("buildIronwoodTransactionJob", () => {
 
   it("normalises the PCZT result via adaptPcztForSigner (same path as buildTransactionJob)", async () => {
     mockBuildIronwoodTransaction.mockResolvedValue(nativeIwBuildResult);
-    mockParsePczt.mockReturnValue(makeRawPczt());
+    mockParsePczt.mockReturnValue(makeRawPcztV6());
 
     const { pcztTransaction } = await buildIronwoodTransactionJob(iwBuildArgs);
 
@@ -1024,10 +1380,61 @@ describe("buildIronwoodTransactionJob", () => {
     expect(pcztTransaction.orchardBundle?.valueBalance).toBe(-20000n);
   });
 
+  // The signer refuses to send a V6 transaction whose `ironwoodBundle` is null,
+  // and does so before any APDU, so the bundle surviving the build -> parse ->
+  // adapt round trip is the whole point of this job.
+  it("carries the Ironwood bundle through to the signer, normalised", async () => {
+    mockBuildIronwoodTransaction.mockResolvedValue(nativeIwBuildResult);
+    mockParsePczt.mockReturnValue(makeRawPcztV6());
+
+    const { pcztTransaction } = await buildIronwoodTransactionJob(iwBuildArgs);
+
+    expect(pcztTransaction.global.txVersion).toBe(6);
+    const ironwood = pcztTransaction.ironwoodBundle;
+    expect(ironwood).not.toBeNull();
+    expect(ironwood?.valueBalance).toBe(-50000n);
+    expect(ironwood?.flags).toBe(7);
+    expect(ironwood?.actions).toHaveLength(1);
+    expect(ironwood?.actions[0].spendValue).toBe(90000n);
+    expect(ironwood?.actions[0].value).toBe(40000n);
+    // The byte that distinguishes an Ironwood action from an Orchard one.
+    expect(ironwood?.actions[0].notePlaintextVersion).toBe(3);
+  });
+
+  it("throws a diagnosable error when the native addon drops the Ironwood bundle", async () => {
+    mockBuildIronwoodTransaction.mockResolvedValue(nativeIwBuildResult);
+    // A pre-Ironwood @ledgerhq/zcash-utils: parsePczt returns no Ironwood section
+    // even though the builder reported two Ironwood actions.
+    mockParsePczt.mockReturnValue(makeRawPczt());
+
+    await expect(buildIronwoodTransactionJob(iwBuildArgs)).rejects.toThrow(
+      /parsePczt dropped the Ironwood bundle.*zcash-utils is too old/s,
+    );
+  });
+
   it("propagates errors from native.buildIronwoodTransaction", async () => {
     mockBuildIronwoodTransaction.mockRejectedValue(new Error("proving failed (ironwood)"));
     await expect(buildIronwoodTransactionJob(iwBuildArgs)).rejects.toThrow(
       "proving failed (ironwood)",
     );
+  });
+});
+
+// ── deriveShieldedAddress ──────────────────────────────────────────────────
+
+describe("deriveShieldedAddress", () => {
+  it("calls native.orchardAddressFromUfvk and returns the address", async () => {
+    mockOrchardAddressFromUfvk.mockResolvedValue("u1derivedaddress");
+
+    const result = await deriveShieldedAddress("uview1testufvk");
+
+    expect(mockOrchardAddressFromUfvk).toHaveBeenCalledWith("uview1testufvk");
+    expect(result).toBe("u1derivedaddress");
+  });
+
+  it("propagates errors from native.orchardAddressFromUfvk", async () => {
+    mockOrchardAddressFromUfvk.mockRejectedValue(new Error("derivation failed"));
+
+    await expect(deriveShieldedAddress("uview1badufvk")).rejects.toThrow("derivation failed");
   });
 });

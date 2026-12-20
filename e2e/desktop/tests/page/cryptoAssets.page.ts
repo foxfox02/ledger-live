@@ -1,9 +1,9 @@
 import { expect, Locator, Page } from "@playwright/test";
 import { step } from "tests/misc/reporters/step";
-import { AppPage } from "./abstractClasses";
-import { AssetCategory } from "../component/portfolio/assetSection";
+import { AppPage } from "tests/page/abstractClasses";
+import { AssetCategory } from "tests/component/portfolio/assetSection";
 import { PageHeader } from "tests/component/pageHeader.component";
-import { AssetsTable } from "../component/portfolio/assetsTable";
+import { AssetsTable } from "tests/component/portfolio/assetsTable";
 import { Currency } from "@ledgerhq/live-e2e-shared/enum/Currency";
 
 export class CryptoAssetsPage extends AppPage {
@@ -22,8 +22,10 @@ export class CryptoAssetsPage extends AppPage {
   async expectAssetsPage() {
     const headerText = this.category === "cryptos" ? "Crypto" : "Stablecoins";
     await expect(this.page).toHaveURL(new RegExp(String.raw`/assets\?category=${this.category}`));
-    await expect(this.header.title).toHaveText(headerText, { ignoreCase: true });
     await expect(this.content).toBeVisible();
+    await this.softExpect(async soft => {
+      await soft(this.header.title).toHaveText(headerText, { ignoreCase: true });
+    });
   }
 
   @step("Click back button in crypto assets page header")
@@ -36,8 +38,6 @@ export class CryptoAssetsPage extends AppPage {
     if (currencies.length === 0) {
       throw new Error("expectAssetsVisible called with no currencies, nothing would be asserted");
     }
-    for (const currency of currencies) {
-      await this.assetsTable.expectAssetVisible(currency);
-    }
+    await this.assetsTable.expectAssetsVisible(currencies);
   }
 }

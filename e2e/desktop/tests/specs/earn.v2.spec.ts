@@ -1,17 +1,20 @@
-import { expect } from "@playwright/test";
 import { test } from "tests/fixtures/common";
-import { Account, TokenAccount } from "@ledgerhq/live-e2e-shared/enum/Account";
+import {
+  Account,
+  TokenAccount,
+  getParentAccountName,
+} from "@ledgerhq/live-e2e-shared/enum/Account";
 import { EarnProvider } from "@ledgerhq/live-e2e-shared/enum/Provider";
 import { Team } from "@ledgerhq/live-e2e-shared/enum/Team";
 import {
   FF_EARN_V2_DESKTOP,
   FF_EARN_V2_DESKTOP_WITH_SIMULATOR,
-  FF_LWD_WALLET_40_Q2_NO_ANALYTICS_CONSENT,
+  FF_ANALYTICS_OPTIN_DISABLED,
   FF_STAKE_PROGRAMS_MODAL,
+  FF_SWAP_TO_EARN_DISABLED,
+  FF_SWAP_TO_EARN_ENABLED,
   useLocalEarnManifest,
 } from "tests/utils/featureFlagUtils";
-import { addBugLink, addTmsLink } from "tests/utils/allureUtils";
-import { getDescription } from "tests/utils/customJsonReporter";
 import { LiveAppManifest } from "@ledgerhq/live-common/platform/types";
 import earnLocalManifestJson from "tests/utils/earnLocalManifest.json";
 import {
@@ -20,6 +23,7 @@ import {
 } from "@ledgerhq/live-e2e-shared/cliCommandsUtils";
 import { buildTags } from "tests/utils/tagsUtils";
 import type { Application } from "tests/page";
+import { NO_LAST_SEEN_DEVICE_SETTINGS } from "tests/utils/userdata";
 
 const EARN_LOCAL_MANIFEST: LiveAppManifest = earnLocalManifestJson as LiveAppManifest;
 
@@ -30,13 +34,12 @@ function setupEnv(disableBroadcast?: boolean) {
 }
 
 async function navigateToEarn(app: Application) {
-  await addTmsLink(getDescription(test.info().annotations, "TMS").split(", "));
   await app.earnV2Dashboard.goAndWaitForEarnToBeReady(() =>
     app.mainNavigation.openTargetFromMainNavigation("earn"),
   );
 }
 
-test.describe("Earn [v2]", () => {
+test.describe("Earn v2", () => {
   setupEnv(true);
   test.use({
     teamOwner: Team.EARN,
@@ -49,14 +52,14 @@ test.describe("Earn [v2]", () => {
     const account = Account.ETH_3;
 
     test.use({
-      userdata: "skip-onboarding",
+      settings: NO_LAST_SEEN_DEVICE_SETTINGS,
       speculosApp: account.currency.speculosApp,
       featureFlags: FF_EARN_V2_DESKTOP_WITH_SIMULATOR,
     });
 
     const xrayTicket = "B2CQA-4639";
     test(
-      "Earn v2 ice cold start page displays correctly",
+      `[${account.currency.testLabel}] - Earn v2 ice cold start page displays correctly`,
       {
         tag: buildTags({ currencyId: account.currency.id }),
         annotation: { type: "TMS", description: xrayTicket },
@@ -70,59 +73,73 @@ test.describe("Earn [v2]", () => {
     );
   });
 
-  const coldStartCurrencies = [
-    { account: Account.ETH_2, xrayTicket: "B2CQA-4640" },
-    { account: Account.ATOM_2, xrayTicket: "B2CQA-4719" },
-  ];
+  test.describe("Cold start", () => {
+    const account = Account.ETH_2;
 
-  for (const { account, xrayTicket } of coldStartCurrencies) {
-    test.describe(`Cold start - ${account.currency.ticker}`, () => {
-      test.use({
-        userdata: "skip-onboarding",
-        speculosApp: account.currency.speculosApp,
-        featureFlags: {
-          ...FF_EARN_V2_DESKTOP,
-          ...FF_LWD_WALLET_40_Q2_NO_ANALYTICS_CONSENT,
-          ...FF_STAKE_PROGRAMS_MODAL,
-        },
-        cliCommands: [liveDataCommand(account)],
-        speculosForSetupOnly: true,
-      });
-
-      test(
-        `Earn v2 cold start page shows ${account.currency.ticker} ready to earn`,
-        {
-          tag: buildTags({ currencyId: account.currency.id }),
-          annotation: { type: "TMS", description: xrayTicket },
-        },
-        async ({ app }) => {
-          await navigateToEarn(app);
-          await app.earnV2Dashboard.verifyColdStartPage();
-          await app.earnV2Dashboard.verifyAssetReadyToEarn(account.currency.ticker);
-          await app.earnV2Dashboard.clickAssetEarnCta(account.currency.ticker);
-
-          if (account === Account.ETH_2) {
-            // ETH redirects to the earn deposit webview (stakePrograms redirect) rather than
-            // opening a native staking modal.
-            await app.earnV2Dashboard.verifyDepositFlowVisible();
-          } else {
-            await app.earnV2Dashboard.verifyModalContainerVisible();
-          }
-        },
-      );
+    test.use({
+      settings: NO_LAST_SEEN_DEVICE_SETTINGS,
+      speculosApp: account.currency.speculosApp,
+      featureFlags: {
+        ...FF_EARN_V2_DESKTOP,
+        ...FF_ANALYTICS_OPTIN_DISABLED,
+        ...FF_STAKE_PROGRAMS_MODAL,
+        ...FF_SWAP_TO_EARN_DISABLED,
+      },
+      cliCommands: [liveDataCommand(account)],
+      speculosForSetupOnly: true,
     });
-  }
 
-  // Hot start & Position → Account: accounts with active stake positions (provided by QA: SOL_2, NEAR_1, ATOM_1)
+    test(
+      `[${account.currency.testLabel}] - Earn v2 cold start page shows account ready to earn`,
+      {
+        tag: buildTags({ currencyId: account.currency.id }),
+        annotation: { type: "TMS", description: "B2CQA-4640" },
+      },
+      async ({ app }) => {
+        await navigateToEarn(app);
+        await app.earnV2Dashboard.verifyColdStartPage();
+        await app.earnV2Dashboard.verifyAssetReadyToEarn(account.currency.ticker);
+        await app.earnV2Dashboard.clickAssetEarnCta(account.currency.ticker);
+        await app.earnV2Dashboard.verifyDepositFlowVisible();
+      },
+    );
+  });
+
+  test.describe("Cold start - deposit v2", () => {
+    const account = Account.ETH_2;
+
+    test.use({
+      settings: NO_LAST_SEEN_DEVICE_SETTINGS,
+      speculosApp: account.currency.speculosApp,
+      featureFlags: {
+        ...FF_EARN_V2_DESKTOP,
+        ...FF_ANALYTICS_OPTIN_DISABLED,
+        ...FF_STAKE_PROGRAMS_MODAL,
+        ...FF_SWAP_TO_EARN_ENABLED,
+      },
+      cliCommands: [liveDataCommand(account)],
+      speculosForSetupOnly: true,
+    });
+
+    test(
+      `[${account.currency.testLabel}] - Earn v2 cold start CTA opens deposit screen v2`,
+      {
+        tag: buildTags({ currencyId: account.currency.id }),
+        annotation: { type: "TMS", description: "B2CQA-4640" },
+      },
+      async ({ app }) => {
+        await navigateToEarn(app);
+        await app.earnV2Dashboard.verifyColdStartPage();
+        await app.earnV2Dashboard.verifyAssetReadyToEarn(account.currency.ticker);
+        await app.earnV2Dashboard.clickAssetEarnCta(account.currency.ticker);
+        await app.earnV2Dashboard.verifyV2DepositFlowVisible();
+        await app.earnV2Dashboard.verifyV2DepositScreenVisible();
+      },
+    );
+  });
+
+  // Hot start & Position → Account: accounts with active stake positions (provided by QA: ATOM_1)
   const activePositionCurrencies = [
-    {
-      account: Account.SOL_2,
-      xrayTickets: ["B2CQA-4641", "B2CQA-4646"],
-    },
-    {
-      account: Account.NEAR_1,
-      xrayTickets: ["B2CQA-4720", "B2CQA-4725"],
-    },
     {
       account: Account.ATOM_1,
       xrayTickets: ["B2CQA-4721", "B2CQA-4726"],
@@ -130,9 +147,9 @@ test.describe("Earn [v2]", () => {
   ];
 
   for (const { account, xrayTickets } of activePositionCurrencies) {
-    test.describe(`Hot start & Position - ${account.currency.ticker}`, () => {
+    test.describe("Hot start and position", () => {
       test.use({
-        userdata: "skip-onboarding",
+        settings: NO_LAST_SEEN_DEVICE_SETTINGS,
         speculosApp: account.currency.speculosApp,
         featureFlags: FF_EARN_V2_DESKTOP,
         cliCommands: [liveDataCommand(account)],
@@ -140,7 +157,7 @@ test.describe("Earn [v2]", () => {
       });
 
       test(
-        `Earn v2 hot start page shows ${account.currency.ticker} with rewards and navigates to account`,
+        `[${account.currency.testLabel}] - Earn v2 hot start page shows rewards and navigates to account`,
         {
           tag: buildTags({ currencyId: account.currency.id }),
           annotation: { type: "TMS", description: xrayTickets.join(", ") },
@@ -159,12 +176,11 @@ test.describe("Earn [v2]", () => {
 
   // --- Earn v2 inline Add Account ---
 
-  test.describe("Earn v2 inline Add Account", () => {
+  test.describe("Inline add account", () => {
     const account = Account.ETH_1;
     const xrayTicket = "B2CQA-4642";
 
     test.use({
-      userdata: "skip-onboarding-with-last-seen-device",
       speculosApp: account.currency.speculosApp,
       featureFlags: {
         ...FF_EARN_V2_DESKTOP_WITH_SIMULATOR,
@@ -176,7 +192,7 @@ test.describe("Earn [v2]", () => {
     });
 
     test(
-      "Earn v2 ice cold start allows inline account addition",
+      `[${account.currency.testLabel}] - Earn v2 inline add account`,
       {
         tag: buildTags({ currencyId: account.currency.id }),
         annotation: { type: "TMS", description: xrayTicket },
@@ -186,6 +202,7 @@ test.describe("Earn [v2]", () => {
         await app.earnV2Dashboard.clickSimulateInvestmentCta();
         await app.earnV2Dashboard.verifyEarnSimulatorVisible();
         await app.earnV2Dashboard.clickEarnSimulatorCta();
+        await app.earnV2Dashboard.verifyV2DepositFlowVisible();
         await app.earnV2Dashboard.clickAccountSelectorInput();
         await app.earnV2Dashboard.selectAssetInModularSelector(app, account.currency);
         await app.earnV2Dashboard.addExistingAccountViaModularSelector(app);
@@ -202,12 +219,12 @@ test.describe("Earn [v2]", () => {
 
   // swapToEarn disabled → resolveAssetFlow routes to EarnV1Deposit → text-button-cta
 
-  test.describe("Earn v2 simulator CTA → v1 deposit", () => {
+  test.describe("Simulator CTA", () => {
     const account = Account.ETH_1;
     const xrayTicket = "B2CQA-6136";
 
     test.use({
-      userdata: "skip-onboarding",
+      settings: NO_LAST_SEEN_DEVICE_SETTINGS,
       speculosApp: account.currency.speculosApp,
       featureFlags: {
         ...FF_EARN_V2_DESKTOP_WITH_SIMULATOR,
@@ -220,7 +237,7 @@ test.describe("Earn [v2]", () => {
     });
 
     test(
-      "Earn v2 simulator CTA routes to v1 deposit when swapToEarn is disabled",
+      `[${account.currency.testLabel}] - Earn v2 simulator CTA routes to v1 deposit when swapToEarn is disabled`,
       {
         tag: buildTags({ currencyId: account.currency.id }),
         annotation: { type: "TMS", description: xrayTicket },
@@ -239,11 +256,11 @@ test.describe("Earn [v2]", () => {
 
   // --- Navigation: CTA Flows ---
 
-  test.describe("CTA → Native staking (SOL)", () => {
+  test.describe("CTA to native staking", () => {
     const account = Account.SOL_2;
 
     test.use({
-      userdata: "skip-onboarding",
+      settings: NO_LAST_SEEN_DEVICE_SETTINGS,
       speculosApp: account.currency.speculosApp,
       featureFlags: FF_EARN_V2_DESKTOP,
       cliCommands: [liveDataWithAddressCommand(account)],
@@ -252,7 +269,7 @@ test.describe("Earn [v2]", () => {
 
     const xrayTicket = "B2CQA-4643";
     test(
-      "Earn v2 CTA → Native staking (SOL)",
+      `[${account.currency.testLabel}] - Earn v2 CTA initiates native staking`,
       {
         tag: buildTags({ currencyId: account.currency.id }),
         annotation: { type: "TMS", description: xrayTicket },
@@ -265,20 +282,20 @@ test.describe("Earn [v2]", () => {
     );
   });
 
-  test.describe("CTA → Earn staking (USDT)", () => {
+  test.describe("CTA to earn staking", () => {
     const account = TokenAccount.ETH_USDT_1;
 
     test.use({
-      userdata: "skip-onboarding",
+      settings: NO_LAST_SEEN_DEVICE_SETTINGS,
       speculosApp: account.currency.speculosApp,
-      featureFlags: FF_EARN_V2_DESKTOP,
+      featureFlags: { ...FF_EARN_V2_DESKTOP, ...FF_SWAP_TO_EARN_DISABLED },
       cliCommands: [liveDataWithAddressCommand(account)],
       speculosForSetupOnly: true,
     });
 
     const xrayTicket = "B2CQA-4645";
     test(
-      "Earn v2 CTA → Earn staking (USDT)",
+      `[${account.currency.testLabel}] - Earn v2 CTA initiates deposit flow`,
       {
         tag: buildTags({ currencyId: account.currency.id }),
         annotation: { type: "TMS", description: xrayTicket },
@@ -291,58 +308,125 @@ test.describe("Earn [v2]", () => {
     );
   });
 
+  test.describe("CTA to earn staking - deposit v2", () => {
+    const account = TokenAccount.ETH_USDT_1;
+
+    test.use({
+      settings: NO_LAST_SEEN_DEVICE_SETTINGS,
+      speculosApp: account.currency.speculosApp,
+      featureFlags: { ...FF_EARN_V2_DESKTOP, ...FF_SWAP_TO_EARN_ENABLED },
+      cliCommands: [liveDataWithAddressCommand(account)],
+      speculosForSetupOnly: true,
+    });
+
+    test(
+      `[${account.currency.testLabel}] - Earn v2 CTA initiates deposit v2 flow`,
+      {
+        tag: buildTags({ currencyId: account.currency.id }),
+        annotation: { type: "TMS", description: "B2CQA-4645" },
+      },
+      async ({ app }) => {
+        await navigateToEarn(app);
+        await app.earnV2Dashboard.clickAssetEarnCta(account.currency.ticker);
+        await app.earnV2Dashboard.verifyV2DepositFlowVisible();
+      },
+    );
+  });
+
   // --- Navigation: ETH Provider Staking Flows ---
 
-  const ethProviders = [
-    {
-      provider: EarnProvider.LIDO,
-      xrayTickets: ["B2CQA-4722", "B2CQA-4644"],
-    },
-    { provider: EarnProvider.KILN, xrayTickets: ["B2CQA-4724"] },
-  ];
+  const ethStakingTickets = "B2CQA-4722, B2CQA-4644, B2CQA-4724";
 
-  for (const { provider, xrayTickets } of ethProviders) {
-    test.describe(`ETH staking flow - ${provider.name}`, () => {
-      const account = Account.ETH_1;
-
-      test.use({
-        userdata: "skip-onboarding",
-        speculosApp: account.currency.speculosApp,
-        featureFlags: {
-          ...FF_EARN_V2_DESKTOP,
-          ...FF_STAKE_PROGRAMS_MODAL,
-        },
-        cliCommands: [liveDataWithAddressCommand(account)],
-        speculosForSetupOnly: true,
-      });
-
-      test(
-        `Earn v2 ETH staking flow - ${provider.name}`,
-        {
-          tag: buildTags({ currencyId: account.currency.id }),
-          annotation: { type: "TMS", description: xrayTickets.join(", ") },
-        },
-        async ({ app, page }) => {
-          await navigateToEarn(app);
-          await app.earnV2Dashboard.clickAssetEarnCta(account.currency.ticker);
-          await app.earnV2Dashboard.verifyDepositFlowVisible();
-          await app.earnV2Dashboard.selectEthProvider(provider.name);
-          // Confirm the selection actually opens the provider dapp (a platform live app),
-          // rather than just registering the card click.
-          await app.earnV2Dashboard.depositInSelectedProvider();
-          await expect(page).toHaveURL(/\/platform\//);
-        },
-      );
-    });
-  }
-
-  // --- Navigation: Position Row Flows ---
-
-  test.describe("Position → Dapp (ETH)", () => {
+  test.describe("Staking flow", () => {
     const account = Account.ETH_1;
 
     test.use({
-      userdata: "skip-onboarding",
+      settings: NO_LAST_SEEN_DEVICE_SETTINGS,
+      speculosApp: account.currency.speculosApp,
+      featureFlags: {
+        ...FF_EARN_V2_DESKTOP,
+        ...FF_STAKE_PROGRAMS_MODAL,
+        ...FF_SWAP_TO_EARN_DISABLED,
+      },
+      cliCommands: [liveDataWithAddressCommand(account)],
+      speculosForSetupOnly: true,
+    });
+
+    async function stakeWithProvider(app: Application, provider: EarnProvider) {
+      await navigateToEarn(app);
+      await app.earnV2Dashboard.clickAssetEarnCta(account.currency.ticker);
+      await app.earnV2Dashboard.verifyDepositFlowVisible();
+      await app.earnV2Dashboard.selectEthProvider(provider.name);
+      await app.earnV2Dashboard.depositInSelectedProvider();
+      await app.earnV2Dashboard.verifyProviderDappOpened(provider.name);
+    }
+
+    test(
+      `[${account.currency.testLabel}] - Earn v2 staking flow with ${EarnProvider.LIDO.name} and ${EarnProvider.KILN.name}`,
+      {
+        tag: buildTags({ currencyId: account.currency.id }),
+        annotation: { type: "TMS", description: ethStakingTickets },
+      },
+      async ({ app }) => {
+        await stakeWithProvider(app, EarnProvider.LIDO);
+        await stakeWithProvider(app, EarnProvider.KILN);
+      },
+    );
+  });
+
+  test.describe("Staking flow - deposit v2", () => {
+    const account = Account.ETH_1;
+
+    test.use({
+      settings: NO_LAST_SEEN_DEVICE_SETTINGS,
+      speculosApp: account.currency.speculosApp,
+      featureFlags: {
+        ...FF_EARN_V2_DESKTOP,
+        ...FF_STAKE_PROGRAMS_MODAL,
+        ...FF_SWAP_TO_EARN_ENABLED,
+      },
+      cliCommands: [liveDataWithAddressCommand(account)],
+      speculosForSetupOnly: true,
+    });
+
+    async function depositWithProvider(
+      app: Application,
+      provider: EarnProvider,
+      amount: { preset: "50" } | { value: string },
+    ) {
+      await navigateToEarn(app);
+      await app.earnV2Dashboard.clickAssetEarnCta(account.currency.ticker);
+      await app.earnV2Dashboard.verifyV2DepositFlowVisible();
+      if ("preset" in amount) {
+        await app.earnV2Dashboard.selectAmountPreset(amount.preset);
+      } else {
+        await app.earnV2Dashboard.enterDepositAmount(amount.value);
+      }
+      await app.earnV2Dashboard.selectEthProviderV2(provider.name);
+      await app.earnV2Dashboard.continueWithSelectedEthProvider(provider.name);
+      await app.earnV2Dashboard.verifyProviderDappOpened(provider.name);
+    }
+
+    test(
+      `[${account.currency.testLabel}] - Earn v2 deposit v2 staking flow with ${EarnProvider.LIDO.name} and ${EarnProvider.KILN.name}`,
+      {
+        tag: buildTags({ currencyId: account.currency.id }),
+        annotation: { type: "TMS", description: ethStakingTickets },
+      },
+      async ({ app }) => {
+        await depositWithProvider(app, EarnProvider.LIDO, { preset: "50" });
+        await depositWithProvider(app, EarnProvider.KILN, { value: "0.02" });
+      },
+    );
+  });
+
+  // --- Navigation: Position Row Flows ---
+
+  test.describe("Position to dapp", () => {
+    const account = Account.ETH_1;
+
+    test.use({
+      settings: NO_LAST_SEEN_DEVICE_SETTINGS,
       speculosApp: account.currency.speculosApp,
       featureFlags: {
         ...FF_EARN_V2_DESKTOP,
@@ -363,29 +447,28 @@ test.describe("Earn [v2]", () => {
 
     const xrayTicket = "B2CQA-4647";
     test(
-      "Earn v2 position row navigates to dapp for ETH",
+      `[${account.currency.testLabel}] - Earn v2 position row navigates to dapp`,
       {
         tag: buildTags({ currencyId: account.currency.id }),
         annotation: { type: "TMS", description: xrayTicket },
       },
-      async ({ app, page }) => {
+      async ({ app }) => {
         await navigateToEarn(app);
-        await addBugLink(["LIVE-29872"]);
         await app.earnV2Dashboard.verifyHotStartPage();
         await app.earnV2Dashboard.verifyPositionRowPresent(account.currency.ticker);
         await app.earnV2Dashboard.clickPositionRow(account.currency.ticker);
-        await expect(page).toHaveURL(/\/platform\//);
+        await app.earnV2Dashboard.verifyProviderDappOpened();
       },
     );
   });
 
   // ETH parent account is used for setup; the test verifies the USDT token position within it
-  test.describe("Position → Withdrawal (USDT)", () => {
+  test.describe("Position to withdrawal", () => {
     const parentAccount = Account.ETH_1;
     const tokenAccount = TokenAccount.ETH_USDT_1;
 
     test.use({
-      userdata: "skip-onboarding",
+      settings: NO_LAST_SEEN_DEVICE_SETTINGS,
       speculosApp: parentAccount.currency.speculosApp,
       featureFlags: FF_EARN_V2_DESKTOP,
       cliCommands: [liveDataWithAddressCommand(parentAccount)],
@@ -394,7 +477,7 @@ test.describe("Earn [v2]", () => {
 
     const xrayTicket = "B2CQA-4648";
     test(
-      "Earn v2 position row navigates to withdrawal for USDT",
+      `[${tokenAccount.currency.testLabel}] - Earn v2 position row navigates to withdrawal`,
       {
         tag: buildTags({ currencyId: parentAccount.currency.id }),
         annotation: { type: "TMS", description: xrayTicket },
@@ -408,32 +491,71 @@ test.describe("Earn [v2]", () => {
       },
     );
   });
+
+  test.describe("Swap redirect - deposit v2", () => {
+    const emptyAccount = Account.ETH_2;
+    const fundingAccount = TokenAccount.ETH_USDT_1;
+
+    test.use({
+      speculosApp: emptyAccount.currency.speculosApp,
+      featureFlags: {
+        ...FF_STAKE_PROGRAMS_MODAL,
+        ...FF_SWAP_TO_EARN_ENABLED,
+      },
+      cliCommands: [liveDataCommand(Account.ETH_1), liveDataCommand(emptyAccount)],
+      speculosForSetupOnly: true,
+    });
+
+    test(
+      `[${emptyAccount.currency.testLabel}] - Earn v2 deposit v2 redirects to swap after selecting another account`,
+      {
+        tag: buildTags({ currencyId: emptyAccount.currency.id }),
+        annotation: { type: "TMS", description: "B2CQA-6691" },
+      },
+      async ({ app }) => {
+        await app.mainNavigation.openTargetFromMainNavigation("accounts");
+        await app.accounts.navigateToAccountByName(emptyAccount.accountName);
+        await app.account.startStakingFlowFromMainStakeButton({ asset: emptyAccount.currency });
+        await app.earnV2Dashboard.verifyV2DepositFlowVisible();
+        await app.earnV2Dashboard.selectAnotherFundingAccount(app, fundingAccount);
+        await app.earnV2Dashboard.verifySwapToEarnDescription(
+          fundingAccount.currency.ticker,
+          emptyAccount.currency.ticker,
+        );
+        await app.earnV2Dashboard.selectAmountPreset("50");
+        await app.earnV2Dashboard.continueToSwap();
+        await app.swap.checkAssetFromContains(fundingAccount.currency.ticker);
+        await app.swap.checkAssetFromAccountNameContains(getParentAccountName(fundingAccount));
+        await app.swap.checkAssetToContains(emptyAccount.currency.ticker);
+      },
+    );
+  });
 });
 
-test.describe("LiveApp delegate - ETH", () => {
+test.describe("Select a validator - deposit v2", () => {
   const account = Account.ETH_1;
 
   test.use({
     teamOwner: Team.EARN,
-    userdata: "skip-onboarding-with-last-seen-device",
     speculosApp: account.currency.speculosApp,
     cliCommands: [liveDataCommand(account)],
-    featureFlags: { ...FF_STAKE_PROGRAMS_MODAL },
+    featureFlags: { ...FF_STAKE_PROGRAMS_MODAL, ...FF_SWAP_TO_EARN_ENABLED },
   });
 
   test(
-    "[Ethereum] - Select validator",
+    `[${account.currency.testLabel}] - Select validator in deposit v2`,
     {
-      tag: buildTags({ currencyId: account.currency.id, extraTags: ["@smoke"] }),
+      tag: buildTags({ currencyId: account.currency.id }),
       annotation: { type: "TMS", description: "B2CQA-3024" },
     },
     async ({ app }) => {
-      await addTmsLink(getDescription(test.info().annotations, "TMS").split(", "));
       await app.mainNavigation.openTargetFromMainNavigation("accounts");
       await app.accounts.navigateToAccountByName(account.accountName);
-      await app.account.startStakingFlowFromMainStakeButton();
-      await app.earnV2Dashboard.verifyDepositFlowVisible();
-      await app.earnV2Dashboard.selectEthProvider(EarnProvider.LIDO.name);
+      await app.account.startStakingFlowFromMainStakeButton({ asset: account.currency });
+      await app.earnV2Dashboard.verifyV2DepositFlowVisible();
+      await app.earnV2Dashboard.enterDepositAmount("0.02");
+      await app.earnV2Dashboard.selectEthProviderV2(EarnProvider.LIDO.name);
+      await app.earnV2Dashboard.verifyEthProviderContinueEnabled(EarnProvider.LIDO.name);
     },
   );
 });

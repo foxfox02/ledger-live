@@ -20,7 +20,10 @@ const nodeModulesPaths = [
   path.resolve(__dirname, "node_modules"),
   path.resolve(projectRootDir, "node_modules"),
   path.resolve(projectRootDir, "node_modules", ".pnpm"),
-  path.resolve(projectRootDir, "node_modules", ".pnpm", "node_modules"),
+  // Skip node_modules/.pnpm/node_modules. Private hoist puts one copy of each
+  // package there, and that copy shadows the nested dependency a package
+  // actually declared (uint8arrays requires multiformats/basics from v9, while
+  // the hoisted copy is v13 and does not export that subpath).
   "node_modules",
 ];
 
@@ -90,7 +93,7 @@ const RSDOCTOR_LINTER = {
 
 function getRsdoctorPlugin() {
   if (!process.env.RSDOCTOR || process.env.RSDOCTOR === "0") return [];
-  const { RsdoctorRspackPlugin } = require("@rsdoctor/rspack-plugin");
+  const { RsdoctorRspackPlugin } = require("@rsdoctor/core");
   const isCI = process.env.CI === "true" || process.env.CI === "1";
   const reportDir = path.join(projectRootDir, "rsdoctor", "mobile");
   // Rsdoctor's loader interceptor crashes on Rspack v2's native resolver
@@ -159,6 +162,14 @@ const withRozeniteUrlFix = rozeniteConfig => {
 
 const isDetoxBuild = process.env.DETOX === "1" || (process.env.ENVFILE || "").includes("mock");
 
+const appVersion = JSON.parse(readFileSync(path.join(__dirname, "package.json"), "utf8")).version;
+
+// Detox reuses cached native builds and only swaps the JS bundle, so the native version can be stale
+const defineDetoxAppVersion = platform => {
+  if (!isDetoxBuild) return "undefined";
+  return JSON.stringify(platform === "ios" ? appVersion.split(/[+-]/)[0] : appVersion);
+};
+
 const detoxAliases = isDetoxBuild
   ? {
       "@sbaiahmed1/react-native-blur": path.resolve(__dirname, "e2e/mocks/react-native-blur.js"),
@@ -188,6 +199,9 @@ function isHermesNonCompatibleDependency(resourcePath) {
   return hermesNonCompatibleDependencies.some(pkgName => normalizedPath.includes(pkgName));
 }
 
+// Rozenite's network plugin reassigns this module's `fetch` export, which rspack exposes as a read-only getter when it stays ESM
+const expoFetchModule = /[\\/]expo[\\/]src[\\/]winter[\\/]fetch[\\/]fetch\.ts$/;
+
 export default withRozeniteUrlFix(
   withRozenite(
     Repack.defineRspackConfig(env => {
@@ -209,7 +223,7 @@ export default withRozeniteUrlFix(
         optimization: {
           minimizer: [
             new rspack.SwcJsMinimizerRspackPlugin({
-              test: /\.(js)?bundle(\?.*)?$/i,
+              test: /\.(js|(js)?bundle)(\?.*)?$/i,
               extractComments: false,
               minimizerOptions: {
                 format: {
@@ -236,10 +250,29 @@ export default withRozeniteUrlFix(
               "index.browser.mjs",
             ),
             "rpc-websockets": resolvePackageFile("rpc-websockets", "dist", "index.browser.mjs"),
+            // Segment, hiero and coin-evm still import it; route them to the expo-crypto shim (LIVE-37309)
+            "react-native-get-random-values": path.resolve(
+              __dirname,
+              "src/getRandomValuesPolyfill.ts",
+            ),
+            // RNFB modules import it through `exports`, whose `*.js` target skips platform
+            // resolution and pulls in the web build, which needs the uninstalled `firebase` SDK.
+            // Tools that load this config without a platform (knip) skip it.
+            ...(platform && {
+              "@react-native-firebase/app/dist/module/internal/nativeModule$": resolvePackageFile(
+                "@react-native-firebase/app",
+                "dist",
+                "module",
+                "internal",
+                `nativeModule.${platform}.js`,
+              ),
+            }),
           },
           fallback: {
             ...require("node-libs-react-native"),
-            fs: require.resolve("react-native-level-fs"),
+            // react-native-crypto needs the RNRandomBytes native module; crypto-browserify uses crypto.getRandomValues (LIVE-21311)
+            crypto: require.resolve("crypto-browserify"),
+            fs: false,
             net: require.resolve("react-native-tcp-socket"),
             tls: false,
             child_process: false,
@@ -269,10 +302,23 @@ export default withRozeniteUrlFix(
               },
               resolve: { fullySpecified: false },
             },
+            {
+              test: expoFetchModule,
+              type: "javascript/auto",
+              use: {
+                loader: "babel-loader",
+                options: {
+                  configFile: path.resolve(__dirname, "./babel.config.js"),
+                  babelrc: false,
+                  caller: { supportsStaticESM: false },
+                },
+              },
+              resolve: { fullySpecified: false },
+            },
             // Default rule for all other files (exclude Polkadot packages)
             {
               test: /\.[cm]?[jt]sx?$/,
-              exclude: isHermesNonCompatibleDependency,
+              exclude: [isHermesNonCompatibleDependency, expoFetchModule],
               type: "javascript/auto",
               use: {
                 loader: "@callstack/repack/babel-swc-loader",
@@ -310,6 +356,11 @@ export default withRozeniteUrlFix(
             TextDecoder: ["text-encoding-polyfill", "TextDecoder"],
           }),
           ...getRsdoctorPlugin(),
+          new rspack.DefinePlugin({
+            "process.env.DETOX_APP_VERSION": defineDetoxAppVersion(platform),
+            // expo/fetch needs ReadableStream, which Hermes lacks, and breaks Detox sync (wix/Detox#4973)
+            "process.env.EXPO_PUBLIC_USE_RN_FETCH": JSON.stringify("1"),
+          }),
         ],
         stats: "errors-warnings",
         infrastructureLogging: { level: "warn" },

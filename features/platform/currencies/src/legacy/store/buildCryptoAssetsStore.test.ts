@@ -14,12 +14,14 @@ function setup() {
       arg,
     })),
     getTokensSyncHash: jest.fn((arg: unknown) => ({ thunk: "getTokensSyncHash", arg })),
+    getTokenListHash: jest.fn((arg: unknown) => ({ thunk: "getTokenListHash", arg })),
   };
   const api = {
     endpoints: {
       findTokenById: { initiate: initiate.findTokenById },
       findTokenByAddressInCurrency: { initiate: initiate.findTokenByAddressInCurrency },
       getTokensSyncHash: { initiate: initiate.getTokensSyncHash },
+      getTokenListHash: { initiate: initiate.getTokenListHash },
     },
   } as unknown as CryptoAssetsApi;
   const dispatch = jest.fn();
@@ -61,14 +63,28 @@ describe("buildCryptoAssetsStore", () => {
       });
     });
 
-    it("getTokensSyncHash initiates with the currencyId and returns the hash", async () => {
+    it("getTokensSyncHash returns the token list hash and still queries the commit", async () => {
       const { store, dispatch, initiate } = setup();
-      dispatch.mockResolvedValue({ data: "abc123" });
+      dispatch.mockImplementation(async (action: { thunk: string }) => ({
+        data: action.thunk === "getTokenListHash" ? "list-hash" : "commit",
+      }));
 
       const result = await store.getTokensSyncHash("ethereum");
 
+      expect(initiate.getTokenListHash).toHaveBeenCalledWith("ethereum");
       expect(initiate.getTokensSyncHash).toHaveBeenCalledWith("ethereum");
-      expect(result).toBe("abc123");
+      expect(result).toBe("list-hash");
+    });
+
+    it("getTokensSyncHash ignores a failed commit query", async () => {
+      const { store, dispatch } = setup();
+      dispatch.mockImplementation(async (action: { thunk: string }) =>
+        action.thunk === "getTokenListHash"
+          ? { data: "list-hash" }
+          : { error: { status: 500, data: "boom" } },
+      );
+
+      await expect(store.getTokensSyncHash("ethereum")).resolves.toBe("list-hash");
     });
 
     it("returns undefined when the token is not found", async () => {
@@ -109,6 +125,25 @@ describe("buildCryptoAssetsStore", () => {
     });
   });
 
+  it("PARSING_ERROR with a raw Zod-issue-array payload -> readable fallback message", async () => {
+    const { store, dispatch } = setup();
+    dispatch.mockResolvedValue({
+      error: {
+        status: "PARSING_ERROR",
+        error: [
+          {
+            code: "invalid_type",
+            expected: "array",
+            received: "null",
+            path: [],
+            message: "Invalid input: expected array, received null",
+          },
+        ],
+      },
+    });
+    await expect(store.findTokenById("id")).rejects.toThrow("Unknown parsing_error error");
+  });
+
   it("defaults to the shared cryptoAssetsApi when no api is injected", () => {
     expect(() =>
       buildCryptoAssetsStore({ dispatch: jest.fn() as unknown as CryptoAssetsStoreDispatch }),
@@ -121,5 +156,43 @@ describe("remapRtkQueryError", () => {
     const err = remapRtkQueryError({ name: "Error", message: "boom" });
     expect(err).toBeInstanceOf(Error);
     expect(err.message).toBe("boom");
+  });
+
+  it.each([
+    [{ status: 403, data: {} }, LedgerAPI4xx, 403],
+    [{ status: 404, data: "Currency not found: x" }, LedgerAPI4xx, 404],
+    [{ status: 503, data: {} }, LedgerAPI5xx, 503],
+    [
+      { status: "PARSING_ERROR", originalStatus: 403, data: "Forbidden", error: "SyntaxError" },
+      LedgerAPI4xx,
+      403,
+    ],
+    [
+      { status: "PARSING_ERROR", originalStatus: 502, data: "<html>", error: "SyntaxError" },
+      LedgerAPI5xx,
+      502,
+    ],
+  ] as const)("keeps the HTTP status of %p", (error, ErrorClass, status) => {
+    const err = remapRtkQueryError(error);
+    expect(err).toBeInstanceOf(ErrorClass);
+    expect(err).toMatchObject({ status });
+  });
+
+  it.each([
+    [{ status: "FETCH_ERROR", error: "TypeError: Failed to fetch" }, NetworkDown],
+    [{ status: 302, data: {} }, NetworkDown],
+  ] as const)("maps %p to NetworkDown", (error, ErrorClass) => {
+    expect(remapRtkQueryError(error)).toBeInstanceOf(ErrorClass);
+  });
+
+  it("surfaces the message of a 2xx body that is not JSON", () => {
+    const err = remapRtkQueryError({
+      status: "PARSING_ERROR",
+      originalStatus: 200,
+      data: "x",
+      error: "X-Ledger-Commit header not found in response",
+    });
+    expect(err.constructor).toBe(Error);
+    expect(err.message).toBe("X-Ledger-Commit header not found in response");
   });
 });

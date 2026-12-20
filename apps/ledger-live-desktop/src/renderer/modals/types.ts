@@ -52,7 +52,6 @@ export type GlobalModalData = {
     token: TokenCurrency;
   };
   MODAL_LOTTIE_DEBUGGER: undefined;
-  MODAL_WALLET_SYNC_DEBUGGER: undefined;
   MODAL_BRAZE_TOOLS: undefined;
   MODAL_CREATE_LOCAL_APP: {
     manifest?: LiveAppManifest;
@@ -81,7 +80,6 @@ export type GlobalModalData = {
   };
   MODAL_CONFIRM: ConfirmProps;
   MODAL_ERROR: ErrorProps;
-  MODAL_VAULT_SIGNER: undefined;
 };
 
 /**

@@ -2,8 +2,7 @@ import { useCallback, useRef } from "react";
 import type { CryptoOrTokenCurrency } from "@domain/entity-currency";
 import { type CryptoCurrency, getCryptoCurrencyById } from "@domain/entity-currency-crypto";
 import type { TokenCurrency } from "@domain/entity-currency-token";
-import { useNavigation } from "@react-navigation/native";
-import { NavigatorName, ScreenName } from "~/const";
+import { useOpenSelectDevice } from "LLM/features/DeviceSelection/hooks/useOpenSelectDevice";
 import { AddAccountContexts } from "../../Accounts/screens/AddAccount/enums";
 import { useSelector } from "~/context/hooks";
 import { Account, TokenAccount } from "@ledgerhq/types-live";
@@ -13,6 +12,7 @@ import { modularDrawerStateSelector } from "~/reducers/modularDrawer";
 
 type UseDeviceNavigationParams = {
   onClose?: () => void;
+  onSilentClose?: () => void;
   resetSelection: () => void;
   onAccountSelected: ModularDrawerProps["onAccountSelected"];
 };
@@ -36,10 +36,11 @@ function getAccountToReturn(
 
 export function useDeviceNavigation({
   onClose,
+  onSilentClose,
   resetSelection,
   onAccountSelected,
 }: UseDeviceNavigationParams) {
-  const navigation = useNavigation();
+  const openSelectDevice = useOpenSelectDevice();
   const { flow } = useSelector(modularDrawerStateSelector);
   // Store the original token currency to return the correct account type after account creation
   const pendingTokenCurrencyRef = useRef<TokenCurrency | null>(null);
@@ -63,27 +64,27 @@ export function useDeviceNavigation({
 
   const navigateToDevice = useCallback(
     (selectedAsset: CryptoCurrency, createTokenAccount?: boolean) => {
-      onClose?.();
+      // Use silent close so the drawer UI disappears without firing the cancel callback.
+      // This keeps the current account.request pending while the user navigates through the device flow.
+      // onClose (= closeDrawer, fires cancel) is kept for onCloseNavigation so it still fires if the user abandons.
+      (onSilentClose ?? onClose)?.();
       resetSelection();
 
       // Number of screens in the navigation stack to pop when closing:
       // SelectDevice (1) + AddAccounts flow (1) = 2 screens to pop
       const navigationDepth = isInline ? 2 : undefined;
 
-      navigation.navigate(NavigatorName.DeviceSelection, {
-        screen: ScreenName.SelectDevice,
-        params: {
-          currency: selectedAsset,
-          createTokenAccount,
-          context: AddAccountContexts.AddAccounts,
-          inline: isInline,
-          onCloseNavigation: onClose,
-          navigationDepth,
-          onSuccess,
-        },
+      openSelectDevice({
+        currency: selectedAsset,
+        createTokenAccount,
+        context: AddAccountContexts.AddAccounts,
+        inline: isInline,
+        onCloseNavigation: onClose,
+        navigationDepth,
+        onSuccess,
       });
     },
-    [onClose, resetSelection, navigation, isInline, onSuccess],
+    [onClose, onSilentClose, resetSelection, openSelectDevice, isInline, onSuccess],
   );
 
   const navigateToDeviceWithCurrency = useCallback(

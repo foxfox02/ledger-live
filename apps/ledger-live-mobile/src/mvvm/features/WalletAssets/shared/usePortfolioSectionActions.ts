@@ -1,11 +1,10 @@
+import { track } from "@shared/analytics";
 import { useCallback } from "react";
-import { useWalletFeaturesConfig } from "@features/platform-feature-flags";
 import { useNavigation } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { BaseNavigatorStackParamList } from "~/components/RootNavigator/types/BaseNavigator";
 import { NavigatorName, ScreenName } from "~/const";
 import { Asset } from "~/types/asset";
-import { useAnalytics } from "~/analytics";
 import { useAssetDetailNavigation } from "LLM/features/AssetDetail/hooks/useAssetDetailNavigation";
 
 interface PortfolioSectionActions {
@@ -26,9 +25,7 @@ export function usePortfolioSectionActions(
   isReadOnly: boolean,
   variant: PortfolioSectionVariant,
 ): PortfolioSectionActions {
-  const { shouldDisplayAssetSection } = useWalletFeaturesConfig("mobile");
   const navigation = useNavigation<NativeStackNavigationProp<BaseNavigatorStackParamList>>();
-  const { track } = useAnalytics();
   const { openFromAsset } = useAssetDetailNavigation();
 
   const onPressShowAll = useCallback(() => {
@@ -37,7 +34,7 @@ export function usePortfolioSectionActions(
       type: TRACKING_TYPE_BY_VARIANT[variant],
       page: "Wallet",
     });
-    if (!isReadOnly && shouldDisplayAssetSection) {
+    if (!isReadOnly) {
       navigation.navigate(NavigatorName.Accounts, {
         screen: ScreenName.Crypto,
         params: {
@@ -50,7 +47,7 @@ export function usePortfolioSectionActions(
         screen: ScreenName.Assets,
       });
     }
-  }, [navigation, shouldDisplayAssetSection, isReadOnly, variant, track]);
+  }, [navigation, isReadOnly, variant]);
 
   const onItemPress = useCallback(
     (asset: Asset) => {
@@ -61,11 +58,10 @@ export function usePortfolioSectionActions(
       openFromAsset({
         currency: asset.currency,
         source: "portfolio",
-        isPlaceholder: asset.isPlaceholder,
         marketId: asset.marketId,
       });
     },
-    [openFromAsset, track],
+    [openFromAsset],
   );
 
   return { onPressShowAll, onItemPress };

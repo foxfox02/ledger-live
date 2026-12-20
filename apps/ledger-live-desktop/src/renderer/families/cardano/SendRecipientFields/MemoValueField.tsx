@@ -6,7 +6,7 @@ import {
   Transaction,
   TransactionStatus,
 } from "@ledgerhq/live-common/families/cardano/types";
-import { track } from "~/renderer/analytics/segment";
+import { track } from "@shared/analytics";
 import MemoTagField from "LLD/features/MemoTag/components/MemoTagField";
 
 const MemoValueField = ({
@@ -31,7 +31,7 @@ const MemoValueField = ({
       track("button_clicked2", {
         ...trackProperties,
         button: "input",
-        memo,
+        hasMemo: memo.length > 0,
       });
       onChange(
         bridge.updateTransaction(transaction, {

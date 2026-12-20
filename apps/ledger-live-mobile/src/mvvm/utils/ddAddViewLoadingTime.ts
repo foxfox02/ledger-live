@@ -1,4 +1,4 @@
-import { DdRum } from "@datadog/mobile-react-native";
+import { DdRum } from "~/datadogShim";
 import { logStartupEvent } from "./logStartupTime";
 
 export function ddAddViewLoadingTime() {

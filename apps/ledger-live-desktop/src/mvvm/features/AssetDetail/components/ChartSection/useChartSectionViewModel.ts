@@ -8,11 +8,11 @@ import {
   type TransactionInput,
 } from "@ledgerhq/asset-detail";
 import type { DistributionItem } from "@ledgerhq/types-live";
-import { track } from "~/renderer/analytics/segment";
+import { track } from "@shared/analytics";
 import { ASSET_DETAIL_TRACKING_PAGE_NAME } from "LLD/features/AssetDetail/constants";
 import { formatCurrencyUnit } from "@ledgerhq/live-common/currencies/index";
-import { useCountervaluesState } from "@ledgerhq/live-countervalues-react";
-import { calculate } from "@ledgerhq/live-countervalues/logic";
+import { useCountervaluesCache } from "@features/platform-market-countervalues";
+import { calculate } from "@domain/entity-market-countervalues";
 import { useSelector } from "LLD/hooks/redux";
 import {
   getExtremaPointMarkers,
@@ -29,7 +29,7 @@ import { createFiatLineChartValueFormatter } from "LLD/components/LineChart/util
 import { createLineChartTooltipTitle } from "LLD/components/LineChart/utils/createLineChartTooltipTitle";
 import { DEFAULT_LINE_CHART_HEIGHT } from "LLD/components/LineChart/constants";
 import {
-  buildLineChartBottomPaddedYAxisConfig,
+  buildLineChartPaddedYAxisConfig,
   buildLineChartXAxisConfig,
 } from "LLD/components/LineChart/utils/lineChartAxisConfig";
 import { accountsSelector } from "~/renderer/reducers/accounts";
@@ -75,7 +75,7 @@ export type ChartSectionViewModelResult = Readonly<{
   showXAxis: boolean;
   showYAxis: boolean;
   xAxis: ReturnType<typeof buildLineChartXAxisConfig>;
-  yAxis: ReturnType<typeof buildLineChartBottomPaddedYAxisConfig>;
+  yAxis: ReturnType<typeof buildLineChartPaddedYAxisConfig>;
   points: LineChartPointMarker[];
   currencyId?: string;
 }>;
@@ -96,7 +96,7 @@ export function useChartSectionViewModel({
   const discreet = useSelector(discreetModeSelector);
   const hideTransactionsOnChart = useSelector(hideTransactionsOnChartSelector);
   const allAccounts = useSelector(accountsSelector);
-  const countervaluesState = useCountervaluesState();
+  const countervaluesState = useCountervaluesCache();
 
   const id =
     ledgerId ?? marketData.marketCurrencyData?.ledgerIds?.[0] ?? marketData.marketCurrencyData?.id;
@@ -109,6 +109,7 @@ export function useChartSectionViewModel({
   const atl = marketCurrencyData?.atl;
   const athTime = marketCurrencyData?.athDate?.getTime();
   const atlTime = marketCurrencyData?.atlDate?.getTime();
+  const latestPrice = marketCurrencyData?.price;
 
   const {
     prices: currentPrices,
@@ -124,6 +125,7 @@ export function useChartSectionViewModel({
     atl,
     athTime,
     atlTime,
+    latestPrice,
   });
 
   // While the next timeframe loads, keep rendering the previous (non-empty)
@@ -251,7 +253,7 @@ export function useChartSectionViewModel({
     [timestamps, formatDate, selectedRange],
   );
 
-  const yAxis = useMemo(() => buildLineChartBottomPaddedYAxisConfig(), []);
+  const yAxis = useMemo(() => buildLineChartPaddedYAxisConfig(), []);
 
   const { setSelection } = useScrubbedPrice();
 

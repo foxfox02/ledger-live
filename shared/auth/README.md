@@ -1,7 +1,7 @@
 # @shared/auth
 
-> [!CAUTION]
-> **Status: UNSTABLE** — RTK Query auth adapter; under active development.
+> [!NOTE]
+> **Status: STABLE** — Production-ready; API is considered stable.
 
 RTK Query helpers for APIs that authenticate through an injected token provider.
 
@@ -46,8 +46,8 @@ authorization: `${token.tokenType} ${token.accessToken}`;
 
 Set `extraOptions.authenticated` to `false` on endpoints that must stay public.
 
-By default, `401` and `403` responses rejected by `fetchBaseQuery` refresh the token
-and retry the request once. If an endpoint accepts these responses through
+By default, `401` responses rejected by `fetchBaseQuery` refresh the token and retry
+the request once. If an endpoint accepts these responses through
 `validateStatus`, set `extraOptions.refreshAndRetryWhen` to inspect the response
 metadata instead:
 
@@ -65,50 +65,73 @@ Supplying `refreshAndRetryWhen` replaces the default predicate.
 Only match responses that definitively indicate an authentication failure. Retried
 mutations must be idempotent or use idempotency keys to avoid duplicate side effects.
 
-Use `authApiExtra` to provide a stable `authProvider` through RTK Query's
-[`api.extra`](https://redux-toolkit.js.org/rtk-query/api/fetchBaseQuery#prepareheaders)
-([Redux thunk `extraArgument`](https://redux-toolkit.js.org/api/getDefaultMiddleware#customizing-the-included-middleware)):
+Register `createAuthMiddleware` in the store to provide the `authProvider`. The base
+query gets it by dispatching an action that the middleware answers, the way RTK's
+`dispatch(addListener(...))` returns an unsubscribe function, so the thunk
+`extraArgument` keeps only config:
 
 ```ts
-const listenerMiddleware = createListenerMiddleware<State>();
-
 const store = configureStore({
   reducer,
   middleware: getDefaultMiddleware =>
-    getDefaultMiddleware({
-      thunk: {
-        extraArgument: {
-          ...authApiExtra({
-            startListening: listenerMiddleware.startListening,
-            authFeatureId: "lwdAuth",
-            providerParams: { provider: identityProvider },
-            createAuthProvider: (environment, providerParams) =>
-              new AuthSDK(getAuthConfig(environment), providerParams),
+    getDefaultMiddleware().concat(
+      createAuthMiddleware<State>({
+        isFeatureEnabled: state => selectFeature(state, "lwdAuth").enabled ?? false,
+        createAuthProvider: getState =>
+          new AuthSDK(authConfig, {
+            provider: new LkrpIdentityProvider(() => getState().trustchain),
           }),
-        },
-      },
-    }).prepend(listenerMiddleware.middleware),
+      }),
+    ),
 });
 ```
 
-The facade calls queries without a token while authentication is disabled. Once
-authentication is enabled and an environment is selected, it creates and caches
-the injected `AuthProvider`. `AuthSDK` from `@ledgerhq/ledger-auth` is one concrete
-implementation behind this thunk contract.
+Its place in the chain does not matter, but adding it before the app's own middlewares
+keeps the provider request, dispatched before every authenticated request, out of
+them. `createAuthProvider` runs once, when the store is created. `isFeatureEnabled` is
+read before every request: while it returns `false`, queries are called without a
+token. Without the middleware, authenticated endpoints fall back to unauthenticated
+requests.
 
-No initialization action is required: the integration reads the complete state
-whenever the auth environment or feature flags change, regardless of which action
-arrives first. Apps must publish the auth environment before starting authenticated
-queries.
+A thunk reads the provider with `getAuthProvider(dispatch)`.
 
-The typed `authFeatureId` selects either `lwdAuth` or `lwmAuth` from
-`@shared/feature-flags`; the Redux state must include its `featureFlags` slice.
+### Several providers
+
+A store can hold several providers, one per key: the default one has no key. Give each
+extra provider a `key`, and pass the same key to the base query of the APIs that
+authenticate with it. Declare the key once, so the middleware and the APIs can't drift:
+
+```ts
+const OTHER_REALM_AUTH = "other-realm";
+
+createAuthMiddleware<State>({
+  key: OTHER_REALM_AUTH,
+  isFeatureEnabled: state => isOtherRealmAuthEnabled(state),
+  createAuthProvider: () => new AuthSDK(otherRealmConfig, { provider: otherRealmIdentity }),
+});
+
+const otherRealmApi = createApi({
+  reducerPath: "otherRealmApi",
+  baseQuery: createAuthenticatedBaseQuery({ baseUrl }, { authProviderKey: OTHER_REALM_AUTH }),
+  endpoints: build => ({ /* … */ }),
+});
+```
+
+`isOtherRealmAuthEnabled`, `otherRealmConfig` and `otherRealmIdentity` stand for the app's
+own feature check, Keycloak config and identity provider.
+
+The middleware without a key keeps answering base queries without one and
+`getAuthProvider(dispatch)`. A thunk reads a keyed provider with
+`getAuthProvider(dispatch, OTHER_REALM_AUTH)`. Each provider has its own `isFeatureEnabled`.
+When no middleware holds a key, base queries with that key send their requests without a
+token, like a store without the middleware, and `getAuthProvider` throws
+`AuthProviderMissingError`. When two middlewares share a key, the first in the chain answers.
 
 ## Scope
 
-This package owns the RTK Query adapter, auth environment state, and generic
-feature/environment lifecycle. Concrete provider construction, credentials, and
-platform cryptography remain in each app's composition root.
+This package owns the RTK Query adapter and the middleware that holds the provider.
+Concrete provider construction, feature selection, credentials, and platform
+cryptography remain in each app's composition root.
 
 ## Validation
 

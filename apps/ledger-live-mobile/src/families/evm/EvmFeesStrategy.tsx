@@ -1,5 +1,5 @@
-import { getEstimatedFees } from "@ledgerhq/coin-evm/utils";
-import type { Transaction, TransactionStatus } from "@ledgerhq/coin-evm/types/index";
+import { getEstimatedFees } from "@ledgerhq/live-common/families/evm/utils";
+import type { Transaction, TransactionStatus } from "@ledgerhq/live-common/families/evm/types";
 import { getMainAccount } from "@ledgerhq/live-common/account/helpers";
 import { useAccountBridge } from "@ledgerhq/live-common/bridge/useAccountBridge";
 import { useGasOptions } from "@ledgerhq/live-common/families/evm/react";
@@ -43,7 +43,6 @@ export default function EvmFeesStrategy({
   setTransaction,
   navigation,
   route,
-  shouldPrefillEvmGasOptions = true,
   status,
   ...props
 }: Props<Transaction>) {
@@ -66,14 +65,12 @@ export default function EvmFeesStrategy({
   }
 
   useEffect(() => {
-    if (shouldPrefillEvmGasOptions) {
-      const updatedTransaction = bridge.updateTransaction(transaction, {
-        ...transaction,
-        gasOptions,
-      });
-      setTransaction(updatedTransaction);
-    }
-  }, [bridge, setTransaction, gasOptions, transaction, shouldPrefillEvmGasOptions]);
+    const updatedTransaction = bridge.updateTransaction(transaction, {
+      ...transaction,
+      gasOptions,
+    });
+    setTransaction(updatedTransaction);
+  }, [bridge, setTransaction, gasOptions, transaction]);
 
   /**
    * When the user edits the custom fees, we save the related transaction patch

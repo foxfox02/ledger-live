@@ -1,79 +1,93 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Dialog,
-  DialogTrigger,
   DialogHeader,
   DialogFooter,
   DialogContent,
   DialogBody,
   Button,
   TextInput,
+  Tooltip,
+  TooltipTrigger,
+  TooltipContent,
 } from "@ledgerhq/lumen-ui-react";
 import { useTranslation } from "react-i18next";
-import { normalizeName, MAX_ACCOUNT_NAME_LENGTH } from "@ledgerhq/live-wallet/accountName";
-import { Chip } from "./Chip";
-import { track } from "~/renderer/analytics/segment";
-import { CRYPTO_TRACKING_PAGE_NAME } from "../../../constants";
+import { normalizeName, MAX_ACCOUNT_NAME_LENGTH } from "@domain/entity-account-name";
+import { isWithinGhostClickGuard } from "./ghostClickGuard";
+import { useRestoreFocusOnDialogClose } from "LLD/hooks/useRestoreFocusOnDialogClose";
 
-/** How long after opening to ignore outside-click closes (ghost-click guard). */
-const GHOST_CLICK_GUARD_MS = 300;
+const chipButtonClassName = "rounded-sm !px-8 !py-4 body-2 hover:bg-muted active:bg-muted";
 
 type EditCryptoAddressNameDialogProps = {
-  children: React.ReactNode;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   onConfirm: (value: string) => void;
   initialValue: string;
   suggestions: string[];
+  isSyncing: boolean;
 };
 
 export const EditCryptoAddressNameDialog = ({
-  children,
+  open,
+  onOpenChange,
   onConfirm,
   initialValue,
   suggestions,
+  isSyncing,
 }: EditCryptoAddressNameDialogProps) => {
   const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
   const [value, setValue] = useState(initialValue);
   const openedAtRef = useRef(0);
+  const focusLifecycle = useRestoreFocusOnDialogClose();
+
+  useEffect(() => {
+    if (open) {
+      openedAtRef.current = Date.now();
+    }
+  }, [open]);
 
   const normalizedValue = normalizeName(value);
-  const isConfirmDisabled = normalizedValue.length === 0 || normalizedValue === initialValue.trim();
-
-  const handleOpenChange = (newOpen: boolean) => {
-    if (newOpen) {
-      openedAtRef.current = Date.now();
-      setValue(initialValue);
-      track("button_clicked", { button: "edit_account_name", page: CRYPTO_TRACKING_PAGE_NAME });
-    }
-    setOpen(newOpen);
-  };
+  const isConfirmDisabled =
+    isSyncing || normalizedValue.length === 0 || normalizedValue === initialValue.trim();
 
   /** Prevents ghost click: the same click that opens the dialog would immediately close it. */
   const handlePointerDownOutside: NonNullable<
     React.ComponentProps<typeof DialogContent>["onPointerDownOutside"]
   > = e => {
-    if (Date.now() - openedAtRef.current < GHOST_CLICK_GUARD_MS) {
+    if (isWithinGhostClickGuard(openedAtRef.current)) {
       e.preventDefault();
     }
   };
 
   const handleConfirm = () => {
     onConfirm(normalizedValue);
-    handleOpenChange(false);
+    onOpenChange(false);
   };
 
-  return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogTrigger asChild>{children}</DialogTrigger>
+  const confirmButton = (
+    <Button
+      className="w-full"
+      appearance="base"
+      size="lg"
+      onClick={handleConfirm}
+      disabled={isConfirmDisabled}
+      data-testid="edit-crypto-address-name-dialog-cta"
+    >
+      {t("cryptoAddresses.editName.cta")}
+    </Button>
+  );
 
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        {...focusLifecycle}
         data-testid="edit-crypto-address-name-dialog-content"
         onPointerDownOutside={handlePointerDownOutside}
       >
         <DialogHeader
           density="expanded"
           title={t("cryptoAddresses.editName.title")}
-          onClose={() => handleOpenChange(false)}
+          onClose={() => onOpenChange(false)}
         />
         <DialogBody className="flex flex-col gap-16">
           <TextInput
@@ -85,27 +99,32 @@ export const EditCryptoAddressNameDialog = ({
           />
           <div className="flex gap-8">
             {suggestions.map(suggestion => (
-              <Chip
+              <Button
                 key={suggestion}
+                appearance="gray"
+                size="sm"
+                className={chipButtonClassName}
                 onClick={() => setValue(suggestion)}
-                dataTestId={`edit-crypto-address-name-suggestion-${suggestion}`}
+                data-testid={`edit-crypto-address-name-suggestion-${suggestion}`}
               >
                 {suggestion}
-              </Chip>
+              </Button>
             ))}
           </div>
         </DialogBody>
         <DialogFooter className="justify-center">
-          <Button
-            className="w-full"
-            appearance="base"
-            size="lg"
-            onClick={handleConfirm}
-            disabled={isConfirmDisabled}
-            data-testid="edit-crypto-address-name-dialog-cta"
-          >
-            {t("cryptoAddresses.editName.cta")}
-          </Button>
+          {isSyncing ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span className="w-full">{confirmButton}</span>
+              </TooltipTrigger>
+              <TooltipContent side="top">
+                {t("cryptoAddresses.editName.syncingTooltip")}
+              </TooltipContent>
+            </Tooltip>
+          ) : (
+            confirmButton
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

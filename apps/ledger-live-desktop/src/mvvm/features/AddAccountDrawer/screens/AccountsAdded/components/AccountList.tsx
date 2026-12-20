@@ -1,11 +1,11 @@
 import React, { useCallback, useMemo } from "react";
 import { useNavigate } from "react-router";
-import { useTheme } from "styled-components";
 import { Box, Flex } from "@ledgerhq/react-ui";
 import { FormattedAccountItem } from "../../../components/FormattedAccountItem";
 import { Account } from "@ledgerhq/types-live";
 import { setDrawer } from "~/renderer/drawers/Provider";
 import { AccountListProps } from "../types";
+import { getAccountUrl } from "~/renderer/utils";
 
 export const AccountList = ({
   accounts,
@@ -13,7 +13,6 @@ export const AccountList = ({
   navigateToEditAccountName,
   isAccountSelectionFlow,
 }: AccountListProps) => {
-  const { colors } = useTheme();
   const navigate = useNavigate();
 
   const handleAccountClick = useCallback(
@@ -21,7 +20,7 @@ export const AccountList = ({
       if (isAccountSelectionFlow) {
         navigateToEditAccountName(account);
       } else {
-        navigate(`/account/${account.id}`);
+        navigate(getAccountUrl(account.id));
         setDrawer();
       }
     },
@@ -36,14 +35,10 @@ export const AccountList = ({
         return (
           <Box mb={16} key={account.id}>
             <FormattedAccountItem
-              aria-label={`account item ${account.id}`}
               account={formattedAccount}
-              backgroundColor={colors.opacityDefault.c05}
               onClick={() => handleAccountClick(account)}
-              rightElement={{
-                type: isAccountSelectionFlow ? "arrow" : "edit",
-                onClick: () => navigateToEditAccountName(account),
-              }}
+              onEdit={() => navigateToEditAccountName(account)}
+              trailing={isAccountSelectionFlow ? "arrow" : "edit"}
             />
           </Box>
         );
@@ -51,7 +46,6 @@ export const AccountList = ({
     [
       accounts,
       formatAccount,
-      colors.opacityDefault.c05,
       navigateToEditAccountName,
       isAccountSelectionFlow,
       handleAccountClick,

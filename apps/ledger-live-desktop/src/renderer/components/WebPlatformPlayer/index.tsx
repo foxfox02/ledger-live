@@ -2,8 +2,9 @@ import React, { useMemo, useRef, useState } from "react";
 import styled from "styled-components";
 import { useSelector } from "LLD/hooks/redux";
 import { usePerpsHandlers } from "LLD/features/Perps/hooks/usePerpsHandlers";
+import { usePredictionsHandlers } from "LLD/features/Predictions/hooks/usePredictionsHandlers";
 import { WalletAPICustomHandlers } from "@ledgerhq/live-common/wallet-api/types";
-import { CurrentAccountHistDB } from "@ledgerhq/live-common/wallet-api/react";
+import { CurrentAccountHistDB } from "@ledgerhq/live-common/wallet-api/react/types";
 import { handlers as loggerHandlers } from "@ledgerhq/live-common/wallet-api/CustomLogger/server";
 import { Web3AppWebview } from "../Web3AppWebview";
 import { TopBar, TopBarConfig } from "./TopBar";
@@ -14,11 +15,7 @@ import { usePTXCustomHandlers } from "../WebPTXPlayer/CustomHandlers";
 import { useCurrentAccountHistDB } from "~/renderer/screens/platform/v2/hooks";
 import { useMobileView, WebViewWrapperProps } from "~/renderer/hooks/useMobileView";
 import { flattenAccountsSelector } from "~/renderer/reducers/accounts";
-import {
-  useACRECustomHandlers,
-  useDeeplinkCustomHandlers,
-  useLiveAppModalCustomHandlers,
-} from "./CustomHandlers";
+import { useDeeplinkCustomHandlers, useLiveAppModalCustomHandlers } from "./CustomHandlers";
 
 export const Container = styled.div`
   display: flex;
@@ -63,31 +60,31 @@ export default function WebPlatformPlayer({
   const [webviewState, setWebviewState] = useState<WebviewState>(initialWebviewState);
 
   const accounts = useSelector(flattenAccountsSelector);
-  const customACREHandlers = useACRECustomHandlers(manifest, accounts);
   const customPTXHandlers = usePTXCustomHandlers(manifest, accounts);
   const customDeeplinkHandlers = useDeeplinkCustomHandlers();
   const customLiveAppModalHandlers = useLiveAppModalCustomHandlers(manifest);
   const { mobileView, setMobileView } = useMobileView();
 
-  const customPerpsHandlers = usePerpsHandlers(accounts);
+  const customPerpsHandlers = usePerpsHandlers(accounts, manifest);
+  const customPredictionsHandlers = usePredictionsHandlers(onClose);
 
   const customHandlers = useMemo<WalletAPICustomHandlers>(() => {
     return {
       ...loggerHandlers,
-      ...customACREHandlers,
       ...customPTXHandlers,
       ...customDeeplinkHandlers,
       ...customLiveAppModalHandlers,
       ...props.customHandlers,
       ...customPerpsHandlers,
+      ...customPredictionsHandlers,
     };
   }, [
-    customACREHandlers,
     customPTXHandlers,
     props.customHandlers,
     customDeeplinkHandlers,
     customLiveAppModalHandlers,
     customPerpsHandlers,
+    customPredictionsHandlers,
   ]);
 
   const onStateChange: WebviewProps["onStateChange"] = state => {

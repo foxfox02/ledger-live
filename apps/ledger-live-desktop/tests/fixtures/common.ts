@@ -25,6 +25,7 @@ type TestFixtures = {
   featureFlags: OptionalFeatureMap;
   simulateCamera: string;
   app: Application;
+  mockRoutes: ((page: Page) => Promise<void>)[];
 };
 
 const IS_DEBUG_MODE = !!process.env.PWDEBUG;
@@ -38,6 +39,11 @@ export const test = base.extend<TestFixtures>({
   settings: {},
   featureFlags: undefined,
   simulateCamera: undefined,
+  /**
+   * Route mocks installed as soon as the window exists. A `beforeEach` is too late for
+   * whatever the app requests while booting, notably the initial account sync.
+   */
+  mockRoutes: [],
 
   app: async ({ page }, use) => {
     const app = new Application(page);
@@ -67,6 +73,7 @@ export const test = base.extend<TestFixtures>({
       simulateCamera,
     },
     use,
+    testInfo,
   ) => {
     // create userdata path
     await fsPromises.mkdir(userdataDestinationPath, { recursive: true });
@@ -81,6 +88,9 @@ export const test = base.extend<TestFixtures>({
       lastAnalyticsConsentDate: new Date().toISOString(),
       // YYYYMMDD format. Let's use a very large number to ensure policy version is always up to date.
       privacyPolicyVersion: 99999999,
+      // The Q2/Q3 release tour auto-opens on Portfolio and blocks every click until dismissed.
+      hasSeenQ2Tour: true,
+      hasSeenQ3Tour: true,
       ...settings,
     };
 
@@ -97,7 +107,6 @@ export const test = base.extend<TestFixtures>({
         HIDE_DEBUG_MOCK: true,
         CI: process.env.CI || undefined,
         PLAYWRIGHT_RUN: true,
-        CRASH_ON_INTERNAL_CRASH: true,
         LEDGER_MIN_HEIGHT: 768,
         FEATURE_FLAGS: JSON.stringify({
           lwdWallet40: { enabled: true },
@@ -117,6 +126,8 @@ export const test = base.extend<TestFixtures>({
       userdataDestinationPath,
       simulateCamera,
       windowSize,
+      // Video encoding is CPU heavy: only record the retry of a failed test
+      recordVideo: testInfo.retry > 0,
     });
 
     await use(electronApp);
@@ -124,11 +135,16 @@ export const test = base.extend<TestFixtures>({
     // close app
     await electronApp.close();
   },
-  page: async ({ electronApp }, use, testInfo) => {
+  page: async ({ electronApp, mockRoutes }, use, testInfo) => {
     // app is ready
     const page = await electronApp.firstWindow();
     // we need to give enough time for the playwright app to start. when the CI is slow, 30s was apprently not enough.
     page.setDefaultTimeout(120000);
+
+    // Before the app boots below and starts syncing on its own.
+    for (const mockRoute of mockRoutes) {
+      await mockRoute(page);
+    }
 
     if (process.env.PLAYWRIGHT_CPU_THROTTLING_RATE) {
       const client = await page.context().newCDPSession(page);

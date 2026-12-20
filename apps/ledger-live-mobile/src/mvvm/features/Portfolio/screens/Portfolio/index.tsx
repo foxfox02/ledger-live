@@ -1,20 +1,19 @@
+import { TrackScreen } from "@shared/analytics-react";
 import React, { useMemo } from "react";
 import { Platform } from "react-native";
 import Animated from "react-native-reanimated";
 import { ProductTourPortfolioMount } from "LLM/features/ProductTour";
 import { useQ2WalletV4TourDrawer, Q2WalletV4TourDrawer } from "LLM/features/Q2WalletV4Tour/Drawer";
+import { useQ3WalletV4TourDrawer, Q3WalletV4TourDrawer } from "LLM/features/Q3WalletV4Tour/Drawer";
 import CheckLanguageAvailability from "~/components/CheckLanguageAvailability";
 import CheckTermOfUseUpdate from "~/components/CheckTermOfUseUpdate";
 import CollapsibleHeaderFlatList from "~/components/WalletTab/CollapsibleHeaderFlatList";
 import globalSyncRefreshControl from "~/components/globalSyncRefreshControl";
-import AddAccountDrawer from "LLM/features/Accounts/screens/AddAccount";
-import { useWalletV4TourDrawer, WalletV4TourDrawer } from "LLM/features/WalletV4Tour/Drawer";
 import { renderItem } from "LLM/utils/renderItem";
 import { ScreenName } from "~/const";
 import { BaseComposite, StackNavigatorProps } from "~/components/RootNavigator/types/helpers";
 import { PortfolioNavigatorStackParamList } from "~/components/RootNavigator/types/PortfolioNavigator";
 import { AnalyticsConsentDrawer } from "LLM/features/AnalyticsConsentDrawer";
-import TrackScreen from "~/analytics/TrackScreen";
 import {
   PROGRESS_VIEW_OFFSET_LEGACY_ANDROID,
   PROGRESS_VIEW_OFFSET_LEGACY_IOS,
@@ -28,14 +27,13 @@ import MarketBanner from "LLM/features/MarketBanner";
 import { GenericAwarenessModalDrawer } from "LLM/features/GenericAwarenessModal/screens/GenericAwarenessModalDrawer";
 import { RecoverIntroPortfolioMount } from "LLM/features/BackupHub";
 import { LargeScreenUpsellModalPortfolioMount } from "LLM/features/LargeScreenUpsell";
+import { LazyOnboardingTourPortfolioMount } from "LLM/features/LazyOnboardingBanner";
 
 import {
-  PortfolioAssetsSection,
   WalletAssetsView,
   PortfolioCarouselSection,
   PortfolioEmptySection,
   PortfolioHeaderSection,
-  PortfolioOperationsSection,
   PortfolioBannersSection,
   PortfolioPerpsEntryPoint,
 } from "../../components";
@@ -53,35 +51,34 @@ const RefreshableCollapsibleHeaderFlatList = globalSyncRefreshControl(Collapsibl
 
 export const PortfolioScreen = ({ navigation }: NavigationProps) => {
   const {
-    hideEmptyTokenAccount,
     isAWalletCardDisplayed,
-    isAccountListUIEnabled,
-    shouldDisplayAssetSection,
     showAssets,
     isLNUpsellBannerShown,
-    isAddModalOpened,
     backgroundColor,
     isSyncError,
-    openAddModal,
-    closeAddModal,
-    handleHeightChange,
     onBackFromUpdate,
-    shouldDisplayOperationsList,
-    shouldAddBottomPaddingForLegacyAssets,
+    shouldDisplayPerpsEntryPoint,
   } = usePortfolioViewModel(navigation);
 
   const progressViewOffset = getProgressViewOffset(Platform.OS);
 
   const { handleFlatListRef } = useScrollToTop();
 
-  const { isDrawerOpen, handleCloseDrawer, closeDrawer, onSlideChange, slides } =
-    useWalletV4TourDrawer();
   const {
     isDrawerOpen: isQ2DrawerOpen,
     handleCloseDrawer: handleCloseQ2Drawer,
     closeDrawer: closeQ2Drawer,
     onSlideChange: onQ2SlideChange,
   } = useQ2WalletV4TourDrawer();
+  const {
+    isDrawerOpen: isQ3DrawerOpen,
+    handleCloseDrawer: handleCloseQ3Drawer,
+    closeDrawer: closeQ3Drawer,
+    onSlideChange: onQ3SlideChange,
+    onHeaderClosePressed: onQ3HeaderClosePressed,
+    dismissDrawer: dismissQ3Drawer,
+    onContinueClick: onQ3ContinueClick,
+  } = useQ3WalletV4TourDrawer();
 
   const data = useMemo(() => {
     const sections: React.JSX.Element[] = [];
@@ -128,45 +125,24 @@ export const PortfolioScreen = ({ navigation }: NavigationProps) => {
       </Box>,
     );
 
-    sections.push(<PortfolioPerpsEntryPoint key="perpsEntryPoint" />);
-
-    if (shouldDisplayAssetSection) {
-      sections.push(<WalletAssetsView key="categorizedAssets" />);
-    } else {
-      sections.push(
-        <PortfolioAssetsSection
-          key="assets"
-          isAccountListUIEnabled={isAccountListUIEnabled}
-          hideEmptyTokenAccount={hideEmptyTokenAccount}
-          openAddModal={openAddModal}
-          onHeightChange={handleHeightChange}
-          shouldAddBottomPadding={shouldAddBottomPaddingForLegacyAssets}
-        />,
-      );
+    if (shouldDisplayPerpsEntryPoint) {
+      sections.push(<PortfolioPerpsEntryPoint key="perpsEntryPoint" />);
     }
+
+    sections.push(<WalletAssetsView key="categorizedAssets" />);
 
     if (isAWalletCardDisplayed) {
       sections.push(<PortfolioCarouselSection key="carousel" backgroundColor={backgroundColor} />);
     }
 
-    if (!shouldDisplayOperationsList) {
-      sections.push(<PortfolioOperationsSection key="operations" />);
-    }
-
     return sections;
   }, [
     showAssets,
-    shouldDisplayAssetSection,
     onBackFromUpdate,
     isLNUpsellBannerShown,
-    isAccountListUIEnabled,
-    hideEmptyTokenAccount,
-    openAddModal,
-    handleHeightChange,
     isAWalletCardDisplayed,
     backgroundColor,
-    shouldDisplayOperationsList,
-    shouldAddBottomPaddingForLegacyAssets,
+    shouldDisplayPerpsEntryPoint,
   ]);
 
   return (
@@ -185,30 +161,28 @@ export const PortfolioScreen = ({ navigation }: NavigationProps) => {
           overrideRefreshControlProps={{ progressViewOffset }}
           isError={isSyncError}
         />
-        <AddAccountDrawer
-          isOpened={isAddModalOpened}
-          onClose={closeAddModal}
-          doesNotHaveAccount={!showAssets}
-        />
       </Animated.View>
-      <WalletV4TourDrawer
-        isDrawerOpen={isDrawerOpen}
-        handleCloseDrawer={handleCloseDrawer}
-        closeDrawer={closeDrawer}
-        onSlideChange={onSlideChange}
-        slides={slides}
-      />
       <Q2WalletV4TourDrawer
         isDrawerOpen={isQ2DrawerOpen}
         handleCloseDrawer={handleCloseQ2Drawer}
         closeDrawer={closeQ2Drawer}
         onSlideChange={onQ2SlideChange}
       />
+      <Q3WalletV4TourDrawer
+        isDrawerOpen={isQ3DrawerOpen}
+        handleCloseDrawer={handleCloseQ3Drawer}
+        closeDrawer={closeQ3Drawer}
+        onSlideChange={onQ3SlideChange}
+        onHeaderClosePressed={onQ3HeaderClosePressed}
+        dismissDrawer={dismissQ3Drawer}
+        onContinueClick={onQ3ContinueClick}
+      />
       <ProductTourPortfolioMount />
       <AnalyticsConsentDrawer />
       <GenericAwarenessModalDrawer />
       <RecoverIntroPortfolioMount />
       <LargeScreenUpsellModalPortfolioMount />
+      <LazyOnboardingTourPortfolioMount />
     </>
   );
 };

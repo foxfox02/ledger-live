@@ -1,8 +1,14 @@
 import React from "react";
 import { screen, fireEvent, render } from "tests/testSetup";
 import BigNumber from "bignumber.js";
+import { track } from "@shared/analytics";
 import MemoField from "../MemoField";
 import { createMockAccount, createMockConcordiumCurrency } from "../../../__tests__/testUtils";
+
+jest.mock("@shared/analytics", () => ({
+  ...jest.requireActual("@shared/analytics"),
+  track: jest.fn(),
+}));
 
 jest.mock("@ledgerhq/live-common/bridge/index", () => ({
   getAccountBridge: jest.fn(() => {
@@ -66,8 +72,7 @@ describe("MemoField", () => {
     expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ memo: "new memo" }));
   });
 
-  it("should track memo input event", () => {
-    const { track } = jest.requireMock("~/renderer/analytics/segment");
+  it("should track memo input event without the memo text", () => {
     const trackProperties = { flow: "send" };
 
     render(<MemoField {...defaultProps} trackProperties={trackProperties} />);
@@ -78,7 +83,7 @@ describe("MemoField", () => {
     expect(track).toHaveBeenCalledWith("button_clicked2", {
       flow: "send",
       button: "input",
-      memo: "tracked memo",
+      hasMemo: true,
     });
   });
 

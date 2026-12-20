@@ -15,14 +15,12 @@ import {
   TransactionMessage,
   BlockhashWithExpiryBlockHeight,
 } from "@solana/web3.js";
-import BigNumber from "bignumber.js";
-import { bpsToPercent, calculateToken2022TransferFees } from "../helpers/token";
+import { transferFeeForIntent, tokenProgramOfMint } from "../helpers/token";
 import { isValidBase58Address } from "../logic";
+import { SolanaTokenAccountHoldsAnotherToken } from "../errors";
+import type { SolanaCoinConfig } from "../config";
 import type { ChainAPI } from "../network";
-import type {
-  TransferFeeConfigExt,
-  TransferFeeConfigState,
-} from "../network/chain/account/tokenExtensions";
+import type { TransferFeeConfigExt } from "../network/chain/account/tokenExtensions";
 import { PARSED_PROGRAMS } from "../network/chain/program/constants";
 import {
   buildTransferInstructions,
@@ -36,27 +34,35 @@ import {
   buildStakeWithdrawInstructions,
   buildStakeSplitInstructions,
   findAssociatedTokenAccountPubkey,
-  getMaybeMintAccount,
   getMaybeTokenAccount,
-  getMaybeTokenMintProgram,
+  getMaybeTokenMint,
   getStakeAccountAddressWithSeed,
   getStakeAccountMinimumBalanceForRentExemption,
 } from "../network/chain/web3";
 import { UserInputType } from "../signer";
+import { withdrawableFromStake } from "../logic";
+import { getStakeAccounts } from "../network/chain/stake-activation/rpc";
 import { createStakeAccountSeed } from "../stakeAccountSeed";
 import type {
   Command,
   StakeCreateAccountCommand,
   StakeDelegateCommand,
   StakeUndelegateCommand,
+  StakeSplitCommand,
   StakeWithdrawCommand,
   TokenTransferCommand,
   TransferCommand,
-  TransferFeeCalculated,
   Transaction,
   SolanaTokenProgram,
+  SolanaTransactionIntentData,
 } from "../types";
-import { assertUnreachable, DUMMY_SIGNATURE } from "../utils";
+import {
+  assertUnreachable,
+  DUMMY_SIGNATURE,
+  feesOf,
+  isRequiredSigner,
+  refreshesBlockhash,
+} from "../utils";
 
 // ---------------------------------------------------------------------------
 // Coin Module API: craft a transaction from a TransactionIntent
@@ -64,49 +70,148 @@ import { assertUnreachable, DUMMY_SIGNATURE } from "../utils";
 
 export async function craftTransaction(
   api: ChainAPI,
-  intent: TransactionIntent<StringMemo | MemoNotSupported> | StakingTransactionIntent,
+  config: SolanaCoinConfig,
+  intent:
+    | TransactionIntent<StringMemo | MemoNotSupported, SolanaTransactionIntentData>
+    | StakingTransactionIntent<StringMemo | MemoNotSupported, SolanaTransactionIntentData>,
   customFees?: FeeEstimation,
 ): Promise<CraftedTransaction> {
   if (!isValidBase58Address(intent.sender)) {
     throw new Error("Invalid sender address");
   }
 
+  if ("data" in intent && intent.data.type === "buffer") {
+    return craftPrebuiltTransaction(api, config, intent.data.value, intent.sender, customFees);
+  }
+
   if (intent.type === "stake.withdraw") {
-    return craftWithdrawTransaction(api, intent as StakingTransactionIntent, customFees);
+    return craftWithdrawTransaction(api, config, intent as StakingTransactionIntent, customFees);
   }
 
   if (intent.type === "stake.createAccount") {
-    return craftCreateStakeAccountFromIntent(api, intent as StakingTransactionIntent, customFees);
+    return craftCreateStakeAccountFromIntent(
+      api,
+      config,
+      intent as StakingTransactionIntent,
+      customFees,
+    );
   }
 
   if (intent.type === "stake.delegate") {
     return craftDelegateFromIntent(
       api,
+      config,
       intent as StakingTransactionIntent<StringMemo | MemoNotSupported>,
       customFees,
     );
   }
 
   if (intent.type === "stake.undelegate") {
-    return craftUndelegateFromIntent(api, intent as StakingTransactionIntent, customFees);
+    return craftUndelegateFromIntent(api, config, intent as StakingTransactionIntent, customFees);
   }
 
-  return craftSendTransactionFromIntent(api, intent, customFees);
+  if (intent.type === "stake.split") {
+    return craftSplitStakeFromIntent(
+      api,
+      config,
+      intent as StakingTransactionIntent<StringMemo | MemoNotSupported>,
+      customFees,
+    );
+  }
+
+  if (
+    intent.type === "token.createATA" ||
+    intent.type === "token.approve" ||
+    intent.type === "token.revoke"
+  ) {
+    return craftTokenAuthorityFromIntent(api, config, intent, customFees);
+  }
+
+  return craftSendTransactionFromIntent(api, config, intent, customFees);
+}
+
+async function craftPrebuiltTransaction(
+  api: ChainAPI,
+  config: SolanaCoinConfig,
+  raw: Buffer,
+  sender: string,
+  customFees?: FeeEstimation,
+): Promise<CraftedTransaction> {
+  let transaction: VersionedTransaction;
+  try {
+    transaction = VersionedTransaction.deserialize(raw);
+  } catch {
+    throw new Error("Invalid or unsupported raw transaction");
+  }
+
+  if (!isRequiredSigner(transaction.message, sender)) {
+    throw new Error("Sender is not a signer of the transaction");
+  }
+
+  // Only a blockhash crafting puts in has a known expiry. A kept one (the transaction is already
+  // signed, or a co-signer still signs these bytes) has its own, which crafting does not know.
+  const fresh = refreshesBlockhash(transaction) ? await api.getLatestBlockhash() : undefined;
+  if (fresh) {
+    transaction.message.recentBlockhash = fresh.blockhash;
+  }
+
+  const fee = customFees
+    ? customFees.value
+    : BigInt((await api.getFeeForMessage(transaction.message)) ?? feesOf(config).defaultTxFee);
+
+  return {
+    transaction: Buffer.from(transaction.serialize()).toString("base64"),
+    details: {
+      recentBlockhash: transaction.message.recentBlockhash,
+      ...(fresh && { lastValidBlockHeight: fresh.lastValidBlockHeight }),
+      estimatedFee: fee.toString(),
+    },
+  };
+}
+
+async function liveWithdrawable(
+  api: ChainAPI,
+  intent: StakingTransactionIntent,
+): Promise<number | undefined> {
+  const stakeAccounts = await getStakeAccounts(api, intent.sender);
+  const stakeAccount = stakeAccounts.find(
+    ({ account }) => account.onChainAcc.pubkey.toBase58() === intent.recipient,
+  );
+  if (!stakeAccount) return undefined;
+
+  const { account, activation } = stakeAccount;
+  return Math.max(
+    0,
+    withdrawableFromStake({
+      stakeAccBalance: account.onChainAcc.account.lamports,
+      activation,
+      rentExemptReserve: account.info.meta.rentExemptReserve.toNumber(),
+    }),
+  );
 }
 
 async function craftWithdrawTransaction(
   api: ChainAPI,
+  config: SolanaCoinConfig,
   intent: StakingTransactionIntent,
   customFees?: FeeEstimation,
 ): Promise<CraftedTransaction> {
+  const withdrawable = await liveWithdrawable(api, intent);
+  if (withdrawable === undefined) {
+    // No amount would succeed, so signing the stale one only defers the failure to the chain.
+    throw new Error(`No stake account ${intent.recipient} to withdraw from`);
+  }
+  if (withdrawable <= 0) {
+    throw new Error(`Stake account ${intent.recipient} has nothing to withdraw`);
+  }
   const command: StakeWithdrawCommand = {
     kind: "stake.withdraw",
     authorizedAccAddr: intent.sender,
     stakeAccAddr: intent.recipient,
     toAccAddr: intent.sender,
-    amount: Number(intent.amount),
+    amount: withdrawable,
   };
-  const instructions = await buildInstructionsForCommand(api, command);
+  const instructions = await buildInstructionsForCommand(api, config, command);
   const recentBlockhash = await api.getLatestBlockhash();
 
   const message = new TransactionMessage({
@@ -122,7 +227,7 @@ async function craftWithdrawTransaction(
     fee = customFees.value;
   } else {
     const feeForMsg = await api.getFeeForMessage(transaction.message);
-    fee = BigInt(feeForMsg ?? 5000);
+    fee = BigInt(feeForMsg ?? feesOf(config).defaultTxFee);
   }
 
   return {
@@ -137,15 +242,22 @@ async function craftWithdrawTransaction(
 
 async function craftCreateStakeAccountFromIntent(
   api: ChainAPI,
+  config: SolanaCoinConfig,
   intent: StakingTransactionIntent,
   customFees?: FeeEstimation,
 ): Promise<CraftedTransaction> {
-  const seed = createStakeAccountSeed();
+  const seed = stakeAccountSeedOfIntent(intent) ?? createStakeAccountSeed();
   const stakeAccAddress = await getStakeAccountAddressWithSeed({
     fromAddress: intent.sender,
     seed,
   });
   const stakeAccRentExemptAmount = await getStakeAccountMinimumBalanceForRentExemption(api);
+  const lamportsToSend = intent.useAllAmount
+    ? intent.amount
+    : intent.amount + BigInt(stakeAccRentExemptAmount);
+  if (lamportsToSend > BigInt(Number.MAX_SAFE_INTEGER)) {
+    throw new Error("Amount exceeds safe integer range");
+  }
   const delegationAmount = intent.useAllAmount
     ? Math.max(0, Number(intent.amount) - stakeAccRentExemptAmount)
     : Number(intent.amount);
@@ -158,18 +270,20 @@ async function craftCreateStakeAccountFromIntent(
     stakeAccRentExemptAmount,
     delegate: { voteAccAddress: intent.recipient },
   };
-  return craftCommandToTransaction(api, command, intent.sender, customFees);
+  return craftCommandToTransaction(api, config, command, intent.sender, customFees);
 }
 
 async function craftDelegateFromIntent(
   api: ChainAPI,
+  config: SolanaCoinConfig,
   intent: StakingTransactionIntent<StringMemo | MemoNotSupported>,
   customFees?: FeeEstimation,
 ): Promise<CraftedTransaction> {
   const valAddress = "valAddress" in intent ? intent.valAddress : undefined;
-  const stakeAccAddr = "memo" in intent ? intent.memo.value : intent.recipient;
+  const memo = "memo" in intent ? intent.memo : undefined;
+  const stakeAccAddr = memo?.type === "string" ? memo.value : undefined;
   if (!stakeAccAddr) {
-    throw new Error("stake.delegate requires a stake account address (via recipient)");
+    throw new Error("stake.delegate requires a stake account address (via the memo)");
   }
   const voteAccAddr = valAddress ?? intent.recipient;
   const command: StakeDelegateCommand = {
@@ -178,11 +292,12 @@ async function craftDelegateFromIntent(
     stakeAccAddr,
     voteAccAddr,
   };
-  return craftCommandToTransaction(api, command, intent.sender, customFees);
+  return craftCommandToTransaction(api, config, command, intent.sender, customFees);
 }
 
 async function craftUndelegateFromIntent(
   api: ChainAPI,
+  config: SolanaCoinConfig,
   intent: StakingTransactionIntent,
   customFees?: FeeEstimation,
 ): Promise<CraftedTransaction> {
@@ -191,11 +306,91 @@ async function craftUndelegateFromIntent(
     authorizedAccAddr: intent.sender,
     stakeAccAddr: intent.recipient,
   };
-  return craftCommandToTransaction(api, command, intent.sender, customFees);
+  return craftCommandToTransaction(api, config, command, intent.sender, customFees);
+}
+
+async function craftSplitStakeFromIntent(
+  api: ChainAPI,
+  config: SolanaCoinConfig,
+  intent: StakingTransactionIntent<StringMemo | MemoNotSupported>,
+  customFees?: FeeEstimation,
+): Promise<CraftedTransaction> {
+  const memo = "memo" in intent ? intent.memo : undefined;
+  const stakeAccAddr = memo?.type === "string" ? memo.value : intent.recipient;
+  if (!stakeAccAddr) {
+    throw new Error("stake.split requires a stake account address");
+  }
+
+  const seed = stakeAccountSeedOfIntent(intent) ?? createStakeAccountSeed();
+  const command: StakeSplitCommand = {
+    kind: "stake.split",
+    authorizedAccAddr: intent.sender,
+    stakeAccAddr,
+    amount: Number(intent.amount),
+    seed,
+    splitStakeAccAddr: await getStakeAccountAddressWithSeed({ fromAddress: intent.sender, seed }),
+  };
+  return craftCommandToTransaction(api, config, command, intent.sender, customFees);
+}
+
+async function craftTokenAuthorityFromIntent(
+  api: ChainAPI,
+  config: SolanaCoinConfig,
+  intent: TransactionIntent<StringMemo | MemoNotSupported>,
+  customFees?: FeeEstimation,
+): Promise<CraftedTransaction> {
+  const mintAddress = getTokenMintAddress(intent);
+  if (!mintAddress) {
+    throw new Error(`${intent.type} requires a token asset`);
+  }
+  // A high-supply token can exceed this, and `Number` would round the allowance silently.
+  if (intent.type === "token.approve" && intent.amount > BigInt(Number.MAX_SAFE_INTEGER)) {
+    throw new Error("Amount exceeds safe integer range");
+  }
+
+  const mint = await getMaybeTokenMint(mintAddress, api);
+  if (!mint || mint instanceof Error) {
+    throw new Error(`Cannot resolve mint account for ${mintAddress}`);
+  }
+  const tokenProgram = tokenProgramOfMint(mint);
+
+  const ownerAta = (
+    await findAssociatedTokenAccountPubkey(intent.sender, mintAddress, tokenProgram)
+  ).toBase58();
+
+  const command: Command =
+    intent.type === "token.createATA"
+      ? {
+          kind: "token.createATA",
+          owner: intent.sender,
+          mint: mintAddress,
+          associatedTokenAccountAddress: ownerAta,
+          tokenProgram,
+        }
+      : intent.type === "token.revoke"
+        ? { kind: "token.revoke", account: ownerAta, owner: intent.sender, tokenProgram }
+        : {
+            kind: "token.approve",
+            account: ownerAta,
+            mintAddress,
+            recipientDescriptor: await resolveRecipientDescriptor(
+              api,
+              intent.recipient,
+              mintAddress,
+              tokenProgram,
+            ),
+            owner: intent.sender,
+            amount: Number(intent.amount),
+            decimals: mint.info.decimals,
+            tokenProgram,
+          };
+
+  return craftCommandToTransaction(api, config, command, intent.sender, customFees);
 }
 
 async function craftSendTransactionFromIntent(
   api: ChainAPI,
+  config: SolanaCoinConfig,
   intent: TransactionIntent<StringMemo | MemoNotSupported>,
   customFees?: FeeEstimation,
 ): Promise<CraftedTransaction> {
@@ -212,7 +407,7 @@ async function craftSendTransactionFromIntent(
   const recentBlockhash = await api.getLatestBlockhash();
   const memoValue = "memo" in intent ? (intent.memo as StringMemo).value : undefined;
   const command = await resolveCommandFromIntent(api, intent, memoValue);
-  const instructions = await buildInstructionsForCommand(api, command);
+  const instructions = await buildInstructionsForCommand(api, config, command);
 
   const message = new TransactionMessage({
     payerKey: new PublicKey(intent.sender),
@@ -226,7 +421,7 @@ async function craftSendTransactionFromIntent(
     fee = customFees.value;
   } else {
     const feeForMsg = await api.getFeeForMessage(transaction.message);
-    fee = BigInt(feeForMsg ?? 5000);
+    fee = BigInt(feeForMsg ?? feesOf(config).defaultTxFee);
   }
 
   return {
@@ -241,11 +436,12 @@ async function craftSendTransactionFromIntent(
 
 async function craftCommandToTransaction(
   api: ChainAPI,
+  config: SolanaCoinConfig,
   command: Command,
   payerKey: string,
   customFees?: FeeEstimation,
 ): Promise<CraftedTransaction> {
-  const instructions = await buildInstructionsForCommand(api, command);
+  const instructions = await buildInstructionsForCommand(api, config, command);
   const recentBlockhash = await api.getLatestBlockhash();
   const message = new TransactionMessage({
     payerKey: new PublicKey(payerKey),
@@ -258,7 +454,7 @@ async function craftCommandToTransaction(
     fee = customFees.value;
   } else {
     const feeForMsg = await api.getFeeForMessage(transaction.message);
-    fee = BigInt(feeForMsg ?? 5000);
+    fee = BigInt(feeForMsg ?? feesOf(config).defaultTxFee);
   }
   return {
     transaction: Buffer.from(transaction.serialize()).toString("base64"),
@@ -278,6 +474,7 @@ export const buildVersionedTransaction = async (
   address: string,
   transaction: Transaction,
   api: ChainAPI,
+  config: SolanaCoinConfig,
 ): Promise<
   readonly [
     VersionedTransaction,
@@ -296,7 +493,7 @@ export const buildVersionedTransaction = async (
       web3SolanaTransaction.message.recentBlockhash = recentBlockhash.blockhash;
     }
   } else {
-    const instructions = await buildInstructionsFromTransaction(api, transaction);
+    const instructions = await buildInstructionsFromTransaction(api, config, transaction);
     const transactionMessage = new TransactionMessage({
       payerKey: new PublicKey(address),
       recentBlockhash: recentBlockhash.blockhash,
@@ -325,29 +522,31 @@ export const buildVersionedTransaction = async (
 
 export async function buildInstructionsForCommand(
   api: ChainAPI,
+  config: SolanaCoinConfig,
   command: Command,
 ): Promise<TransactionInstruction[]> {
+  const { computeUnitMargin } = feesOf(config);
   switch (command.kind) {
     case "transfer":
-      return buildTransferInstructions(api, command);
+      return buildTransferInstructions(api, command, computeUnitMargin);
     case "token.transfer":
-      return buildTokenTransferInstructions(api, command);
+      return buildTokenTransferInstructions(api, command, computeUnitMargin);
     case "token.createATA":
-      return buildCreateAssociatedTokenAccountInstruction(api, command);
+      return buildCreateAssociatedTokenAccountInstruction(api, command, computeUnitMargin);
     case "token.approve":
-      return buildApproveTransactionInstructions(api, command);
+      return buildApproveTransactionInstructions(api, command, computeUnitMargin);
     case "token.revoke":
-      return buildRevokeTransactionInstructions(api, command);
+      return buildRevokeTransactionInstructions(api, command, computeUnitMargin);
     case "stake.createAccount":
-      return buildStakeCreateAccountInstructions(api, command);
+      return buildStakeCreateAccountInstructions(api, command, computeUnitMargin);
     case "stake.delegate":
-      return buildStakeDelegateInstructions(api, command);
+      return buildStakeDelegateInstructions(api, command, computeUnitMargin);
     case "stake.undelegate":
-      return buildStakeUndelegateInstructions(api, command);
+      return buildStakeUndelegateInstructions(api, command, computeUnitMargin);
     case "stake.withdraw":
-      return buildStakeWithdrawInstructions(api, command);
+      return buildStakeWithdrawInstructions(api, command, computeUnitMargin);
     case "stake.split":
-      return buildStakeSplitInstructions(api, command);
+      return buildStakeSplitInstructions(api, command, computeUnitMargin);
     case "raw":
       throw new Error("Raw transactions should not be built with this function");
     default:
@@ -361,6 +560,7 @@ export async function buildInstructionsForCommand(
 
 async function buildInstructionsFromTransaction(
   api: ChainAPI,
+  config: SolanaCoinConfig,
   tx: Transaction,
 ): Promise<TransactionInstruction[]> {
   const { commandDescriptor } = tx.model;
@@ -377,7 +577,7 @@ async function buildInstructionsFromTransaction(
     });
     throw new Error("can not build invalid command");
   }
-  return buildInstructionsForCommand(api, commandDescriptor.command);
+  return buildInstructionsForCommand(api, config, commandDescriptor.command);
 }
 
 async function resolveCommandFromIntent(
@@ -402,6 +602,13 @@ function resolveNativeTransferCommand(intent: TransactionIntent, memo?: string):
   };
 }
 
+export function stakeAccountSeedOfIntent(
+  intent: TransactionIntent<StringMemo | MemoNotSupported, SolanaTransactionIntentData>,
+): string | undefined {
+  if (!("data" in intent) || intent.data.type !== "stakeAccountSeed") return undefined;
+  return intent.data.value;
+}
+
 function getTokenMintAddress(intent: TransactionIntent): string | undefined {
   if (intent.asset.type === "native") return undefined;
   if ("assetReference" in intent.asset && intent.asset.assetReference) {
@@ -410,22 +617,53 @@ function getTokenMintAddress(intent: TransactionIntent): string | undefined {
   return undefined;
 }
 
+export async function resolveRecipientDescriptor(
+  api: ChainAPI,
+  recipient: string,
+  mintAddress: string,
+  tokenProgram: SolanaTokenProgram,
+): Promise<TokenTransferCommand["recipientDescriptor"]> {
+  const recipientTokenAccount = await getMaybeTokenAccount(recipient, api);
+  if (recipientTokenAccount instanceof Error) throw recipientTokenAccount;
+  if (recipientTokenAccount) {
+    if (recipientTokenAccount.mint.toBase58() !== mintAddress) {
+      throw new SolanaTokenAccountHoldsAnotherToken();
+    }
+    return {
+      walletAddress: recipientTokenAccount.owner.toBase58(),
+      tokenAccAddress: recipient,
+      shouldCreateAsAssociatedTokenAccount: false,
+      userInputType: UserInputType.ATA,
+    };
+  }
+
+  const associatedAddress = (
+    await findAssociatedTokenAccountPubkey(recipient, mintAddress, tokenProgram)
+  ).toBase58();
+  const associatedAccount = await getMaybeTokenAccount(associatedAddress, api);
+  if (associatedAccount instanceof Error) throw associatedAccount;
+
+  return {
+    walletAddress: recipient,
+    tokenAccAddress: associatedAddress,
+    shouldCreateAsAssociatedTokenAccount: associatedAccount === undefined,
+    userInputType: UserInputType.SOL,
+  };
+}
+
 async function resolveTokenTransferCommand(
   api: ChainAPI,
   intent: TransactionIntent,
   mintAddress: string,
   memo?: string,
 ): Promise<TokenTransferCommand> {
-  const [mintAccount, mintProgram] = await Promise.all([
-    getMaybeMintAccount(mintAddress, api),
-    getMaybeTokenMintProgram(mintAddress, api),
-  ]);
-  if (!mintAccount || mintAccount instanceof Error) {
+  const mint = await getMaybeTokenMint(mintAddress, api);
+  if (!mint || mint instanceof Error) {
     throw new Error(`Cannot resolve mint account for ${mintAddress}`);
   }
 
-  const resolvedProgram: SolanaTokenProgram =
-    mintProgram && !(mintProgram instanceof Error) ? mintProgram : "spl-token";
+  const mintAccount = mint.info;
+  const resolvedProgram = tokenProgramOfMint(mint);
   const mintDecimals = mintAccount.decimals;
 
   const senderAta = await findAssociatedTokenAccountPubkey(
@@ -434,27 +672,16 @@ async function resolveTokenTransferCommand(
     resolvedProgram,
   );
 
-  const recipientAta = await findAssociatedTokenAccountPubkey(
-    intent.recipient,
-    mintAddress,
-    resolvedProgram,
-  );
-  const recipientAtaAddress = recipientAta.toBase58();
-
-  const recipientTokenAccount = await getMaybeTokenAccount(recipientAtaAddress, api);
-  const shouldCreateAta =
-    recipientTokenAccount === undefined || recipientTokenAccount instanceof Error;
-
   const command: TokenTransferCommand = {
     kind: "token.transfer",
     ownerAddress: intent.sender,
     ownerAssociatedTokenAccountAddress: senderAta.toBase58(),
-    recipientDescriptor: {
-      walletAddress: intent.recipient,
-      tokenAccAddress: recipientAtaAddress,
-      shouldCreateAsAssociatedTokenAccount: shouldCreateAta,
-      userInputType: UserInputType.SOL,
-    },
+    recipientDescriptor: await resolveRecipientDescriptor(
+      api,
+      intent.recipient,
+      mintAddress,
+      resolvedProgram,
+    ),
     amount: Number(intent.amount),
     mintAddress,
     mintDecimals,
@@ -479,67 +706,16 @@ async function resolveTokenTransferCommand(
     );
     if (transferFeeConfigExt) {
       const { epoch } = await api.getEpochInfo();
-      if (intent.useAllAmount) {
-        command.extensions = {
-          transferFee: computeTransferFeeFromTotal(
-            intent.amount.toString(),
-            transferFeeConfigExt.state,
-            epoch,
-          ),
-        };
-      } else {
-        command.extensions = {
-          transferFee: calculateToken2022TransferFees({
-            transferAmount: Number(intent.amount),
-            transferFeeConfigState: transferFeeConfigExt.state,
-            currentEpoch: epoch,
-          }),
-        };
-      }
+      command.extensions = {
+        transferFee: transferFeeForIntent(
+          intent.amount,
+          intent.useAllAmount,
+          transferFeeConfigExt.state,
+          epoch,
+        ),
+      };
     }
   }
 
   return command;
-}
-
-/**
- * Computes Token-2022 transfer fees for the "send all" case.
- *
- * Unlike `calculateToken2022TransferFees` which works from net → gross, this
- * function works from gross → net: the total deducted from the sender's ATA
- * equals the full token balance, and the fee is derived from that total.
- *
- * Formula: `fee = min( ceil(total × bps / 10 000), maximumFee )`
- *
- * Selects the active fee schedule based on `currentEpoch` vs the
- * `newerTransferFee.epoch` threshold.
- */
-function computeTransferFeeFromTotal(
-  totalAmount: BigNumber.Value,
-  config: Pick<TransferFeeConfigState, "newerTransferFee" | "olderTransferFee">,
-  currentEpoch: number,
-): TransferFeeCalculated {
-  const { newerTransferFee, olderTransferFee } = config;
-  const feeConfig = currentEpoch >= newerTransferFee.epoch ? newerTransferFee : olderTransferFee;
-  const { maximumFee, transferFeeBasisPoints } = feeConfig;
-  const feePercent = bpsToPercent(transferFeeBasisPoints);
-
-  const totalBn = BigNumber(totalAmount);
-  const maxFeeBn = BigNumber(maximumFee);
-  let transferFeeBn = totalBn
-    .times(transferFeeBasisPoints)
-    .div(10000)
-    .decimalPlaces(0, BigNumber.ROUND_CEIL);
-  if (transferFeeBn.gt(maxFeeBn)) {
-    transferFeeBn = maxFeeBn;
-  }
-
-  return {
-    feePercent,
-    maxTransferFee: maximumFee,
-    transferFee: transferFeeBn.toNumber(),
-    feeBps: transferFeeBasisPoints,
-    transferAmountIncludingFee: totalBn.toNumber(),
-    transferAmountExcludingFee: totalBn.minus(transferFeeBn).toNumber(),
-  };
 }

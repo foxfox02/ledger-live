@@ -20,12 +20,6 @@ export const ACCOUNT_EMPTY = "0xdead00000000000000000000000000000000000000000000
  */
 export const MAX_CURSOR_RETRIES = 1;
 
-/**
- * APY lookback in epochs. SUI epochs ~24 h → 30 ≈ 30 days, matching
- * Mysten's `getValidatorsApy`. Diverging would drift APY between transports.
- */
-export const APY_LOOKBACK_EPOCHS = 30;
-
 /** Page size for `STAKED_SUI_OBJECTS_BY_OWNER` — matches server default. */
 export const STAKES_PAGE_SIZE = 50;
 
@@ -41,8 +35,11 @@ export const EVENTS_PAGE_SIZE = 50;
  */
 export const RATE_BATCH_CHUNK_SIZE = 15;
 
-/** Concurrent in-flight rate-chunk requests; bounded to avoid bursty fan-out under heavy validator sets. */
-export const RATE_CHUNK_CONCURRENCY = 4;
+// Aliases of `CHECKPOINT_DIGESTS_50`.
+export const CHECKPOINT_DIGEST_BATCH_SIZE = 50;
+
+// Request body cap of the Ledger GraphQL endpoint.
+export const MAX_REQUEST_BODY_BYTES = 5000;
 
 /**
  * Hard cap on `paginateWithCursorRecovery` page walks — at `STAKES_PAGE_SIZE=50`, 100 pages

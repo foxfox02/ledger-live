@@ -1,7 +1,13 @@
 import { CurrencyNotSupported } from "../errors";
 import type { CryptoCurrency } from "@domain/entity-currency-crypto";
+import type { AccountDescriptor } from "@domain/entity-account-descriptor";
 import { getCryptoCurrencyById } from "@domain/entity-currency-crypto";
-import type { CoinModuleLoader, MockAccountModule } from "./types";
+import type {
+  CoinModuleLoader,
+  CompositeAccountKey,
+  LegacyAccountContext,
+  MockAccountModule,
+} from "./types";
 import type { AccountBridgeExtensions } from "@ledgerhq/types-live";
 
 const loaders = new Map<string, CoinModuleLoader>();
@@ -75,8 +81,43 @@ export function isCoinModuleRegistered(family: string): boolean {
   return loaders.has(family);
 }
 
+export function getAccountCompletion(family: string): CoinModuleLoader["accountCompletion"] {
+  return loaders.get(family)?.accountCompletion;
+}
+
+export function getAccountDescriptorType(family: string): AccountDescriptor["type"] {
+  return getLoader(family).accountDescriptorType;
+}
+
+export function getLegacyAccountContext(family: string): LegacyAccountContext | undefined {
+  return loaders.get(family)?.legacyAccountContext;
+}
+
+export function getCompositeAccountKey(family: string): CompositeAccountKey | undefined {
+  return loaders.get(family)?.compositeAccountKey;
+}
+
+/** Synchronous: whether the family has its own `loadAccountReceive` rule. */
+export function hasAccountReceive(family: string): boolean {
+  return loaders.get(family)?.loadAccountReceive !== undefined;
+}
+
 export function isCurrencySupported(currency: CryptoCurrency): boolean {
   return getSupportedIds().has(currency.id);
+}
+
+/** Whether the loader of the currency's family supports it and ships a local api, readable without the network coin service. */
+export function hasLocalApi(currency: CryptoCurrency): boolean {
+  const loader = loaders.get(currency.family);
+  return (
+    loader?.loadLocalApi !== undefined &&
+    loader.supportedCoins.some(id => getCryptoCurrencyById(id).id === currency.id)
+  );
+}
+
+/** Whether the account data layer may read the currency from its local api: it has one, and its loader does not opt out. */
+export function localApiServesAccountData(currency: CryptoCurrency): boolean {
+  return hasLocalApi(currency) && loaders.get(currency.family)?.localApiServesAccountData !== false;
 }
 
 export function listSupportedCurrencies(): CryptoCurrency[] {
@@ -103,6 +144,26 @@ export const loadTransactionForFamily = makeLoaderCache(family =>
 
 export const loadDeviceTxConfigForFamily = makeLoaderCache(family =>
   loaders.get(family)?.loadDeviceTxConfig?.(),
+);
+
+export const loadAccountReceiveForFamily = makeLoaderCache(family =>
+  loaders.get(family)?.loadAccountReceive?.(),
+);
+
+export const loadAddressFromKeyForFamily = makeLoaderCache(family =>
+  loaders.get(family)?.loadAddressFromKey?.(),
+);
+
+export const loadAccountExistenceForFamily = makeLoaderCache(family =>
+  loaders.get(family)?.loadAccountExistence?.(),
+);
+
+export const loadAccountGateForFamily = makeLoaderCache(family =>
+  loaders.get(family)?.loadAccountGate?.(),
+);
+
+export const loadAssetGateForFamily = makeLoaderCache(family =>
+  loaders.get(family)?.loadAssetGate?.(),
 );
 
 export const loadWalletApiAdapterForFamily = makeLoaderCache(family =>
@@ -162,6 +223,14 @@ export const loadAccountRawAssignForFamily = makeLoaderCache(family =>
 
 export const loadLocalApiForFamily = makeLoaderCache(family =>
   loaders.get(family)?.loadLocalApi?.(),
+);
+
+export const loadSponsoredApiForFamily = makeLoaderCache(family =>
+  loaders.get(family)?.loadSponsoredApi?.(),
+);
+
+export const loadStakeDepositEstimateForFamily = makeLoaderCache(family =>
+  loaders.get(family)?.loadStakeDepositEstimate?.(),
 );
 
 const cachedLoadBridgeExtensions = makeLoaderCache(family =>

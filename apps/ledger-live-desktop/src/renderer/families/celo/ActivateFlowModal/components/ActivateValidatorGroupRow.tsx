@@ -1,6 +1,10 @@
 import { formatCurrencyUnit } from "@ledgerhq/live-common/currencies/index";
-import { getAddressExplorer, getDefaultExplorerView } from "@ledgerhq/live-common/explorers";
-import { BigNumber } from "bignumber.js";
+import {
+  getAddressExplorer,
+  getDefaultExplorerView,
+  CryptoCurrency,
+} from "@domain/entity-currency-crypto";
+import BigNumber from "bignumber.js";
 import React, { useCallback } from "react";
 import Box from "~/renderer/components/Box";
 import { IconContainer } from "~/renderer/components/Delegation/ValidatorRow";
@@ -11,7 +15,6 @@ import Logo from "~/renderer/icons/Logo";
 import * as S from "./ActivateValidatorGroupRow.styles";
 import { isDefaultValidatorGroup } from "@ledgerhq/live-common/families/celo/logic";
 import { CeloValidatorGroup } from "@ledgerhq/live-common/families/celo/types";
-import { CryptoCurrency } from "@domain/entity-currency-crypto";
 import { Unit } from "@domain/entity-currency-unit";
 
 type Props = {
@@ -21,6 +24,7 @@ type Props = {
   onClick?: () => void;
   unit: Unit;
   amount: BigNumber;
+  ledgerValidator: string;
 };
 const CeloActivateValidatorGroupRow = ({
   validatorGroup,
@@ -29,6 +33,7 @@ const CeloActivateValidatorGroupRow = ({
   unit,
   currency,
   amount,
+  ledgerValidator,
 }: Props) => {
   const explorerView = getDefaultExplorerView(currency);
   const onExternalLink = useCallback(() => {
@@ -46,7 +51,7 @@ const CeloActivateValidatorGroupRow = ({
       }}
       icon={
         <IconContainer isSR>
-          {isDefaultValidatorGroup(validatorGroup) ? (
+          {isDefaultValidatorGroup(validatorGroup, ledgerValidator) ? (
             <Logo size={16} />
           ) : (
             <FirstLetterIcon label={validatorGroup.name} />

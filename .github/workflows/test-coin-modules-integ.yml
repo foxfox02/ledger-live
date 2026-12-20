@@ -5,9 +5,6 @@ on:
     - cron: "20 9 * * *"
 
   pull_request:
-    branches-ignore:
-      - "smartling-content-updated**"
-      - "smartling-translation-completed**"
 
   workflow_dispatch:
     inputs:
@@ -17,7 +14,6 @@ on:
         default: develop
 
 permissions:
-  id-token: write
   contents: read
 
 jobs:
@@ -27,26 +23,11 @@ jobs:
       paths: ${{ steps.affected.outputs.paths }}
       coins: ${{ steps.affected.outputs.coins }}
     runs-on: ubuntu-22.04
+    permissions:
+      pull-requests: read
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          ref: develop
-          fetch-depth: 0
-      - name: checkout branch (PR)
-        if: ${{ github.event_name == 'pull_request' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          gh pr checkout "$PR_NUMBER"
-      - name: checkout branch (not PR)
-        if: ${{ github.event_name != 'pull_request' }}
-        run: |
-          git checkout $GITHUB_SHA
-      - uses: LedgerHQ/ledger-live/tools/actions/live-common-affected@develop
+      - uses: LedgerHQ/ledger-live/tools/actions/composites/live-common-affected@develop
         id: affected
-        with:
-          ref: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.event.pull_request.base.ref) || 'HEAD^' }}
       - name: Force affected on schedule
         id: set-affected
         run: |
@@ -59,16 +40,21 @@ jobs:
 
   integ-tests:
     name: "Coin modules integration tests"
+    permissions:
+      id-token: write
+      contents: read
     needs: is-affected
     if: ${{ needs.is-affected.outputs.is-affected == 'true' }}
-    runs-on: ubuntu-22.04
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-22.04' || 'ledger-wallet-4cpu-aws-public-cached' }}
+    outputs:
+      failed_packages: ${{ steps.test-scheduled.outputs.failed_packages }}
 
     env:
       NODE_OPTIONS: "--max-old-space-size=7168"
       FORCE_COLOR: 3
 
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref || github.sha }}
 
@@ -84,8 +70,14 @@ jobs:
           roleName: ${{ secrets.AWS_CACHE_ROLE_NAME }}
           region: ${{ secrets.AWS_CACHE_REGION }}
 
+      - name: JFrog npm auth
+        if: ${{ !github.event.pull_request.head.repo.fork }}
+        uses: LedgerHQ/ledger-live/tools/actions/composites/jfrog-npm-auth@develop
+        with:
+          registry: ${{ vars.ARTIFACTORY_URL }}
+
       - name: Install dependencies
-        run: pnpm i --filter="!./apps/**"
+        run: pnpm i --frozen-lockfile --filter="!./apps/**"
 
       - name: Build
         run: pnpm exec nx run-many -t build --projects=tag:type:coin-module
@@ -109,17 +101,27 @@ jobs:
           fi
 
       - name: Test (Scheduled)
+        id: test-scheduled
         if: ${{ github.event_name == 'schedule' }}
         shell: bash
         env:
           VERBOSE_FILE: logs.txt
-        run: pnpm coin-modules:test-integ
+        run: |
+          set +e
+          pnpm coin-modules:test-integ 2>&1 | tee "$RUNNER_TEMP/nx-out.txt"
+          NX_EXIT=${PIPESTATUS[0]}
+          FAILED=$(sed 's/\x1b\[[0-9;]*[mK]//g' "$RUNNER_TEMP/nx-out.txt" | awk '/Failed tasks:/{found=1;next} found{print}' | grep -oE '^- @ledgerhq/[^: ]+:test-integ' | sed 's|^- @ledgerhq/\([^:]*\):test-integ|\1|' | awk '!seen[$0]++' | paste -sd, - || true)
+          echo "failed_packages=$FAILED" >> "$GITHUB_OUTPUT"
+          exit $NX_EXIT
 
   integ-tests-fail:
     name: failure report
     needs: integ-tests
     if: failure() && (github.event_name == 'schedule' || (github.event_name == 'push' && github.ref_name == 'develop'))
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
     steps:
       - name: post to live-repo-health slack channel
         uses: slackapi/slack-github-action@dcb1066f776dd043e64d0e8ba94ca15cc7e1875d # v4.0.0
@@ -138,23 +140,19 @@ jobs:
                 text:
                   type: "mrkdwn"
                   text: "<${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|Workflow run>"
-      - name: post to coin-integration-private slack channel
-        uses: slackapi/slack-github-action@dcb1066f776dd043e64d0e8ba94ca15cc7e1875d # v4.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup the toolchain
+        uses: LedgerHQ/ledger-live/tools/actions/composites/setup-caches@develop
         with:
-          token: ${{ secrets.SLACK_BOT_USER_OAUTH_ACCESS_TOKEN }}
-          method: chat.postMessage
-          payload: |
-            channel: "C06RTDKT324"
-            text: "[Test] Coin modules"
-            blocks: 
-              - type: "section"
-                text:
-                  type: "mrkdwn"
-                  text: "❌ *Coin modules integration tests failed*"
-              - type: "section"
-                text:
-                  type: "mrkdwn"
-                  text: "<${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|Workflow run>"
+          use-mise: true
+          gh-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: post to CODEOWNERS team slack channels
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_USER_OAUTH_ACCESS_TOKEN }}
+          SKIP_CHANNELS: C05FKJ7DFAP
+          FAILED_PACKAGES: ${{ needs.integ-tests.outputs.failed_packages }}
+        run: node tools/scripts/ci-slack-notify.mjs
   integ-tests-success:
     name: success report
     needs: integ-tests

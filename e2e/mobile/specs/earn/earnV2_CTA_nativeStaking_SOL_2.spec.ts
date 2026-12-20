@@ -1,5 +1,5 @@
 import { Account } from "@ledgerhq/live-e2e-shared/enum/Account";
-import { runNativeStakingCTATest } from "./earnV2";
+import { runNativeStakingCTATest } from "@e2e/specs/earn/earnV2";
 
 const testConfig = {
   account: Account.SOL_2,
@@ -7,4 +7,4 @@ const testConfig = {
   tags: ["@NanoSP", "@LNS", "@NanoX", "@Stax", "@Flex", "@NanoGen5", "@solana", "@family-solana"],
 };
 
-runNativeStakingCTATest(testConfig.account, testConfig.tmsLinks, testConfig.tags);
+runNativeStakingCTATest(testConfig);

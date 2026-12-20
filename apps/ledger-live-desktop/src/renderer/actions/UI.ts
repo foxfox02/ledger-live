@@ -2,7 +2,8 @@ import { LiveAppManifest } from "@ledgerhq/live-common/platform/types";
 import { AppManifest } from "@ledgerhq/live-common/wallet-api/types";
 import { createAction } from "redux-actions";
 import { Data as CompleteExchangeData } from "~/renderer/modals/Platform/Exchange/CompleteExchange/Body";
-import { ExchangeType } from "@ledgerhq/live-common/wallet-api/react";
+import type { StartExchangeSuccessResult } from "@ledgerhq/live-common/hw/actions/startExchange";
+import { ExchangeType } from "@ledgerhq/live-common/wallet-api/handlers/types";
 
 export const openInformationCenter = createAction(
   "INFORMATION_CENTER_OPEN",
@@ -38,7 +39,7 @@ export const openExchangeDrawer = createAction(
         fromAccountId?: string;
         toAccountId?: string;
         tokenCurrency?: string;
-        onResult: (result: { nonce: string; device: Device }) => void;
+        onResult: (result: StartExchangeSuccessResult) => void;
         onCancel: (cancelResult: { error: Error; device: Device }) => void;
       }
     | ({

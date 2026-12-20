@@ -8,7 +8,7 @@ import {
   getMainAccount,
   findSubAccountById,
 } from "@ledgerhq/live-common/account/index";
-import TrackPage from "~/renderer/analytics/TrackPage";
+import { TrackScreen } from "@shared/analytics-react";
 import Box from "~/renderer/components/Box";
 import Button from "~/renderer/components/Button";
 import CryptoCurrencyIcon from "~/renderer/components/CryptoCurrencyIcon";
@@ -94,20 +94,22 @@ const StepSummary = (props: StepProps) => {
   const SpecificSummaryAdditionalRows = specific?.StepSummaryAdditionalRows;
   const SpecificSummaryPostAlert = specific?.StepSummaryPostAlert;
 
-  const memo = lldMemoTag?.enabled
-    ? getMemoTagValueByTransactionFamily(transaction)
-    : (
-        transaction as Transaction & {
-          memo: string;
-        }
-      )?.memo;
+  const memo =
+    specific?.getMemoValue?.(transaction) ??
+    (lldMemoTag?.enabled
+      ? getMemoTagValueByTransactionFamily(transaction)
+      : (
+          transaction as Transaction & {
+            memo: string;
+          }
+        )?.memo);
   const handleOnEditMemo = () => {
     transitionTo("recipient");
   };
 
   return (
     <Box flow={4} mx={40}>
-      <TrackPage category="Send Flow" name="Step Summary" currencyName={currencyName} />
+      <TrackScreen category="Send Flow" name="Step Summary" currencyName={currencyName} />
       {utxoLag ? (
         <Alert type="warning">
           <Trans i18nKey="send.steps.details.utxoLag" />

@@ -1,9 +1,10 @@
 import { test as base, Page, ElectronApplication, ChromiumBrowserContext } from "@playwright/test";
-import { execFileSync } from "child_process";
+import { execFileSync } from "node:child_process";
 import { mkdir, readFile, writeFile } from "fs/promises";
+import cloneDeep from "lodash/cloneDeep";
 import merge from "lodash/merge";
 import * as path from "path";
-import type { OptionalFeatureMap } from "@shared/feature-flags";
+import type { PartialFeatures } from "@shared/feature-flags";
 import { setEnv } from "@shared/env";
 
 import { Application } from "tests/page";
@@ -12,38 +13,62 @@ import { launchApp } from "tests/utils/electronUtils";
 import {
   captureArtifacts,
   addTeamOwner,
+  TEAM_OWNER_ANNOTATION_TYPE,
+  addAnnotationLinks,
   attachMergedFeatureFlags,
-  runCliStep,
+  attachSpeculinhoLogs,
 } from "tests/utils/allureUtils";
 import { isLastRetry } from "tests/utils/testInfoUtils";
 import { PageLogCollector } from "tests/utils/pageLogCollector";
 import { randomUUID } from "crypto";
 import { AppInfos } from "@ledgerhq/live-e2e-shared/enum/AppInfos";
 import { Team } from "@ledgerhq/live-e2e-shared/enum/Team";
-import { lastValueFrom, Observable } from "rxjs";
+import {
+  EXCLUSIVE_LOCK_FIXTURE_TIMEOUT,
+  lockDeclaredTargets,
+  type LockDeclaration,
+} from "tests/utils/exclusiveLock";
+import type { Lease } from "@ledgerhq/live-e2e-shared/exclusiveLock";
 import { launchSpeculos, cleanSpeculos } from "tests/utils/speculosUtils";
+import {
+  canSkipSpeculosLaunch,
+  executeCliCommands,
+  runCliCommandsOnLaunchedApps,
+  type CliCommand,
+} from "tests/utils/cliFixtureUtils";
 import { getSpeculosAddress, SpeculosDevice } from "@ledgerhq/live-e2e-shared/speculos";
-import { attachNetworkLogging } from "../utils/networkLogging";
+import { showSpeculosScreen } from "@ledgerhq/live-e2e-shared/speculosScreen";
+import { attachNetworkLogging } from "tests/utils/networkLogging";
 import type { LiveAppManifest } from "@ledgerhq/live-common/platform/types";
 import { unregisterAllTransportModules } from "@ledgerhq/live-common/hw/index";
 import { getMergedFeatureFlags } from "tests/utils/featureFlagUtils";
+import { TIMEOUT } from "@ledgerhq/live-e2e-shared/timeouts";
+import { BASE_USERDATA } from "tests/fixtures/baseUserdata";
 
-type CliCommand = ((userdataPath?: string) => Observable<unknown> | Promise<unknown> | string) & {
-  canUseGeneratedUserdata?: () => boolean;
-};
+export type { CliCommand };
+
+const SIGNED_IN_CARD_SESSION_ENV = "CARD_SESSION_BOOTSTRAP";
 
 /** Mutable Speculos handle: {@link current} is always the latest device for teardown and env. */
-export type SpeculosFixtureHandle = {
+type SpeculosFixtureHandle = {
   get current(): SpeculosDevice;
   get device(): SpeculosDevice | undefined;
   relaunch: (appName: string) => Promise<SpeculosDevice>;
+  onRelaunch?: (device: SpeculosDevice) => Promise<void>;
+  /** Stops the device mid-test, e.g. to simulate a lost connection. */
+  stop: () => Promise<void>;
 };
 
 type TestFixtures = {
   lang: string;
   theme: "light" | "dark" | "no-preference" | undefined;
   speculosApp: AppInfos;
+  /** Starts from an empty app.json instead of {@link BASE_USERDATA}. */
+  freshInstall: boolean;
+  /** A file of tests/userdata, merged over the base. */
   userdata?: string;
+  /** Slices of `data` merged over the base and the userdata file; `settings` still wins. */
+  appState?: Record<string, unknown>;
   settings: Record<string, unknown>;
   userdataDestinationPath: string;
   userdataOriginalFile?: string;
@@ -51,7 +76,9 @@ type TestFixtures = {
   env: Record<string, string>;
   electronApp: ElectronApplication;
   page: Page;
-  featureFlags: OptionalFeatureMap;
+  /** Webview (e.g. swap live app) console and network logs, attached to Allure on failure. */
+  webviewCollector: PageLogCollector;
+  featureFlags: PartialFeatures;
   simulateCamera: string;
   app: Application;
   cliCommands?: CliCommand[];
@@ -60,29 +87,37 @@ type TestFixtures = {
     cmd: CliCommand;
   }[];
   localManifestOverride?: LiveAppManifest[];
+  /** Seeds webview localStorage before load, for hosts with this prefix. */
+  webviewLocalStorage?: {
+    hostnamePrefix: string;
+    entries: (context: { userdataFile: string }) => Promise<Record<string, string>>;
+  };
+  /** Coin-config keys merged over the default and remote config, as Developer settings would. */
+  coinConfigOverrides?: Record<string, unknown>;
   teamOwner?: Team;
+  teamOwnerLabel: void;
+  annotationLinks: void;
   speculos: SpeculosFixtureHandle;
   speculosForSetupOnly?: boolean;
+  lockDeclaration: LockDeclaration;
+  exclusiveLock: Lease;
 };
 
 const IS_DEBUG_MODE = !!process.env.PWDEBUG;
 
 setEnv("DISABLE_APP_VERSION_REQUIREMENTS", true);
-setEnv("SWAP_API_BASE", process.env.SWAP_API_BASE || "https://swap-stg.ledger-test.com/v5");
-
-async function executeCliCommand(cmd: CliCommand, userdataDestinationPath?: string) {
-  const label = cmd.name || "anonymous";
-  return runCliStep(label, async () => {
-    const promise = await cmd(`${userdataDestinationPath}/app.json`);
-    return promise instanceof Observable ? await lastValueFrom(promise) : await promise;
-  });
-}
+setEnv(
+  "SWAP_API_BASE",
+  process.env.SWAP_API_BASE || "https://global.api.stg.ledger-test.com/swap/v5",
+);
 
 export const test = base.extend<TestFixtures>({
   env: undefined,
   lang: "en-US",
   theme: "dark",
+  freshInstall: false,
   userdata: undefined,
+  appState: undefined,
   settings: { shareAnalytics: false, hasSeenAnalyticsOptInPrompt: true },
   featureFlags: undefined,
   simulateCamera: undefined,
@@ -90,31 +125,97 @@ export const test = base.extend<TestFixtures>({
   cliCommands: [],
   cliCommandsOnApp: [],
   localManifestOverride: undefined,
+  webviewLocalStorage: undefined,
+  coinConfigOverrides: undefined,
   teamOwner: undefined,
   speculosForSetupOnly: false,
+  lockDeclaration: {},
 
-  app: async ({ page, electronApp }, use) => {
-    const app = new Application(page, electronApp);
+  // Automatic fixtures are set up before the others, so the lock is held before Speculos and the
+  // app start, and released after they stop, unless the test releases it sooner. The Allure labels
+  // and links come first, so a test whose lock fails still reports them.
+  exclusiveLock: [
+    async (
+      { teamOwnerLabel: _teamOwnerLabel, annotationLinks: _annotationLinks, lockDeclaration, env },
+      use,
+      testInfo,
+    ) => {
+      const lease = await lockDeclaredTargets(lockDeclaration, env, testInfo);
+      try {
+        await use({ release: () => lease?.release() ?? Promise.resolve() });
+      } finally {
+        await lease?.release();
+      }
+    },
+    { auto: true, timeout: EXCLUSIVE_LOCK_FIXTURE_TIMEOUT },
+  ],
+
+  teamOwnerLabel: [
+    async ({ teamOwner }, use, testInfo) => {
+      const hasStaticTeam = testInfo.annotations.some(
+        annotation => annotation.type === TEAM_OWNER_ANNOTATION_TYPE,
+      );
+      if (teamOwner !== undefined && !hasStaticTeam) {
+        await addTeamOwner(teamOwner);
+      }
+      await use();
+    },
+    { auto: true },
+  ],
+
+  annotationLinks: [
+    async ({}, use, testInfo) => {
+      await addAnnotationLinks(testInfo.annotations);
+      await use();
+    },
+    { auto: true },
+  ],
+
+  app: async ({ page, electronApp, webviewCollector }, use) => {
+    const app = new Application({ page, electronApp, webviewCollector });
     await use(app);
   },
 
   userdataDestinationPath: async (
-    { userdataOriginalFile, settings, localManifestOverride },
+    {
+      freshInstall,
+      userdataOriginalFile,
+      appState,
+      settings,
+      localManifestOverride,
+      coinConfigOverrides,
+    },
     use,
   ) => {
     const userdataDestinationPath = path.join(__dirname, "../artifacts/userdata", randomUUID());
     // create userdata path
     await mkdir(userdataDestinationPath, { recursive: true });
 
+    const baseUserData = freshInstall ? {} : cloneDeep(BASE_USERDATA);
     const fileUserData = userdataOriginalFile
       ? await readFile(userdataOriginalFile, { encoding: "utf-8" }).then(JSON.parse)
       : {};
 
-    const userData = merge({ data: { settings } }, fileUserData);
+    const userData = merge(
+      baseUserData,
+      fileUserData,
+      { data: cloneDeep(appState) },
+      { data: { settings: cloneDeep(settings) } },
+    );
+    if (process.env.DEV_TOOLS) {
+      // Applied after the base, which pins `developerMode: false`.
+      merge(userData, {
+        data: { settings: { developerMode: true, enablePlatformDevTools: true } },
+      });
+    }
     if (localManifestOverride?.length) {
       userData.data = userData.data || {};
       userData.data.discover = userData.data.discover || {};
       userData.data.discover.localLiveApp = localManifestOverride;
+    }
+    if (coinConfigOverrides) {
+      // Over any overrides the userdata file already carries, not in place of them.
+      merge(userData, { data: { coinConfigOverrides: { overrides: coinConfigOverrides } } });
     }
     await writeFile(`${userdataDestinationPath}/app.json`, JSON.stringify(userData));
     await use(userdataDestinationPath);
@@ -137,7 +238,7 @@ export const test = base.extend<TestFixtures>({
     const handle: SpeculosFixtureHandle = {
       get current(): SpeculosDevice {
         if (!currentDevice) {
-          throw new Error("[E2E] speculos fixture: no device (missing speculosApp?)");
+          base.abort("[E2E] speculos fixture: no device (missing speculosApp?)");
         }
         return currentDevice;
       },
@@ -146,7 +247,16 @@ export const test = base.extend<TestFixtures>({
       },
       relaunch: async (appName: string) => {
         currentDevice = await launchSpeculos(appName, testInfo.title, currentDevice);
+        await showSpeculosScreen(currentDevice.id);
+        await handle.onRelaunch?.(currentDevice);
         return currentDevice;
+      },
+      stop: async () => {
+        if (!currentDevice) return;
+        if (!(await cleanSpeculos(currentDevice))) {
+          throw new Error(`[E2E] Speculos ${currentDevice.id} was not released`);
+        }
+        currentDevice = undefined;
       },
     };
 
@@ -160,28 +270,20 @@ export const test = base.extend<TestFixtures>({
       unregisterAllTransportModules();
 
       if (cliCommandsOnApp?.length) {
-        for (const { app, cmd } of cliCommandsOnApp) {
-          currentDevice = await launchSpeculos(app.name, testInfo.title);
-          await executeCliCommand(cmd, userdataDestinationPath);
-          await cleanSpeculos(currentDevice);
-        }
+        await runCliCommandsOnLaunchedApps(
+          cliCommandsOnApp,
+          testInfo.title,
+          userdataDestinationPath,
+        );
+      }
+
+      if (speculosApp && !canSkipSpeculosLaunch(speculosForSetupOnly, cliCommands)) {
+        currentDevice = await launchSpeculos(speculosApp.name, testInfo.title);
+        await showSpeculosScreen(currentDevice.id);
       }
 
       if (speculosApp) {
-        const skipSpeculos =
-          !!speculosForSetupOnly &&
-          !!cliCommands?.length &&
-          cliCommands.every(cmd => cmd.canUseGeneratedUserdata?.() ?? false);
-
-        if (!skipSpeculos) {
-          currentDevice = await launchSpeculos(speculosApp.name, testInfo.title);
-        }
-
-        if (cliCommands?.length) {
-          for (const cmd of cliCommands) {
-            await executeCliCommand(cmd, userdataDestinationPath);
-          }
-        }
+        await executeCliCommands(cliCommands, userdataDestinationPath);
       }
 
       await use(handle);
@@ -200,7 +302,6 @@ export const test = base.extend<TestFixtures>({
     const mergedFeatureFlags = getMergedFeatureFlags({
       testFlags: featureFlags,
     });
-    await attachMergedFeatureFlags(testInfo, mergedFeatureFlags);
 
     // default environment variables
     env = Object.assign(
@@ -214,19 +315,22 @@ export const test = base.extend<TestFixtures>({
         PLAYWRIGHT_RUN: true,
         // Make CSV export filename unique per test (parallel-safe + traceable to a test id).
         PLAYWRIGHT_EXPORT_CSV_PATH: `./ledgerwallet-operations-${testInfo.testId}.csv`,
-        CRASH_ON_INTERNAL_CRASH: true,
         LEDGER_MIN_HEIGHT: 768,
         FEATURE_FLAGS: JSON.stringify(mergedFeatureFlags),
         MANAGER_DEV_MODE: true,
         SPECULOS_API_PORT: speculos.device ? String(speculos.device.port) : undefined,
         SPECULOS_ADDRESS: speculos.device ? getSpeculosAddress() : undefined,
+        SPECULOS_SESSION_TOKEN: speculos.device ? process.env.SPECULOS_SESSION_TOKEN : undefined,
         DISABLE_TRANSACTION_BROADCAST: process.env.DISABLE_TRANSACTION_BROADCAST || "1",
+        ...(process.env.DEV_TOOLS && { DEV_TOOLS_MODE: process.env.DEV_TOOLS_MODE || "detach" }),
       },
       env,
     );
+    delete env[SIGNED_IN_CARD_SESSION_ENV];
 
     // launch app
     const windowSize = { width: 1024, height: 768 };
+    const isRetryOfFailedTest = testInfo.retry > 0;
 
     const electronApp: ElectronApplication = await launchApp({
       env,
@@ -235,10 +339,15 @@ export const test = base.extend<TestFixtures>({
       userdataDestinationPath,
       simulateCamera,
       windowSize,
-      recordVideo: isLastRetry(testInfo),
+      recordVideo: isRetryOfFailedTest && isLastRetry(testInfo),
     });
 
     await use(electronApp);
+
+    // Attach merged feature flags on failure only — they add noise to green tests (QAA-1433).
+    if (testInfo.status === "failed" || testInfo.status === "timedOut") {
+      await attachMergedFeatureFlags(testInfo, mergedFeatureFlags);
+    }
 
     try {
       await electronApp.close();
@@ -247,20 +356,55 @@ export const test = base.extend<TestFixtures>({
     }
 
     try {
-      execFileSync("pkill", ["-f", userdataDestinationPath]);
+      if (process.platform === "win32") {
+        const powershell = path.win32.join(
+          process.env.SystemRoot ?? "C:/Windows",
+          "System32/WindowsPowerShell/v1.0/powershell.exe",
+        );
+        execFileSync(powershell, [
+          "-NoProfile",
+          "-Command",
+          `Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*${path.basename(userdataDestinationPath)}*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`,
+        ]);
+      } else {
+        execFileSync("pkill", ["-f", userdataDestinationPath]);
+      }
     } catch {
       // No lingering process (only Reset App reboots the main process into a new instance)
     }
   },
-  page: async ({ electronApp, speculos, cliCommandsOnApp, teamOwner }, use, testInfo) => {
+  webviewCollector: async ({ electronApp }, use) => {
+    const webviewCollector = new PageLogCollector();
+    webviewCollector.attachWebview(electronApp, await electronApp.firstWindow());
+    await use(webviewCollector);
+  },
+  page: async (
+    {
+      electronApp,
+      speculos,
+      cliCommandsOnApp,
+      webviewCollector,
+      webviewLocalStorage,
+      userdataFile,
+    },
+    use,
+    testInfo,
+  ) => {
+    // The app is already running, so a failure here still closes it.
+    if (webviewLocalStorage) {
+      const { hostnamePrefix, entries } = webviewLocalStorage;
+      await electronApp.context().addInitScript(
+        ({ hostnamePrefix, entries }) => {
+          if (!location.hostname.startsWith(hostnamePrefix)) return;
+          for (const [key, value] of Object.entries(entries)) localStorage.setItem(key, value);
+        },
+        { hostnamePrefix, entries: await entries({ userdataFile }) },
+      );
+    }
+
     // app is ready
     const page = await electronApp.firstWindow();
-
-    if (teamOwner !== undefined) {
-      await addTeamOwner(teamOwner);
-    }
-    // we need to give enough time for the playwright app to start. when the CI is slow, 30s was apprently not enough.
-    page.setDefaultTimeout(120000);
+    page.setDefaultTimeout(TIMEOUT.xlarge);
 
     attachNetworkLogging(page, testInfo);
     // capture main app (Ledger Wallet) network logs, attached to Allure on failure
@@ -288,13 +432,19 @@ export const test = base.extend<TestFixtures>({
       safeAppendFile(logFile, `${txt}\n`);
     });
 
-    // capture webview console and network logs for debugging (e.g. swap live app)
-    const webviewCollector = new PageLogCollector();
-    webviewCollector.attachWebview(electronApp);
+    // app is loaded: on a slow CI runner, start-up takes longer than 30s
+    await page.waitForLoadState("domcontentloaded", { timeout: TIMEOUT.xxxlarge });
+    await page.waitForSelector("#loader-container", { state: "hidden", timeout: TIMEOUT.xxxlarge });
 
-    // app is loaded
-    await page.waitForLoadState("domcontentloaded");
-    await page.waitForSelector("#loader-container", { state: "hidden" });
+    // A relaunched remote Speculos is a new session, on its own URL and token.
+    // A local one keeps its port, so the app needs no update.
+    if (process.env.REMOTE_SPECULOS === "true") {
+      speculos.onRelaunch = () =>
+        page.evaluate(({ address, token }) => window.ledger.setSpeculosTarget(address, token), {
+          address: getSpeculosAddress(),
+          token: process.env.SPECULOS_SESSION_TOKEN,
+        });
+    }
 
     // use page in the test
     await use(page);
@@ -312,6 +462,10 @@ export const test = base.extend<TestFixtures>({
         webviewCollector,
         appCollector,
       );
+
+      if (process.env.REMOTE_SPECULOS === "true" && speculos.device) {
+        await attachSpeculinhoLogs(testInfo, speculos.device.id);
+      }
     }
 
     // Remove video if test passed

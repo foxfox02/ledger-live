@@ -4,13 +4,17 @@ import type {
   BlockOperation,
   BlockTransaction,
 } from "@ledgerhq/coin-module-framework/api/types";
-import { promiseAllBatched } from "@ledgerhq/live-promise";
-import type { HederaCoinConfig } from "../config";
-import { FINALITY_MS, HEDERA_TRANSACTION_NAMES } from "../constants";
+import { promiseAllBatched } from "@ledgerhq/coin-module-framework/promises";
+import {
+  FINALITY_MS,
+  HEDERA_TRANSACTION_NAMES,
+  MAP_TX_NAME_TO_CUSTOM_OPERATION_TYPE,
+} from "../constants";
 import { apiClient } from "../network/api";
 import { hgraphClient } from "../network/hgraph";
 import { enrichERC20Transfers, analyzeStakingOperation } from "../network/utils";
 import type {
+  HederaCoinConfig,
   ERC20TokenTransfer,
   HederaMirrorCoinTransfer,
   HederaMirrorTokenTransfer,
@@ -34,9 +38,12 @@ function isStakingTransactionType(
   return item.type === "mirror" && item.data.name === HEDERA_TRANSACTION_NAMES.UpdateAccount;
 }
 
-function isTokenAssociateTransactionType(
-  item: MergedTransaction,
-): item is Extract<MergedTransaction, { type: "mirror" }> {
+function isTokenAssociateTransactionType(item: MergedTransaction): item is Extract<
+  MergedTransaction,
+  { type: "mirror" }
+> & {
+  data: { name: typeof HEDERA_TRANSACTION_NAMES.TokenAssociate };
+} {
   return item.type === "mirror" && item.data.name === HEDERA_TRANSACTION_NAMES.TokenAssociate;
 }
 
@@ -244,16 +251,37 @@ export async function getBlockV2({
     const payerAccount = extractFeesPayer(mirrorTx);
     const stakingAnalysis = stakingAnalysisMap.get(mirrorTx.transaction_hash);
 
-    let operations: BlockOperation[];
+    // same keys and nesting as `listOperations` puts in `details.familyExtra`, so an indexer gets one
+    // shape whether it reads a transaction from account history or from a block
+    const familyExtra = {
+      pagingToken: mirrorTx.consensus_timestamp,
+      consensusTimestamp: mirrorTx.consensus_timestamp,
+      transactionId: mirrorTx.transaction_id,
+      feesPayer: payerAccount,
+      ...(item.type === "erc20" && {
+        gasConsumed: item.data.contractCallResult.gas_consumed,
+        gasLimit: item.data.contractCallResult.gas_limit,
+        gasUsed: item.data.contractCallResult.gas_used,
+      }),
+    };
 
+    let operations: BlockOperation[];
+    let ledgerOpType: string | undefined;
+
+    // "other" operations carry the transaction's familyExtra plus their own keys, so they hold the
+    // whole bag the matching `listOperations` operation has
     if (stakingAnalysis) {
       operations = [
         {
           type: "other",
           ledgerOpType: stakingAnalysis.operationType,
-          targetStakingNodeId: stakingAnalysis.targetStakingNodeId,
-          previousStakingNodeId: stakingAnalysis.previousStakingNodeId,
           stakedAmount: stakingAnalysis.stakedAmount,
+          familyExtra: {
+            ...familyExtra,
+            previousStakingNodeId: stakingAnalysis.previousStakingNodeId,
+            targetStakingNodeId: stakingAnalysis.targetStakingNodeId,
+            stakedAmount: stakingAnalysis.stakedAmount.toString(),
+          },
         },
       ];
     } else if (isTokenAssociateTransactionType(item)) {
@@ -263,7 +291,10 @@ export async function getBlockV2({
         {
           type: "other",
           ledgerOpType: "ASSOCIATE_TOKEN",
-          ...(associatedTokenId && { associatedTokenId }),
+          familyExtra: {
+            ...familyExtra,
+            ...(associatedTokenId && { associatedTokenId }),
+          },
         },
       ];
     } else {
@@ -277,6 +308,11 @@ export async function getBlockV2({
         ...(item.type === "erc20" ? item.data.transfers : []),
       ];
 
+      // `listOperations` types token transfers (HTS, ERC20) from the transfers, not the tx name
+      ledgerOpType =
+        item.type === "mirror" && mirrorTx.token_transfers.length === 0
+          ? MAP_TX_NAME_TO_CUSTOM_OPERATION_TYPE[mirrorTx.name]
+          : undefined;
       operations = allTransfers.flatMap(transfer => {
         if ("token_evm_address" in transfer) {
           return createBlockOperationFromERC20TokenTransfer({ transfer });
@@ -302,16 +338,12 @@ export async function getBlockV2({
       failed: mirrorTx.result !== "SUCCESS",
       operations,
       fees: BigInt(mirrorTx.charged_tx_fee),
+      feesAsset: { type: "native" },
       feesPayer: payerAccount,
       details: {
-        consensusTimestamp: mirrorTx.consensus_timestamp,
-        transactionId: mirrorTx.transaction_id,
         ...(memo && { memo }),
-        ...(item.type === "erc20" && {
-          gasUsed: item.data.contractCallResult.gas_used,
-          gasLimit: item.data.contractCallResult.gas_limit,
-          gasConsumed: item.data.contractCallResult.gas_consumed,
-        }),
+        ...(ledgerOpType && { ledgerOpType }),
+        familyExtra,
       },
     };
   });

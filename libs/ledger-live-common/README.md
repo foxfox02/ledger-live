@@ -1,7 +1,7 @@
 # @ledgerhq/live-common
 
 > [!WARNING]
-> **Status: DEPRECATED** — In maintenance mode and being progressively dismantled. Do **not** add new features, folders or top-level modules here. Bugfixes and edits to existing code are welcome. New shared logic belongs in a dedicated `libs/*` package.
+> **Status: DEPRECATED** — In maintenance mode and being progressively dismantled. Do **not** add new features, folders or top-level modules here. Bugfixes and edits to existing code are welcome. New shared logic belongs in the [monorepo layers](../../docs/monorepo-architecture.md), usually `features/platform/`.
 
 `@ledgerhq/live-common` contains shared Ledger Wallet business logic used by
 Ledger Live Desktop, Ledger Live Mobile, CLI tooling, tests, and coin
@@ -29,18 +29,15 @@ published to npm — consume it through the workspace.
 Narrower local docs:
 
 - [DADA Client](src/dada-client/README.md)
-- [CG Client](src/cg-client/README.md)
 - [CMC Client](src/cmc-client/README.md)
 - [Portfolio bot helpers](src/bot/portfolio/README.md)
 - [Ensure App Ready](src/device/use-cases/ensureAppReady/README.md)
 
 ## Development
 
-Run commands from the repository root.
+Run commands from the repository root. Live-common is read from source; its no-op `build` only relays `^build` for CI.
 
 ```bash
-pnpm common build
-pnpm common watch
 pnpm common lint
 pnpm common lint:fix
 pnpm common format:check
@@ -48,9 +45,9 @@ pnpm common typecheck
 pnpm common test
 ```
 
-Linting uses oxlint with `.oxlintrc.json`. Formatting uses oxfmt with
-`.oxfmtrc.json`; run `pnpm common format` when you intentionally want to apply
-formatting.
+Linting uses oxlint with `oxlint.config.mts`. Formatting uses oxfmt with the
+repository config in `support/fmt`; run `pnpm common format` when you intentionally
+want to apply formatting.
 
 ## Related Docs
 

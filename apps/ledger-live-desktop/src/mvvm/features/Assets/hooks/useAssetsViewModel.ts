@@ -2,39 +2,38 @@ import { useCallback, useMemo } from "react";
 import { useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
 import { useCategorizedAssetsFromPortfolio } from "LLD/hooks/useCategorizedAssets";
-import { useAssetsData } from "@ledgerhq/live-common/dada-client/hooks/useAssetsData";
-import { useUsdToFiatRate } from "@ledgerhq/live-common/counterValues/hooks/useUsdToFiatRate";
-import { AssetsViewProps, AssetTableItem } from "../types";
+import { useAssetsData } from "@features/platform-aggregated-assets";
+import { useMarketDayChange } from "LLD/hooks/useMarketDayChange";
+import { useUsdToFiatRate } from "@features/platform-market-countervalues";
+import type { AssetsViewModelResult } from "../types";
+import { useAllCurrencyTrends, type AssetTableItem } from "@features/platform-assets-table";
 import { buildPlaceholderAssetItemsFromAssetsData } from "../utils/buildPlaceholderAssetItemsFromAssetsData";
 import { useSelector } from "LLD/hooks/redux";
 import {
   hasOnboardedDeviceSelector,
   counterValueCurrencySelector,
 } from "~/renderer/reducers/settings";
-import { useAllCurrencyTrends } from "./useAllCurrencyTrends";
 import { useOnDemandCurrenciesCountervalues } from "~/renderer/hooks/useOnDemandCountervalues";
 import { useAccountStatus } from "LLD/hooks/useAccountStatus";
-import { setTrackingSource } from "~/renderer/analytics/TrackPage";
+import { setTrackingSource, track } from "@shared/analytics";
 import {
   ASSETS_PAGE_CATEGORY_CRYPTOS,
   ASSETS_PAGE_CATEGORY_STABLECOINS,
   ASSETS_PRICE_REFRESH_INTERVAL_MS,
+  CRYPTOS_SECTION_ID,
   EMPTY_STATE_CRYPTOS,
   EMPTY_STATE_STABLECOINS,
   MAX_ITEM_DISPLAYED,
 } from "../constants";
 import { buildAssetsPagePath } from "../utils/buildAssetsPagePath";
 import { padItems } from "../utils/assetTableHelpers";
-import { dadaIdToMarketId } from "@ledgerhq/live-common/market/utils/index";
-import { useWalletFeaturesConfig } from "@features/platform-feature-flags";
-import { track } from "~/renderer/analytics/segment";
+import { parseMarketRef, toMarketId } from "@domain/api-aggregated-assets";
 import {
   ASSETS_TRACKING_PAGE_NAME,
   CRYPTO_TRACKING_PAGE_NAME,
 } from "../../CryptoAddresses/constants";
 
-export function useAssetsViewModel(): AssetsViewProps {
-  const { shouldDisplayAggregatedAssets } = useWalletFeaturesConfig("desktop");
+export function useAssetsViewModel(): AssetsViewModelResult {
   const hasOnboardedDevice = useSelector(hasOnboardedDeviceSelector);
   const { hasAccount } = useAccountStatus();
   const isEmptyState = !hasOnboardedDevice || !hasAccount;
@@ -102,13 +101,11 @@ export function useAssetsViewModel(): AssetsViewProps {
       const rawId = item.marketId ?? item.currency.id;
       navigate(
         item.isPlaceholder
-          ? shouldDisplayAggregatedAssets
-            ? `/asset/${encodeURIComponent(dadaIdToMarketId(rawId))}`
-            : `/market/${encodeURIComponent(dadaIdToMarketId(rawId))}`
+          ? `/asset/${encodeURIComponent(toMarketId(parseMarketRef(rawId)))}`
           : `/asset/${item.currency.id}`,
       );
     },
-    [navigate, shouldDisplayAggregatedAssets],
+    [navigate],
   );
 
   const resolvedDefaults = useMemo(
@@ -150,7 +147,8 @@ export function useAssetsViewModel(): AssetsViewProps {
   );
   useOnDemandCurrenciesCountervalues(nonPlaceholderCurrencies, counterValueCurrency);
 
-  const trends = useAllCurrencyTrends(allItems, "day");
+  const { byLedgerId: marketDayChange } = useMarketDayChange();
+  const trends = useAllCurrencyTrends(allItems, "day", marketDayChange, "market");
 
   const cryptosWithTrend = useMemo(
     () =>
@@ -175,7 +173,7 @@ export function useAssetsViewModel(): AssetsViewProps {
   const sections = useMemo(
     () => [
       {
-        sectionId: "cryptos",
+        sectionId: CRYPTOS_SECTION_ID,
         title: t("assets.cryptos"),
         items: cryptosWithTrend,
         totalCount: isEmptyState ? paddedCryptos.length : categorizedAssets.cryptos.length,

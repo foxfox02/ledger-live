@@ -1,12 +1,22 @@
 import React from "react";
 import BigNumber from "bignumber.js";
 import { renderHook } from "tests/testSetup";
+import { parseAnyAccountId } from "@domain/entity-account";
 import { INITIAL_STATE } from "~/renderer/reducers/settings";
 import { ETH_ACCOUNT } from "../../../__mocks__/accounts.mock";
 import { ethereumCurrency } from "../../../__mocks__/useSelectAssetFlow.mock";
 import { mockDispatch } from "../../../__tests__/shared";
 import { useDetailedAccounts } from "../useDetailedAccounts";
 import { setDrawer } from "~/renderer/drawers/Provider";
+
+const mockIsTransferDisabled = jest.fn();
+
+jest.mock("~/renderer/families", () => ({
+  ...jest.requireActual("~/renderer/families"),
+  useLLDCoinFamily: (family?: string) => ({
+    isTransferDisabled: family ? mockIsTransferDisabled : undefined,
+  }),
+}));
 
 jest.mock("LLD/hooks/redux", () => {
   const actual = jest.requireActual("LLD/hooks/redux");
@@ -22,6 +32,20 @@ jest.mock("~/renderer/drawers/Provider", () => ({
   setDrawer: jest.fn(),
 }));
 
+const renderForFlow = (flow: string) =>
+  renderHook(() => useDetailedAccounts(ethereumCurrency), {
+    initialState: {
+      accounts: [ETH_ACCOUNT],
+      modularDialog: {
+        flow,
+        isDebuggingDuplicates: false,
+        source: "",
+        isOpen: true,
+        dialogParams: null,
+      },
+    },
+  });
+
 describe("useDetailedAccounts", () => {
   it("should return formatted accounts for a crypto currency", () => {
     const asset = ethereumCurrency;
@@ -29,7 +53,7 @@ describe("useDetailedAccounts", () => {
       ...INITIAL_STATE,
       initialState: {
         accounts: [ETH_ACCOUNT],
-        wallet: { accountNames: new Map([["eth1", "eth1"]]) },
+        wallet: { accountNames: new Map([[parseAnyAccountId("eth1"), "eth1"]]) },
       },
     });
 
@@ -58,7 +82,7 @@ describe("useDetailedAccounts", () => {
       ...INITIAL_STATE,
       initialState: {
         accounts: [ETH_ACCOUNT],
-        wallet: { accountNames: new Map([["eth1", "eth1"]]) },
+        wallet: { accountNames: new Map([[parseAnyAccountId("eth1"), "eth1"]]) },
       },
     });
 
@@ -77,7 +101,7 @@ describe("useDetailedAccounts", () => {
       ...INITIAL_STATE,
       initialState: {
         accounts: [ETH_ACCOUNT],
-        wallet: { accountNames: new Map([["eth1", "eth1"]]) },
+        wallet: { accountNames: new Map([[parseAnyAccountId("eth1"), "eth1"]]) },
       },
     });
 
@@ -87,5 +111,25 @@ describe("useDetailedAccounts", () => {
         subAccount: null,
       },
     ]);
+  });
+
+  describe("when the family disables transfers", () => {
+    beforeEach(() => {
+      mockIsTransferDisabled.mockReturnValue(true);
+    });
+
+    it("hides the account in the send flow", () => {
+      const { result } = renderForFlow("send");
+
+      expect(result.current.accounts).toEqual([]);
+      expect(mockIsTransferDisabled).toHaveBeenCalledTimes(1);
+      expect(mockIsTransferDisabled).toHaveBeenCalledWith(ETH_ACCOUNT, null);
+    });
+
+    it("keeps the account in other flows", () => {
+      const { result } = renderForFlow("");
+
+      expect(result.current.accounts.map(({ account }) => account.id)).toEqual([ETH_ACCOUNT.id]);
+    });
   });
 });

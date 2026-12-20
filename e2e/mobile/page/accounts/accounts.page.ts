@@ -1,37 +1,25 @@
 import { Step } from "jest-allure2-reporter/api";
 import { log } from "detox";
-import { openDeeplink } from "../../helpers/commonHelpers";
-import CommonPage from "../common.page";
+import { openDeeplink } from "@e2e/helpers/commonHelpers";
+import { byId } from "@e2e/helpers/elements/native";
+import CommonPage from "@e2e/page/common.page";
 import { sanitizeError } from "@ledgerhq/live-e2e-shared/index";
-import { isAggregatedAssetsEnabled } from "../../utils/featureFlagUtils";
 
 export default class AccountsPage extends CommonPage {
-  private readonly baseLink = "accounts";
-  private readonly listTitle = "accounts-list-title";
-  private readonly cryptoAddressesListId = "CryptoAddressesList";
-
-  emptyAccountDisplay = () => getElementById("empty-accounts-component");
+  private readonly cryptoAddressesEmptyState = byId("crypto-addresses-empty-state");
 
   @Step("Open accounts list via deeplink")
   async openViaDeeplink() {
-    if (await isAggregatedAssetsEnabled()) {
-      await openDeeplink("crypto-addresses");
-      await waitForElementById(this.cryptoAddressesListId);
-    } else {
-      await openDeeplink(this.baseLink);
-    }
+    await openDeeplink("crypto-addresses");
+    await this.cryptoAddressesList.waitVisible();
   }
 
   @Step("Wait for accounts page to load")
   async waitForAccountsPageToLoad() {
-    if (await isAggregatedAssetsEnabled()) {
-      await waitForElementById(this.cryptoAddressesListId);
-    } else {
-      await waitForElementById(this.listTitle);
-    }
+    await this.cryptoAddressesList.waitVisible();
   }
 
-  @Step("Expect accounts number")
+  @Step("Expect accounts number {{{0}}}")
   async expectAccountsNumber(expectedAccountCount: number, testDataJson?: string) {
     let expectedAccountIds: string[] = [];
 
@@ -46,19 +34,19 @@ export default class AccountsPage extends CommonPage {
 
     let foundAccounts = 0;
     for (const accountId of expectedAccountIds) {
-      await waitForElementById(`account-item-${accountId}-name`);
+      await this.accountItemName(accountId).waitVisible();
       foundAccounts++;
     }
     jestExpect(foundAccounts).toBe(expectedAccountCount);
   }
 
+  @Step("Expect account {{{0}}} to be absent from the list")
+  async expectAccountAbsence(accountId: string) {
+    await this.accountItemName(accountId).waitNotVisible();
+  }
+
   @Step("Expect no accounts screen")
   async expectNoAccount() {
-    if (await isAggregatedAssetsEnabled()) {
-      await waitForElementById("crypto-addresses-empty-state");
-    } else {
-      const el = this.emptyAccountDisplay();
-      await detoxExpect(el).toBeVisible();
-    }
+    await this.cryptoAddressesEmptyState.waitVisible();
   }
 }

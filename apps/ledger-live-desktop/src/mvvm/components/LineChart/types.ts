@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import type {
   LineChartProps as LumenLineChartProps,
   Series,
-} from "@ledgerhq/lumen-ui-react-visualization";
+} from "@ledgerhq/lumen-ui-react/visualization";
 
 export type LineChartRange = "1d" | "1w" | "1m" | "6m" | "1y" | "5y" | "all";
 
@@ -79,6 +79,7 @@ export type LineChartProps = Readonly<{
   yAxis?: LineChartYAxisConfig;
   /** Optional control rendered inline at the end of the range-selector row (e.g. a chart options menu). */
   rangeSelectorTrailing?: ReactNode;
+  plotContent?: ReactNode;
   /** Subset of ranges to show in the selector. Defaults to all supported ranges. */
   ranges?: readonly LineChartRange[];
 }>;

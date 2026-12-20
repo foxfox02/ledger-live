@@ -3,8 +3,7 @@ import { useNavigate } from "react-router";
 import { useSideBarViewModel } from "../useSideBarViewModel";
 import { SIDEBAR_VALUE_TO_PATH, SIDEBAR_VALUE_TO_TRACK_ENTRY } from "../utils/constants";
 import { SCROLL_TO_TOP_EVENT } from "LLD/components/Page/constants";
-import * as segment from "~/renderer/analytics/segment";
-import type { SideBarViewModel } from "../types";
+import * as analytics from "@shared/analytics";
 import { defaultInitialState, withFeatureFlags } from "./testUtils";
 import { isSideBarNavValue } from "../utils";
 
@@ -25,31 +24,9 @@ function renderViewModel(initialState = defaultInitialState) {
   return renderHook(() => useSideBarViewModel(), { initialState, minimal: false });
 }
 
-type NavHandlerName = NonNullable<
-  {
-    [K in keyof SideBarViewModel]: SideBarViewModel[K] extends () => void ? K : never;
-  }[keyof SideBarViewModel]
->;
-
-const NAV_HANDLER_CASES: ReadonlyArray<{
-  handler: NavHandlerName;
-  path: string;
-  trackEntry: string;
-}> = [
-  { handler: "handleClickSwap", path: SIDEBAR_VALUE_TO_PATH.swap, trackEntry: "swap" },
-  { handler: "handleClickEarn", path: SIDEBAR_VALUE_TO_PATH.earn, trackEntry: "earn" },
-  { handler: "handleClickCatalog", path: SIDEBAR_VALUE_TO_PATH.discover, trackEntry: "platform" },
-  { handler: "handleClickCardWallet", path: SIDEBAR_VALUE_TO_PATH.card, trackEntry: "card" },
-  { handler: "handleClickMarket", path: "/market", trackEntry: "market" },
-  { handler: "handleClickManager", path: "/manager", trackEntry: "manager" },
-  { handler: "handleClickExchange", path: "/exchange", trackEntry: "exchange" },
-  { handler: "handleClickPerps", path: "/perps", trackEntry: "perps" },
-  { handler: "handleClickCard", path: "/card", trackEntry: "card" },
-];
-
 const ACTIVE_CHANGE_NAV_CASES = Object.keys(SIDEBAR_VALUE_TO_PATH)
   .filter(isSideBarNavValue)
-  .filter(value => value !== "home" && value !== "accounts")
+  .filter(value => value !== "home" && value !== "accounts" && value !== "agents")
   .map(value => ({
     value,
     path: SIDEBAR_VALUE_TO_PATH[value],
@@ -77,34 +54,25 @@ describe("useSideBarViewModel", () => {
 
     expect(result.current).toMatchObject({
       collapsed: false,
-      noAccounts: false,
-      totalStarredAccounts: 0,
+      isAccountsDisabled: false,
       active: "home",
-      isMyWalletEnabled: false,
     });
   });
 
-  it("should expose My Wallet state when enabled", () => {
-    const { result } = renderViewModel(
-      withFeatureFlags({
-        lwdWallet40: { enabled: true, params: { myWallet: true } },
-      }),
-    );
+  it.each([
+    { agentIntent: { enabled: true, params: { navBar: true, profile: false } }, expected: true },
+    { agentIntent: { enabled: true, params: { navBar: false, profile: true } }, expected: false },
+    { agentIntent: { enabled: false, params: { navBar: true, profile: true } }, expected: false },
+  ])(
+    "should show the Agents item only with the nav bar entry point",
+    ({ agentIntent, expected }) => {
+      const { result } = renderViewModel(withFeatureFlags({ agentIntent }));
 
-    expect(result.current.isMyWalletEnabled).toBe(true);
-  });
+      expect(result.current.isAgentsEnabled).toBe(expected);
+    },
+  );
 
   describe("collapse", () => {
-    it("should toggle collapsed via handleCollapse", () => {
-      const { result } = renderViewModel();
-
-      act(() => result.current.handleCollapse());
-      expect(result.current.collapsed).toBe(true);
-
-      act(() => result.current.handleCollapse());
-      expect(result.current.collapsed).toBe(false);
-    });
-
     it("should set collapsed explicitly via handleCollapsedChange", () => {
       const { result } = renderViewModel();
 
@@ -113,160 +81,10 @@ describe("useSideBarViewModel", () => {
     });
   });
 
-  describe("navigation handlers", () => {
-    it("should navigate to /accounts via handleClickAccounts when asset section is off", () => {
-      const trackSpy = jest.spyOn(segment, "track");
-      const { result } = renderViewModel();
-
-      act(() => {
-        result.current.handleClickAccounts();
-      });
-
-      expect(mockNavigate).toHaveBeenCalledWith(SIDEBAR_VALUE_TO_PATH.accounts);
-      expect(trackSpy).toHaveBeenCalledWith("menuentry_clicked", {
-        entry: "accounts",
-        page: "/",
-        flagged: false,
-      });
-
-      trackSpy.mockRestore();
-    });
-
-    it("should navigate to /cryptos via handleClickAccounts when asset section is on", () => {
-      const trackSpy = jest.spyOn(segment, "track");
-      const { result } = renderViewModel(
-        withFeatureFlags({
-          lwdWallet40: { enabled: true, params: { assetSection: true } },
-        }),
-      );
-
-      act(() => {
-        result.current.handleClickAccounts();
-      });
-
-      expect(mockNavigate).toHaveBeenCalledWith("/cryptos");
-      expect(trackSpy).toHaveBeenCalledWith("menuentry_clicked", {
-        entry: "accounts",
-        page: "/",
-        flagged: false,
-      });
-
-      trackSpy.mockRestore();
-    });
-
-    it.each(NAV_HANDLER_CASES)(
-      "should navigate to $path and track '$trackEntry' via $handler",
-      ({ handler, path, trackEntry }) => {
-        const trackSpy = jest.spyOn(segment, "track");
-        const { result } = renderViewModel();
-
-        act(() => {
-          result.current[handler]();
-        });
-
-        expect(mockNavigate).toHaveBeenCalledWith(path);
-        expect(trackSpy).toHaveBeenCalledWith("menuentry_clicked", {
-          entry: trackEntry,
-          page: "/",
-          flagged: false,
-        });
-
-        trackSpy.mockRestore();
-      },
-    );
-
-    it("should skip navigation when already on target path", () => {
-      const { result } = renderViewModel();
-
-      act(() => result.current.handleClickDashboard());
-
-      expect(mockNavigate).not.toHaveBeenCalled();
-    });
-  });
-
-  describe("handleClickRefer", () => {
-    it("should navigate when referral program is enabled with path", () => {
-      const { result } = renderViewModel(
-        withFeatureFlags({
-          referralProgramDesktopSidebar: {
-            enabled: true,
-            params: { path: "/refer-a-friend", isNew: false },
-          },
-        }),
-      );
-
-      act(() => result.current.handleClickRefer());
-
-      expect(mockNavigate).toHaveBeenCalledWith("/refer-a-friend");
-    });
-
-    it("should not navigate when referral program is disabled", () => {
-      const { result } = renderViewModel();
-
-      act(() => result.current.handleClickRefer());
-
-      expect(mockNavigate).not.toHaveBeenCalled();
-    });
-  });
-
-  describe("handleClickRecover", () => {
-    it("should open modal and track when enabled without openRecoverFromSidebar", () => {
-      const trackSpy = jest.spyOn(segment, "track");
-      const { result } = renderViewModel(
-        withFeatureFlags({ protectServicesDesktop: { enabled: true } }),
-      );
-
-      act(() => result.current.handleClickRecover());
-
-      expect(mockNavigate).not.toHaveBeenCalled();
-      expect(trackSpy).toHaveBeenCalledWith("menuentry_clicked", {
-        entry: "recover",
-        page: "/",
-        flagged: false,
-      });
-      trackSpy.mockRestore();
-    });
-
-    it("should track menuentry_clicked for recover when feature is not enabled", () => {
-      const trackSpy = jest.spyOn(segment, "track");
-      const { result } = renderViewModel();
-
-      act(() => result.current.handleClickRecover());
-
-      expect(mockNavigate).not.toHaveBeenCalled();
-      expect(trackSpy).toHaveBeenCalledWith("menuentry_clicked", {
-        entry: "recover",
-        page: "/",
-        flagged: false,
-      });
-      trackSpy.mockRestore();
-    });
-  });
-
   describe("handleActiveChange", () => {
-    it('should navigate to /accounts for value "accounts" when asset section is off', () => {
-      const trackSpy = jest.spyOn(segment, "track");
+    it('should navigate to /cryptos for value "accounts"', () => {
+      const trackSpy = jest.spyOn(analytics, "track");
       const { result } = renderViewModel();
-
-      act(() => result.current.handleActiveChange("accounts"));
-
-      expect(mockNavigate).toHaveBeenCalledWith(SIDEBAR_VALUE_TO_PATH.accounts);
-      expect(trackSpy).toHaveBeenCalledWith("menuentry_clicked", {
-        entry: "accounts",
-        page: "/",
-        flagged: false,
-      });
-
-      trackSpy.mockRestore();
-    });
-
-    it('should navigate to /cryptos for value "accounts" when asset section is on', () => {
-      const trackSpy = jest.spyOn(segment, "track");
-      const { result } = renderViewModel(
-        withFeatureFlags({
-          lwdWallet40: { enabled: true, params: { assetSection: true } },
-        }),
-      );
 
       act(() => result.current.handleActiveChange("accounts"));
 
@@ -283,7 +101,7 @@ describe("useSideBarViewModel", () => {
     it.each(ACTIVE_CHANGE_NAV_CASES)(
       'should navigate to $path and track "$trackEntry" for value "$value"',
       ({ value, path, trackEntry }) => {
-        const trackSpy = jest.spyOn(segment, "track");
+        const trackSpy = jest.spyOn(analytics, "track");
         const { result } = renderViewModel();
 
         act(() => result.current.handleActiveChange(value));
@@ -299,32 +117,45 @@ describe("useSideBarViewModel", () => {
       },
     );
 
-    it("should delegate to handleClickRefer for 'refer'", () => {
-      const { result } = renderViewModel(
-        withFeatureFlags({
-          referralProgramDesktopSidebar: { enabled: true, params: { path: "/refer-a-friend" } },
-        }),
-      );
+    it("should open Agent Intent with the nav bar source and track it", () => {
+      const trackSpy = jest.spyOn(analytics, "track");
+      const { result } = renderViewModel();
 
-      act(() => result.current.handleActiveChange("refer"));
+      act(() => result.current.handleActiveChange("agents"));
 
-      expect(mockNavigate).toHaveBeenCalledWith("/refer-a-friend");
-    });
-
-    it("should delegate to handleClickRecover for 'recover'", () => {
-      const trackSpy = jest.spyOn(segment, "track");
-      const { result } = renderViewModel(
-        withFeatureFlags({ protectServicesDesktop: { enabled: true } }),
-      );
-
-      act(() => result.current.handleActiveChange("recover"));
-
+      expect(mockNavigate).toHaveBeenCalledWith("/agent-intent?source=nav_bar");
       expect(trackSpy).toHaveBeenCalledWith("menuentry_clicked", {
-        entry: "recover",
+        entry: "agent_intent",
         page: "/",
         flagged: false,
+        source: "nav_bar",
       });
+
       trackSpy.mockRestore();
+    });
+
+    it("should open Agent Intent from the nav bar when it was opened from the profile", () => {
+      const { result } = renderHook(() => useSideBarViewModel(), {
+        initialState: defaultInitialState,
+        minimal: false,
+        initialRoute: "/agent-intent?source=profile",
+      });
+
+      act(() => result.current.handleActiveChange("agents"));
+
+      expect(mockNavigate).toHaveBeenCalledWith("/agent-intent?source=nav_bar");
+    });
+
+    it("should not navigate again when Agent Intent is already open from the nav bar", () => {
+      const { result } = renderHook(() => useSideBarViewModel(), {
+        initialState: defaultInitialState,
+        minimal: false,
+        initialRoute: "/agent-intent?source=nav_bar",
+      });
+
+      act(() => result.current.handleActiveChange("agents"));
+
+      expect(mockNavigate).not.toHaveBeenCalled();
     });
 
     it("should ignore unknown values", () => {

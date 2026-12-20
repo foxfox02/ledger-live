@@ -1,646 +1,439 @@
 # ledger-live-mobile-e2e-tests
 
-## 0.31.0
+## 0.49.0
 
 ### Minor Changes
 
-- [#19888](https://github.com/LedgerHQ/ledger-live/pull/19888) [`f8a6ef6`](https://github.com/LedgerHQ/ledger-live/commit/f8a6ef66a6548c3d729e6db985cc05067013b962) Thanks [@VicAlbr](https://github.com/VicAlbr)! - test(e2e): hardcode the HBAR to XRP swap amount to 500 as a temporary workaround for LIVE-33611; revert once the swap "min amount for quotes" bug is fixed.
+- [#25857](https://github.com/LedgerHQ/ledger-live/pull/25857) [`1049f1e`](https://github.com/LedgerHQ/ledger-live/commit/1049f1efc77365cc07463ce1d72cba9e017f2d48) Thanks [@LucasWerey](https://github.com/LucasWerey)! - Rename the `newReceiveFlow` param `excludedFamilies` to `excludedCurrencyIds` and match it against the main account currency id
 
-- [#19724](https://github.com/LedgerHQ/ledger-live/pull/19724) [`06138af`](https://github.com/LedgerHQ/ledger-live/commit/06138af41298aec793f5dcab5bc5bdb686296c4a) Thanks [@VicAlbr](https://github.com/VicAlbr)! - Review buySell.spec (QAA-1107): pick the buy/sell provider from the available quotes via a shared deterministic weekly rotation helper (`pickRotatingProvider` in live-e2e-shared, used by both desktop and mobile) instead of hardcoded MoonPay, and expand sell coverage to BTC, ETH and USDT. Align the mobile BTC sell TMS link accordingly.
+- [#25818](https://github.com/LedgerHQ/ledger-live/pull/25818) [`08533ed`](https://github.com/LedgerHQ/ledger-live/commit/08533ed3b5f9317112a16555a434b606c926a1f1) Thanks [@LucasWerey](https://github.com/LucasWerey)! - Add a new-receive preset to desktop and mobile E2E runs and keep the legacy receive flow enabled by default.
 
-## 0.31.0-next.0
-
-### Minor Changes
-
-- [#19888](https://github.com/LedgerHQ/ledger-live/pull/19888) [`f8a6ef6`](https://github.com/LedgerHQ/ledger-live/commit/f8a6ef66a6548c3d729e6db985cc05067013b962) Thanks [@VicAlbr](https://github.com/VicAlbr)! - test(e2e): hardcode the HBAR to XRP swap amount to 500 as a temporary workaround for LIVE-33611; revert once the swap "min amount for quotes" bug is fixed.
-
-- [#19724](https://github.com/LedgerHQ/ledger-live/pull/19724) [`06138af`](https://github.com/LedgerHQ/ledger-live/commit/06138af41298aec793f5dcab5bc5bdb686296c4a) Thanks [@VicAlbr](https://github.com/VicAlbr)! - Review buySell.spec (QAA-1107): pick the buy/sell provider from the available quotes via a shared deterministic weekly rotation helper (`pickRotatingProvider` in live-e2e-shared, used by both desktop and mobile) instead of hardcoded MoonPay, and expand sell coverage to BTC, ETH and USDT. Align the mobile BTC sell TMS link accordingly.
-
-## 0.30.0
+## 0.49.0-next.0
 
 ### Minor Changes
 
-- [#19393](https://github.com/LedgerHQ/ledger-live/pull/19393) [`4a9eade`](https://github.com/LedgerHQ/ledger-live/commit/4a9eade8c74c948acab3955eca83c734d13776a1) Thanks [@mdomanski-ext-ledger](https://github.com/mdomanski-ext-ledger)! - test: e2e test aleo add account flow on mobile
+- [#25857](https://github.com/LedgerHQ/ledger-live/pull/25857) [`1049f1e`](https://github.com/LedgerHQ/ledger-live/commit/1049f1efc77365cc07463ce1d72cba9e017f2d48) Thanks [@LucasWerey](https://github.com/LucasWerey)! - Rename the `newReceiveFlow` param `excludedFamilies` to `excludedCurrencyIds` and match it against the main account currency id
 
-- [#19281](https://github.com/LedgerHQ/ledger-live/pull/19281) [`35ab018`](https://github.com/LedgerHQ/ledger-live/commit/35ab0186be129e4366e9b07197c26b6c6c1b596c) Thanks [@jeportie](https://github.com/jeportie)! - Clean up Wallet 4.0 E2E feature flags: remove the shared `WALLET_40_FEATURE_FLAGS` constant and have each spec rely on the merged e2e defaults, the canonical `FF_LWM_WALLET_40_Q2` preset, or an explicit per-spec flag set. Widen the `featureFlags` init option from `PartialFeatures` to `OptionalFeatureMap`.
+- [#25818](https://github.com/LedgerHQ/ledger-live/pull/25818) [`08533ed`](https://github.com/LedgerHQ/ledger-live/commit/08533ed3b5f9317112a16555a434b606c926a1f1) Thanks [@LucasWerey](https://github.com/LucasWerey)! - Add a new-receive preset to desktop and mobile E2E runs and keep the legacy receive flow enabled by default.
 
-- [#19315](https://github.com/LedgerHQ/ledger-live/pull/19315) [`e9329c2`](https://github.com/LedgerHQ/ledger-live/commit/e9329c22c2353119d8ccba9a2a2deaff76858bbd) Thanks [@jeportie](https://github.com/jeportie)! - Add E2E coverage for the swap cross-account warning across DEX providers (1inch, Velora, Uniswap, OKX) on Desktop (Playwright) and Mobile (Detox): swapping a token to a different account of the destination currency must surface the "Cross-account swaps are not currently supported" message. Mobile now selects a specific destination account via `modularDrawer.selectAssetAndAccount` / the opt-in `selectSpecificToAccount` flag in `performSwapUntilQuoteSelectionStep` (previously the drawer always kept the first account), and relaunches a fresh app per provider for test isolation. `@ledgerhq/live-e2e-shared` exports `keepRunningProviders` for provider-health skipping.
-
-- [#19475](https://github.com/LedgerHQ/ledger-live/pull/19475) [`d2c3ffa`](https://github.com/LedgerHQ/ledger-live/commit/d2c3ffa8814e4d1921206f2f140292f734ff8f69) Thanks [@VicAlbr](https://github.com/VicAlbr)! - Add SUI delegate and undelegate e2e tests for LWD and LWM, with supporting testIds
-
-- [#18831](https://github.com/LedgerHQ/ledger-live/pull/18831) [`17a58a8`](https://github.com/LedgerHQ/ledger-live/commit/17a58a8589b703a956f867f8cdcddba4a7d3d867) Thanks [@deepyjr](https://github.com/deepyjr)! - Add Wallet 4.0 asset aggregation and detail mobile E2E coverage.
-
-## 0.30.0-next.0
+## 0.48.0
 
 ### Minor Changes
 
-- [#19393](https://github.com/LedgerHQ/ledger-live/pull/19393) [`4a9eade`](https://github.com/LedgerHQ/ledger-live/commit/4a9eade8c74c948acab3955eca83c734d13776a1) Thanks [@mdomanski-ext-ledger](https://github.com/mdomanski-ext-ledger)! - test: e2e test aleo add account flow on mobile
+- [#24857](https://github.com/LedgerHQ/ledger-live/pull/24857) [`0c27a22`](https://github.com/LedgerHQ/ledger-live/commit/0c27a2258495561c27bb7f13713f382cb02f29f1) Thanks [@LucasWerey](https://github.com/LucasWerey)! - The account page object opens Receive and Send through the Transfer drawer when the accountDetail flag is on
 
-- [#19281](https://github.com/LedgerHQ/ledger-live/pull/19281) [`35ab018`](https://github.com/LedgerHQ/ledger-live/commit/35ab0186be129e4366e9b07197c26b6c6c1b596c) Thanks [@jeportie](https://github.com/jeportie)! - Clean up Wallet 4.0 E2E feature flags: remove the shared `WALLET_40_FEATURE_FLAGS` constant and have each spec rely on the merged e2e defaults, the canonical `FF_LWM_WALLET_40_Q2` preset, or an explicit per-spec flag set. Widen the `featureFlags` init option from `PartialFeatures` to `OptionalFeatureMap`.
+- [#25014](https://github.com/LedgerHQ/ledger-live/pull/25014) [`f2177fe`](https://github.com/LedgerHQ/ledger-live/commit/f2177fe626a85a3b394c61f355393db346ce5df2) Thanks [@abdurrahman-ledger](https://github.com/abdurrahman-ledger)! - Skip the mobile add-account tests on Nano S for currencies with no Nano S coverage, such as SUI.
 
-- [#19315](https://github.com/LedgerHQ/ledger-live/pull/19315) [`e9329c2`](https://github.com/LedgerHQ/ledger-live/commit/e9329c22c2353119d8ccba9a2a2deaff76858bbd) Thanks [@jeportie](https://github.com/jeportie)! - Add E2E coverage for the swap cross-account warning across DEX providers (1inch, Velora, Uniswap, OKX) on Desktop (Playwright) and Mobile (Detox): swapping a token to a different account of the destination currency must surface the "Cross-account swaps are not currently supported" message. Mobile now selects a specific destination account via `modularDrawer.selectAssetAndAccount` / the opt-in `selectSpecificToAccount` flag in `performSwapUntilQuoteSelectionStep` (previously the drawer always kept the first account), and relaunches a fresh app per provider for test isolation. `@ledgerhq/live-e2e-shared` exports `keepRunningProviders` for provider-health skipping.
-
-- [#19475](https://github.com/LedgerHQ/ledger-live/pull/19475) [`d2c3ffa`](https://github.com/LedgerHQ/ledger-live/commit/d2c3ffa8814e4d1921206f2f140292f734ff8f69) Thanks [@VicAlbr](https://github.com/VicAlbr)! - Add SUI delegate and undelegate e2e tests for LWD and LWM, with supporting testIds
-
-- [#18831](https://github.com/LedgerHQ/ledger-live/pull/18831) [`17a58a8`](https://github.com/LedgerHQ/ledger-live/commit/17a58a8589b703a956f867f8cdcddba4a7d3d867) Thanks [@deepyjr](https://github.com/deepyjr)! - Add Wallet 4.0 asset aggregation and detail mobile E2E coverage.
-
-## 0.29.0
+## 0.48.0-next.0
 
 ### Minor Changes
 
-- [#19062](https://github.com/LedgerHQ/ledger-live/pull/19062) [`5ccd2a9`](https://github.com/LedgerHQ/ledger-live/commit/5ccd2a9c229e8007851c6eb8b01c866c8e605932) Thanks [@abdurrahman-ledger](https://github.com/abdurrahman-ledger)! - Extract E2E test-support code out of `@ledgerhq/live-common`
+- [#24857](https://github.com/LedgerHQ/ledger-live/pull/24857) [`0c27a22`](https://github.com/LedgerHQ/ledger-live/commit/0c27a2258495561c27bb7f13713f382cb02f29f1) Thanks [@LucasWerey](https://github.com/LucasWerey)! - The account page object opens Receive and Send through the Transfer drawer when the accountDetail flag is on
 
-  Moved the E2E enums, models, family helpers and speculos/device utilities that lived under
-  `@ledgerhq/live-common/e2e/*` into a new dedicated, private package `@ledgerhq/live-e2e-shared`
-  (located under `e2e/`, alongside the Desktop and Mobile E2E suites). This keeps test-only code
-  out of `live-common`, which is in maintenance mode.
+- [#25014](https://github.com/LedgerHQ/ledger-live/pull/25014) [`f2177fe`](https://github.com/LedgerHQ/ledger-live/commit/f2177fe626a85a3b394c61f355393db346ce5df2) Thanks [@abdurrahman-ledger](https://github.com/abdurrahman-ledger)! - Skip the mobile add-account tests on Nano S for currencies with no Nano S coverage, such as SUI.
 
-  - `@ledgerhq/live-common`: removed the internal `./e2e` export.
-  - `@shared/feature-flags`: now exports `getAllFeatureFlags` (previously in the live-common e2e
-    module), so production debug tooling no longer depends on test code.
-  - `ledger-live-desktop`: the `devices` reducer now derives the Speculos device model from a small
-    local map instead of importing from the e2e module.
-  - Desktop/Mobile apps and E2E suites now import from `@ledgerhq/live-e2e-shared`.
-
-- [#17564](https://github.com/LedgerHQ/ledger-live/pull/17564) [`babad68`](https://github.com/LedgerHQ/ledger-live/commit/babad685139d06343f6a647686c713992ad1ac1a) Thanks [@dilaouid](https://github.com/dilaouid)! - tests(e2e): add detox for evm native staking (sei_evm) and mock smoke under `apps/ledger-live-mobile/e2e` and Speculos delegate flow under `e2e/mobile`
-
-- [#19084](https://github.com/LedgerHQ/ledger-live/pull/19084) [`01034a2`](https://github.com/LedgerHQ/ledger-live/commit/01034a299c997d6696af00d28a8a485ea9e089ca) Thanks [@VicAlbr](https://github.com/VicAlbr)! - E2E Allure report overview now reflects the feature flags actually applied at runtime (e2e defaults + workflow `E2E_FEATURE_FLAGS_JSON` overrides, with JSON taking precedence), instead of Firebase-only values. FF resolution is centralised per platform via a shared `getMergedFeatureFlags()` used by both the test setup and the report teardown, so the overview and per-test data share one source of truth.
-
-- [#18760](https://github.com/LedgerHQ/ledger-live/pull/18760) [`a286589`](https://github.com/LedgerHQ/ledger-live/commit/a286589723c65406c33b8f4a964a6d9d23cb725f) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Add mobile E2E coverage for Wallet 4.0 asset discoverability: stocks empty-discovery and holdings sections on the portfolio, and the global search categories and result ranking.
-
-- [#18889](https://github.com/LedgerHQ/ledger-live/pull/18889) [`487f2f2`](https://github.com/LedgerHQ/ledger-live/commit/487f2f25505c304a71fd7a42072c3f492ea98f67) Thanks [@semeano](https://github.com/semeano)! - Disable TON E2E tests
-
-## 0.29.0-next.0
+## 0.47.0
 
 ### Minor Changes
 
-- [#19062](https://github.com/LedgerHQ/ledger-live/pull/19062) [`5ccd2a9`](https://github.com/LedgerHQ/ledger-live/commit/5ccd2a9c229e8007851c6eb8b01c866c8e605932) Thanks [@abdurrahman-ledger](https://github.com/abdurrahman-ledger)! - Extract E2E test-support code out of `@ledgerhq/live-common`
+- [#24805](https://github.com/LedgerHQ/ledger-live/pull/24805) [`67678ff`](https://github.com/LedgerHQ/ledger-live/commit/67678ffe12a079fefc5d65489da11e59267284ad) Thanks [@LucasWerey](https://github.com/LucasWerey)! - Add an `account-detail` feature flag preset to run the e2e on demand with the accountDetail flag on, the account page object follows the flag
 
-  Moved the E2E enums, models, family helpers and speculos/device utilities that lived under
-  `@ledgerhq/live-common/e2e/*` into a new dedicated, private package `@ledgerhq/live-e2e-shared`
-  (located under `e2e/`, alongside the Desktop and Mobile E2E suites). This keeps test-only code
-  out of `live-common`, which is in maintenance mode.
+- [#24483](https://github.com/LedgerHQ/ledger-live/pull/24483) [`c5b9753`](https://github.com/LedgerHQ/ledger-live/commit/c5b9753c0f384cfe385cf8add602226401da960f) Thanks [@abdurrahman-ledger](https://github.com/abdurrahman-ledger)! - Wait for a Speculinho slot when it is at capacity instead of failing the test, send the origin of each acquire, and release a desktop Speculos that never became ready
 
-  - `@ledgerhq/live-common`: removed the internal `./e2e` export.
-  - `@shared/feature-flags`: now exports `getAllFeatureFlags` (previously in the live-common e2e
-    module), so production debug tooling no longer depends on test code.
-  - `ledger-live-desktop`: the `devices` reducer now derives the Speculos device model from a small
-    local map instead of importing from the e2e module.
-  - Desktop/Mobile apps and E2E suites now import from `@ledgerhq/live-e2e-shared`.
-
-- [#17564](https://github.com/LedgerHQ/ledger-live/pull/17564) [`babad68`](https://github.com/LedgerHQ/ledger-live/commit/babad685139d06343f6a647686c713992ad1ac1a) Thanks [@dilaouid](https://github.com/dilaouid)! - tests(e2e): add detox for evm native staking (sei_evm) and mock smoke under `apps/ledger-live-mobile/e2e` and Speculos delegate flow under `e2e/mobile`
-
-- [#19084](https://github.com/LedgerHQ/ledger-live/pull/19084) [`01034a2`](https://github.com/LedgerHQ/ledger-live/commit/01034a299c997d6696af00d28a8a485ea9e089ca) Thanks [@VicAlbr](https://github.com/VicAlbr)! - E2E Allure report overview now reflects the feature flags actually applied at runtime (e2e defaults + workflow `E2E_FEATURE_FLAGS_JSON` overrides, with JSON taking precedence), instead of Firebase-only values. FF resolution is centralised per platform via a shared `getMergedFeatureFlags()` used by both the test setup and the report teardown, so the overview and per-test data share one source of truth.
-
-- [#18760](https://github.com/LedgerHQ/ledger-live/pull/18760) [`a286589`](https://github.com/LedgerHQ/ledger-live/commit/a286589723c65406c33b8f4a964a6d9d23cb725f) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Add mobile E2E coverage for Wallet 4.0 asset discoverability: stocks empty-discovery and holdings sections on the portfolio, and the global search categories and result ranking.
-
-- [#18889](https://github.com/LedgerHQ/ledger-live/pull/18889) [`487f2f2`](https://github.com/LedgerHQ/ledger-live/commit/487f2f25505c304a71fd7a42072c3f492ea98f67) Thanks [@semeano](https://github.com/semeano)! - Disable TON E2E tests
-
-## 0.28.0
+## 0.47.0-next.0
 
 ### Minor Changes
 
-- [#18681](https://github.com/LedgerHQ/ledger-live/pull/18681) [`ad68778`](https://github.com/LedgerHQ/ledger-live/commit/ad68778ad71686c9e4f397276917e606a099f573) Thanks [@mitchellv-ledger](https://github.com/mitchellv-ledger)! - Remove llmAnalyticsOptInPrompt feature flag and unused variant B code
+- [#24805](https://github.com/LedgerHQ/ledger-live/pull/24805) [`67678ff`](https://github.com/LedgerHQ/ledger-live/commit/67678ffe12a079fefc5d65489da11e59267284ad) Thanks [@LucasWerey](https://github.com/LucasWerey)! - Add an `account-detail` feature flag preset to run the e2e on demand with the accountDetail flag on, the account page object follows the flag
 
-## 0.28.0-next.0
+- [#24483](https://github.com/LedgerHQ/ledger-live/pull/24483) [`c5b9753`](https://github.com/LedgerHQ/ledger-live/commit/c5b9753c0f384cfe385cf8add602226401da960f) Thanks [@abdurrahman-ledger](https://github.com/abdurrahman-ledger)! - Wait for a Speculinho slot when it is at capacity instead of failing the test, send the origin of each acquire, and release a desktop Speculos that never became ready
 
-### Minor Changes
-
-- [#18681](https://github.com/LedgerHQ/ledger-live/pull/18681) [`ad68778`](https://github.com/LedgerHQ/ledger-live/commit/ad68778ad71686c9e4f397276917e606a099f573) Thanks [@mitchellv-ledger](https://github.com/mitchellv-ledger)! - Remove llmAnalyticsOptInPrompt feature flag and unused variant B code
-
-## 0.27.0
+## 0.46.0
 
 ### Minor Changes
 
-- [#18421](https://github.com/LedgerHQ/ledger-live/pull/18421) [`8b3c998`](https://github.com/LedgerHQ/ledger-live/commit/8b3c99867c109bd6502cf10ecd2d15b0c2f4680a) Thanks [@jeportie](https://github.com/jeportie)! - Use a dynamic minimum sell amount in the buy/sell E2E specs: fetch the live per-currency `maxOfMin` from the sell `cryptoLimitations` API (with a USD-countervalues fallback) instead of hardcoded amounts, so sell flows always clear every provider's threshold. Extract `getAmountFromUSD` into a shared `currencyUtils` helper.
+- [#24406](https://github.com/LedgerHQ/ledger-live/pull/24406) [`3a0d8aa`](https://github.com/LedgerHQ/ledger-live/commit/3a0d8aa1d4904fa0ccc53528ec092bc32a63dcd4) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Always show aggregated assets and drop the lwmWallet40 aggregatedAssets param
 
-- [#18386](https://github.com/LedgerHQ/ledger-live/pull/18386) [`24d19cc`](https://github.com/LedgerHQ/ledger-live/commit/24d19ccd6aad7603d022ac17e025e7ea343f8e21) Thanks [@ysitbon](https://github.com/ysitbon)! - Repoint the remaining `@ledgerhq/types-live` feature-type consumers (desktop app + desktop/mobile e2e) onto `@shared/feature-flags`, taking in-repo usage of the legacy types-live feature types to zero. Also drop now-dead feature-flag tooling config: the `@ledgerhq/live-common/featureFlags/index` `unimported` entry in `live-dmk-desktop`, and the deleted `FeatureFlagsContextBridge` eslint-guardrail exemptions in both apps (the block rules against re-introducing the deleted module are kept).
+- [#24448](https://github.com/LedgerHQ/ledger-live/pull/24448) [`96fac1e`](https://github.com/LedgerHQ/ledger-live/commit/96fac1eb64856beb33cc68594e98c25e8b308898) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Always show asset discoverability and drop the lwmWallet40 assetDiscoverability param
 
-- [#18435](https://github.com/LedgerHQ/ledger-live/pull/18435) [`136ca7c`](https://github.com/LedgerHQ/ledger-live/commit/136ca7c3bc4a489e49a8df647e2f87585cd705c5) Thanks [@beths-ledger](https://github.com/beths-ledger)! - Align delegate and earn v2 e2e tests (desktop and mobile) with the versioned stakePrograms feature-flag values. ETH staking now redirects into the earn deposit webview instead of a native staking flow, so the affected cold-start, inline add-account, partner-dapp CTA and delegate assertions drive the deposit webview for ETH (amount → provider → partner dapp) while other assets keep the native staking checks. Keeps the test environment in sync with production.
+- [#24347](https://github.com/LedgerHQ/ledger-live/pull/24347) [`0d83181`](https://github.com/LedgerHQ/ledger-live/commit/0d83181e9a96f55811f2ce5532527739bdb7e62a) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Always show the mobile asset section and drop the lwmWallet40 assetSection param
 
-## 0.27.0-next.0
+- [#24202](https://github.com/LedgerHQ/ledger-live/pull/24202) [`e186896`](https://github.com/LedgerHQ/ledger-live/commit/e186896213df32feb1e6a80e38f45cf189655866) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Always show mobile My Wallet and drop the lwmWallet40 myWallet param
 
-### Minor Changes
+- [#23473](https://github.com/LedgerHQ/ledger-live/pull/23473) [`6196234`](https://github.com/LedgerHQ/ledger-live/commit/61962349d0487b0e1f318d2ab36753befc434624) Thanks [@ishaba](https://github.com/ishaba)! - Keep a paid Tronify rental in mind after Send is closed: a reopened USDT send no longer offers a second rental while the energy is arriving, tells the user it is on its way, and re-estimates the fee on the amount step once it lands. Add the mobile E2E for the Tronify sponsored send. InfoState gives its description a testID derived from its own
 
-- [#18421](https://github.com/LedgerHQ/ledger-live/pull/18421) [`8b3c998`](https://github.com/LedgerHQ/ledger-live/commit/8b3c99867c109bd6502cf10ecd2d15b0c2f4680a) Thanks [@jeportie](https://github.com/jeportie)! - Use a dynamic minimum sell amount in the buy/sell E2E specs: fetch the live per-currency `maxOfMin` from the sell `cryptoLimitations` API (with a USD-countervalues fallback) instead of hardcoded amounts, so sell flows always clear every provider's threshold. Extract `getAmountFromUSD` into a shared `currencyUtils` helper.
+- [#24159](https://github.com/LedgerHQ/ledger-live/pull/24159) [`88d4ca7`](https://github.com/LedgerHQ/ledger-live/commit/88d4ca7fde2bece3d23708748a5c93ff570bb09d) Thanks [@abdurrahman-ledger](https://github.com/abdurrahman-ledger)! - Check R2 before E2E tests and lock on the machine only when it fails, with a fixed number of lock deferral passes
 
-- [#18386](https://github.com/LedgerHQ/ledger-live/pull/18386) [`24d19cc`](https://github.com/LedgerHQ/ledger-live/commit/24d19ccd6aad7603d022ac17e025e7ea343f8e21) Thanks [@ysitbon](https://github.com/ysitbon)! - Repoint the remaining `@ledgerhq/types-live` feature-type consumers (desktop app + desktop/mobile e2e) onto `@shared/feature-flags`, taking in-repo usage of the legacy types-live feature types to zero. Also drop now-dead feature-flag tooling config: the `@ledgerhq/live-common/featureFlags/index` `unimported` entry in `live-dmk-desktop`, and the deleted `FeatureFlagsContextBridge` eslint-guardrail exemptions in both apps (the block rules against re-introducing the deleted module are kept).
+- [#24522](https://github.com/LedgerHQ/ledger-live/pull/24522) [`e67063f`](https://github.com/LedgerHQ/ledger-live/commit/e67063fc1fdb96c419c42a452433870b588f201e) Thanks [@gre-ledger](https://github.com/gre-ledger)! - Import bignumber.js through its default export, the form bignumber.js 11 types support
 
-- [#18435](https://github.com/LedgerHQ/ledger-live/pull/18435) [`136ca7c`](https://github.com/LedgerHQ/ledger-live/commit/136ca7c3bc4a489e49a8df647e2f87585cd705c5) Thanks [@beths-ledger](https://github.com/beths-ledger)! - Align delegate and earn v2 e2e tests (desktop and mobile) with the versioned stakePrograms feature-flag values. ETH staking now redirects into the earn deposit webview instead of a native staking flow, so the affected cold-start, inline add-account, partner-dapp CTA and delegate assertions drive the deposit webview for ETH (amount → provider → partner dapp) while other assets keep the native staking checks. Keeps the test environment in sync with production.
-
-## 0.26.0
+## 0.46.0-next.0
 
 ### Minor Changes
 
-- [#18246](https://github.com/LedgerHQ/ledger-live/pull/18246) [`dcd0ed9`](https://github.com/LedgerHQ/ledger-live/commit/dcd0ed903aa7f5a455dacc2259ac7ca1e5d26491) Thanks [@VicAlbr](https://github.com/VicAlbr)! - Assign an owning team to every mobile e2e test via Allure `owner`/`parentSuite` labels (new `setTeamOwner` helper), mirroring the desktop team system so reports can be grouped and filtered by team.
+- [#24406](https://github.com/LedgerHQ/ledger-live/pull/24406) [`3a0d8aa`](https://github.com/LedgerHQ/ledger-live/commit/3a0d8aa1d4904fa0ccc53528ec092bc32a63dcd4) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Always show aggregated assets and drop the lwmWallet40 aggregatedAssets param
 
-- [#17814](https://github.com/LedgerHQ/ledger-live/pull/17814) [`b16aa2c`](https://github.com/LedgerHQ/ledger-live/commit/b16aa2c4ba83aa9f67e6ba24a6f522de3956e16d) Thanks [@LucasWerey](https://github.com/LucasWerey)! - add wallet 4.0 my wallet e2e tests
+- [#24448](https://github.com/LedgerHQ/ledger-live/pull/24448) [`96fac1e`](https://github.com/LedgerHQ/ledger-live/commit/96fac1eb64856beb33cc68594e98c25e8b308898) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Always show asset discoverability and drop the lwmWallet40 assetDiscoverability param
 
-- [#18076](https://github.com/LedgerHQ/ledger-live/pull/18076) [`a3025cf`](https://github.com/LedgerHQ/ledger-live/commit/a3025cffe9bef6c082dd45a75523cadfe6677001) Thanks [@ooke-ledger](https://github.com/ooke-ledger)! - Update data-testId
+- [#24347](https://github.com/LedgerHQ/ledger-live/pull/24347) [`0d83181`](https://github.com/LedgerHQ/ledger-live/commit/0d83181e9a96f55811f2ce5532527739bdb7e62a) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Always show the mobile asset section and drop the lwmWallet40 assetSection param
 
-- [#18149](https://github.com/LedgerHQ/ledger-live/pull/18149) [`7ee8538`](https://github.com/LedgerHQ/ledger-live/commit/7ee8538247a0d48c587354f04c05fff4e69bb3b4) Thanks [@cunhabruno](https://github.com/cunhabruno)! - Declare `@babel/plugin-transform-dynamic-import` and `@babel/plugin-transform-modules-commonjs` as explicit devDependencies. They were referenced by `babel.config.js` since #18119 but resolved via pnpm hoist luck, causing `Cannot find module '@babel/plugin-transform-dynamic-import'` on jest globalSetup.
+- [#24202](https://github.com/LedgerHQ/ledger-live/pull/24202) [`e186896`](https://github.com/LedgerHQ/ledger-live/commit/e186896213df32feb1e6a80e38f45cf189655866) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Always show mobile My Wallet and drop the lwmWallet40 myWallet param
 
-- [#18119](https://github.com/LedgerHQ/ledger-live/pull/18119) [`537e45b`](https://github.com/LedgerHQ/ledger-live/commit/537e45b1dac506a7cee61485f22e560f27fa274c) Thanks [@gre-ledger](https://github.com/gre-ledger)! - Fix mobile e2e jest loading of ESM-only live-common: transpile `lib-es` to CommonJS in the jest main process (config/globalSetup/reporters) via an swc require-hook, and transform `@ledgerhq` packages in jest workers (`ESM_PACKAGES` + babel `modules-commonjs`/`dynamic-import`). Resolves `ERR_MODULE_NOT_FOUND` on extensionless `device-core` imports after live-common became ESM-only.
+- [#23473](https://github.com/LedgerHQ/ledger-live/pull/23473) [`6196234`](https://github.com/LedgerHQ/ledger-live/commit/61962349d0487b0e1f318d2ab36753befc434624) Thanks [@ishaba](https://github.com/ishaba)! - Keep a paid Tronify rental in mind after Send is closed: a reopened USDT send no longer offers a second rental while the energy is arriving, tells the user it is on its way, and re-estimates the fee on the amount step once it lands. Add the mobile E2E for the Tronify sponsored send. InfoState gives its description a testID derived from its own
 
-## 0.26.0-next.0
+- [#24159](https://github.com/LedgerHQ/ledger-live/pull/24159) [`88d4ca7`](https://github.com/LedgerHQ/ledger-live/commit/88d4ca7fde2bece3d23708748a5c93ff570bb09d) Thanks [@abdurrahman-ledger](https://github.com/abdurrahman-ledger)! - Check R2 before E2E tests and lock on the machine only when it fails, with a fixed number of lock deferral passes
 
-### Minor Changes
+- [#24522](https://github.com/LedgerHQ/ledger-live/pull/24522) [`e67063f`](https://github.com/LedgerHQ/ledger-live/commit/e67063fc1fdb96c419c42a452433870b588f201e) Thanks [@gre-ledger](https://github.com/gre-ledger)! - Import bignumber.js through its default export, the form bignumber.js 11 types support
 
-- [#18246](https://github.com/LedgerHQ/ledger-live/pull/18246) [`dcd0ed9`](https://github.com/LedgerHQ/ledger-live/commit/dcd0ed903aa7f5a455dacc2259ac7ca1e5d26491) Thanks [@VicAlbr](https://github.com/VicAlbr)! - Assign an owning team to every mobile e2e test via Allure `owner`/`parentSuite` labels (new `setTeamOwner` helper), mirroring the desktop team system so reports can be grouped and filtered by team.
-
-- [#17814](https://github.com/LedgerHQ/ledger-live/pull/17814) [`b16aa2c`](https://github.com/LedgerHQ/ledger-live/commit/b16aa2c4ba83aa9f67e6ba24a6f522de3956e16d) Thanks [@LucasWerey](https://github.com/LucasWerey)! - add wallet 4.0 my wallet e2e tests
-
-- [#18076](https://github.com/LedgerHQ/ledger-live/pull/18076) [`a3025cf`](https://github.com/LedgerHQ/ledger-live/commit/a3025cffe9bef6c082dd45a75523cadfe6677001) Thanks [@ooke-ledger](https://github.com/ooke-ledger)! - Update data-testId
-
-- [#18149](https://github.com/LedgerHQ/ledger-live/pull/18149) [`7ee8538`](https://github.com/LedgerHQ/ledger-live/commit/7ee8538247a0d48c587354f04c05fff4e69bb3b4) Thanks [@cunhabruno](https://github.com/cunhabruno)! - Declare `@babel/plugin-transform-dynamic-import` and `@babel/plugin-transform-modules-commonjs` as explicit devDependencies. They were referenced by `babel.config.js` since #18119 but resolved via pnpm hoist luck, causing `Cannot find module '@babel/plugin-transform-dynamic-import'` on jest globalSetup.
-
-- [#18119](https://github.com/LedgerHQ/ledger-live/pull/18119) [`537e45b`](https://github.com/LedgerHQ/ledger-live/commit/537e45b1dac506a7cee61485f22e560f27fa274c) Thanks [@gre-ledger](https://github.com/gre-ledger)! - Fix mobile e2e jest loading of ESM-only live-common: transpile `lib-es` to CommonJS in the jest main process (config/globalSetup/reporters) via an swc require-hook, and transform `@ledgerhq` packages in jest workers (`ESM_PACKAGES` + babel `modules-commonjs`/`dynamic-import`). Resolves `ERR_MODULE_NOT_FOUND` on extensionless `device-core` imports after live-common became ESM-only.
-
-## 0.25.0
+## 0.45.0
 
 ### Minor Changes
 
-- [#17775](https://github.com/LedgerHQ/ledger-live/pull/17775) [`1d39f17`](https://github.com/LedgerHQ/ledger-live/commit/1d39f1747ce2004248e7df36901fccb6c5d79654) Thanks [@abdurrahman-ledger](https://github.com/abdurrahman-ledger)! - Defer pending operation account updates until after broadcast success navigation transitions complete
+- [#24060](https://github.com/LedgerHQ/ledger-live/pull/24060) [`a63497d`](https://github.com/LedgerHQ/ledger-live/commit/a63497d0449ffb0e270f3f1d1d738e6b6ab540d3) Thanks [@valeriiboiko-ext-ops](https://github.com/valeriiboiko-ext-ops)! - Migrate the settings, help, app lock and Ledger Sync page objects to typed element handles, and add a native handle method that types text without pressing Enter.
 
-- [#17802](https://github.com/LedgerHQ/ledger-live/pull/17802) [`b61e421`](https://github.com/LedgerHQ/ledger-live/commit/b61e42102019c04ee5d7df1aca22e30ba4a69e7d) Thanks [@liviuciulinaru](https://github.com/liviuciulinaru)! - Add `E2E_FEATURE_FLAGS_JSON` env override for Mobile E2E feature flags, exposed as a `feature_flags_json` input on the Mobile E2E workflow (parity with Desktop).
+- [#23968](https://github.com/LedgerHQ/ledger-live/pull/23968) [`63e1579`](https://github.com/LedgerHQ/ledger-live/commit/63e1579694daf9e0e43f5932cf4d190d275efb23) Thanks [@valeriiboiko-ext-ops](https://github.com/valeriiboiko-ext-ops)! - Add typed element handles that wait for an element before acting, and migrate the new send flow and earn v2 dashboard page objects to them.
 
-## 0.25.0-next.0
-
-### Minor Changes
-
-- [#17775](https://github.com/LedgerHQ/ledger-live/pull/17775) [`1d39f17`](https://github.com/LedgerHQ/ledger-live/commit/1d39f1747ce2004248e7df36901fccb6c5d79654) Thanks [@abdurrahman-ledger](https://github.com/abdurrahman-ledger)! - Defer pending operation account updates until after broadcast success navigation transitions complete
-
-- [#17802](https://github.com/LedgerHQ/ledger-live/pull/17802) [`b61e421`](https://github.com/LedgerHQ/ledger-live/commit/b61e42102019c04ee5d7df1aca22e30ba4a69e7d) Thanks [@liviuciulinaru](https://github.com/liviuciulinaru)! - Add `E2E_FEATURE_FLAGS_JSON` env override for Mobile E2E feature flags, exposed as a `feature_flags_json` input on the Mobile E2E workflow (parity with Desktop).
-
-## 0.24.0
+## 0.45.0-next.0
 
 ### Minor Changes
 
-- [#17541](https://github.com/LedgerHQ/ledger-live/pull/17541) [`daffb50`](https://github.com/LedgerHQ/ledger-live/commit/daffb50773bcb8af5de8305180361fdcf4a7b411) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Disable aggregatedAssets flag in Wallet 4.0 e2e feature flags
+- [#24060](https://github.com/LedgerHQ/ledger-live/pull/24060) [`a63497d`](https://github.com/LedgerHQ/ledger-live/commit/a63497d0449ffb0e270f3f1d1d738e6b6ab540d3) Thanks [@valeriiboiko-ext-ops](https://github.com/valeriiboiko-ext-ops)! - Migrate the settings, help, app lock and Ledger Sync page objects to typed element handles, and add a native handle method that types text without pressing Enter.
 
-- [#17580](https://github.com/LedgerHQ/ledger-live/pull/17580) [`9b2fe05`](https://github.com/LedgerHQ/ledger-live/commit/9b2fe05703fcb4d09ed69c10161b08d61631a725) Thanks [@VicAlbr](https://github.com/VicAlbr)! - Fix mobile deeplinks E2E nightly flake by excluding 1inch from the random discover pool and add a dedicated Kiln deeplink test (QAA-1225).
+- [#23968](https://github.com/LedgerHQ/ledger-live/pull/23968) [`63e1579`](https://github.com/LedgerHQ/ledger-live/commit/63e1579694daf9e0e43f5932cf4d190d275efb23) Thanks [@valeriiboiko-ext-ops](https://github.com/valeriiboiko-ext-ops)! - Add typed element handles that wait for an element before acting, and migrate the new send flow and earn v2 dashboard page objects to them.
 
-- [#17636](https://github.com/LedgerHQ/ledger-live/pull/17636) [`70a1e58`](https://github.com/LedgerHQ/ledger-live/commit/70a1e58f493b2e6e546f615a7c38586d66bed4b5) Thanks [@sergiubreban](https://github.com/sergiubreban)! - test: change selector to match for earn inline account
-
-## 0.24.0-next.0
+## 0.44.0
 
 ### Minor Changes
 
-- [#17541](https://github.com/LedgerHQ/ledger-live/pull/17541) [`daffb50`](https://github.com/LedgerHQ/ledger-live/commit/daffb50773bcb8af5de8305180361fdcf4a7b411) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Disable aggregatedAssets flag in Wallet 4.0 e2e feature flags
+- [#23657](https://github.com/LedgerHQ/ledger-live/pull/23657) [`ccc2a93`](https://github.com/LedgerHQ/ledger-live/commit/ccc2a9331940444da253ac8b0c98d9c13a9b7772) Thanks [@valeriiboiko-ext-ops](https://github.com/valeriiboiko-ext-ops)! - Use named parameters (options object) in runSendInvalidAddressTest, and show "no error message" in the empty address test title.
 
-- [#17580](https://github.com/LedgerHQ/ledger-live/pull/17580) [`9b2fe05`](https://github.com/LedgerHQ/ledger-live/commit/9b2fe05703fcb4d09ed69c10161b08d61631a725) Thanks [@VicAlbr](https://github.com/VicAlbr)! - Fix mobile deeplinks E2E nightly flake by excluding 1inch from the random discover pool and add a dedicated Kiln deeplink test (QAA-1225).
+- [#23747](https://github.com/LedgerHQ/ledger-live/pull/23747) [`aa1562e`](https://github.com/LedgerHQ/ledger-live/commit/aa1562e7e4982a5e1cf31d8f3297fcda82783d3a) Thanks [@valeriiboiko-ext-ops](https://github.com/valeriiboiko-ext-ops)! - Use named parameters (options object) in verifyStakeOperationDetailsInfo and verifyAppValidationStakeInfo.
 
-- [#17636](https://github.com/LedgerHQ/ledger-live/pull/17636) [`70a1e58`](https://github.com/LedgerHQ/ledger-live/commit/70a1e58f493b2e6e546f615a7c38586d66bed4b5) Thanks [@sergiubreban](https://github.com/sergiubreban)! - test: change selector to match for earn inline account
+- [#23694](https://github.com/LedgerHQ/ledger-live/pull/23694) [`1d1837f`](https://github.com/LedgerHQ/ledger-live/commit/1d1837f195badccf33f54a39ee82d91b883415cb) Thanks [@valeriiboiko-ext-ops](https://github.com/valeriiboiko-ext-ops)! - Wait for the earn asset row before asserting it exists in verifyAssetReadyToEarn, fixing flaky Earn v2 inline add account tests.
 
-## 0.23.0
+- [#23286](https://github.com/LedgerHQ/ledger-live/pull/23286) [`b78e207`](https://github.com/LedgerHQ/ledger-live/commit/b78e207f1c45bd98b215bcd085e4e3af961a275f) Thanks [@claudiiafg](https://github.com/claudiiafg)! - Cover on-device contact rename in mobile E2E against the mock server, and let device intents discover that transport.
 
-### Minor Changes
+- [#23720](https://github.com/LedgerHQ/ledger-live/pull/23720) [`10be9ea`](https://github.com/LedgerHQ/ledger-live/commit/10be9ea45ed5b42babf40a11a0277fce79620ae6) Thanks [@abdurrahman-ledger](https://github.com/abdurrahman-ledger)! - Move the token approval swaps to Ethereum 5 and revoke a token allowance only when it is too small
 
-- [#17010](https://github.com/LedgerHQ/ledger-live/pull/17010) [`69984e6`](https://github.com/LedgerHQ/ledger-live/commit/69984e656ff685e969edb754ca6e0ad5a6169812) Thanks [@VicAlbr](https://github.com/VicAlbr)! - Add mobile swap E2E coverage for QAA-1127.
+- [#23330](https://github.com/LedgerHQ/ledger-live/pull/23330) [`fcdd599`](https://github.com/LedgerHQ/ledger-live/commit/fcdd5998da0bb2b7d32015d1267e9ca50716a574) Thanks [@abdurrahman-ledger](https://github.com/abdurrahman-ledger)! - Serialize e2e broadcasts per on-chain account across CI machines with an R2-backed lock
 
-## 0.23.0-next.0
-
-### Minor Changes
-
-- [#17010](https://github.com/LedgerHQ/ledger-live/pull/17010) [`69984e6`](https://github.com/LedgerHQ/ledger-live/commit/69984e656ff685e969edb754ca6e0ad5a6169812) Thanks [@VicAlbr](https://github.com/VicAlbr)! - Add mobile swap E2E coverage for QAA-1127.
-
-## 0.22.0
+## 0.44.0-next.0
 
 ### Minor Changes
 
-- [#16417](https://github.com/LedgerHQ/ledger-live/pull/16417) [`ab011dd`](https://github.com/LedgerHQ/ledger-live/commit/ab011dd9d3636d3f951e13b9316bde9940323c52) Thanks [@VicAlbr](https://github.com/VicAlbr)! - Align desktop and mobile send E2E coverage with release validation for ZEC and SOL/SPL
+- [#23657](https://github.com/LedgerHQ/ledger-live/pull/23657) [`ccc2a93`](https://github.com/LedgerHQ/ledger-live/commit/ccc2a9331940444da253ac8b0c98d9c13a9b7772) Thanks [@valeriiboiko-ext-ops](https://github.com/valeriiboiko-ext-ops)! - Use named parameters (options object) in runSendInvalidAddressTest, and show "no error message" in the empty address test title.
 
-- [#16702](https://github.com/LedgerHQ/ledger-live/pull/16702) [`890bc73`](https://github.com/LedgerHQ/ledger-live/commit/890bc7390737386ac12972372968078ac658aac9) Thanks [@VicAlbr](https://github.com/VicAlbr)! - Add mobile E2E coverage for receive warning messages and the default Solana delegation validator flow.
+- [#23747](https://github.com/LedgerHQ/ledger-live/pull/23747) [`aa1562e`](https://github.com/LedgerHQ/ledger-live/commit/aa1562e7e4982a5e1cf31d8f3297fcda82783d3a) Thanks [@valeriiboiko-ext-ops](https://github.com/valeriiboiko-ext-ops)! - Use named parameters (options object) in verifyStakeOperationDetailsInfo and verifyAppValidationStakeInfo.
 
-- [#16051](https://github.com/LedgerHQ/ledger-live/pull/16051) [`772a16e`](https://github.com/LedgerHQ/ledger-live/commit/772a16eb188ac03fb9c3c509282ea58b7a840831) Thanks [@amaslakov](https://github.com/amaslakov)! - Add E2E send test for Concordium testnet (mobile)
+- [#23694](https://github.com/LedgerHQ/ledger-live/pull/23694) [`1d1837f`](https://github.com/LedgerHQ/ledger-live/commit/1d1837f195badccf33f54a39ee82d91b883415cb) Thanks [@valeriiboiko-ext-ops](https://github.com/valeriiboiko-ext-ops)! - Wait for the earn asset row before asserting it exists in verifyAssetReadyToEarn, fixing flaky Earn v2 inline add account tests.
 
-- [#16466](https://github.com/LedgerHQ/ledger-live/pull/16466) [`1ff42c2`](https://github.com/LedgerHQ/ledger-live/commit/1ff42c2658cb8afbe0143c284a1581fb6a872d7b) Thanks [@VicAlbr](https://github.com/VicAlbr)! - Add mobile swap E2E tests matching desktop send.swap pairs and TMS IDs
+- [#23286](https://github.com/LedgerHQ/ledger-live/pull/23286) [`b78e207`](https://github.com/LedgerHQ/ledger-live/commit/b78e207f1c45bd98b215bcd085e4e3af961a275f) Thanks [@claudiiafg](https://github.com/claudiiafg)! - Cover on-device contact rename in mobile E2E against the mock server, and let device intents discover that transport.
 
-- [#16716](https://github.com/LedgerHQ/ledger-live/pull/16716) [`df992ba`](https://github.com/LedgerHQ/ledger-live/commit/df992ba149c629f70290506045e11944821874a5) Thanks [@jeportie](https://github.com/jeportie)! - Add ERC20 swap history export E2E test coverage (QAA-702).
+- [#23720](https://github.com/LedgerHQ/ledger-live/pull/23720) [`10be9ea`](https://github.com/LedgerHQ/ledger-live/commit/10be9ea45ed5b42babf40a11a0277fce79620ae6) Thanks [@abdurrahman-ledger](https://github.com/abdurrahman-ledger)! - Move the token approval swaps to Ethereum 5 and revoke a token allowance only when it is too small
 
-## 0.22.0-next.0
+- [#23330](https://github.com/LedgerHQ/ledger-live/pull/23330) [`fcdd599`](https://github.com/LedgerHQ/ledger-live/commit/fcdd5998da0bb2b7d32015d1267e9ca50716a574) Thanks [@abdurrahman-ledger](https://github.com/abdurrahman-ledger)! - Serialize e2e broadcasts per on-chain account across CI machines with an R2-backed lock
 
-### Minor Changes
-
-- [#16417](https://github.com/LedgerHQ/ledger-live/pull/16417) [`ab011dd`](https://github.com/LedgerHQ/ledger-live/commit/ab011dd9d3636d3f951e13b9316bde9940323c52) Thanks [@VicAlbr](https://github.com/VicAlbr)! - Align desktop and mobile send E2E coverage with release validation for ZEC and SOL/SPL
-
-- [#16702](https://github.com/LedgerHQ/ledger-live/pull/16702) [`890bc73`](https://github.com/LedgerHQ/ledger-live/commit/890bc7390737386ac12972372968078ac658aac9) Thanks [@VicAlbr](https://github.com/VicAlbr)! - Add mobile E2E coverage for receive warning messages and the default Solana delegation validator flow.
-
-- [#16051](https://github.com/LedgerHQ/ledger-live/pull/16051) [`772a16e`](https://github.com/LedgerHQ/ledger-live/commit/772a16eb188ac03fb9c3c509282ea58b7a840831) Thanks [@amaslakov](https://github.com/amaslakov)! - Add E2E send test for Concordium testnet (mobile)
-
-- [#16466](https://github.com/LedgerHQ/ledger-live/pull/16466) [`1ff42c2`](https://github.com/LedgerHQ/ledger-live/commit/1ff42c2658cb8afbe0143c284a1581fb6a872d7b) Thanks [@VicAlbr](https://github.com/VicAlbr)! - Add mobile swap E2E tests matching desktop send.swap pairs and TMS IDs
-
-- [#16716](https://github.com/LedgerHQ/ledger-live/pull/16716) [`df992ba`](https://github.com/LedgerHQ/ledger-live/commit/df992ba149c629f70290506045e11944821874a5) Thanks [@jeportie](https://github.com/jeportie)! - Add ERC20 swap history export E2E test coverage (QAA-702).
-
-## 0.21.0
+## 0.43.0
 
 ### Minor Changes
 
-- [#16248](https://github.com/LedgerHQ/ledger-live/pull/16248) [`17d7027`](https://github.com/LedgerHQ/ledger-live/commit/17d7027e38a4f67c869d6ecc24e914cb4d94dba2) Thanks [@VicAlbr](https://github.com/VicAlbr)! - Skip swap network-fee validation E2E cases while the sponsored program is active
+- [#23180](https://github.com/LedgerHQ/ledger-live/pull/23180) [`519d317`](https://github.com/LedgerHQ/ledger-live/commit/519d317de3d15fcc3c5094c8b513633d679891bb) Thanks [@ypolishchuk-ledger](https://github.com/ypolishchuk-ledger)! - Retry a failed E2E test once on CI instead of twice. Desktop records video only on the last retry of a test that already failed, so a run without retries records none.
 
-- [#16049](https://github.com/LedgerHQ/ledger-live/pull/16049) [`11cd80f`](https://github.com/LedgerHQ/ledger-live/commit/11cd80f7c262f3e44fbbb19a8b034e9767c02db6) Thanks [@henri-ly](https://github.com/henri-ly)! - remove Ledger default validator for MultiversX
+- [#23456](https://github.com/LedgerHQ/ledger-live/pull/23456) [`dacaf0a`](https://github.com/LedgerHQ/ledger-live/commit/dacaf0aa3165455b0d1f4cdd0dabe711668bb86c) Thanks [@valeriiboiko-ext-ops](https://github.com/valeriiboiko-ext-ops)! - Disable Detox synchronization while the Buy/Sell deeplink opens the live app webview, so the busy network no longer hangs the wait. Give the native wait's hard timeout headroom past its own timeout so it stops abandoning in-flight calls, and drop unused `async` from the bridge `setFeatureFlag` and the buy/sell and deposit test factories.
 
-- [#16084](https://github.com/LedgerHQ/ledger-live/pull/16084) [`50e1fc6`](https://github.com/LedgerHQ/ledger-live/commit/50e1fc618cee9ec01603108e230358a6b7b6a91e) Thanks [@sergiubreban](https://github.com/sergiubreban)! - test: add e2e tests for earn v2 on mobile
+- [#23301](https://github.com/LedgerHQ/ledger-live/pull/23301) [`8366c55`](https://github.com/LedgerHQ/ledger-live/commit/8366c557f49390150e9f6695c9239ff875e92fee) Thanks [@ypolishchuk-ledger](https://github.com/ypolishchuk-ledger)! - Send from each Bitcoin derivation's own account in the send E2E tests, so the legacy, segwit, native segwit and taproot tests no longer race for one account's UTXO. Desktop new send flow tests now fail as soon as the flow ends on an error or info screen instead of after the 41s expect timeout.
 
-- [#15798](https://github.com/LedgerHQ/ledger-live/pull/15798) [`fd2311d`](https://github.com/LedgerHQ/ledger-live/commit/fd2311d643f4002c1441bfa4fe79d7288df04c21) Thanks [@francois-guerin-ledger](https://github.com/francois-guerin-ledger)! - chore: use `coin-module-framework` from npmjs and remove the now migrated `coin-framework`
+- [#23410](https://github.com/LedgerHQ/ledger-live/pull/23410) [`65e90bb`](https://github.com/LedgerHQ/ledger-live/commit/65e90bb3973a012eb34969e461e2aad9d7718aac) Thanks [@ypolishchuk-ledger](https://github.com/ypolishchuk-ledger)! - Skip on Nano S the mobile E2E tests that Desktop already skips there: SUI, VET, HBAR and ALEO tests, plus EGLD and SEI delegate, CELO lock and vote and CCD send. Desktop and Mobile now read the currencies with no Nano S coverage from one list in `@ledgerhq/live-e2e-shared`.
 
-## 0.21.0-next.0
+- [#22756](https://github.com/LedgerHQ/ledger-live/pull/22756) [`2e198e2`](https://github.com/LedgerHQ/ledger-live/commit/2e198e2394723873a79e56635cfe21a2ab763454) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Cover opening a card transaction from the mobile Wallet history
 
-### Minor Changes
+- [#23220](https://github.com/LedgerHQ/ledger-live/pull/23220) [`a8d48a9`](https://github.com/LedgerHQ/ledger-live/commit/a8d48a97f1bae0c2adad5d2790c9cc8ab5d7c2b0) Thanks [@abdurrahman-ledger](https://github.com/abdurrahman-ledger)! - Support protected Speculinho sessions in E2E. Speculos transports take the session's `bearerToken` (`SpeculosHttpTransportOpts`, `SpeculosSessionTarget`, the mobile `SpeculosTarget`; `DeviceManagementKitTransportSpeculos` and the desktop transport default to `SPECULOS_SESSION_TOKEN`) and keep a separate DMK per token. E2E acquires sessions with `protected: true` and authenticates every operator and Speculos request; the mobile e2e bridge passes the token to the app and now requires a per-run connection token. Bumps `@ledgerhq/device-transport-kit-speculos` to 1.3.0 and `@ledgerhq/speculos-device-controller` to 0.4.0.
 
-- [#16248](https://github.com/LedgerHQ/ledger-live/pull/16248) [`17d7027`](https://github.com/LedgerHQ/ledger-live/commit/17d7027e38a4f67c869d6ecc24e914cb4d94dba2) Thanks [@VicAlbr](https://github.com/VicAlbr)! - Skip swap network-fee validation E2E cases while the sponsored program is active
+- [#23470](https://github.com/LedgerHQ/ledger-live/pull/23470) [`ba07b05`](https://github.com/LedgerHQ/ledger-live/commit/ba07b0562bf91bb0e5468d4806bc5d7781785248) Thanks [@abdurrahman-ledger](https://github.com/abdurrahman-ledger)! - Watch the Speculos screen during local E2E runs: `SPECULOS_SCREEN=web` opens the Speculos web page (through a local proxy that adds the Speculinho session token), `SPECULOS_SCREEN=vnc` a VNC viewer (through a local bridge to the Speculinho VNC websocket). Ignored in CI. Local Docker Speculos now always runs its VNC server, bound to 127.0.0.1.
 
-- [#16049](https://github.com/LedgerHQ/ledger-live/pull/16049) [`11cd80f`](https://github.com/LedgerHQ/ledger-live/commit/11cd80f7c262f3e44fbbb19a8b034e9767c02db6) Thanks [@henri-ly](https://github.com/henri-ly)! - remove Ledger default validator for MultiversX
-
-- [#16084](https://github.com/LedgerHQ/ledger-live/pull/16084) [`50e1fc6`](https://github.com/LedgerHQ/ledger-live/commit/50e1fc618cee9ec01603108e230358a6b7b6a91e) Thanks [@sergiubreban](https://github.com/sergiubreban)! - test: add e2e tests for earn v2 on mobile
-
-- [#15798](https://github.com/LedgerHQ/ledger-live/pull/15798) [`fd2311d`](https://github.com/LedgerHQ/ledger-live/commit/fd2311d643f4002c1441bfa4fe79d7288df04c21) Thanks [@francois-guerin-ledger](https://github.com/francois-guerin-ledger)! - chore: use `coin-module-framework` from npmjs and remove the now migrated `coin-framework`
-
-## 0.20.0
+## 0.43.0-next.0
 
 ### Minor Changes
 
-- [#15753](https://github.com/LedgerHQ/ledger-live/pull/15753) [`3093380`](https://github.com/LedgerHQ/ledger-live/commit/3093380655b975b6d62f9b201b6a06889392bb11) Thanks [@VicAlbr](https://github.com/VicAlbr)! - Enhance mobile E2E test coverage: add Celo lock/vote tests, character-set validation for language change, and re-enable account rename test
+- [#23180](https://github.com/LedgerHQ/ledger-live/pull/23180) [`519d317`](https://github.com/LedgerHQ/ledger-live/commit/519d317de3d15fcc3c5094c8b513633d679891bb) Thanks [@ypolishchuk-ledger](https://github.com/ypolishchuk-ledger)! - Retry a failed E2E test once on CI instead of twice. Desktop records video only on the last retry of a test that already failed, so a run without retries records none.
 
-- [#15938](https://github.com/LedgerHQ/ledger-live/pull/15938) [`6d55392`](https://github.com/LedgerHQ/ledger-live/commit/6d5539208dcdde2c166cba895092f54c68f3fb93) Thanks [@VicAlbr](https://github.com/VicAlbr)! - Fix flaky expectCharacterSet using detox native assertion
+- [#23456](https://github.com/LedgerHQ/ledger-live/pull/23456) [`dacaf0a`](https://github.com/LedgerHQ/ledger-live/commit/dacaf0aa3165455b0d1f4cdd0dabe711668bb86c) Thanks [@valeriiboiko-ext-ops](https://github.com/valeriiboiko-ext-ops)! - Disable Detox synchronization while the Buy/Sell deeplink opens the live app webview, so the busy network no longer hangs the wait. Give the native wait's hard timeout headroom past its own timeout so it stops abandoning in-flight calls, and drop unused `async` from the bridge `setFeatureFlag` and the buy/sell and deposit test factories.
 
-- [#15966](https://github.com/LedgerHQ/ledger-live/pull/15966) [`7f5b6a1`](https://github.com/LedgerHQ/ledger-live/commit/7f5b6a18cf8f67f1d84cc1feb87acfaaeb0df264) Thanks [@VicAlbr](https://github.com/VicAlbr)! - Fix incorrect celo manage assets page assertions and vote flow
+- [#23301](https://github.com/LedgerHQ/ledger-live/pull/23301) [`8366c55`](https://github.com/LedgerHQ/ledger-live/commit/8366c557f49390150e9f6695c9239ff875e92fee) Thanks [@ypolishchuk-ledger](https://github.com/ypolishchuk-ledger)! - Send from each Bitcoin derivation's own account in the send E2E tests, so the legacy, segwit, native segwit and taproot tests no longer race for one account's UTXO. Desktop new send flow tests now fail as soon as the flow ends on an error or info screen instead of after the 41s expect timeout.
 
-- [#15884](https://github.com/LedgerHQ/ledger-live/pull/15884) [`f42c78b`](https://github.com/LedgerHQ/ledger-live/commit/f42c78bd02b8ebde6b5b787a406c36e13515da45) Thanks [@hedi-edelbloute](https://github.com/hedi-edelbloute)! - test: send icp support
+- [#23410](https://github.com/LedgerHQ/ledger-live/pull/23410) [`65e90bb`](https://github.com/LedgerHQ/ledger-live/commit/65e90bb3973a012eb34969e461e2aad9d7718aac) Thanks [@ypolishchuk-ledger](https://github.com/ypolishchuk-ledger)! - Skip on Nano S the mobile E2E tests that Desktop already skips there: SUI, VET, HBAR and ALEO tests, plus EGLD and SEI delegate, CELO lock and vote and CCD send. Desktop and Mobile now read the currencies with no Nano S coverage from one list in `@ledgerhq/live-e2e-shared`.
 
-- [#15244](https://github.com/LedgerHQ/ledger-live/pull/15244) [`bacf788`](https://github.com/LedgerHQ/ledger-live/commit/bacf788d12d75ae2a2d5e9da8686041fb1220043) Thanks [@liviuciulinaru](https://github.com/liviuciulinaru)! - Add accessibility metadata and stable test IDs in swap flows across desktop and mobile, including swap history.
+- [#22756](https://github.com/LedgerHQ/ledger-live/pull/22756) [`2e198e2`](https://github.com/LedgerHQ/ledger-live/commit/2e198e2394723873a79e56635cfe21a2ab763454) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Cover opening a card transaction from the mobile Wallet history
 
-- [#15979](https://github.com/LedgerHQ/ledger-live/pull/15979) [`82d076e`](https://github.com/LedgerHQ/ledger-live/commit/82d076e3fe0a8192d1e6a10302cae36af7975556) Thanks [@VicAlbr](https://github.com/VicAlbr)! - Move spec helper functions into page object files for better test structure
+- [#23220](https://github.com/LedgerHQ/ledger-live/pull/23220) [`a8d48a9`](https://github.com/LedgerHQ/ledger-live/commit/a8d48a97f1bae0c2adad5d2790c9cc8ab5d7c2b0) Thanks [@abdurrahman-ledger](https://github.com/abdurrahman-ledger)! - Support protected Speculinho sessions in E2E. Speculos transports take the session's `bearerToken` (`SpeculosHttpTransportOpts`, `SpeculosSessionTarget`, the mobile `SpeculosTarget`; `DeviceManagementKitTransportSpeculos` and the desktop transport default to `SPECULOS_SESSION_TOKEN`) and keep a separate DMK per token. E2E acquires sessions with `protected: true` and authenticates every operator and Speculos request; the mobile e2e bridge passes the token to the app and now requires a per-run connection token. Bumps `@ledgerhq/device-transport-kit-speculos` to 1.3.0 and `@ledgerhq/speculos-device-controller` to 0.4.0.
 
-- [#15798](https://github.com/LedgerHQ/ledger-live/pull/15798) [`fd2311d`](https://github.com/LedgerHQ/ledger-live/commit/fd2311d643f4002c1441bfa4fe79d7288df04c21) Thanks [@francois-guerin-ledger](https://github.com/francois-guerin-ledger)! - chore: use `coin-module-framework` from npmjs and remove the now migrated `coin-framework`
+- [#23470](https://github.com/LedgerHQ/ledger-live/pull/23470) [`ba07b05`](https://github.com/LedgerHQ/ledger-live/commit/ba07b0562bf91bb0e5468d4806bc5d7781785248) Thanks [@abdurrahman-ledger](https://github.com/abdurrahman-ledger)! - Watch the Speculos screen during local E2E runs: `SPECULOS_SCREEN=web` opens the Speculos web page (through a local proxy that adds the Speculinho session token), `SPECULOS_SCREEN=vnc` a VNC viewer (through a local bridge to the Speculinho VNC websocket). Ignored in CI. Local Docker Speculos now always runs its VNC server, bound to 127.0.0.1.
 
-### Patch Changes
-
-- Updated dependencies [[`008a4bd`](https://github.com/LedgerHQ/ledger-live/commit/008a4bdb87f0e65fa23de3a29818a4d02f28f4f8)]:
-  - @ledgerhq/logs@6.17.0
-
-## 0.20.0-next.0
+## 0.42.0
 
 ### Minor Changes
 
-- [#15753](https://github.com/LedgerHQ/ledger-live/pull/15753) [`3093380`](https://github.com/LedgerHQ/ledger-live/commit/3093380655b975b6d62f9b201b6a06889392bb11) Thanks [@VicAlbr](https://github.com/VicAlbr)! - Enhance mobile E2E test coverage: add Celo lock/vote tests, character-set validation for language change, and re-enable account rename test
+- [#21734](https://github.com/LedgerHQ/ledger-live/pull/21734) [`6b4ea77`](https://github.com/LedgerHQ/ledger-live/commit/6b4ea7724fc9c4e00cff1ecbab548e7d95c96687) Thanks [@VicAlbr](https://github.com/VicAlbr)! - Add mobile Borrow E2E coverage for full repay (B2CQA-6073) and withdraw collateral (B2CQA-6080), closing the LLD/LLM parity gap on those keys (QAA-1477). Open loan, repay and withdraw now share one spec, and each resets the ERC-20 allowance its approval step needs, with the spender resolved from the partner's own action.
 
-- [#15938](https://github.com/LedgerHQ/ledger-live/pull/15938) [`6d55392`](https://github.com/LedgerHQ/ledger-live/commit/6d5539208dcdde2c166cba895092f54c68f3fb93) Thanks [@VicAlbr](https://github.com/VicAlbr)! - Fix flaky expectCharacterSet using detox native assertion
+  The borrow driver now enables blind signing on touch devices, and a partner 5xx is retried only on read endpoints, so a lost response can no longer leave a second action behind. It pads gas limits so a call no longer runs out of gas when state moves before inclusion. Mobile and desktop now wait for each on-chain step to land before starting the next, so the app never reuses a nonce still in flight, and each test waits for the partner to index its outcome before cleanup touches the account. A detox retry also skips the describe blocks it has nothing to rerun instead of repeating their on-chain setup. On desktop, waiting for the device validation screen now gets the same budget as the sign modal, since the partner prepares each transaction server-side.
 
-- [#15966](https://github.com/LedgerHQ/ledger-live/pull/15966) [`7f5b6a1`](https://github.com/LedgerHQ/ledger-live/commit/7f5b6a18cf8f67f1d84cc1feb87acfaaeb0df264) Thanks [@VicAlbr](https://github.com/VicAlbr)! - Fix incorrect celo manage assets page assertions and vote flow
+- [#23083](https://github.com/LedgerHQ/ledger-live/pull/23083) [`4c28d72`](https://github.com/LedgerHQ/ledger-live/commit/4c28d726d50493ed3967c1a7eb84392442dfbeb9) Thanks [@gre-ledger](https://github.com/gre-ledger)! - Bump `@ledgerhq/ledger-key-ring-protocol`, `@ledgerhq/hw-ledger-key-ring-protocol` to 1.0.0 and `@ledgerhq/evm-tools` to 2.0.0 (ts-libs). No API change.
 
-- [#15884](https://github.com/LedgerHQ/ledger-live/pull/15884) [`f42c78b`](https://github.com/LedgerHQ/ledger-live/commit/f42c78bd02b8ebde6b5b787a406c36e13515da45) Thanks [@hedi-edelbloute](https://github.com/hedi-edelbloute)! - test: send icp support
+- [#22751](https://github.com/LedgerHQ/ledger-live/pull/22751) [`863c7e4`](https://github.com/LedgerHQ/ledger-live/commit/863c7e43b5e615ab117f35bd5499fb00b59d6c18) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Cover the mobile Pay tab stablecoin balance, filter, and deposit options
 
-- [#15244](https://github.com/LedgerHQ/ledger-live/pull/15244) [`bacf788`](https://github.com/LedgerHQ/ledger-live/commit/bacf788d12d75ae2a2d5e9da8686041fb1220043) Thanks [@liviuciulinaru](https://github.com/liviuciulinaru)! - Add accessibility metadata and stable test IDs in swap flows across desktop and mobile, including swap history.
+- [#22811](https://github.com/LedgerHQ/ledger-live/pull/22811) [`3132a4a`](https://github.com/LedgerHQ/ledger-live/commit/3132a4aba419be9a91320295d8c0260f3509f9bd) Thanks [@gre-ledger](https://github.com/gre-ledger)! - Consume `@ledgerhq/ledger-key-ring-protocol` and `@ledgerhq/hw-ledger-key-ring-protocol` from npm (they now live in `ts-libs`), and bump `axios` to 1.20.0. No API change.
 
-- [#15979](https://github.com/LedgerHQ/ledger-live/pull/15979) [`82d076e`](https://github.com/LedgerHQ/ledger-live/commit/82d076e3fe0a8192d1e6a10302cae36af7975556) Thanks [@VicAlbr](https://github.com/VicAlbr)! - Move spec helper functions into page object files for better test structure
+- [#22754](https://github.com/LedgerHQ/ledger-live/pull/22754) [`4aa7793`](https://github.com/LedgerHQ/ledger-live/commit/4aa77939cec43fd1aac459689c372868dece3496) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Cover paying a contact from the mobile Pay tab, selecting the native tile by contact id
 
-- [#15798](https://github.com/LedgerHQ/ledger-live/pull/15798) [`fd2311d`](https://github.com/LedgerHQ/ledger-live/commit/fd2311d643f4002c1441bfa4fe79d7288df04c21) Thanks [@francois-guerin-ledger](https://github.com/francois-guerin-ledger)! - chore: use `coin-module-framework` from npmjs and remove the now migrated `coin-framework`
+- [#22755](https://github.com/LedgerHQ/ledger-live/pull/22755) [`5f7cc73`](https://github.com/LedgerHQ/ledger-live/commit/5f7cc73ec88df6e84e970818668adca6cf7e5fe2) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Cover freezing and unfreezing the card from the mobile Pay tab
 
-### Patch Changes
+- [#22753](https://github.com/LedgerHQ/ledger-live/pull/22753) [`eab040b`](https://github.com/LedgerHQ/ledger-live/commit/eab040b4649df55af728a5b8266e74bc31aa2b6b) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Cover a new payment started from the mobile Pay tab
 
-- Updated dependencies [[`008a4bd`](https://github.com/LedgerHQ/ledger-live/commit/008a4bdb87f0e65fa23de3a29818a4d02f28f4f8)]:
-  - @ledgerhq/logs@6.17.0-next.0
+- [#22752](https://github.com/LedgerHQ/ledger-live/pull/22752) [`d31fbca`](https://github.com/LedgerHQ/ledger-live/commit/d31fbca35991fc58c8e61156761c5004393fe1cc) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Cover requesting a payment from the mobile Pay tab
 
-## 0.19.0
+- [#22691](https://github.com/LedgerHQ/ledger-live/pull/22691) [`4efc0c3`](https://github.com/LedgerHQ/ledger-live/commit/4efc0c3b807c02b61b03431521a7826236e67a9c) Thanks [@cunhabruno](https://github.com/cunhabruno)! - Add `$KnownFailure` to flag mobile E2E tests failing on a tracked bug: they still run once and report failed, but Detox no longer retries them.
 
-### Minor Changes
-
-- [#15690](https://github.com/LedgerHQ/ledger-live/pull/15690) [`b037edf`](https://github.com/LedgerHQ/ledger-live/commit/b037edf31c35b6caa0fe18b39b65b2dde960f045) Thanks [@ishaba](https://github.com/ishaba)! - feat: add mobile send E2E test for Sui
-
-## 0.19.0-next.0
+## 0.42.0-next.0
 
 ### Minor Changes
 
-- [#15690](https://github.com/LedgerHQ/ledger-live/pull/15690) [`b037edf`](https://github.com/LedgerHQ/ledger-live/commit/b037edf31c35b6caa0fe18b39b65b2dde960f045) Thanks [@ishaba](https://github.com/ishaba)! - feat: add mobile send E2E test for Sui
+- [#21734](https://github.com/LedgerHQ/ledger-live/pull/21734) [`6b4ea77`](https://github.com/LedgerHQ/ledger-live/commit/6b4ea7724fc9c4e00cff1ecbab548e7d95c96687) Thanks [@VicAlbr](https://github.com/VicAlbr)! - Add mobile Borrow E2E coverage for full repay (B2CQA-6073) and withdraw collateral (B2CQA-6080), closing the LLD/LLM parity gap on those keys (QAA-1477). Open loan, repay and withdraw now share one spec, and each resets the ERC-20 allowance its approval step needs, with the spender resolved from the partner's own action.
 
-## 0.18.0
+  The borrow driver now enables blind signing on touch devices, and a partner 5xx is retried only on read endpoints, so a lost response can no longer leave a second action behind. It pads gas limits so a call no longer runs out of gas when state moves before inclusion. Mobile and desktop now wait for each on-chain step to land before starting the next, so the app never reuses a nonce still in flight, and each test waits for the partner to index its outcome before cleanup touches the account. A detox retry also skips the describe blocks it has nothing to rerun instead of repeating their on-chain setup. On desktop, waiting for the device validation screen now gets the same budget as the sign modal, since the partner prepares each transaction server-side.
 
-### Minor Changes
+- [#23083](https://github.com/LedgerHQ/ledger-live/pull/23083) [`4c28d72`](https://github.com/LedgerHQ/ledger-live/commit/4c28d726d50493ed3967c1a7eb84392442dfbeb9) Thanks [@gre-ledger](https://github.com/gre-ledger)! - Bump `@ledgerhq/ledger-key-ring-protocol`, `@ledgerhq/hw-ledger-key-ring-protocol` to 1.0.0 and `@ledgerhq/evm-tools` to 2.0.0 (ts-libs). No API change.
 
-- [#15392](https://github.com/LedgerHQ/ledger-live/pull/15392) [`703907c`](https://github.com/LedgerHQ/ledger-live/commit/703907cacf6c37d5530b12e443dc1279d1a7ab04) Thanks [@VicAlbr](https://github.com/VicAlbr)! - Update e2e test currencies: replace Sepolia ETH with mainnet ETH and BTC Legacy with BTC Native SegWit
+- [#22751](https://github.com/LedgerHQ/ledger-live/pull/22751) [`863c7e4`](https://github.com/LedgerHQ/ledger-live/commit/863c7e43b5e615ab117f35bd5499fb00b59d6c18) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Cover the mobile Pay tab stablecoin balance, filter, and deposit options
 
-- [#15291](https://github.com/LedgerHQ/ledger-live/pull/15291) [`a221ae8`](https://github.com/LedgerHQ/ledger-live/commit/a221ae85b846c6d5dc6efb55ed873942d7720b05) Thanks [@francois-guerin-ledger](https://github.com/francois-guerin-ledger)! - feat: add `ledger-wallet-framework`
+- [#22811](https://github.com/LedgerHQ/ledger-live/pull/22811) [`3132a4a`](https://github.com/LedgerHQ/ledger-live/commit/3132a4aba419be9a91320295d8c0260f3509f9bd) Thanks [@gre-ledger](https://github.com/gre-ledger)! - Consume `@ledgerhq/ledger-key-ring-protocol` and `@ledgerhq/hw-ledger-key-ring-protocol` from npm (they now live in `ts-libs`), and bump `axios` to 1.20.0. No API change.
 
-- [#14907](https://github.com/LedgerHQ/ledger-live/pull/14907) [`dd98891`](https://github.com/LedgerHQ/ledger-live/commit/dd98891e9c2e1bd4795b8adcb64b3c8c45b9eb75) Thanks [@gre-ledger](https://github.com/gre-ledger)! - Replace usages of Math.random() for id generation by uuid()
+- [#22754](https://github.com/LedgerHQ/ledger-live/pull/22754) [`4aa7793`](https://github.com/LedgerHQ/ledger-live/commit/4aa77939cec43fd1aac459689c372868dece3496) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Cover paying a contact from the mobile Pay tab, selecting the native tile by contact id
 
-## 0.18.0-next.0
+- [#22755](https://github.com/LedgerHQ/ledger-live/pull/22755) [`5f7cc73`](https://github.com/LedgerHQ/ledger-live/commit/5f7cc73ec88df6e84e970818668adca6cf7e5fe2) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Cover freezing and unfreezing the card from the mobile Pay tab
 
-### Minor Changes
+- [#22753](https://github.com/LedgerHQ/ledger-live/pull/22753) [`eab040b`](https://github.com/LedgerHQ/ledger-live/commit/eab040b4649df55af728a5b8266e74bc31aa2b6b) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Cover a new payment started from the mobile Pay tab
 
-- [#15392](https://github.com/LedgerHQ/ledger-live/pull/15392) [`703907c`](https://github.com/LedgerHQ/ledger-live/commit/703907cacf6c37d5530b12e443dc1279d1a7ab04) Thanks [@VicAlbr](https://github.com/VicAlbr)! - Update e2e test currencies: replace Sepolia ETH with mainnet ETH and BTC Legacy with BTC Native SegWit
+- [#22752](https://github.com/LedgerHQ/ledger-live/pull/22752) [`d31fbca`](https://github.com/LedgerHQ/ledger-live/commit/d31fbca35991fc58c8e61156761c5004393fe1cc) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Cover requesting a payment from the mobile Pay tab
 
-- [#15291](https://github.com/LedgerHQ/ledger-live/pull/15291) [`a221ae8`](https://github.com/LedgerHQ/ledger-live/commit/a221ae85b846c6d5dc6efb55ed873942d7720b05) Thanks [@francois-guerin-ledger](https://github.com/francois-guerin-ledger)! - feat: add `ledger-wallet-framework`
+- [#22691](https://github.com/LedgerHQ/ledger-live/pull/22691) [`4efc0c3`](https://github.com/LedgerHQ/ledger-live/commit/4efc0c3b807c02b61b03431521a7826236e67a9c) Thanks [@cunhabruno](https://github.com/cunhabruno)! - Add `$KnownFailure` to flag mobile E2E tests failing on a tracked bug: they still run once and report failed, but Detox no longer retries them.
 
-- [#14907](https://github.com/LedgerHQ/ledger-live/pull/14907) [`dd98891`](https://github.com/LedgerHQ/ledger-live/commit/dd98891e9c2e1bd4795b8adcb64b3c8c45b9eb75) Thanks [@gre-ledger](https://github.com/gre-ledger)! - Replace usages of Math.random() for id generation by uuid()
-
-## 0.17.0
+## 0.41.0
 
 ### Minor Changes
 
-- [#15038](https://github.com/LedgerHQ/ledger-live/pull/15038) [`20a2915`](https://github.com/LedgerHQ/ledger-live/commit/20a2915559e589c838600366b26394fad669a712) Thanks [@cunhabruno](https://github.com/cunhabruno)! - Adapt mobile E2E tests to support Wallet 4.0 feature flag toggle via CI checkbox or env var
+- [#21976](https://github.com/LedgerHQ/ledger-live/pull/21976) [`26e51d9`](https://github.com/LedgerHQ/ledger-live/commit/26e51d98fde1c080e09f566e0dbeb4f2c2e9f382) Thanks [@claudiiafg](https://github.com/claudiiafg)! - Add mobile E2E coverage for creating a contact, registering EVM addresses on the device and deleting both, and let device intents run against Speculos by registering it as a discoverable transport. Speculos specs can now pin an OS version so the run uses the Ethereum build the contacts intents require, which the app catalog does not serve yet.
 
-- [#15151](https://github.com/LedgerHQ/ledger-live/pull/15151) [`868bd15`](https://github.com/LedgerHQ/ledger-live/commit/868bd158de9a5242c5edd3f1ffabe6cc0f1a5c22) Thanks [@VicAlbr](https://github.com/VicAlbr)! - Update speculos-x-other-account E2E test userdata with current blockchain state
+- [#22498](https://github.com/LedgerHQ/ledger-live/pull/22498) [`917815d`](https://github.com/LedgerHQ/ledger-live/commit/917815de670a8971138c64957de865abe5888f31) Thanks [@gre-ledger](https://github.com/gre-ledger)! - Drop the unused detox pnpmfile dependency extension
 
-### Patch Changes
+- [#22521](https://github.com/LedgerHQ/ledger-live/pull/22521) [`e77d5bb`](https://github.com/LedgerHQ/ledger-live/commit/e77d5bb8e8a2c957af8bbc9f35d171c685188d1e) Thanks [@martijnhjk](https://github.com/martijnhjk)! - Inject CARD_SESSION_BOOTSTRAP only on opted-in E2E launches: desktop via `injectCardSession`, mobile on the first boot when the spec path contains `/paytab/`, using a set env value when present and otherwise minting through the Baanx test client cache.
 
-- Updated dependencies [[`c8d7be6`](https://github.com/LedgerHQ/ledger-live/commit/c8d7be6964aa9d8defd77de0b77ba7d42f472025)]:
-  - @ledgerhq/logs@6.16.0
-
-## 0.17.0-next.0
+## 0.41.0-next.0
 
 ### Minor Changes
 
-- [#15038](https://github.com/LedgerHQ/ledger-live/pull/15038) [`20a2915`](https://github.com/LedgerHQ/ledger-live/commit/20a2915559e589c838600366b26394fad669a712) Thanks [@cunhabruno](https://github.com/cunhabruno)! - Adapt mobile E2E tests to support Wallet 4.0 feature flag toggle via CI checkbox or env var
+- [#21976](https://github.com/LedgerHQ/ledger-live/pull/21976) [`26e51d9`](https://github.com/LedgerHQ/ledger-live/commit/26e51d98fde1c080e09f566e0dbeb4f2c2e9f382) Thanks [@claudiiafg](https://github.com/claudiiafg)! - Add mobile E2E coverage for creating a contact, registering EVM addresses on the device and deleting both, and let device intents run against Speculos by registering it as a discoverable transport. Speculos specs can now pin an OS version so the run uses the Ethereum build the contacts intents require, which the app catalog does not serve yet.
 
-- [#15151](https://github.com/LedgerHQ/ledger-live/pull/15151) [`868bd15`](https://github.com/LedgerHQ/ledger-live/commit/868bd158de9a5242c5edd3f1ffabe6cc0f1a5c22) Thanks [@VicAlbr](https://github.com/VicAlbr)! - Update speculos-x-other-account E2E test userdata with current blockchain state
+- [#22498](https://github.com/LedgerHQ/ledger-live/pull/22498) [`917815d`](https://github.com/LedgerHQ/ledger-live/commit/917815de670a8971138c64957de865abe5888f31) Thanks [@gre-ledger](https://github.com/gre-ledger)! - Drop the unused detox pnpmfile dependency extension
 
-### Patch Changes
+- [#22521](https://github.com/LedgerHQ/ledger-live/pull/22521) [`e77d5bb`](https://github.com/LedgerHQ/ledger-live/commit/e77d5bb8e8a2c957af8bbc9f35d171c685188d1e) Thanks [@martijnhjk](https://github.com/martijnhjk)! - Inject CARD_SESSION_BOOTSTRAP only on opted-in E2E launches: desktop via `injectCardSession`, mobile on the first boot when the spec path contains `/paytab/`, using a set env value when present and otherwise minting through the Baanx test client cache.
 
-- Updated dependencies [[`c8d7be6`](https://github.com/LedgerHQ/ledger-live/commit/c8d7be6964aa9d8defd77de0b77ba7d42f472025)]:
-  - @ledgerhq/logs@6.16.0-next.0
-
-## 0.16.0
+## 0.40.0
 
 ### Minor Changes
 
-- [#14913](https://github.com/LedgerHQ/ledger-live/pull/14913) [`dceb492`](https://github.com/LedgerHQ/ledger-live/commit/dceb4921a811ffc3cba96ff532ffcb5d1205431f) Thanks [@gre-ledger](https://github.com/gre-ledger)! - Update TypeScript to latest 5.8.x
+- [#22079](https://github.com/LedgerHQ/ledger-live/pull/22079) [`7396e53`](https://github.com/LedgerHQ/ledger-live/commit/7396e5378ba6692318de27ebdcb9b1a37aecac4c) Thanks [@claudiiafg](https://github.com/claudiiafg)! - Add desktop and mobile E2E coverage for browsing and searching contacts (B2CQA-6240).
 
-- [#15201](https://github.com/LedgerHQ/ledger-live/pull/15201) [`96415c0`](https://github.com/LedgerHQ/ledger-live/commit/96415c06aaf69381811987eb13cd00d1b59b4c4d) Thanks [@martijnhjk](https://github.com/martijnhjk)! - Update speculos-x-other-account E2E test userdata with current blockchain state
+- [#22221](https://github.com/LedgerHQ/ledger-live/pull/22221) [`90efc9b`](https://github.com/LedgerHQ/ledger-live/commit/90efc9b1613408f73f90977d929f832a93ad0298) Thanks [@Valentin-Ledger](https://github.com/Valentin-Ledger)! - Keep Ethereum blind signing off in the mobile borrow open-loan spec so deposit and borrow must clear-sign.
 
-### Patch Changes
-
-- Updated dependencies [[`dceb492`](https://github.com/LedgerHQ/ledger-live/commit/dceb4921a811ffc3cba96ff532ffcb5d1205431f)]:
-  - @ledgerhq/logs@6.15.0
-
-## 0.16.0-next.1
+## 0.40.0-next.0
 
 ### Minor Changes
 
-- [#15201](https://github.com/LedgerHQ/ledger-live/pull/15201) [`96415c0`](https://github.com/LedgerHQ/ledger-live/commit/96415c06aaf69381811987eb13cd00d1b59b4c4d) Thanks [@martijnhjk](https://github.com/martijnhjk)! - Update speculos-x-other-account E2E test userdata with current blockchain state
+- [#22079](https://github.com/LedgerHQ/ledger-live/pull/22079) [`7396e53`](https://github.com/LedgerHQ/ledger-live/commit/7396e5378ba6692318de27ebdcb9b1a37aecac4c) Thanks [@claudiiafg](https://github.com/claudiiafg)! - Add desktop and mobile E2E coverage for browsing and searching contacts (B2CQA-6240).
 
-## 0.16.0-next.0
+- [#22221](https://github.com/LedgerHQ/ledger-live/pull/22221) [`90efc9b`](https://github.com/LedgerHQ/ledger-live/commit/90efc9b1613408f73f90977d929f832a93ad0298) Thanks [@Valentin-Ledger](https://github.com/Valentin-Ledger)! - Keep Ethereum blind signing off in the mobile borrow open-loan spec so deposit and borrow must clear-sign.
 
-### Minor Changes
-
-- [#14913](https://github.com/LedgerHQ/ledger-live/pull/14913) [`dceb492`](https://github.com/LedgerHQ/ledger-live/commit/dceb4921a811ffc3cba96ff532ffcb5d1205431f) Thanks [@gre-ledger](https://github.com/gre-ledger)! - Update TypeScript to latest 5.8.x
-
-### Patch Changes
-
-- Updated dependencies [[`dceb492`](https://github.com/LedgerHQ/ledger-live/commit/dceb4921a811ffc3cba96ff532ffcb5d1205431f)]:
-  - @ledgerhq/logs@6.15.0-next.0
-
-## 0.15.0
+## 0.39.0
 
 ### Minor Changes
 
-- [#14666](https://github.com/LedgerHQ/ledger-live/pull/14666) [`e239c48`](https://github.com/LedgerHQ/ledger-live/commit/e239c4866a194cc4db90247eee7d84389ac2333f) Thanks [@LucasWerey](https://github.com/LucasWerey)! - Bump lumen for mobile and desktop + fix e2e marketbanner
+- [#21716](https://github.com/LedgerHQ/ledger-live/pull/21716) [`641fdb7`](https://github.com/LedgerHQ/ledger-live/commit/641fdb7b392aff50d4bfa206e2435f75cb610227) Thanks [@VicAlbr](https://github.com/VicAlbr)! - Let the mobile Ledger Sync e2e suites run against the PROD trustchain during a release validation. The environment now reaches the app as a Detox launch arg, which the e2e bridge applies before the app tree mounts — the only point where the trustchain SDK singleton can still be pinned — so it no longer has to be refused outright.
 
-## 0.15.0-next.0
+- [#21413](https://github.com/LedgerHQ/ledger-live/pull/21413) [`bd3d8c4`](https://github.com/LedgerHQ/ledger-live/commit/bd3d8c40fed36706147c9aede6d2618776ffd53c) Thanks [@jeportie](https://github.com/jeportie)! - Stop the Allure test description from repeating the `SPECULOS App: <name> (<version>)` block once
+  per Speculos (re)launch. `jest-allure2-reporter`'s `allure.description()` appends rather than
+  replaces — each call pushes a paragraph that the reporter joins with a blank line — and
+  `launchSpeculos()` emits one on every invocation, so a test whose setup retried three times printed
+  the same block four times. The mobile reporter config now drops verbatim-duplicate paragraphs before
+  joining, keeping the first of each; blocks for genuinely different apps (a swap lists one per
+  currency plus Exchange and its dependencies) all differ, so they are untouched. `descriptionHtml` is
+  deduplicated the same way, since it appends identically.
 
-### Minor Changes
+  Also stops `executeCliCommands` from tearing down and relaunching Speculos after its _final_ failed
+  attempt. Its two siblings, `executeCliCommandsOnApp` and `setupMainSpeculosApp`, already guard that
+  re-setup with `attempt < maxRetries`; without the guard the loop pays for one more
+  acquire/release cycle it will never use, and a failure inside that re-setup escapes the retry loop
+  and replaces the real `lastError` in the reported message.
 
-- [#14666](https://github.com/LedgerHQ/ledger-live/pull/14666) [`e239c48`](https://github.com/LedgerHQ/ledger-live/commit/e239c4866a194cc4db90247eee7d84389ac2333f) Thanks [@LucasWerey](https://github.com/LucasWerey)! - Bump lumen for mobile and desktop + fix e2e marketbanner
+- [#21894](https://github.com/LedgerHQ/ledger-live/pull/21894) [`ca6dd3a`](https://github.com/LedgerHQ/ledger-live/commit/ca6dd3a81b3453808e22794ad416a10658c5e3d4) Thanks [@VicAlbr](https://github.com/VicAlbr)! - Fix the nightly mobile borrow e2e run.
 
-## 0.14.0
+  `BorrowPage.expectStepDone` reached for detox's `device` global, which a page object is not
+  loaded with, so the first signed step threw `ReferenceError: device is not defined` after its
+  transaction had already gone out — and every retry then found the approval step complete and
+  failed on its "not yet done" precondition. Granting Morpho access is account state rather than
+  per-loan state, so that step now passes through when it is already granted.
 
-### Minor Changes
+  The Speculos driver gained the Ethereum app's blind-signing setting, without which Morpho
+  calldata is answered with `6a80` and no review is ever drawn, plus the risk warning that
+  enabling it puts in front of the review. Transaction Check now stops waiting as soon as that
+  warning appears instead of spending its whole budget on it.
 
-- [#13829](https://github.com/LedgerHQ/ledger-live/pull/13829) [`ff67587`](https://github.com/LedgerHQ/ledger-live/commit/ff67587241e5c521b4e1be2074985450fb6f9edc) Thanks [@mdomanski-ext-ledger](https://github.com/mdomanski-ext-ledger)! - test: e2e send hbar
+  The borrow driver also floors the keyless RPC's priority-fee suggestion so its broadcasts get
+  mined, keeps the fee cap proportional to the base fee so the node's up-front reservation stays
+  within the account balance, retries reads the RPC's archive-restricted backends reject, polls
+  for the receipt rather than watching whole blocks for a replacement, waits for a remote
+  Speculos to be ready so its address is published, and reports the partner's reason for a
+  rejected action instead of only the status line.
 
-## 0.14.0-next.0
+- [#21595](https://github.com/LedgerHQ/ledger-live/pull/21595) [`a18539e`](https://github.com/LedgerHQ/ledger-live/commit/a18539e885fdfe379c77623a448256fb4602b6c0) Thanks [@YazhuEth](https://github.com/YazhuEth)! - Read the sub-account id from the screen in `navigateToSubAccount` instead of rebuilding it. Rebuilding meant hardcoding one of the two id formats in the wild: an account synced before the generic coin framework keeps the format it was stored under, a newer one gets `encodeTokenAccountId`. The helper now opens the sub-account from the flat accounts list and returns the id the app gave it, with an identity assertion that does not depend on the id it just read.
 
-### Minor Changes
+  `navigateToTokenInAccount` expands the token list when the "see more" button is present. The list shows three tokens while collapsed, so a fourth one was never on screen to scroll to. Adds a `testID` to that button in `SubAccountsList`.
 
-- [#13829](https://github.com/LedgerHQ/ledger-live/pull/13829) [`ff67587`](https://github.com/LedgerHQ/ledger-live/commit/ff67587241e5c521b4e1be2074985450fb6f9edc) Thanks [@mdomanski-ext-ledger](https://github.com/mdomanski-ext-ledger)! - test: e2e send hbar
+- [#21702](https://github.com/LedgerHQ/ledger-live/pull/21702) [`654199a`](https://github.com/LedgerHQ/ledger-live/commit/654199ad52f8dce63fc46cd826d11f90c533b804) Thanks [@jeportie](https://github.com/jeportie)! - Surface the swap-init root cause on mobile E2E failures
 
-## 0.13.0
+  When the device stalls on "Exchange app is ready", `waitForReviewTransaction` appends a hint telling
+  the reader to open the "⚠️ Swap-init error" attachment. That hint lives in shared code and is
+  emitted on both platforms, but the attachment was produced by the desktop harness only, so on
+  mobile it pointed at something that never existed.
 
-### Minor Changes
+  The extraction now lives in `@ledgerhq/live-e2e-shared/swapInitError` and both harnesses use it.
+  Mobile attaches the result first, scanning the app logs and the webview console together, because
+  the failure can surface on either side of the wallet-api call. Desktop delegates to the shared
+  function and keeps its previous output.
 
-- [#14131](https://github.com/LedgerHQ/ledger-live/pull/14131) [`8006565`](https://github.com/LedgerHQ/ledger-live/commit/8006565f77487fa0e38bf5f8d7bb4cda4cdba1f5) Thanks [@Canestin](https://github.com/Canestin)! - chore: remove ethereum holesky
+- [#21807](https://github.com/LedgerHQ/ledger-live/pull/21807) [`96d6c1a`](https://github.com/LedgerHQ/ledger-live/commit/96d6c1af0048108952ac2a5183127816baa478bc) Thanks [@VicAlbr](https://github.com/VicAlbr)! - Give the receive verify-address tests back to Coin-integration (QAA-1500)
 
-## 0.13.0-next.0
+  `1d62665e5e9` moved `receive.address.spec.ts` off Wallet XP but carved XRP and
+  Tezos out to `Team.BST` — on desktop through two `teamOwner` overrides, on mobile
+  through `BST_VERIFY_ADDRESS_CURRENCIES`. Every test split from B2CQA-249 and
+  B2CQA-651 belongs to Coin-integration, so both carve-outs go, and with them the
+  now-dead `teamOwner?` field on `ReceiveTestCase`.
 
-### Minor Changes
+  Ownership feeds Allure's `owner`/`parentSuite`/`feature` and the `team` CI
+  dropdown, which `e2e/tooling/filter/teamSpecs.mjs` resolves by grepping
+  `Team.<MEMBER>` per spec _file_ — so a single `Team.BST` line pulled the whole
+  file into `team=bst`. `--list-teams` now reports `bst` at 9 desktop spec files
+  instead of 10 and 120 mobile instead of 130, with `coin-integration` unchanged.
 
-- [#14131](https://github.com/LedgerHQ/ledger-live/pull/14131) [`8006565`](https://github.com/LedgerHQ/ledger-live/commit/8006565f77487fa0e38bf5f8d7bb4cda4cdba1f5) Thanks [@Canestin](https://github.com/Canestin)! - chore: remove ethereum holesky
+  Mobile also linked only the B2CQA-249-family key for eight of the ten currencies
+  while desktop linked both families. The missing B2CQA-651-family keys (2687, 2688,
+  2689, 2690, 2691, 2693, 2694, 2696) are added so both suites report the same Xray
+  tests.
 
-## 0.12.0
+- [#21878](https://github.com/LedgerHQ/ledger-live/pull/21878) [`c2d5d6a`](https://github.com/LedgerHQ/ledger-live/commit/c2d5d6ae477d616cd9ef61d45595ffa62cdfb126) Thanks [@VicAlbr](https://github.com/VicAlbr)! - Scroll the portfolio hero back into view before asserting on it (QAA-1571)
 
-### Minor Changes
+  Android detaches off-screen FlatList rows from the native view hierarchy, so once
+  the portfolio list is scrolled past its first row the balance and the quick-action
+  CTAs are absent rather than under-visible, and no wait recovers them. The nightly
+  hierarchy dumps show the list arriving ~1194px down — the exact height of that row
+  — with `market-banner-container` as the first attached child at y=54 instead of
+  y=1248, which is why `quick-actions-ctas` and `portfolio-balance-normal` timed out
+  on Android while iOS stayed green.
 
-- [#13893](https://github.com/LedgerHQ/ledger-live/pull/13893) [`df8c49d`](https://github.com/LedgerHQ/ledger-live/commit/df8c49dfcde22f381d7df4ee169531c37440f175) Thanks [@CremaFR](https://github.com/CremaFR)! - fix swap E2E with the removal of fee drawer
+  Every portfolio accessor that targets the balance or the quick actions now scrolls
+  the list up to its own target first, via `scrollToId(target, list, undefined, "up")`.
+  Visibility thresholds and timeouts are unchanged. Detox's `scrollTo("top")` is not
+  usable here: the list's pull-to-refresh control means the action never reports a top
+  edge and force-breaks its loop.
 
-- [#13833](https://github.com/LedgerHQ/ledger-live/pull/13833) [`556dd22`](https://github.com/LedgerHQ/ledger-live/commit/556dd22dd505b4b5ae865ffe36fc5b5aa22a4f81) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Remove MarketWidget feature
-
-## 0.12.0-next.0
-
-### Minor Changes
-
-- [#13893](https://github.com/LedgerHQ/ledger-live/pull/13893) [`df8c49d`](https://github.com/LedgerHQ/ledger-live/commit/df8c49dfcde22f381d7df4ee169531c37440f175) Thanks [@CremaFR](https://github.com/CremaFR)! - fix swap E2E with the removal of fee drawer
-
-- [#13833](https://github.com/LedgerHQ/ledger-live/pull/13833) [`556dd22`](https://github.com/LedgerHQ/ledger-live/commit/556dd22dd505b4b5ae865ffe36fc5b5aa22a4f81) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Remove MarketWidget feature
-
-## 0.11.0
-
-### Minor Changes
-
-- [#13633](https://github.com/LedgerHQ/ledger-live/pull/13633) [`9cf9c5b`](https://github.com/LedgerHQ/ledger-live/commit/9cf9c5b0500d5b07e624b1c62ffa2d7a2b50f1c5) Thanks [@gre-ledger](https://github.com/gre-ledger)! - Update express, body-parser, qs libraries
-
-- [#13396](https://github.com/LedgerHQ/ledger-live/pull/13396) [`b9a3e43`](https://github.com/LedgerHQ/ledger-live/commit/b9a3e431be33943ab4feb4294d6a7f27b966e61b) Thanks [@gre-ledger](https://github.com/gre-ledger)! - Update Jest to v30
-
-- [#13604](https://github.com/LedgerHQ/ledger-live/pull/13604) [`512bf7d`](https://github.com/LedgerHQ/ledger-live/commit/512bf7de22950456f88a9dd7522827005d4b0fec) Thanks [@RobinVncnt](https://github.com/RobinVncnt)! - feat: add displayedPosition and campaignName to action cards tracking
-
-- [#13670](https://github.com/LedgerHQ/ledger-live/pull/13670) [`057ee77`](https://github.com/LedgerHQ/ledger-live/commit/057ee77b7d8a51742dcd0c56640ed1de4ea128d0) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Rename newArch folders to mvvm
-
-### Patch Changes
-
-- Updated dependencies [[`b9a3e43`](https://github.com/LedgerHQ/ledger-live/commit/b9a3e431be33943ab4feb4294d6a7f27b966e61b)]:
-  - @ledgerhq/logs@6.14.0
-
-## 0.11.0-next.0
-
-### Minor Changes
-
-- [#13633](https://github.com/LedgerHQ/ledger-live/pull/13633) [`9cf9c5b`](https://github.com/LedgerHQ/ledger-live/commit/9cf9c5b0500d5b07e624b1c62ffa2d7a2b50f1c5) Thanks [@gre-ledger](https://github.com/gre-ledger)! - Update express, body-parser, qs libraries
-
-- [#13396](https://github.com/LedgerHQ/ledger-live/pull/13396) [`b9a3e43`](https://github.com/LedgerHQ/ledger-live/commit/b9a3e431be33943ab4feb4294d6a7f27b966e61b) Thanks [@gre-ledger](https://github.com/gre-ledger)! - Update Jest to v30
-
-- [#13604](https://github.com/LedgerHQ/ledger-live/pull/13604) [`512bf7d`](https://github.com/LedgerHQ/ledger-live/commit/512bf7de22950456f88a9dd7522827005d4b0fec) Thanks [@RobinVncnt](https://github.com/RobinVncnt)! - feat: add displayedPosition and campaignName to action cards tracking
-
-- [#13670](https://github.com/LedgerHQ/ledger-live/pull/13670) [`057ee77`](https://github.com/LedgerHQ/ledger-live/commit/057ee77b7d8a51742dcd0c56640ed1de4ea128d0) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Rename newArch folders to mvvm
-
-### Patch Changes
-
-- Updated dependencies [[`b9a3e43`](https://github.com/LedgerHQ/ledger-live/commit/b9a3e431be33943ab4feb4294d6a7f27b966e61b)]:
-  - @ledgerhq/logs@6.14.0-next.0
-
-## 0.10.0
-
-### Minor Changes
-
-- [#13259](https://github.com/LedgerHQ/ledger-live/pull/13259) [`8cb7d40`](https://github.com/LedgerHQ/ledger-live/commit/8cb7d40e0a55e47f42adc5cd522740cab1fd4de4) Thanks [@iqbalibrahim-ledger](https://github.com/iqbalibrahim-ledger)! - Bump styled-components to v6 on mobile and icons to prepare react 19 migration
-
-## 0.10.0-next.0
-
-### Minor Changes
-
-- [#13259](https://github.com/LedgerHQ/ledger-live/pull/13259) [`8cb7d40`](https://github.com/LedgerHQ/ledger-live/commit/8cb7d40e0a55e47f42adc5cd522740cab1fd4de4) Thanks [@iqbalibrahim-ledger](https://github.com/iqbalibrahim-ledger)! - Bump styled-components to v6 on mobile and icons to prepare react 19 migration
-
-## 0.9.0
+## 0.39.0-next.0
 
 ### Minor Changes
 
-- [#13038](https://github.com/LedgerHQ/ledger-live/pull/13038) [`ef276b7`](https://github.com/LedgerHQ/ledger-live/commit/ef276b7654ab32c7253ee812ceac3f89316ded4b) Thanks [@gre-ledger](https://github.com/gre-ledger)! - Uses crypto-icons everywhere and drop the legacy crypto-icons-ui for design unification and performance gain
-
-- [#13156](https://github.com/LedgerHQ/ledger-live/pull/13156) [`adbabc7`](https://github.com/LedgerHQ/ledger-live/commit/adbabc7d3b7ed8915503120a027d19304adc1fc8) Thanks [@gre-ledger](https://github.com/gre-ledger)! - ws@8.18.3 in catalog
-
-- [#13142](https://github.com/LedgerHQ/ledger-live/pull/13142) [`bdacedf`](https://github.com/LedgerHQ/ledger-live/commit/bdacedfe32bea8ffce96ab675a44c0d7cf395143) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - upgrade typescript-eslint rules & versions
-
-- [#13155](https://github.com/LedgerHQ/ledger-live/pull/13155) [`aadb3d5`](https://github.com/LedgerHQ/ledger-live/commit/aadb3d57f5719cc2cc397975eafec8094b160afe) Thanks [@gre-ledger](https://github.com/gre-ledger)! - rxjs@7.8.2 everywhere
-
-## 0.9.0-next.0
-
-### Minor Changes
-
-- [#13038](https://github.com/LedgerHQ/ledger-live/pull/13038) [`ef276b7`](https://github.com/LedgerHQ/ledger-live/commit/ef276b7654ab32c7253ee812ceac3f89316ded4b) Thanks [@gre-ledger](https://github.com/gre-ledger)! - Uses crypto-icons everywhere and drop the legacy crypto-icons-ui for design unification and performance gain
-
-- [#13156](https://github.com/LedgerHQ/ledger-live/pull/13156) [`adbabc7`](https://github.com/LedgerHQ/ledger-live/commit/adbabc7d3b7ed8915503120a027d19304adc1fc8) Thanks [@gre-ledger](https://github.com/gre-ledger)! - ws@8.18.3 in catalog
-
-- [#13142](https://github.com/LedgerHQ/ledger-live/pull/13142) [`bdacedf`](https://github.com/LedgerHQ/ledger-live/commit/bdacedfe32bea8ffce96ab675a44c0d7cf395143) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - upgrade typescript-eslint rules & versions
-
-- [#13155](https://github.com/LedgerHQ/ledger-live/pull/13155) [`aadb3d5`](https://github.com/LedgerHQ/ledger-live/commit/aadb3d57f5719cc2cc397975eafec8094b160afe) Thanks [@gre-ledger](https://github.com/gre-ledger)! - rxjs@7.8.2 everywhere
-
-## 0.8.0
-
-### Minor Changes
-
-- [#12563](https://github.com/LedgerHQ/ledger-live/pull/12563) [`b4a4e16`](https://github.com/LedgerHQ/ledger-live/commit/b4a4e160aae6fd64f944ab25633f6931dc4358d3) Thanks [@fAnselmi-Ledger](https://github.com/fAnselmi-Ledger)! - Add DMK speculos transport and device controller
-
-- [#12891](https://github.com/LedgerHQ/ledger-live/pull/12891) [`c5cfce0`](https://github.com/LedgerHQ/ledger-live/commit/c5cfce008b12ddb2f9b4291807a3d4fdfdfb8949) Thanks [@lpaquet-ledger](https://github.com/lpaquet-ledger)! - remove select device
-
-- [#11549](https://github.com/LedgerHQ/ledger-live/pull/11549) [`6baa679`](https://github.com/LedgerHQ/ledger-live/commit/6baa679f53c04fff0e2a2e71ed2815d5ed78c856) Thanks [@ysitbon](https://github.com/ysitbon)! - Migrate to React-Native New-Architecture
-
-## 0.8.0-next.0
-
-### Minor Changes
-
-- [#12563](https://github.com/LedgerHQ/ledger-live/pull/12563) [`b4a4e16`](https://github.com/LedgerHQ/ledger-live/commit/b4a4e160aae6fd64f944ab25633f6931dc4358d3) Thanks [@fAnselmi-Ledger](https://github.com/fAnselmi-Ledger)! - Add DMK speculos transport and device controller
-
-- [#12891](https://github.com/LedgerHQ/ledger-live/pull/12891) [`c5cfce0`](https://github.com/LedgerHQ/ledger-live/commit/c5cfce008b12ddb2f9b4291807a3d4fdfdfb8949) Thanks [@lpaquet-ledger](https://github.com/lpaquet-ledger)! - remove select device
-
-- [#11549](https://github.com/LedgerHQ/ledger-live/pull/11549) [`6baa679`](https://github.com/LedgerHQ/ledger-live/commit/6baa679f53c04fff0e2a2e71ed2815d5ed78c856) Thanks [@ysitbon](https://github.com/ysitbon)! - Migrate to React-Native New-Architecture
-
-## 0.7.0
-
-### Minor Changes
-
-- [#12566](https://github.com/LedgerHQ/ledger-live/pull/12566) [`68cbd45`](https://github.com/LedgerHQ/ledger-live/commit/68cbd45fed262e95d301351e55852dcfc020e542) Thanks [@RobinVncnt](https://github.com/RobinVncnt)! - feat: add Deeplinks for asset page
-
-- [#12529](https://github.com/LedgerHQ/ledger-live/pull/12529) [`5b41dd5`](https://github.com/LedgerHQ/ledger-live/commit/5b41dd56e024a5d03ba0e49084113c04887395db) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Cleanup llmMarketQuickActions Feature flag
-
-## 0.7.0-next.0
-
-### Minor Changes
-
-- [#12566](https://github.com/LedgerHQ/ledger-live/pull/12566) [`68cbd45`](https://github.com/LedgerHQ/ledger-live/commit/68cbd45fed262e95d301351e55852dcfc020e542) Thanks [@RobinVncnt](https://github.com/RobinVncnt)! - feat: add Deeplinks for asset page
-
-- [#12529](https://github.com/LedgerHQ/ledger-live/pull/12529) [`5b41dd5`](https://github.com/LedgerHQ/ledger-live/commit/5b41dd56e024a5d03ba0e49084113c04887395db) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Cleanup llmMarketQuickActions Feature flag
-
-## 0.6.0
-
-### Minor Changes
-
-- [#12141](https://github.com/LedgerHQ/ledger-live/pull/12141) [`3691bed`](https://github.com/LedgerHQ/ledger-live/commit/3691bed5f5706f010037f54e2396ad71e48cf208) Thanks [@adammino-ledger](https://github.com/adammino-ledger)! - update 1inch domain from .io to .com
-
-## 0.6.0-next.0
-
-### Minor Changes
-
-- [#12141](https://github.com/LedgerHQ/ledger-live/pull/12141) [`3691bed`](https://github.com/LedgerHQ/ledger-live/commit/3691bed5f5706f010037f54e2396ad71e48cf208) Thanks [@adammino-ledger](https://github.com/adammino-ledger)! - update 1inch domain from .io to .com
-
-## 0.5.0
-
-### Minor Changes
-
-- [#11944](https://github.com/LedgerHQ/ledger-live/pull/11944) [`12d86b2`](https://github.com/LedgerHQ/ledger-live/commit/12d86b226c89ec24ce956d18c6301a4dc415c719) Thanks [@hedi-edelbloute](https://github.com/hedi-edelbloute)! - Update B2CQA-650 test
-
-## 0.5.0-next.0
-
-### Minor Changes
-
-- [#11944](https://github.com/LedgerHQ/ledger-live/pull/11944) [`12d86b2`](https://github.com/LedgerHQ/ledger-live/commit/12d86b226c89ec24ce956d18c6301a4dc415c719) Thanks [@hedi-edelbloute](https://github.com/hedi-edelbloute)! - Update B2CQA-650 test
-
-## 0.4.0
-
-### Minor Changes
-
-- [#11989](https://github.com/LedgerHQ/ledger-live/pull/11989) [`9492d4a`](https://github.com/LedgerHQ/ledger-live/commit/9492d4a0071ff695113f67b873c215ff95a1e1ab) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Update B2CQA-650 test
-
-## 0.4.0-next.0
-
-### Minor Changes
-
-- [#11989](https://github.com/LedgerHQ/ledger-live/pull/11989) [`9492d4a`](https://github.com/LedgerHQ/ledger-live/commit/9492d4a0071ff695113f67b873c215ff95a1e1ab) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Update B2CQA-650 test
-
-## 0.3.0
-
-### Minor Changes
-
-- [#10766](https://github.com/LedgerHQ/ledger-live/pull/10766) [`d053a79`](https://github.com/LedgerHQ/ledger-live/commit/d053a7969ac7976ea6d10955c3cfa47621be1b32) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Remove llmNetworkBasedAddAccountFlow FF
-
-## 0.3.0-next.0
-
-### Minor Changes
-
-- [#10766](https://github.com/LedgerHQ/ledger-live/pull/10766) [`d053a79`](https://github.com/LedgerHQ/ledger-live/commit/d053a7969ac7976ea6d10955c3cfa47621be1b32) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Remove llmNetworkBasedAddAccountFlow FF
-
-## 0.2.0
-
-## 0.2.0-next.0
-
-### Minor Changes
-
-- [#10799](https://github.com/LedgerHQ/ledger-live/pull/10799) [`2769bd7`](https://github.com/LedgerHQ/ledger-live/commit/2769bd7afae9b7b4794cb06deb95344e5e674129) Thanks [@buyochini](https://github.com/buyochini)! - remove hardcoded ptxSwapLiveAppMobile feature flag from E2E mobile tests
-
-## 0.1.0
-
-### Minor Changes
-
-- [#10551](https://github.com/LedgerHQ/ledger-live/pull/10551) [`99385c9`](https://github.com/LedgerHQ/ledger-live/commit/99385c9a7ecac9328ffa29c039e8c0cf2317c431) Thanks [@Wozacosta](https://github.com/Wozacosta)! - fix: revert generic bridge xrp
-
-- [#10217](https://github.com/LedgerHQ/ledger-live/pull/10217) [`e04d215`](https://github.com/LedgerHQ/ledger-live/commit/e04d21576919fa21cb3ab6e1c4e8e50fb6c17eca) Thanks [@Wozacosta](https://github.com/Wozacosta)! - feat: update transactionintent generic types + remove xrp bridge and introduce the generic alpaca bridge in LLC
-
-## 0.1.0-next.1
-
-### Minor Changes
-
-- [#10551](https://github.com/LedgerHQ/ledger-live/pull/10551) [`99385c9`](https://github.com/LedgerHQ/ledger-live/commit/99385c9a7ecac9328ffa29c039e8c0cf2317c431) Thanks [@Wozacosta](https://github.com/Wozacosta)! - fix: revert generic bridge xrp
-
-## 0.1.0-next.0
-
-### Minor Changes
-
-- [#10217](https://github.com/LedgerHQ/ledger-live/pull/10217) [`e04d215`](https://github.com/LedgerHQ/ledger-live/commit/e04d21576919fa21cb3ab6e1c4e8e50fb6c17eca) Thanks [@Wozacosta](https://github.com/Wozacosta)! - feat: update transactionintent generic types + remove xrp bridge and introduce the generic alpaca bridge in LLC
-
-## 0.0.2
-
-### Patch Changes
-
-- Updated dependencies [[`ebbbd47`](https://github.com/LedgerHQ/ledger-live/commit/ebbbd47efe76d82047a956cb5849be5831f58772), [`f29e4ba`](https://github.com/LedgerHQ/ledger-live/commit/f29e4bae00a4bf470a0c1ca143e505b731543f95)]:
-  - @ledgerhq/logs@6.13.0
-
-## 0.0.2-next.1
-
-### Patch Changes
-
-- Updated dependencies [[`ebbbd47`](https://github.com/LedgerHQ/ledger-live/commit/ebbbd47efe76d82047a956cb5849be5831f58772)]:
-  - @ledgerhq/logs@6.13.0-next.1
-
-## 0.0.2-next.0
-
-### Patch Changes
-
-- Updated dependencies [[`f29e4ba`](https://github.com/LedgerHQ/ledger-live/commit/f29e4bae00a4bf470a0c1ca143e505b731543f95)]:
-  - @ledgerhq/logs@6.13.0-next.0
+- [#21716](https://github.com/LedgerHQ/ledger-live/pull/21716) [`641fdb7`](https://github.com/LedgerHQ/ledger-live/commit/641fdb7b392aff50d4bfa206e2435f75cb610227) Thanks [@VicAlbr](https://github.com/VicAlbr)! - Let the mobile Ledger Sync e2e suites run against the PROD trustchain during a release validation. The environment now reaches the app as a Detox launch arg, which the e2e bridge applies before the app tree mounts — the only point where the trustchain SDK singleton can still be pinned — so it no longer has to be refused outright.
+
+- [#21413](https://github.com/LedgerHQ/ledger-live/pull/21413) [`bd3d8c4`](https://github.com/LedgerHQ/ledger-live/commit/bd3d8c40fed36706147c9aede6d2618776ffd53c) Thanks [@jeportie](https://github.com/jeportie)! - Stop the Allure test description from repeating the `SPECULOS App: <name> (<version>)` block once
+  per Speculos (re)launch. `jest-allure2-reporter`'s `allure.description()` appends rather than
+  replaces — each call pushes a paragraph that the reporter joins with a blank line — and
+  `launchSpeculos()` emits one on every invocation, so a test whose setup retried three times printed
+  the same block four times. The mobile reporter config now drops verbatim-duplicate paragraphs before
+  joining, keeping the first of each; blocks for genuinely different apps (a swap lists one per
+  currency plus Exchange and its dependencies) all differ, so they are untouched. `descriptionHtml` is
+  deduplicated the same way, since it appends identically.
+
+  Also stops `executeCliCommands` from tearing down and relaunching Speculos after its _final_ failed
+  attempt. Its two siblings, `executeCliCommandsOnApp` and `setupMainSpeculosApp`, already guard that
+  re-setup with `attempt < maxRetries`; without the guard the loop pays for one more
+  acquire/release cycle it will never use, and a failure inside that re-setup escapes the retry loop
+  and replaces the real `lastError` in the reported message.
+
+- [#21894](https://github.com/LedgerHQ/ledger-live/pull/21894) [`ca6dd3a`](https://github.com/LedgerHQ/ledger-live/commit/ca6dd3a81b3453808e22794ad416a10658c5e3d4) Thanks [@VicAlbr](https://github.com/VicAlbr)! - Fix the nightly mobile borrow e2e run.
+
+  `BorrowPage.expectStepDone` reached for detox's `device` global, which a page object is not
+  loaded with, so the first signed step threw `ReferenceError: device is not defined` after its
+  transaction had already gone out — and every retry then found the approval step complete and
+  failed on its "not yet done" precondition. Granting Morpho access is account state rather than
+  per-loan state, so that step now passes through when it is already granted.
+
+  The Speculos driver gained the Ethereum app's blind-signing setting, without which Morpho
+  calldata is answered with `6a80` and no review is ever drawn, plus the risk warning that
+  enabling it puts in front of the review. Transaction Check now stops waiting as soon as that
+  warning appears instead of spending its whole budget on it.
+
+  The borrow driver also floors the keyless RPC's priority-fee suggestion so its broadcasts get
+  mined, keeps the fee cap proportional to the base fee so the node's up-front reservation stays
+  within the account balance, retries reads the RPC's archive-restricted backends reject, polls
+  for the receipt rather than watching whole blocks for a replacement, waits for a remote
+  Speculos to be ready so its address is published, and reports the partner's reason for a
+  rejected action instead of only the status line.
+
+- [#21595](https://github.com/LedgerHQ/ledger-live/pull/21595) [`a18539e`](https://github.com/LedgerHQ/ledger-live/commit/a18539e885fdfe379c77623a448256fb4602b6c0) Thanks [@YazhuEth](https://github.com/YazhuEth)! - Read the sub-account id from the screen in `navigateToSubAccount` instead of rebuilding it. Rebuilding meant hardcoding one of the two id formats in the wild: an account synced before the generic coin framework keeps the format it was stored under, a newer one gets `encodeTokenAccountId`. The helper now opens the sub-account from the flat accounts list and returns the id the app gave it, with an identity assertion that does not depend on the id it just read.
+
+  `navigateToTokenInAccount` expands the token list when the "see more" button is present. The list shows three tokens while collapsed, so a fourth one was never on screen to scroll to. Adds a `testID` to that button in `SubAccountsList`.
+
+- [#21702](https://github.com/LedgerHQ/ledger-live/pull/21702) [`654199a`](https://github.com/LedgerHQ/ledger-live/commit/654199ad52f8dce63fc46cd826d11f90c533b804) Thanks [@jeportie](https://github.com/jeportie)! - Surface the swap-init root cause on mobile E2E failures
+
+  When the device stalls on "Exchange app is ready", `waitForReviewTransaction` appends a hint telling
+  the reader to open the "⚠️ Swap-init error" attachment. That hint lives in shared code and is
+  emitted on both platforms, but the attachment was produced by the desktop harness only, so on
+  mobile it pointed at something that never existed.
+
+  The extraction now lives in `@ledgerhq/live-e2e-shared/swapInitError` and both harnesses use it.
+  Mobile attaches the result first, scanning the app logs and the webview console together, because
+  the failure can surface on either side of the wallet-api call. Desktop delegates to the shared
+  function and keeps its previous output.
+
+- [#21807](https://github.com/LedgerHQ/ledger-live/pull/21807) [`96d6c1a`](https://github.com/LedgerHQ/ledger-live/commit/96d6c1af0048108952ac2a5183127816baa478bc) Thanks [@VicAlbr](https://github.com/VicAlbr)! - Give the receive verify-address tests back to Coin-integration (QAA-1500)
+
+  `1d62665e5e9` moved `receive.address.spec.ts` off Wallet XP but carved XRP and
+  Tezos out to `Team.BST` — on desktop through two `teamOwner` overrides, on mobile
+  through `BST_VERIFY_ADDRESS_CURRENCIES`. Every test split from B2CQA-249 and
+  B2CQA-651 belongs to Coin-integration, so both carve-outs go, and with them the
+  now-dead `teamOwner?` field on `ReceiveTestCase`.
+
+  Ownership feeds Allure's `owner`/`parentSuite`/`feature` and the `team` CI
+  dropdown, which `e2e/tooling/filter/teamSpecs.mjs` resolves by grepping
+  `Team.<MEMBER>` per spec _file_ — so a single `Team.BST` line pulled the whole
+  file into `team=bst`. `--list-teams` now reports `bst` at 9 desktop spec files
+  instead of 10 and 120 mobile instead of 130, with `coin-integration` unchanged.
+
+  Mobile also linked only the B2CQA-249-family key for eight of the ten currencies
+  while desktop linked both families. The missing B2CQA-651-family keys (2687, 2688,
+  2689, 2690, 2691, 2693, 2694, 2696) are added so both suites report the same Xray
+  tests.
+
+- [#21878](https://github.com/LedgerHQ/ledger-live/pull/21878) [`c2d5d6a`](https://github.com/LedgerHQ/ledger-live/commit/c2d5d6ae477d616cd9ef61d45595ffa62cdfb126) Thanks [@VicAlbr](https://github.com/VicAlbr)! - Scroll the portfolio hero back into view before asserting on it (QAA-1571)
+
+  Android detaches off-screen FlatList rows from the native view hierarchy, so once
+  the portfolio list is scrolled past its first row the balance and the quick-action
+  CTAs are absent rather than under-visible, and no wait recovers them. The nightly
+  hierarchy dumps show the list arriving ~1194px down — the exact height of that row
+  — with `market-banner-container` as the first attached child at y=54 instead of
+  y=1248, which is why `quick-actions-ctas` and `portfolio-balance-normal` timed out
+  on Android while iOS stayed green.
+
+  Every portfolio accessor that targets the balance or the quick actions now scrolls
+  the list up to its own target first, via `scrollToId(target, list, undefined, "up")`.
+  Visibility thresholds and timeouts are unchanged. Detox's `scrollTo("top")` is not
+  usable here: the list's pull-to-refresh control means the action never reports a top
+  edge and force-breaks its loop.
+
+<!-- changelog-pruned: older entries were removed to keep this file small. Full history is in `git log -p CHANGELOG.md` and in the GitHub release for each version. -->

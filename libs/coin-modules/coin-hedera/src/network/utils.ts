@@ -1,20 +1,21 @@
 import invariant from "invariant";
-import { AccountId, TransactionId } from "@hashgraph/sdk";
-import { getCryptoCurrencyById } from "@ledgerhq/ledger-wallet-framework/currencies";
-import { InvalidAddress } from "@ledgerhq/ledger-wallet-framework/errors";
-import cvsApi from "@ledgerhq/live-countervalues/api/index";
+import { AccountId, TransactionId } from "@hiero-ledger/sdk";
+import { promiseAllBatched } from "@ledgerhq/coin-module-framework/promises";
 import { getEnv } from "@ledgerhq/live-env";
-import { makeLRUCache, seconds } from "@ledgerhq/live-network/cache";
-import type {
-  FiatCurrency,
-  TokenCurrency,
-  Currency,
-} from "@ledgerhq/ledger-wallet-framework/types";
+import { InvalidAddress } from "@ledgerhq/ledger-wallet-framework/errors";
+import network from "@ledgerhq/live-network";
+import { makeLRUCache, minutes, seconds } from "@ledgerhq/live-network/cache";
 import type { Operation, OperationType } from "@ledgerhq/types-live";
 import BigNumber from "bignumber.js";
-import type { HederaCoinConfig } from "../config";
+import { HEDERA_VALIDATORS_CACHE_MINUTES, STAKING_REWARD_ACCOUNT_ID } from "../constants";
 import { HederaRecipientInvalidChecksum } from "../errors";
-import { getChecksum, nanosToSeconds, toEntityId, toTimestamp } from "../logic/utils";
+import {
+  getChecksum,
+  mapMirrorNodesToValidators,
+  nanosToSeconds,
+  resolveConfig,
+  toTimestamp,
+} from "../logic/utils";
 import type {
   HederaMirrorTokenTransfer,
   HederaMirrorCoinTransfer,
@@ -22,19 +23,15 @@ import type {
   ERC20TokenTransfer,
   EnrichedERC20Transfer,
   HederaMirrorTransaction,
+  HederaValidator,
   StakingAnalysis,
+  HederaCoinConfig,
 } from "../types";
 import { apiClient } from "./api";
 import { hgraphClient } from "./hgraph";
 import { rpcClient } from "./rpc";
 
-const USD_FIAT: FiatCurrency = {
-  type: "FiatCurrency",
-  ticker: "USD",
-  name: "US Dollar",
-  symbol: "$",
-  units: [{ code: "$", name: "US Dollar", magnitude: 2, showAllDigits: true, prefixCode: true }],
-};
+const USD_TICKER = "USD";
 
 export async function createTransactionId(
   accountId: string,
@@ -80,7 +77,6 @@ export function parseTransfers(
 
   const senders: string[] = [];
   const recipients: string[] = [];
-  const rewardPayerAddress = getEnv("HEDERA_STAKING_REWARD_ACCOUNT_ID");
 
   for (const transfer of mirrorTransfers) {
     const amount = new BigNumber(transfer.amount);
@@ -96,7 +92,8 @@ export function parseTransfers(
 
     if (amountWithoutReward.isNegative()) {
       // exclude reward payer from senders list, because rewards are shown as separate operations
-      const shouldIgnoreAddress = transfer.account === rewardPayerAddress && stakingReward.gt(0);
+      const shouldIgnoreAddress =
+        transfer.account === STAKING_REWARD_ACCOUNT_ID && stakingReward.gt(0);
 
       if (shouldIgnoreAddress) {
         continue;
@@ -145,7 +142,7 @@ export async function getERC20BalancesForAccountV2({
 /**
  * Enriches raw ERC20 transfers from Hgraph with additional data needed for operations:
  * - fetches contract call result containing gas metrics and block hash
- * - finds the corresponding Mirror Node transaction by consensus timestamp
+ * - finds the corresponding Mirror Node transaction by consensus timestamp and transaction hash
  *
  * @param erc20Transfers - Raw ERC20 transfers from Hgraph API
  * @returns Array of enriched transfers with complete operation data, filtered to supported tokens only
@@ -157,8 +154,6 @@ export const enrichERC20Transfers = async ({
   configOrCurrencyId: HederaCoinConfig | string;
   erc20Transfers: ERC20TokenTransfer[];
 }) => {
-  const enrichedTransfers: EnrichedERC20Transfer[] = [];
-
   // with hgraph we can get two different transfers with the same transaction hash
   const groupedByTxHash = new Map<string, [ERC20TokenTransfer, ...ERC20TokenTransfer[]]>();
   for (const transfer of erc20Transfers) {
@@ -172,65 +167,103 @@ export const enrichERC20Transfers = async ({
     group.push(transfer);
   }
 
-  for (const [txHash, transfers] of groupedByTxHash.entries()) {
-    const payerAddress = toEntityId({ num: transfers[0].payer_account_id });
-    const inaccurateConsensusTimestampNs = new BigNumber(transfers[0].consensus_timestamp);
-    const inaccurateConsensusTimestamp = nanosToSeconds(inaccurateConsensusTimestampNs).toFixed(9);
+  const enrichedTransfers = await promiseAllBatched(
+    4,
+    [...groupedByTxHash.entries()],
+    async ([txHash, transfers]): Promise<EnrichedERC20Transfer | null> => {
+      const inaccurateConsensusTimestampNs = new BigNumber(transfers[0].consensus_timestamp);
+      const inaccurateConsensusTimestamp = nanosToSeconds(inaccurateConsensusTimestampNs).toFixed(
+        9,
+      );
 
-    const [contractCallResult, mirrorTransaction] = await Promise.all([
-      apiClient.getContractCallResult({ configOrCurrencyId, transactionHash: txHash }),
-      apiClient.findTransactionByContractCallV2({
-        configOrCurrencyId,
-        payerAddress,
-        timestamp: inaccurateConsensusTimestamp,
-      }),
-    ]);
-
-    if (!mirrorTransaction) {
-      continue;
-    }
-
-    enrichedTransfers.push({
-      transfers,
-      contractCallResult,
-      mirrorTransaction,
-    });
-  }
-
-  return enrichedTransfers;
-};
-
-// note: this is currently called frequently by getTransactionStatus; LRU cache prevents duplicated requests
-export const getCurrencyToUSDRate = makeLRUCache(
-  async (currency: Currency) => {
-    try {
-      const [rate] = await cvsApi.fetchLatest([
-        {
-          from: currency,
-          to: USD_FIAT,
-          startDate: new Date(),
-        },
+      const [contractCallResult, mirrorTransaction] = await Promise.all([
+        apiClient.getContractCallResult({ configOrCurrencyId, transactionHash: txHash }),
+        apiClient.findTransactionByContractCallV2({
+          configOrCurrencyId,
+          timestamp: inaccurateConsensusTimestamp,
+          transactionHash: txHash,
+        }),
       ]);
 
-      invariant(rate, "no value returned from cvs api");
+      if (!mirrorTransaction) {
+        return null;
+      }
 
+      return {
+        transfers,
+        contractCallResult,
+        mirrorTransaction,
+      };
+    },
+  );
+
+  return enrichedTransfers.filter(
+    (transfer): transfer is EnrichedERC20Transfer => transfer !== null,
+  );
+};
+
+// getEnv("LEDGER_COUNTERVALUES_API") must be read lazily, per call — not cached in a
+// module-level const. The mobile debug toggle calls setEnv("LEDGER_COUNTERVALUES_API", ...)
+// at runtime; a const or process.env read at import time pins hedera to whatever was
+// configured at startup and ignores the toggle.
+//
+// Dropping @ledgerhq/live-env from this package is blocked: the intended replacement
+// (shared/api-services/countervalues/) is unreachable from a published package as a runtime
+// dep. Unblock shared/* access first, then migrate the endpoint.
+// note: this is currently called frequently by getTransactionStatus; LRU cache prevents duplicated requests
+export const getCurrencyToUSDRate = makeLRUCache(
+  async (currencyId: string) => {
+    try {
+      // The countervalues API id of a crypto currency is its currency id ("hedera"). The two
+      // global remaps (assethub_polkadot, concordium_testnet) don't apply to hedera.
+      const params = new URLSearchParams({ to: USD_TICKER, froms: currencyId });
+      const { data } = await network<Record<string, number>>({
+        method: "GET",
+        url: `${getEnv("LEDGER_COUNTERVALUES_API")}/v3/spot/simple?${params.toString()}`,
+      });
+      const rate = data[currencyId];
+      invariant(rate, "no value returned from cvs api");
       return new BigNumber(rate);
     } catch {
       return null;
     }
   },
-  currency => currency.ticker,
+  currencyId => currencyId,
   seconds(3),
 );
 
-export const checkAccountTokenAssociationStatus = makeLRUCache(
-  async (address: string, token: TokenCurrency) => {
-    if (token.tokenType !== "hts") {
-      return true;
-    }
+export const getHederaValidators = makeLRUCache(
+  async ({
+    currencyId,
+    config,
+  }: {
+    currencyId: string;
+    config?: HederaCoinConfig;
+  }): Promise<HederaValidator[]> => {
+    const resolvedConfig = config ?? resolveConfig(currencyId);
+    const result = await apiClient.getNodes({
+      configOrCurrencyId: resolvedConfig,
+      fetchAllPages: true,
+    });
 
+    return mapMirrorNodesToValidators(result.nodes, String(resolvedConfig.ledgerNodeId));
+  },
+  ({ currencyId }) => currencyId,
+  minutes(HEDERA_VALIDATORS_CACHE_MINUTES),
+);
+
+export const checkAccountTokenAssociationStatus = makeLRUCache(
+  async ({
+    configOrCurrencyId,
+    address,
+    tokenId,
+  }: {
+    configOrCurrencyId: HederaCoinConfig | string;
+    address: string;
+    tokenId: string;
+  }) => {
     const [parsingError, parsingResult] = await safeParseAccountId({
-      configOrCurrencyId: token.parentCurrencyId,
+      configOrCurrencyId,
       address,
     });
 
@@ -240,7 +273,7 @@ export const checkAccountTokenAssociationStatus = makeLRUCache(
 
     const addressWithoutChecksum = parsingResult.accountId;
     const mirrorAccount = await apiClient.getAccount({
-      configOrCurrencyId: token.parentCurrencyId,
+      configOrCurrencyId,
       address: addressWithoutChecksum,
     });
 
@@ -250,12 +283,33 @@ export const checkAccountTokenAssociationStatus = makeLRUCache(
     }
 
     const isTokenAssociated = mirrorAccount.balance.tokens.some(t => {
-      return t.token_id === token.contractAddress;
+      return t.token_id === tokenId;
     });
 
     return isTokenAssociated;
   },
-  (accountId, token) => `${accountId}-${token.contractAddress}`,
+  ({ configOrCurrencyId, address, tokenId }) => {
+    if (typeof configOrCurrencyId === "string") {
+      return `${configOrCurrencyId}-${address}-${tokenId}`;
+    }
+
+    return `${configOrCurrencyId.networkType}-${address}-${tokenId}`;
+  },
+  seconds(30),
+);
+
+export const getHederaAccountForValidation = makeLRUCache(
+  async ({
+    config,
+    address,
+  }: {
+    currencyId: string;
+    config: HederaCoinConfig;
+    address: string;
+  }) => {
+    return apiClient.getAccount({ configOrCurrencyId: config, address });
+  },
+  ({ currencyId, address }) => `${currencyId}:${address}`,
   seconds(30),
 );
 
@@ -266,9 +320,6 @@ export const safeParseAccountId = async ({
   configOrCurrencyId: HederaCoinConfig | string;
   address: string;
 }): Promise<[Error, null] | [null, { accountId: string; checksum: string | null }]> => {
-  const currency = getCryptoCurrencyById("hedera");
-  const currencyName = currency?.name ?? "Hedera";
-
   try {
     const accountId = AccountId.fromString(address);
     const checksum = getChecksum(address);
@@ -289,7 +340,7 @@ export const safeParseAccountId = async ({
 
     return [null, result];
   } catch {
-    return [new InvalidAddress("", { currencyName }), null];
+    return [new InvalidAddress("", { currencyName: resolveConfig(configOrCurrencyId).name }), null];
   }
 };
 

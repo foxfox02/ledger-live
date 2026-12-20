@@ -48,6 +48,7 @@ describe("fromTrongridTxInfoToOperation", () => {
         hash: "tx123",
         block: { height: 10, hash: "blockHash123", time: new Date(1627843345000) },
         fees: BigInt(1000),
+        feesAsset: { type: "native" },
         feesPayer: "from",
         date: new Date(1627843345000),
         failed: false,
@@ -59,6 +60,27 @@ describe("fromTrongridTxInfoToOperation", () => {
       asset: { type: "trc20", assetReference: "boo", assetOwner: "from" },
       details: { ledgerOpType: "OUT" },
     });
+  });
+
+  it("carries a decoded memo onto details.memo so it round-trips into extra.memo", () => {
+    const result = fromTrongridTxInfoToOperation(
+      { ...mockTrongridTxInfo, memo: "ledger-e2e" },
+      mockBlock,
+      mockUserAddress,
+    );
+
+    expect(result.details).toMatchObject({ memo: "ledger-e2e" });
+  });
+
+  it("uses every sender and recipient of summed TRC20 transfers", () => {
+    const result = fromTrongridTxInfoToOperation(
+      { ...mockTrongridTxInfo, senders: ["from", "other"], recipients: ["to", "to2"] },
+      mockBlock,
+      mockUserAddress,
+    );
+
+    expect(result.senders).toEqual(["from", "other"]);
+    expect(result.recipients).toEqual(["to", "to2"]);
   });
 
   it("should return IN operation type when the user address is the recipient", () => {
@@ -108,11 +130,23 @@ describe("fromTrongridTxInfoToOperation", () => {
     expect(result.asset).toEqual({ type: "native" });
   });
 
-  it("should return UNKNOWN operation in default case", () => {
+  it("should type a self-send as OUT", () => {
     const txInfo = {
       ...mockTrongridTxInfo,
       from: mockUserAddress,
       to: mockUserAddress,
+    };
+
+    const result = fromTrongridTxInfoToOperation(txInfo, mockBlock, mockUserAddress);
+
+    expect(result.type).toBe("OUT");
+  });
+
+  it("should return UNKNOWN operation in default case", () => {
+    const txInfo = {
+      ...mockTrongridTxInfo,
+      from: "TOtherSender",
+      to: undefined,
     };
 
     const result = fromTrongridTxInfoToOperation(txInfo, mockBlock, mockUserAddress);

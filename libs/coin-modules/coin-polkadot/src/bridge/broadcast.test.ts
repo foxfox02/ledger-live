@@ -1,6 +1,8 @@
 import { Operation } from "@ledgerhq/types-live";
+import type { PolkadotCoinConfig } from "../config";
+import { createMockPolkadotContext } from "../test/config.fixture";
 import { createFixtureAccount, createFixtureOperation } from "../types/bridge.fixture";
-import { broadcast } from "./broadcast";
+import { buildBroadcast } from "./broadcast";
 
 const mockSubmitExtrinsic = jest.fn();
 
@@ -13,7 +15,7 @@ jest.mock("../network", () => {
 const logicBroadcastMock = jest.fn();
 jest.mock("../logic", () => {
   return {
-    broadcast: (signature: string, currencyId?: string) =>
+    broadcast: (_config: PolkadotCoinConfig, signature: string, currencyId?: string) =>
       logicBroadcastMock(signature, currencyId),
   };
 });
@@ -27,6 +29,7 @@ jest.mock("@ledgerhq/ledger-wallet-framework/operation", () => {
 });
 
 const account = createFixtureAccount();
+const broadcast = buildBroadcast(createMockPolkadotContext());
 
 describe("broadcast", () => {
   it("should broadcast the signed operation and return an operation with the hash", async () => {

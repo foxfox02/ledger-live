@@ -1,6 +1,6 @@
 import React from "react";
 import { View } from "react-native";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { render, screen, waitFor } from "@tests/test-renderer";
 import { ScreenName } from "~/const";
 import useBridgeTransaction from "@ledgerhq/live-common/bridge/useBridgeTransaction";
@@ -31,6 +31,10 @@ jest.mock("@ledgerhq/live-common/bridge/useAccountBridge", () => {
 jest.mock("@ledgerhq/live-common/bridge/useBridgeTransaction", () => ({
   __esModule: true,
   default: jest.fn(),
+}));
+
+jest.mock("~/logic/screenTransactionHooks", () => ({
+  useTransactionChangeFromNavigation: jest.fn(),
 }));
 
 jest.mock("~/screens/SendFunds/utils/customSendFlow", () => ({

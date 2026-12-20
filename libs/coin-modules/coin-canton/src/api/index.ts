@@ -1,85 +1,79 @@
-import {
+import type {
   CoinModuleApi,
-  Balance,
-  Block,
-  BlockInfo,
-  CraftedTransaction,
-  Cursor,
   FeeEstimation,
-  ListOperationsOptions,
-  Operation,
-  Page,
-  Reward,
-  Stake,
   TransactionIntent,
-  TransactionValidation,
-  Validator,
 } from "@ledgerhq/coin-module-framework/api/index";
+import { notSupportedApi } from "@ledgerhq/coin-module-framework/api/index";
+import { rejectBalanceOptions } from "@ledgerhq/coin-module-framework/api/getBalance/rejectBalanceOptions";
 import { craftTransactionData } from "@ledgerhq/coin-module-framework/logic/craftTransactionData";
 import { validateAddress } from "../bridge/validateAddress";
-import { combine } from "../common-logic/transaction/combine";
-import coinConfig, { type CantonCoinConfig } from "../config";
+import { pinConfig, type CantonCoinConfig, type CantonContext } from "../config";
+import { broadcast } from "../logic/broadcast";
+import { combine } from "../logic/combine";
+import { craftTransaction } from "../logic/craftTransaction";
+import { estimateFees, estimateSendMax } from "../logic/estimateFees";
+import { getAccountStatus, type CantonAccountStatus } from "../logic/getAccountStatus";
+import { getBalance } from "../logic/getBalance";
+import { lastBlock } from "../logic/lastBlock";
+import { listOperations } from "../logic/listOperations";
+import { validateIntent } from "../logic/validateIntent";
+import type { CantonMemo } from "../types/transaction";
 
-export function createApi(config: CantonCoinConfig): CoinModuleApi {
-  coinConfig.setCoinConfig(() => ({ ...config, status: { type: "active" } }));
+// Not in `CoinModuleApi` yet.
+type AccountStatusCapability<C> = {
+  getAccountStatus: (context: C, key: string) => Promise<CantonAccountStatus>;
+};
 
+/**
+ * A tiered native Send max fee depends on the amount the balance allows, so the balance is read.
+ * The caller must put the returned `parameters.amount` in the intent: `validateIntent` checks that amount.
+ * A fixed fee needs no read: the caller fills its own spendable balance minus the fee.
+ */
+async function estimateIntentFees(
+  context: CantonContext,
+  intent: TransactionIntent<CantonMemo>,
+): Promise<FeeEstimation> {
+  const config = await context.config();
+  const pinned = pinConfig(context, config);
+  if (!intent.useAllAmount || intent.asset.type !== "native" || config.fee !== undefined) {
+    return { value: await estimateFees(pinned, intent.amount) };
+  }
+  const native = (await getBalance(pinned, intent.sender)).find(
+    ({ asset }) => asset.type === "native",
+  );
+  const spendable = native ? native.value - (native.locked ?? 0n) : 0n;
+  const { amount, fee } = await estimateSendMax(pinned, spendable);
+  return { value: fee, parameters: { amount } };
+}
+
+// The caller builds the {@link CantonContext} (config + logger) and passes it to each method (ADR-019).
+//
+// Not supported by design:
+// - getBlock, getBlockInfo: the ledger exposes offsets, not blocks.
+// - getStakes, getRewards, getValidators: Canton has no staking.
+// - register: no indexer enrollment backend.
+// - call: the gateway exposes no read-only contract call.
+// - craftRawTransaction: the gateway prepares every transaction, so there is no external one to wrap.
+// - onboarding, pre-approval, transfer instructions and tap: crafted and submitted by the bridge only.
+export function createApi(
+  currencyId = "canton_network",
+): CoinModuleApi<CantonCoinConfig, CantonMemo> & AccountStatusCapability<CantonContext> {
   return {
-    async call() {
-      throw new Error("call is not supported");
-    },
-    broadcast: (_tx: string): Promise<string> => {
-      throw new Error("broadcast is not supported");
-    },
-    combine,
-    craftTransaction(_transactionIntent: TransactionIntent, _customFees?: FeeEstimation) {
-      throw new Error("craftTransaction is not supported");
-    },
-    craftRawTransaction: (
-      _transaction: string,
-      _sender: string,
-      _publicKey: string,
-      _sequence: bigint,
-    ): Promise<CraftedTransaction> => {
-      throw new Error("craftRawTransaction is not supported");
-    },
-    estimateFees(_transactionIntent: TransactionIntent): Promise<FeeEstimation> {
-      throw new Error("estimateFees is not supported");
-    },
-    getBalance(_address: string): Promise<Balance[]> {
-      throw new Error("getBalance is not supported");
-    },
-    lastBlock(): Promise<BlockInfo> {
-      throw new Error("listOperations is not supported");
-    },
-    listOperations(_address: string, _options: ListOperationsOptions): Promise<Page<Operation>> {
-      throw new Error("listOperations is not supported");
-    },
-    getBlock(_height): Promise<Block> {
-      throw new Error("getBlock is not supported");
-    },
-    getBlockInfo(_height: number): Promise<BlockInfo> {
-      throw new Error("getBlockInfo is not supported");
-    },
-    getStakes(_address: string, _cursor?: Cursor): Promise<Page<Stake>> {
-      throw new Error("getStakes is not supported");
-    },
-    getRewards(_address: string, _cursor?: Cursor): Promise<Page<Reward>> {
-      throw new Error("getRewards is not supported");
-    },
-    getValidators(_cursor?: Cursor): Promise<Page<Validator>> {
-      throw new Error("getValidators is not supported");
-    },
-    validateIntent: async (
-      _transactionIntent: TransactionIntent,
-      _balances: Balance[],
-      _customFees?: FeeEstimation,
-    ): Promise<TransactionValidation> => {
-      throw new Error("validateIntent is not supported");
-    },
-    getNextSequence: async (_address: string) => {
-      throw new Error("getNextSequence is not supported");
-    },
-    validateAddress,
-    craftTransactionData,
+    ...notSupportedApi<CantonCoinConfig, CantonMemo>(),
+    lastBlock,
+    getBalance: (context, address, options?) =>
+      rejectBalanceOptions(() => getBalance(context, address), options),
+    listOperations,
+    craftTransaction: (context, intent, _options?) => craftTransaction(context, intent),
+    estimateFees: (context, intent, _options?) => estimateIntentFees(context, intent),
+    combine: (_context, tx, signature, _options?) => combine(tx, signature),
+    broadcast: (context, tx, _options?) => broadcast(context, tx),
+    validateIntent: (context, intent, balances, options?) =>
+      validateIntent(context, intent, balances, options?.customFees),
+    validateAddress: (_context, address, parameters) => validateAddress(address, parameters),
+    craftTransactionData: (_context, intent) => craftTransactionData(intent),
+    // Canton has no account nonce; the generic signOperation calls this when the transaction has none, so it must not throw.
+    getNextSequence: (_context, _address) => Promise.resolve(0n),
+    getAccountStatus: (context, publicKey) => getAccountStatus(context, currencyId, publicKey),
   };
 }

@@ -1,15 +1,12 @@
 import { writeFile } from "fs/promises";
 import * as path from "path";
-import { expect } from "@playwright/test";
 import { test } from "tests/fixtures/common";
 import { Team } from "@ledgerhq/live-e2e-shared/enum/Team";
-import { addTmsLink } from "tests/utils/allureUtils";
-import { getDescription } from "tests/utils/customJsonReporter";
 import { Account, TokenAccount } from "@ledgerhq/live-e2e-shared/enum/Account";
 import { waitForIdentitiesInAppJson } from "tests/utils/userdata";
-import { FileUtils } from "tests/utils/fileUtils";
 import { DEVICE_TAGS } from "tests/utils/tagsUtils";
 import { liveDataCommand } from "@ledgerhq/live-e2e-shared/cliCommandsUtils";
+import { liveDataOnEachApp } from "tests/utils/cliFixtureUtils";
 
 test.describe("Settings", () => {
   test.use({
@@ -18,14 +15,12 @@ test.describe("Settings", () => {
   });
 
   test(
-    `ERC20 token with 0 balance is hidden if 'hide empty token accounts' is ON`,
+    `[${TokenAccount.ETH_USDT_1.currency.testLabel}] - Hide empty token accounts hides a zero-balance ERC20 token`,
     {
       tag: [...DEVICE_TAGS, "@ethereum", "@family-evm"],
       annotation: [{ type: "TMS", description: "B2CQA-817" }],
     },
     async ({ app }) => {
-      await addTmsLink(getDescription(test.info().annotations, "TMS").split(", "));
-
       await app.mainNavigation.openTargetFromMainNavigation("accounts");
       await app.accounts.showParentAccountTokens(Account.ETH_1.accountName);
       await app.accounts.verifyTokenVisibility(TokenAccount.ETH_USDT_1.currency);
@@ -42,18 +37,17 @@ test.describe("Settings", () => {
   );
 });
 
-test.describe("Password", () => {
+test.describe("Settings", () => {
   const account = Account.ETH_1;
   test.use({
     teamOwner: Team.WALLET_XP,
-    userdata: "skip-onboarding-with-last-seen-device",
     cliCommands: [liveDataCommand(account)],
     speculosApp: account.currency.speculosApp,
     speculosForSetupOnly: true,
   });
 
   test(
-    "The user enter his password to access to the app",
+    `[${account.currency.testLabel}] - Unlock the app with the correct password`,
     {
       tag: [...DEVICE_TAGS, "@ethereum", "@family-evm"],
       annotation: {
@@ -62,8 +56,6 @@ test.describe("Password", () => {
       },
     },
     async ({ app }) => {
-      await addTmsLink(getDescription(test.info().annotations, "TMS").split(", "));
-
       await app.mainNavigation.openTargetFromMainNavigation("accounts");
       await app.accounts.expectCryptoAccountRowVisible(account.accountName);
       const countBeforeLock = await app.accounts.countAccounts();
@@ -84,18 +76,17 @@ test.describe("Password", () => {
   );
 });
 
-test.describe("counter value selection", () => {
+test.describe("Settings", () => {
   const account = Account.BTC_NATIVE_SEGWIT_1;
   test.use({
     teamOwner: Team.WALLET_XP,
-    userdata: "skip-onboarding-with-last-seen-device",
     cliCommands: [liveDataCommand(account)],
     speculosApp: account.currency.speculosApp,
     speculosForSetupOnly: true,
   });
 
   test(
-    "User can select a counter value to display amount",
+    `[${account.currency.testLabel}] - Select a counter value to display amounts`,
     {
       tag: [...DEVICE_TAGS, "@bitcoin", "@family-bitcoin"],
       annotation: {
@@ -104,14 +95,11 @@ test.describe("counter value selection", () => {
       },
     },
     async ({ app }) => {
-      await addTmsLink(getDescription(test.info().annotations, "TMS").split(", "));
-
       await app.mainNavigation.openSettings();
       await app.settings.changeCounterValue("euro");
       await app.settings.expectCounterValue("Euro - EUR");
       await app.mainNavigation.openTargetFromMainNavigation("home");
 
-      await app.layout.waitForAccountsSyncToBeDone();
       await app.portfolio.expectTotalBalanceCounterValue("€");
 
       await app.portfolio.expectBalanceDiffCounterValue("%");
@@ -122,14 +110,13 @@ test.describe("counter value selection", () => {
   );
 });
 
-test.describe("Ledger Support (web link)", () => {
+test.describe("Settings", () => {
   test.use({
     teamOwner: Team.WALLET_XP,
-    userdata: "skip-onboarding-with-last-seen-device",
   });
 
   test(
-    "Verify that user can access to Ledger Support (Web Link)",
+    "Access Ledger Support web link",
     {
       tag: [...DEVICE_TAGS],
       annotation: {
@@ -138,8 +125,6 @@ test.describe("Ledger Support (web link)", () => {
       },
     },
     async ({ app }) => {
-      await addTmsLink(getDescription(test.info().annotations, "TMS").split(", "));
-
       await app.mainNavigation.openSettings();
       await app.settings.goToHelpTab();
 
@@ -148,68 +133,38 @@ test.describe("Ledger Support (web link)", () => {
   );
 });
 
-test.describe("Reset app", () => {
+test.describe("Settings", () => {
   test.use({
     teamOwner: Team.WALLET_XP,
-    userdata: "1AccountBTC1AccountETH",
+    cliCommandsOnApp: liveDataOnEachApp([Account.BTC_NATIVE_SEGWIT_1, Account.ETH_1]),
   });
 
   test(
-    "Verify that user can Reset app",
+    "Export logs and reset the app",
     {
       tag: [...DEVICE_TAGS, "@ethereum", "@family-evm"],
       annotation: {
         type: "TMS",
-        description: "B2CQA-821",
+        description: "B2CQA-825, B2CQA-2074, B2CQA-821",
       },
     },
     async ({ app, userdataFile, userdataDestinationPath }) => {
-      await addTmsLink(getDescription(test.info().annotations, "TMS").split(", "));
-
-      await app.mainNavigation.openSettings();
-      const { userId: userIdBefore } = await waitForIdentitiesInAppJson(userdataFile);
-
-      const staleAppJsonBackup = path.join(userdataDestinationPath, "app.json.123");
-      await writeFile(staleAppJsonBackup, "stale");
-
-      await app.settings.goToHelpTab();
-      await app.settings.resetApp();
-      await app.settingsModal.checkResetModal();
-      await app.settingsModal.clickOnConfirmButton();
-      await app.settingsModal.expectIdentitiesRegenerated(userdataFile, userIdBefore);
-
-      expect(
-        await FileUtils.waitForFileToBeRemoved(staleAppJsonBackup, 15000),
-        "stale app.json.* backup should be cleaned up on the Reset-app reboot",
-      ).toBeTruthy();
-    },
-  );
-});
-
-test.describe("Settings - Export Log", () => {
-  test.use({
-    teamOwner: Team.WALLET_XP,
-    userdata: "1AccountBTC1AccountETH",
-  });
-
-  test(
-    "Verify that user can view user data folder and export logs",
-    {
-      tag: [...DEVICE_TAGS, "@ethereum", "@family-evm"],
-      annotation: {
-        type: "TMS",
-        description: "B2CQA-825, B2CQA-2074",
-      },
-    },
-    async ({ app }) => {
-      await addTmsLink(getDescription(test.info().annotations, "TMS").split(", "));
-
       await app.mainNavigation.openSettings();
       await app.settings.goToHelpTab();
       await app.settings.checkViewUserDataButtonIsEnabled();
       await app.settings.clickExportLogs();
       await app.settings.expectExportLogsFileCreated();
       await app.settings.moveExportedLogsToArtifacts();
+
+      const { userId: userIdBefore } = await waitForIdentitiesInAppJson(userdataFile);
+      const staleAppJsonBackup = path.join(userdataDestinationPath, "app.json.123");
+      await writeFile(staleAppJsonBackup, "stale");
+
+      await app.settings.resetApp();
+      await app.settingsModal.checkResetModal();
+      await app.settingsModal.clickOnConfirmButton();
+      await app.settingsModal.expectIdentitiesRegenerated(userdataFile, userIdBefore);
+      await app.settingsModal.expectStaleBackupRemoved(staleAppJsonBackup);
     },
   );
 });
@@ -241,23 +196,32 @@ const languageTestData = [
   },
 ];
 
-test.describe("Language change", () => {
+const themeTestData = [
+  { label: "Light", colorScheme: "light" },
+  { label: "Dark", colorScheme: "dark" },
+] as const;
+
+test.describe("Settings", () => {
   test.use({
     teamOwner: Team.WALLET_XP,
-    userdata: "skip-onboarding-with-last-seen-device",
   });
 
-  for (const l10n of languageTestData) {
-    test(
-      `Settings — change app language to ${l10n.lang}`,
-      {
-        tag: [...DEVICE_TAGS],
-        annotation: { type: "TMS", description: "B2CQA-2344" },
-      },
-      async ({ app }) => {
-        await addTmsLink(getDescription(test.info().annotations, "TMS").split(", "));
+  test(
+    "Change app theme and language",
+    {
+      tag: [...DEVICE_TAGS],
+      annotation: { type: "TMS", description: "B2CQA-5432, B2CQA-2344" },
+    },
+    async ({ app }) => {
+      await app.mainNavigation.openSettings();
+      // Theme labels are localized, so the theme changes run before the language changes.
+      for (const theme of themeTestData) {
+        await app.settings.changeTheme(theme.label);
+        await app.settings.expectThemeSelected(theme.label);
+        await app.settings.expectAppColorScheme(theme.colorScheme);
+      }
 
-        await app.mainNavigation.openSettings();
+      for (const l10n of languageTestData) {
         await app.settings.changeLanguage(l10n.lang);
         await app.settings.expectLanguageSelected(l10n.lang);
         await app.settings.expectGeneralTabLabel(l10n.generalTabLabel);
@@ -265,7 +229,7 @@ test.describe("Language change", () => {
         await app.settings.expectLanguageRowTranslation(l10n.languageLabel);
         await app.settings.expectCounterValueRowTranslation(l10n.counterValueLabel);
         await app.settings.expectThemeRowTranslation(l10n.themeLabel);
-      },
-    );
-  }
+      }
+    },
+  );
 });

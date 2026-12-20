@@ -1,7 +1,13 @@
+import "../live-common-setup";
 import { describe, expect, it } from "bun:test";
 import { TokenCurrencyIdSchema, type TokenCurrency } from "@domain/entity-currency-token";
 import { CryptoCurrencyIdSchema } from "@domain/entity-currency-crypto";
-import { parseShortAccountDescriptor, parseAccountDescriptor, toTokenInfo } from "./models";
+import {
+  BalanceSchema,
+  parseShortAccountDescriptor,
+  parseAccountDescriptor,
+  toTokenInfo,
+} from "./models";
 import { XPUB } from "../shared/accountDescriptor/test-fixtures";
 
 const SHORT = `js:2:bitcoin:${XPUB}:native_segwit:0`;
@@ -37,12 +43,18 @@ describe("parseShortAccountDescriptor", () => {
 
 describe("parseAccountDescriptor", () => {
   it("delegates to toV0(parseV1()) for V1-prefixed input", () => {
-    const v1Input = `account:1:utxo:bitcoin:main:${XPUB}:m/84h/0h/0h`;
+    const v1Input = `account:2:utxo:bitcoin:${XPUB}:m/84h/0h/0h`;
     const result = parseAccountDescriptor(v1Input);
     expect(result.currencyId).toBe("bitcoin");
     expect(result.seedIdentifier).toBe(XPUB);
     expect(result.derivationMode).toBe("native_segwit");
     expect(result.index).toBe(0);
+  });
+
+  it("reads a version 1 descriptor as the same account as version 2", () => {
+    expect(parseAccountDescriptor(`account:1:utxo:bitcoin:testnet:${XPUB}:m/84h/1h/0h`)).toEqual(
+      parseAccountDescriptor(`account:2:utxo:bitcoin_testnet:${XPUB}:m/84h/1h/0h`),
+    );
   });
 
   it("delegates to parseShortAccountDescriptor for js:2: input", () => {
@@ -80,8 +92,10 @@ describe("toTokenInfo", () => {
     expect(info.tokenType).toBe("erc20");
   });
 
-  it("pulls decimals from units[0].magnitude", () => {
-    expect(toTokenInfo(usdtFixture).decimals).toBe(6);
+  it("takes the unit and its magnitude as decimals from units[0]", () => {
+    const info = toTokenInfo(usdtFixture);
+    expect(info.unit).toEqual({ name: "USDT", code: "USDT", magnitude: 6 });
+    expect(info.decimals).toBe(6);
   });
 
   it("maps parentCurrencyId verbatim", () => {
@@ -99,5 +113,17 @@ describe("toTokenInfo", () => {
 
   it("throws when the token has no units", () => {
     expect(() => toTokenInfo({ ...usdtFixture, units: [] })).toThrow(/no units/);
+  });
+});
+
+describe("BalanceSchema", () => {
+  it("rejects a token balance without its token metadata", () => {
+    const result = BalanceSchema.safeParse({
+      kind: "token",
+      assetId: "ethereum/erc20/usd_tether__erc20_",
+      balance: "1500000",
+    });
+
+    expect(result.success).toBe(false);
   });
 });

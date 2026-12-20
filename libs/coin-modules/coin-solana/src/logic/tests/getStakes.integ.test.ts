@@ -1,8 +1,10 @@
 import { Keypair } from "@solana/web3.js";
 import { getChainAPI } from "../../network";
+import { chainConfigFrom } from "../../utils";
 import { getStakes } from "../getStakes";
+import { solanaDefaults } from "../../config";
 
-const api = getChainAPI({ endpoint: "https://solana.coin.ledger.com" });
+const api = getChainAPI(chainConfigFrom(solanaDefaults.solana));
 
 const STAKER_ADDRESS = "7VHUFJHWu2CuExkJcJrzhQPJ2oygupTWkL2A2For4BmE";
 const UNUSED_ADDRESS = Keypair.generate().publicKey.toBase58();
@@ -30,10 +32,12 @@ describe("getStakes (integration)", () => {
         expect(typeof stake.amountDeposited).toBe("bigint");
       }
       expect(stake.details).not.toBeUndefined();
-      expect(typeof stake.details?.rentExemptReserve).toBe("string");
+      expect(typeof stake.details?.lockedReserve).toBe("number");
+      expect(typeof stake.details?.canStake).toBe("boolean");
+      expect(typeof stake.details?.canWithdraw).toBe("boolean");
 
       for (const action of stake.actions) {
-        expect(["delegate", "redelegate", "undelegate", "claim_reward"]).toContain(action);
+        expect(["delegate", "redelegate", "undelegate", "withdraw"]).toContain(action);
       }
     }
   });

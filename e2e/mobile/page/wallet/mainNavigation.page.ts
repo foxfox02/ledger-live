@@ -1,58 +1,46 @@
-import { element, by } from "detox";
 import { Step } from "jest-allure2-reporter/api";
-import { openDeeplink } from "../../helpers/commonHelpers";
-import { isMyWalletEnabled } from "../../utils/initUtil";
+import { openDeeplink } from "@e2e/helpers/commonHelpers";
+import { byId, byText } from "@e2e/helpers/elements/native";
+import { TIMEOUT } from "@e2e/utils/timeouts";
 
 type Wallet40TabName = "home" | "swap" | "earn" | "card";
 
 export default class MainNavigationPage {
   // --- Wallet 4.0 bottom tabs ---
-  wallet40Tab = (tabName: Wallet40TabName) => element(by.id(`w40-tab-${tabName}`));
+  private readonly wallet40Tab = (tabName: Wallet40TabName) => byId(`w40-tab-${tabName}`);
 
   // --- Wallet 4.0 top bar buttons ---
-  topBarDiscoverId = "topbar-discover";
-  topBarMyWalletId = "topbar-mywallet";
-  topBarMyLedgerId = "topbar-myledger";
-  topBarSettingsId = "topbar-settings";
-  topBarNotificationsId = "topbar-notifications";
-  topBarTransactionHistoryId = "topbar-transaction-history";
-  headerBackButtonId = "header-back-button";
-  myWalletHeaderSettingsButtonId = "my-wallet-header-settings-button";
+  private readonly topBarDiscover = byId("topbar-discover");
+  private readonly topBarMyWallet = byId("topbar-mywallet");
+  private readonly topBarTransactionHistory = byId("topbar-transaction-history");
+  private readonly myWalletHeaderSettingsButton = byId("my-wallet-header-settings-button");
 
   // --- Legacy bottom tabs ---
-  legacyPortfolioTabId = "tab-bar-portfolio";
-  legacyEarnTabId = "tab-bar-earn";
-  legacyTransferButtonId = "transfer-button";
-  legacyDiscoverTabId = "tab-bar-discover";
-  legacyMyLedgerTabId = "TabBarManager";
+  private readonly legacyTransferButton = byId("transfer-button");
+  private readonly legacyMyLedgerTab = byId("TabBarManager");
 
-  // --- Destination page verification IDs ---
-  portfolioScreenId = "portfolio-screen";
-  swapFormId = "swap-form-tab";
-  earnScreenId = "earn-screen";
-  cardScreenId = "card-landing-screen";
-  discoverHeaderTitle = "Discover";
-  notificationsHeaderTitle = "Notifications";
+  // --- Destination page verification ---
+  private readonly portfolioScreen = byId("portfolio-screen");
+  private readonly earnScreen = byId("earn-screen");
+  private readonly cardLandingTitle = byId("card-landing-title");
+  // The Discover and Notifications headers have no testID.
+  private readonly discoverHeaderTitle = byText("Discover");
+  private readonly notificationsHeaderTitle = byText("Notifications");
 
   // =====================
   // Wait helpers
   // =====================
 
   @Step("Wait for Wallet 4.0 navigation to be ready")
-  async waitForWallet40Ready(timeout = 60000) {
-    await waitForElementById(this.topBarDiscoverId, timeout);
-  }
-
-  @Step("Wait for Legacy navigation to be ready")
-  async waitForLegacyReady() {
-    await waitForElementById(this.legacyMyLedgerTabId);
+  async waitForWallet40Ready(timeout = TIMEOUT.xxlarge) {
+    await this.topBarDiscover.waitVisible(timeout);
   }
 
   // =====================
   // Wallet 4.0 Tab Actions
   // =====================
 
-  @Step("Tap W40 tab")
+  @Step("Tap W40 tab {{{0}}}")
   async tapWallet40Tab(tabName: Wallet40TabName) {
     await this.wallet40Tab(tabName).tap();
   }
@@ -63,51 +51,31 @@ export default class MainNavigationPage {
 
   @Step("Tap My Wallet avatar in top bar")
   async tapTopBarMyWallet() {
-    await tapById(this.topBarMyWalletId);
+    await this.topBarMyWallet.tap();
+  }
+
+  // The top bar belongs to the navigation chrome, the arrival check to My Wallet — so this composes
+  // that page's own assertion instead of duplicating its locator.
+  @Step("Open My Wallet from top bar")
+  async openMyWallet() {
+    await this.tapTopBarMyWallet();
+    await app.myWallet.expectScreenVisible();
   }
 
   @Step("Tap Discover in top bar")
   async tapTopBarDiscover() {
-    await tapById(this.topBarDiscoverId);
+    await this.topBarDiscover.tap();
   }
 
   @Step("Tap Transaction History in top bar")
   async tapTopBarTransactionHistory() {
-    await tapById(this.topBarTransactionHistoryId);
+    await this.topBarTransactionHistory.tap();
   }
 
   @Step("Navigate to Settings")
   async navigateToSettings() {
-    if (isMyWalletEnabled) {
-      await tapById(this.topBarMyWalletId);
-      await tapById(this.myWalletHeaderSettingsButtonId);
-    } else {
-      await tapById(this.topBarSettingsId);
-    }
-  }
-
-  // =====================
-  // Legacy Tab Actions
-  // =====================
-
-  @Step("Tap Portfolio tab (Legacy)")
-  async tapLegacyPortfolioTab() {
-    await tapById(this.legacyPortfolioTabId);
-  }
-
-  @Step("Tap Earn tab (Legacy)")
-  async tapLegacyEarnTab() {
-    await tapById(this.legacyEarnTabId);
-  }
-
-  @Step("Tap Discover tab (Legacy)")
-  async tapLegacyDiscoverTab() {
-    await tapById(this.legacyDiscoverTabId);
-  }
-
-  @Step("Tap My Ledger tab (Legacy)")
-  async tapLegacyMyLedgerTab() {
-    await tapById(this.legacyMyLedgerTabId);
+    await this.topBarMyWallet.tap();
+    await this.myWalletHeaderSettingsButton.tap();
   }
 
   // =====================
@@ -116,51 +84,23 @@ export default class MainNavigationPage {
 
   @Step("Expect Wallet 4.0 bottom tabs to be visible")
   async expectWallet40BottomTabsVisible() {
-    await detoxExpect(this.wallet40Tab("home")).toBeVisible();
-    await detoxExpect(this.wallet40Tab("swap")).toBeVisible();
-    await detoxExpect(this.wallet40Tab("earn")).toBeVisible();
-    await detoxExpect(this.wallet40Tab("card")).toBeVisible();
+    await this.wallet40Tab("home").expectVisible();
+    await this.wallet40Tab("swap").expectVisible();
+    await this.wallet40Tab("earn").expectVisible();
+    await this.wallet40Tab("card").expectVisible();
   }
 
   @Step("Expect Wallet 4.0 top bar to be visible")
   async expectWallet40TopBarVisible() {
-    if (isMyWalletEnabled) {
-      await detoxExpect(getElementById(this.topBarMyWalletId)).toBeVisible();
-    } else {
-      await detoxExpect(getElementById(this.topBarMyLedgerId)).toBeVisible();
-      await detoxExpect(getElementById(this.topBarNotificationsId)).toBeVisible();
-      await detoxExpect(getElementById(this.topBarSettingsId)).toBeVisible();
-    }
-    await detoxExpect(getElementById(this.topBarDiscoverId)).toBeVisible();
-    await detoxExpect(getElementById(this.topBarTransactionHistoryId)).toBeVisible();
+    await this.topBarMyWallet.expectVisible();
+    await this.topBarDiscover.expectVisible();
+    await this.topBarTransactionHistory.expectVisible();
   }
 
   @Step("Expect legacy bottom tabs NOT visible")
   async expectLegacyTabsNotVisible() {
-    await detoxExpect(getElementById(this.legacyTransferButtonId)).not.toBeVisible();
-    await detoxExpect(getElementById(this.legacyMyLedgerTabId)).not.toBeVisible();
-  }
-
-  // =====================
-  // Legacy Expectations
-  // =====================
-
-  @Step("Expect legacy bottom tabs to be visible")
-  async expectLegacyBottomTabsVisible() {
-    await detoxExpect(getElementById(this.legacyPortfolioTabId)).toBeVisible();
-    await detoxExpect(getElementById(this.legacyEarnTabId)).toBeVisible();
-    await detoxExpect(getElementById(this.legacyTransferButtonId)).toBeVisible();
-    await detoxExpect(getElementById(this.legacyDiscoverTabId)).toBeVisible();
-    await detoxExpect(getElementById(this.legacyMyLedgerTabId)).toBeVisible();
-  }
-
-  @Step("Expect Wallet 4.0 top bar NOT visible")
-  async expectWallet40TopBarNotVisible() {
-    if (isMyWalletEnabled) {
-      await detoxExpect(getElementById(this.topBarMyWalletId)).not.toBeVisible();
-    } else {
-      await detoxExpect(getElementById(this.topBarMyLedgerId)).not.toBeVisible();
-    }
+    await this.legacyTransferButton.expectNotVisible();
+    await this.legacyMyLedgerTab.expectNotVisible();
   }
 
   // =====================
@@ -168,43 +108,36 @@ export default class MainNavigationPage {
   // =====================
 
   @Step("Open Portfolio via deeplink (W40)")
-  async openPortfolioViaDeeplink(timeout = 60000) {
+  async openPortfolioViaDeeplink(timeout = TIMEOUT.xxlarge) {
     await openDeeplink("portfolio");
     await this.waitForWallet40Ready(timeout);
   }
 
   @Step("Expect Portfolio page visible")
   async expectPortfolioPageVisible() {
-    await waitForElementById(this.portfolioScreenId);
-  }
-
-  @Step("Expect Swap page visible")
-  async expectSwapPageVisible() {
-    await waitForElementById(this.swapFormId);
+    await this.portfolioScreen.waitVisible();
+    await this.portfolioScreen.expectVisible();
   }
 
   @Step("Expect Earn page visible")
   async expectEarnPageVisible() {
-    await waitForElementById(this.earnScreenId);
+    await this.earnScreen.waitVisible();
+    await this.earnScreen.expectVisible();
   }
 
   @Step("Expect Card page visible")
   async expectCardPageVisible() {
-    await waitForElementById(this.cardScreenId);
-  }
-
-  @Step("Go back via header back button")
-  async tapHeaderBackButton() {
-    await tapById(this.headerBackButtonId);
+    await this.cardLandingTitle.waitVisible();
+    await this.cardLandingTitle.expectVisible();
   }
 
   @Step("Expect Discover page visible")
   async expectDiscoverPageVisible() {
-    await detoxExpect(element(by.text(this.discoverHeaderTitle)).atIndex(0)).toBeVisible();
+    await this.discoverHeaderTitle.expectVisible();
   }
 
   @Step("Expect Notifications page visible")
   async expectNotificationsPageVisible() {
-    await detoxExpect(element(by.text(this.notificationsHeaderTitle)).atIndex(0)).toBeVisible();
+    await this.notificationsHeaderTitle.expectVisible();
   }
 }

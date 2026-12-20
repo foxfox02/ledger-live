@@ -32,6 +32,20 @@ describe("convertApiToken", () => {
     });
   });
 
+  describe("tokenIdentifier handling", () => {
+    it("includes tokenIdentifier when present", () => {
+      const result = convertApiToken(buildApiTokenData({ tokenIdentifier: "USDC-c76f1f" }));
+
+      expect(result?.tokenIdentifier).toBe("USDC-c76f1f");
+    });
+
+    it("omits tokenIdentifier when absent", () => {
+      const result = convertApiToken(buildApiTokenData());
+
+      expect(result?.tokenIdentifier).toBeUndefined();
+    });
+  });
+
   describe("ledgerSignature handling", () => {
     it("should include ledgerSignature when provided", () => {
       const result = convertApiToken(buildApiTokenData({ ledgerSignature: "3045022100..." }));
@@ -43,6 +57,22 @@ describe("convertApiToken", () => {
       const result = convertApiToken(buildApiTokenData());
 
       expect(result?.ledgerSignature).toBeUndefined();
+    });
+  });
+
+  describe("categories handling", () => {
+    it.each([[["stocks"]], [[]]])("keeps categories %j", categories => {
+      const result = convertApiToken(buildApiTokenData({ categories }));
+
+      expect(result?.categories).toEqual(categories);
+    });
+
+    it.each([undefined, null])("omits categories when the value is %p", categories => {
+      const result = convertApiToken(
+        buildApiTokenData({ categories: categories as string[] | undefined }),
+      );
+
+      expect(result).not.toHaveProperty("categories");
     });
   });
 

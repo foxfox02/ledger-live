@@ -1,6 +1,6 @@
 {
   "name": "@ledgerhq/live-dmk-mobile",
-  "version": "0.29.0",
+  "version": "0.38.0",
   "description": "Ledger Device Management Kit transport module for LLD",
   "private": true,
   "license": "Apache-2.0",
@@ -15,35 +15,33 @@
     "url": "https://github.com/LedgerHQ/ledger-live/issues"
   },
   "homepage": "https://github.com/LedgerHQ/ledger-live/tree/develop/libs/live-dmk-desktop",
-  "main": "./lib-es/index.js",
-  "types": "./lib-es/index.d.ts",
   "scripts": {
-    "clean": "rimraf lib-es",
-    "build": "tsc --project tsconfig.prod.json",
-    "watch": "tsc --watch --project tsconfig.prod.json",
-    "watch:es": "pnpm watch",
-    "lint": "oxlint -c ../oxc-live-libs/.oxlintrc.json ./src",
+    "lint": "oxlint ./src",
     "lint:fix": "pnpm lint --fix",
     "typecheck": "tsc --noEmit --customConditions node",
-    "unimported": "pnpm knip --directory ../.. -W libs/live-dmk-mobile",
     "coverage": "jest --coverage",
     "test": "jest",
     "test:watch": "jest --watch",
     "test:coverage": "jest --coverage"
   },
   "dependencies": {
+    "@features/platform-device-mock-server": "workspace:*",
     "@ledgerhq/device-management-kit": "catalog:",
+    "@ledgerhq/device-transport-kit-mockserver": "catalog:",
     "@ledgerhq/device-transport-kit-react-native-ble": "catalog:",
-    "@ledgerhq/devices": "workspace:*",
-    "@ledgerhq/hw-transport": "workspace:*",
+    "@ledgerhq/device-transport-kit-speculos": "catalog:",
+    "@ledgerhq/devices": "catalog:",
+    "@ledgerhq/hw-transport": "catalog:",
     "@ledgerhq/live-dmk-shared": "workspace:^",
-    "@ledgerhq/logs": "workspace:^",
+    "@ledgerhq/live-dmk-speculos": "workspace:^",
+    "@ledgerhq/logs": "catalog:",
     "@ledgerhq/types-devices": "workspace:^",
-    "purify-ts": "^2.1.0",
-    "@shared/env": "workspace:*"
+    "purify-ts": "^2.1.0"
   },
   "devDependencies": {
+    "@types/react": "catalog:",
     "@ledgerhq/device-transport-kit-react-native-hid": "catalog:",
+    "@ledgerhq/test-quarantine": "workspace:*",
     "@swc/core": "catalog:",
     "@swc/jest": "catalog:",
     "@testing-library/dom": "catalog:",
@@ -58,7 +56,11 @@
     "react-native": "catalog:",
     "react-native-ble-plx": "3.5.1",
     "rxjs": "catalog:",
-    "ws": "catalog:"
+    "typescript": "catalog:",
+    "ws": "catalog:",
+    "@typescript/native": "catalog:",
+    "rimraf": "catalog:",
+    "oxlint": "catalog:"
   },
   "peerDependencies": {
     "react": "catalog:",
@@ -68,17 +70,8 @@
     "@ledgerhq/device-transport-kit-react-native-hid": "catalog:"
   },
   "exports": {
-    ".": {
-      "@ledgerhq/source": "./src/index.ts",
-      "require": "./lib-es/index.js",
-      "default": "./lib-es/index.js"
-    },
-    "./lib-es/*": "./lib-es/*.js",
-    "./*": {
-      "@ledgerhq/source": "./src/*.ts",
-      "require": "./lib-es/*.js",
-      "default": "./lib-es/*.js"
-    },
+    ".": "./src/index.ts",
+    "./*": "./src/*.ts",
     "./package.json": "./package.json"
   }
 }

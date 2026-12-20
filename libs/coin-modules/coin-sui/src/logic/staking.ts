@@ -1,14 +1,15 @@
 import { Cursor, Page, Stake, Reward } from "@ledgerhq/coin-module-framework/api/types";
 import * as sdk from "../network";
 import { toStakes } from "../network/sdk";
+import type { SuiResolvedContext } from "../config";
 
 export const getStakes = (
+  context: SuiResolvedContext,
   address: string,
   _cursor?: Cursor,
-  currencyId?: string,
 ): Promise<Page<Stake>> => {
   return sdk
-    .getDelegatedStakes(address, currencyId)
+    .getDelegatedStakes(context, address)
     .then(delegations => ({ items: delegations.flatMap(d => toStakes(address, d)) }));
 };
 

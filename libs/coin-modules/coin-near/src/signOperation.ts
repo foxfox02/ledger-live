@@ -1,7 +1,7 @@
 import { FeeNotLoaded } from "@ledgerhq/ledger-wallet-framework/errors";
 import { SignerContext } from "@ledgerhq/ledger-wallet-framework/signer";
 import type { Account, DeviceId, SignOperationEvent, AccountBridge } from "@ledgerhq/types-live";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import * as nearAPI from "near-api-js";
 import { Observable } from "rxjs";
 import { buildOptimisticOperation } from "./buildOptimisticOperation";
@@ -40,9 +40,13 @@ export const buildSignOperation =
           signer.signTransaction(unsigned.encode(), account.freshAddressPath),
         );
 
-        const signedTransaction = new nearAPI.transactions.SignedTransaction({
+        if (!response) {
+          throw new Error("Near: device returned no signature");
+        }
+
+        const signedTransaction = new nearAPI.SignedTransaction({
           transaction: unsigned,
-          signature: new nearAPI.transactions.Signature({
+          signature: new nearAPI.Signature({
             keyType: unsigned.publicKey.keyType,
             data: response,
           }),

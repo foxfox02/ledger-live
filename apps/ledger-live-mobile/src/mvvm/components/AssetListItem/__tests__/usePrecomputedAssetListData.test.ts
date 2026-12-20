@@ -1,29 +1,36 @@
 import { renderHook, act } from "@tests/test-renderer";
-import { useCountervaluesState } from "@ledgerhq/live-countervalues-react";
-import { calculate } from "@ledgerhq/live-countervalues/logic";
+import { useCountervaluesState } from "@features/platform-market-countervalues";
+import { calculate } from "@domain/entity-market-countervalues";
 import {
   getCurrencyPortfolio,
   getCurrentBalanceCountervalueChange,
-} from "@ledgerhq/live-countervalues/portfolio";
+} from "@ledgerhq/live-common/portfolio/portfolio";
 import { getCryptoCurrencyById } from "@domain/entity-currency-crypto";
 import { formatCurrencyUnit } from "@ledgerhq/live-common/currencies/index";
 import { genAccount } from "@ledgerhq/ledger-wallet-framework/mocks/account";
+import { useMarketDayChangeByCurrencyId } from "@features/platform-aggregated-assets";
+import { BASIC_REFETCH, REFETCH_TIME_ONE_MINUTE } from "@ledgerhq/live-common/market/utils/timers";
 import { Asset } from "~/types/asset";
 import { usePrecomputedAssetListData } from "../usePrecomputedAssetListData";
 import { bitcoin, ethereum, createCryptoAsset } from "./shared";
 
-jest.mock("@ledgerhq/live-countervalues-react", () => ({
-  ...jest.requireActual("@ledgerhq/live-countervalues-react"),
+jest.mock("@features/platform-market-countervalues", () => ({
+  ...jest.requireActual("@features/platform-market-countervalues"),
   useCountervaluesState: jest.fn(),
 }));
 
-jest.mock("@ledgerhq/live-countervalues/logic", () => ({
-  ...jest.requireActual("@ledgerhq/live-countervalues/logic"),
+jest.mock("@features/platform-aggregated-assets", () => ({
+  ...jest.requireActual("@features/platform-aggregated-assets"),
+  useMarketDayChangeByCurrencyId: jest.fn(),
+}));
+
+jest.mock("@domain/entity-market-countervalues", () => ({
+  ...jest.requireActual("@domain/entity-market-countervalues"),
   calculate: jest.fn(),
 }));
 
-jest.mock("@ledgerhq/live-countervalues/portfolio", () => ({
-  ...jest.requireActual("@ledgerhq/live-countervalues/portfolio"),
+jest.mock("@ledgerhq/live-common/portfolio/portfolio", () => ({
+  ...jest.requireActual("@ledgerhq/live-common/portfolio/portfolio"),
   getCurrencyPortfolio: jest.fn(),
   getCurrentBalanceCountervalueChange: jest.fn(),
 }));
@@ -38,6 +45,7 @@ const mockedCalculate = jest.mocked(calculate);
 const mockedGetCurrencyPortfolio = jest.mocked(getCurrencyPortfolio);
 const mockedGetCurrentBalanceChange = jest.mocked(getCurrentBalanceCountervalueChange);
 const mockedFormatCurrencyUnit = jest.mocked(formatCurrencyUnit);
+const mockedUseMarketDayChange = jest.mocked(useMarketDayChangeByCurrencyId);
 
 const mockState: ReturnType<typeof useCountervaluesState> = { data: {}, status: {}, cache: {} };
 
@@ -60,6 +68,74 @@ describe("usePrecomputedAssetListData", () => {
     mockedFormatCurrencyUnit.mockReturnValue("$50,000.00");
     mockedGetCurrencyPortfolio.mockReturnValue(makePortfolio(0.035));
     mockedGetCurrentBalanceChange.mockReturnValue({ value: 0, percentage: null });
+    mockedUseMarketDayChange.mockReturnValue(new Map());
+  });
+
+  describe("unchanged balance over the day", () => {
+    const flatPortfolio = {
+      ...makePortfolio(0.035),
+      history: [
+        { date: new Date(0), value: 1, countervalue: 50000 },
+        { date: new Date(1), value: 1, countervalue: 50000 },
+      ],
+    } as ReturnType<typeof getCurrencyPortfolio>;
+
+    it("looks up the market of every held currency, refreshed while focused", () => {
+      const btcAccount = genAccount("btc-held", { currency: getCryptoCurrencyById("bitcoin") });
+      const assets: Asset[] = [
+        { ...createCryptoAsset(bitcoin, 100_000), accounts: [btcAccount] },
+        { ...createCryptoAsset(ethereum, 0), accounts: [] },
+      ];
+
+      renderHook(() => usePrecomputedAssetListData(assets));
+
+      expect(mockedUseMarketDayChange).toHaveBeenCalledWith(
+        expect.objectContaining({
+          currencyIds: [bitcoin.id],
+          product: "llm",
+          pollingInterval: REFETCH_TIME_ONE_MINUTE * BASIC_REFETCH,
+          skipPollingIfUnfocused: true,
+        }),
+      );
+    });
+
+    it("uses the market 24h change", () => {
+      mockedGetCurrencyPortfolio.mockReturnValue(flatPortfolio);
+      mockedUseMarketDayChange.mockReturnValue(new Map([[bitcoin.id, 2]]));
+      const btcAccount = genAccount("btc-flat", { currency: getCryptoCurrencyById("bitcoin") });
+      const assets: Asset[] = [{ ...createCryptoAsset(bitcoin, 100_000), accounts: [btcAccount] }];
+
+      const { result } = renderHook(() => usePrecomputedAssetListData(assets));
+
+      expect(result.current.get(bitcoin.id)?.countervalueChange?.percentage).toBeCloseTo(0.02);
+    });
+
+    it("keeps the portfolio change when the market change is missing", () => {
+      mockedGetCurrencyPortfolio.mockReturnValue(flatPortfolio);
+      const btcAccount = genAccount("btc-flat", { currency: getCryptoCurrencyById("bitcoin") });
+      const assets: Asset[] = [{ ...createCryptoAsset(bitcoin, 100_000), accounts: [btcAccount] }];
+
+      const { result } = renderHook(() => usePrecomputedAssetListData(assets));
+
+      expect(result.current.get(bitcoin.id)?.countervalueChange?.percentage).toBe(0.035);
+    });
+
+    it("keeps the portfolio change when the balance changed", () => {
+      mockedGetCurrencyPortfolio.mockReturnValue({
+        ...flatPortfolio,
+        history: [
+          { date: new Date(0), value: 0.5, countervalue: 25000 },
+          { date: new Date(1), value: 1, countervalue: 50000 },
+        ],
+      } as ReturnType<typeof getCurrencyPortfolio>);
+      mockedUseMarketDayChange.mockReturnValue(new Map([[bitcoin.id, 2]]));
+      const btcAccount = genAccount("btc-flat", { currency: getCryptoCurrencyById("bitcoin") });
+      const assets: Asset[] = [{ ...createCryptoAsset(bitcoin, 100_000), accounts: [btcAccount] }];
+
+      const { result } = renderHook(() => usePrecomputedAssetListData(assets));
+
+      expect(result.current.get(bitcoin.id)?.countervalueChange?.percentage).toBe(0.035);
+    });
   });
 
   it("should batch-compute data with a single countervalues subscription", () => {

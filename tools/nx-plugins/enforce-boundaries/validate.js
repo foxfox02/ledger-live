@@ -1,9 +1,26 @@
 "use strict";
 
 const { createProjectGraphAsync } = require("@nx/devkit");
-const { DEP_CONSTRAINTS, BOUNDARY_EXCEPTIONS, BANNED_DEPENDENCIES } = require("./constraints");
+const {
+  DEP_CONSTRAINTS,
+  BOUNDARY_EXCEPTIONS,
+  LEGACY_SOURCE_ROOTS,
+  LEGACY_IMPORT_RULE,
+  LEGACY_PACKAGES,
+  BANNED_EXTERNALS_BY_TAG,
+  BANNED_DEPENDENCIES,
+  DEVTOOLS_ALLOWED_IMPORTS,
+  DEVTOOLS_TYPE_ONLY_IMPORTS,
+  DEVTOOLS_TYPE_ONLY_RULE,
+  DEVTOOLS_LAZY_IMPORTS,
+  DEVTOOLS_LAZY_RULE,
+  DEVTOOLS_HOST_APPS,
+  DEVTOOLS_HOST_APP_RULE,
+  DEVTOOLS_HOST_FOLDER_RULE,
+} = require("./constraints");
 const fs = require("node:fs");
 const path = require("node:path");
+const ts = require("typescript");
 
 /**
  * @typedef {{ data?: { root?: string, tags?: string[] } }} GraphNode
@@ -12,6 +29,13 @@ const path = require("node:path");
  * @typedef {{ sourceName: string, sourceTags: string[], target: string, targetTags: string[] }} Violation
  * @typedef {{ file: string, specifier: string }} SourceViolation
  * @typedef {{ manifest: string, dependency: string, field: string, reason: string }} BannedDepViolation
+ * @typedef {{ file: string, specifier: string, field?: string, sourceTag: string }} BannedExternalViolation
+ * @typedef {"DEVTOOLS_TYPE_ONLY_RULE" | "DEVTOOLS_LAZY_RULE"} DevtoolsRule
+ * @typedef {{ source: string, target: string, file?: string, line?: number, specifier?: string, rule?: DevtoolsRule }} DevtoolsImportViolation
+ * @typedef {"DEVTOOLS_HOST_APP_RULE" | "DEVTOOLS_HOST_FOLDER_RULE"} DevtoolsHostRule
+ * @typedef {{ file: string, line: number, specifier: string, rule: DevtoolsHostRule }} DevtoolsHostViolation
+ * @typedef {{ root: string, allowedUnder: string, entries: string[] }} DevtoolsHostApp
+ * @typedef {{ prefix: string, target: string }} PathAlias
  */
 
 const DEPENDENCY_FIELDS = [
@@ -21,8 +45,21 @@ const DEPENDENCY_FIELDS = [
   "optionalDependencies",
 ];
 
-const SKIP_DIRS = new Set(["node_modules", "dist", "lib", "build", ".turbo", ".cache"]);
+const SKIP_DIRS = new Set([
+  "node_modules",
+  "dist",
+  "lib",
+  "lib-es",
+  "build",
+  ".webpack",
+  "coverage",
+  ".turbo",
+  ".cache",
+]);
 const SOURCE_EXTS = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"]);
+
+/** Workspace root of the `@devtools/*` packages the devtools import check reads. */
+const DEVTOOLS_ROOT = "devtools";
 
 /**
  * @param {string} dir
@@ -32,8 +69,9 @@ function walkSourceFiles(dir, callback) {
   let entries;
   try {
     entries = fs.readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return;
+  } catch (error) {
+    if (error.code === "ENOENT") return;
+    throw error;
   }
   for (const entry of entries) {
     const full = path.join(dir, entry.name);
@@ -43,6 +81,141 @@ function walkSourceFiles(dir, callback) {
       callback(full);
     }
   }
+}
+
+/**
+ * Manifest of a project root, or `undefined` when it has none. An unreadable or malformed
+ * manifest throws: skipping it would hide its dependencies from every check.
+ *
+ * @param {string} workspaceRoot
+ * @param {string} root
+ * @returns {{ manifest: string, pkg: Record<string, any> } | undefined}
+ */
+function readManifest(workspaceRoot, root) {
+  const manifest = path.join(root, "package.json");
+  let content;
+  try {
+    content = fs.readFileSync(path.join(workspaceRoot, manifest), "utf8");
+  } catch (error) {
+    if (error.code === "ENOENT") return undefined;
+    throw error;
+  }
+  try {
+    return { manifest, pkg: JSON.parse(content) };
+  } catch (error) {
+    throw new Error(`${manifest}: ${error.message}`, { cause: error });
+  }
+}
+
+const sourceFiles = {
+  /**
+   * Parse a source file, without type information.
+   *
+   * @param {string} file
+   * @param {string} [content] the file's content, read from disk when omitted
+   * @returns {import("typescript").SourceFile}
+   */
+  parse(file, content = fs.readFileSync(file, "utf8")) {
+    return ts.createSourceFile(file, content, ts.ScriptTarget.Latest, false);
+  },
+};
+
+/**
+ * How a source file loads a module: `"type"` for the forms the build erases (`import type`,
+ * `export type … from`, `typeof import("…")`), `"dynamic"` for `import()`, `"static"` for the rest.
+ *
+ * @typedef {"type" | "dynamic" | "static"} ReferenceKind
+ * @typedef {{ specifier: string, kind: ReferenceKind, line: number }} ModuleReference
+ */
+
+/**
+ * Every module a source file references, with how it loads it and the 1-based line.
+ *
+ * @param {import("typescript").SourceFile} source
+ * @returns {ModuleReference[]}
+ */
+function moduleReferences(source) {
+  /** @type {ModuleReference[]} */
+  const references = [];
+  /** @param {import("typescript").Node} node */
+  const visit = node => {
+    let spec;
+    /** @type {ReferenceKind} */
+    let kind = "static";
+    if (ts.isImportDeclaration(node)) {
+      spec = node.moduleSpecifier;
+      if (node.importClause?.isTypeOnly) kind = "type";
+    } else if (ts.isExportDeclaration(node)) {
+      spec = node.moduleSpecifier;
+      if (node.isTypeOnly) kind = "type";
+    } else if (ts.isImportEqualsDeclaration(node)) {
+      if (ts.isExternalModuleReference(node.moduleReference)) {
+        spec = node.moduleReference.expression;
+      }
+      if (node.isTypeOnly) kind = "type";
+    } else if (ts.isImportTypeNode(node)) {
+      if (ts.isLiteralTypeNode(node.argument)) spec = node.argument.literal;
+      kind = "type";
+    } else if (ts.isCallExpression(node)) {
+      if (node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+        spec = node.arguments[0];
+        kind = "dynamic";
+      } else if (ts.isIdentifier(node.expression) && node.expression.text === "require") {
+        spec = node.arguments[0];
+      }
+    }
+    if (spec && ts.isStringLiteralLike(spec)) {
+      const { line } = source.getLineAndCharacterOfPosition(spec.getStart(source));
+      references.push({ specifier: spec.text, kind, line: line + 1 });
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return references;
+}
+
+/**
+ * Specifiers of the imports, re-exports, `require()` and `import()` calls of a source file, then
+ * of the modules a module file augments with `declare module "…"`.
+ *
+ * @param {string} file
+ * @returns {string[]}
+ */
+function importSpecifiers(file) {
+  const source = sourceFiles.parse(file);
+  const augmented = ts.isExternalModule(source)
+    ? source.statements.flatMap(s =>
+        ts.isModuleDeclaration(s) && ts.isStringLiteral(s.name) ? [s.name.text] : [],
+      )
+    : [];
+  return [...moduleReferences(source).map(r => r.specifier), ...augmented];
+}
+
+/**
+ * Whether `spec`, imported from `file`, names `pkg` or a relative path into `pkgRoot`.
+ *
+ * @param {string} file
+ * @param {string} spec
+ * @param {string} pkg
+ * @param {string} pkgRoot absolute root of `pkg`
+ */
+function specifierLoads(file, spec, pkg, pkgRoot) {
+  if (!spec.startsWith(".")) return packageNameOf(spec) === pkg;
+  const resolved = path.resolve(path.dirname(file), spec);
+  return resolved === pkgRoot || resolved.startsWith(pkgRoot + path.sep);
+}
+
+/**
+ * Package name of a bare specifier: "@ledgerhq/logs/types" → "@ledgerhq/logs", "react/jsx-runtime" → "react".
+ *
+ * @param {string} spec
+ * @returns {string}
+ */
+function packageNameOf(spec) {
+  return spec
+    .split("/")
+    .slice(0, spec.startsWith("@") ? 2 : 1)
+    .join("/");
 }
 
 /**
@@ -64,51 +237,32 @@ function collectLegacyPackageNames(graph, workspaceRoot) {
     if (!tags.includes("scope:libs")) continue;
     const root = node.data?.root;
     if (!root) continue;
-    try {
-      const pkg = JSON.parse(
-        fs.readFileSync(path.join(workspaceRoot, root, "package.json"), "utf8"),
-      );
-      if (typeof pkg.name === "string" && pkg.name.startsWith("@ledgerhq/")) {
-        names.add(pkg.name);
-      }
-    } catch {}
+    const name = readManifest(workspaceRoot, root)?.pkg.name;
+    if (typeof name === "string" && name.startsWith("@ledgerhq/")) {
+      names.add(name);
+    }
   }
   return names;
 }
 
 /**
- * Scan source files under shared/, domain/, features/ for any import of a legacy
- * in-repo @ledgerhq/* package (one that lives under libs/) or any relative import
- * that resolves into libs/.
+ * Scan source files under `LEGACY_SOURCE_ROOTS` for violations of `LEGACY_IMPORT_RULE`.
  *
  * @param {string} workspaceRoot
- * @param {Set<string>} legacyPackages  set of in-repo @ledgerhq/* package names
- * @param {Array<{sourceRoot: string, targetRoot: string, allowedImport: string}>} exceptions
+ * @param {Set<string>} legacyPackages  set of legacy @ledgerhq/* package names
+ * @param {Array<{sourceRoot: string, targetRoot?: string, allowedImport: string}>} exceptions
  * @returns {SourceViolation[]}
  */
 function findSourceImportViolations(workspaceRoot, legacyPackages, exceptions = []) {
-  const roots = ["shared", "domain", "features"].map(r => path.join(workspaceRoot, r));
+  const roots = LEGACY_SOURCE_ROOTS.map(r => path.join(workspaceRoot, r));
   const libsRoot = path.join(workspaceRoot, "libs");
   const violations = [];
 
   for (const root of roots) {
     walkSourceFiles(root, file => {
-      let content;
-      try {
-        content = fs.readFileSync(file, "utf8");
-      } catch {
-        return;
-      }
-
-      // Capture specifiers from: from "SPEC", require("SPEC"), import("SPEC")
-      const re = /(?:from|require\s*\(|import\s*\()\s*['"]([^'"]+)['"]/g;
-      let m;
-      while ((m = re.exec(content)) !== null) {
-        const spec = m[1];
-
+      for (const spec of importSpecifiers(file)) {
         if (spec.startsWith("@ledgerhq/")) {
-          // Strip sub-paths: "@ledgerhq/errors/types" → "@ledgerhq/errors"
-          const pkg = spec.split("/").slice(0, 2).join("/");
+          const pkg = packageNameOf(spec);
           if (legacyPackages.has(pkg)) {
             const relFile = path.relative(workspaceRoot, file);
             const isExcepted = exceptions.some(
@@ -150,13 +304,9 @@ function findBannedDependencyViolations(graph, workspaceRoot, bannedDependencies
   for (const node of Object.values(graph.nodes)) {
     const root = node.data?.root;
     if (!root) continue;
-    const manifest = path.join(root, "package.json");
-    let pkg;
-    try {
-      pkg = JSON.parse(fs.readFileSync(path.join(workspaceRoot, manifest), "utf8"));
-    } catch {
-      continue;
-    }
+    const read = readManifest(workspaceRoot, root);
+    if (!read) continue;
+    const { manifest, pkg } = read;
     if (banned.has(pkg.name)) continue; // the banned package itself
 
     for (const field of DEPENDENCY_FIELDS) {
@@ -173,6 +323,355 @@ function findBannedDependencyViolations(graph, workspaceRoot, bannedDependencies
 }
 
 /**
+ * Check every project carrying a rule's source tag for a third-party package it may not use:
+ * declared in any dependency field of its manifest, or imported by a source file under its root.
+ * A project named in the rule's `exceptProjects` is skipped for that rule.
+ *
+ * @param {ProjectGraphLike} graph
+ * @param {string} workspaceRoot
+ * @param {Array<{sourceTag: string, packages: string[], exceptProjects?: string[]}>} rules
+ * @returns {BannedExternalViolation[]}
+ */
+function findBannedExternalViolations(graph, workspaceRoot, rules = []) {
+  const violations = [];
+
+  for (const [nodeName, node] of Object.entries(graph.nodes)) {
+    const root = node.data?.root;
+    if (!root) continue;
+    const tags = node.data?.tags ?? [];
+
+    for (const { sourceTag, packages, exceptProjects = [] } of rules) {
+      if (!tags.includes(sourceTag) || exceptProjects.includes(nodeName)) continue;
+      const banned = new Set(packages);
+
+      const read = readManifest(workspaceRoot, root);
+      if (read) {
+        for (const field of DEPENDENCY_FIELDS) {
+          for (const dependency of Object.keys(read.pkg[field] ?? {})) {
+            if (banned.has(dependency)) {
+              violations.push({ file: read.manifest, specifier: dependency, field, sourceTag });
+            }
+          }
+        }
+      }
+
+      walkSourceFiles(path.join(workspaceRoot, root), file => {
+        for (const spec of importSpecifiers(file)) {
+          if (banned.has(packageNameOf(spec))) {
+            violations.push({
+              file: path.relative(workspaceRoot, file),
+              specifier: spec,
+              sourceTag,
+            });
+          }
+        }
+      });
+    }
+  }
+
+  return violations;
+}
+
+/**
+ * `@devtools/*` package name of every graph node under `devtools/`, keyed by node name.
+ * Manifests elsewhere are not read.
+ *
+ * @param {ProjectGraphLike} graph
+ * @param {string} workspaceRoot
+ * @returns {Map<string, string>}
+ */
+function devtoolsPackageNames(graph, workspaceRoot) {
+  const names = new Map();
+  for (const [nodeName, node] of Object.entries(graph.nodes)) {
+    const root = node.data?.root;
+    if (!root?.startsWith(`${DEVTOOLS_ROOT}/`)) continue;
+    const name = readManifest(workspaceRoot, root)?.pkg.name;
+    if (name?.startsWith("@devtools/")) names.set(nodeName, name);
+  }
+  return names;
+}
+
+/**
+ * @param {string[] | "*" | undefined} allowed
+ * @param {string} target
+ */
+function allows(allowed, target) {
+  return allowed === "*" || (allowed?.includes(target) ?? false);
+}
+
+/**
+ * Collect every `@devtools/*` → `@devtools/*` graph edge the allowed-imports table does not list.
+ * An edge the type-only table lists passes when no source file under the package root loads the
+ * target at runtime. An allowed edge the lazy table lists passes when no source file loads the
+ * target statically. Each import that breaks either rule is reported with its file and line.
+ *
+ * @param {ProjectGraphLike} graph
+ * @param {string} workspaceRoot
+ * @param {Record<string, string[] | "*">} allowedImports
+ * @param {Record<string, string[] | "*">} [typeOnlyImports]
+ * @param {Record<string, string[] | "*">} [lazyImports]
+ * @returns {DevtoolsImportViolation[]}
+ */
+function findDevtoolsImportViolations(
+  graph,
+  workspaceRoot,
+  allowedImports,
+  typeOnlyImports = {},
+  lazyImports = {},
+) {
+  const names = devtoolsPackageNames(graph, workspaceRoot);
+  const byEdge = new Map();
+  /** @type {Map<string, Array<{ file: string, references: ModuleReference[] }>>} */
+  const filesByNode = new Map();
+  /** @param {string} nodeName */
+  const referencesOf = nodeName => {
+    let files = filesByNode.get(nodeName);
+    if (!files) {
+      files = [];
+      walkSourceFiles(path.join(workspaceRoot, graph.nodes[nodeName].data.root), file => {
+        files.push({ file, references: moduleReferences(sourceFiles.parse(file)) });
+      });
+      filesByNode.set(nodeName, files);
+    }
+    return files;
+  };
+  /**
+   * @param {string} sourceNode
+   * @param {string} source
+   * @param {string} target
+   * @param {string} targetNode
+   * @param {(kind: ReferenceKind) => boolean} breaks
+   * @param {DevtoolsRule} rule
+   */
+  const reportReferences = (sourceNode, source, target, targetNode, breaks, rule) => {
+    const targetRoot = path.join(workspaceRoot, graph.nodes[targetNode].data.root);
+    for (const { file, references } of referencesOf(sourceNode)) {
+      for (const { specifier, kind, line } of references) {
+        if (!breaks(kind) || !specifierLoads(file, specifier, target, targetRoot)) continue;
+        const rel = path.relative(workspaceRoot, file);
+        byEdge.set(`${source}\n${target}\n${rel}:${line}\n${specifier}`, {
+          source,
+          target,
+          file: rel,
+          line,
+          specifier,
+          rule,
+        });
+      }
+    }
+  };
+
+  for (const [sourceNode, edges] of Object.entries(graph.dependencies)) {
+    const source = names.get(sourceNode);
+    if (!source) continue;
+
+    for (const edge of edges) {
+      const target = names.get(edge.target);
+      if (!target) continue;
+
+      if (allows(allowedImports[source], target)) {
+        if (allows(lazyImports[source], target)) {
+          reportReferences(
+            sourceNode,
+            source,
+            target,
+            edge.target,
+            kind => kind === "static",
+            "DEVTOOLS_LAZY_RULE",
+          );
+        }
+        continue;
+      }
+      if (!allows(typeOnlyImports[source], target)) {
+        byEdge.set(`${source}\n${target}`, { source, target });
+        continue;
+      }
+      reportReferences(
+        sourceNode,
+        source,
+        target,
+        edge.target,
+        kind => kind !== "type",
+        "DEVTOOLS_TYPE_ONLY_RULE",
+      );
+    }
+  }
+
+  return [...byEdge.values()];
+}
+
+const TEST_FILE = /(^|\/)(__tests__|__integrations__)\/|\.test\.[^/]+$/;
+
+/**
+ * The compiler options TypeScript computes for an app from its `tsconfig.json`, `extends` included.
+ * The file list is not expanded: only module resolution reads these options.
+ *
+ * @param {string} appRoot absolute
+ * @returns {import("typescript").CompilerOptions}
+ */
+function readCompilerOptions(appRoot) {
+  const tsconfig = path.join(appRoot, "tsconfig.json");
+  const { config, error } = ts.readConfigFile(tsconfig, ts.sys.readFile);
+  const { options, errors } = ts.parseJsonConfigFileContent(
+    config,
+    { ...ts.sys, readDirectory: () => [] },
+    appRoot,
+    undefined,
+    tsconfig,
+  );
+  const NO_INPUTS = 18003;
+  const fatal = [error, ...errors].filter(
+    /** @returns {d is import("typescript").Diagnostic} */
+    d => d !== undefined && d.code !== NO_INPUTS,
+  );
+  if (fatal.length > 0) {
+    throw new Error(
+      `${tsconfig}: ${fatal.map(d => ts.flattenDiagnosticMessageText(d.messageText, "\n")).join("\n")}`,
+    );
+  }
+  return options;
+}
+
+/**
+ * The `paths` prefix aliases of resolved compiler options, longest first (only `prefix*` patterns,
+ * mapped to their first target).
+ *
+ * @param {import("typescript").CompilerOptions} options
+ * @param {string} appRoot absolute, the base of `paths` when the config sets no `baseUrl`
+ * @returns {PathAlias[]}
+ */
+function pathAliases(options, appRoot) {
+  const base =
+    options.baseUrl ?? /** @type {string | undefined} */ (options.pathsBasePath) ?? appRoot;
+  return Object.entries(options.paths ?? {})
+    .filter(([pattern, targets]) => pattern.endsWith("*") && targets[0]?.endsWith("*"))
+    .map(([pattern, targets]) => ({
+      prefix: pattern.slice(0, -1),
+      target: path.resolve(base, targets[0].slice(0, -1)),
+    }))
+    .sort((a, b) => b.prefix.length - a.prefix.length);
+}
+
+/**
+ * Absolute path a specifier names, before extension resolution: a relative path, or a bare
+ * specifier through the longest matching alias. `undefined` for a package import.
+ *
+ * @param {string} file absolute importer
+ * @param {string} spec
+ * @param {PathAlias[]} aliases
+ * @returns {string | undefined}
+ */
+function resolveSpecifier(file, spec, aliases) {
+  if (spec.startsWith(".")) return path.resolve(path.dirname(file), spec);
+  const alias = aliases.find(a => spec.startsWith(a.prefix));
+  return alias && path.join(alias.target, spec.slice(alias.prefix.length));
+}
+
+/**
+ * `ts.sys` with its file-system lookups memoized: module resolution probes the same files,
+ * directories and symlinks for every importer, and the check does not write.
+ *
+ * @returns {import("typescript").ModuleResolutionHost}
+ */
+function cachedResolutionHost() {
+  /**
+   * @template T
+   * @param {(p: string) => T} lookup
+   * @returns {(p: string) => T}
+   */
+  const memoize = lookup => {
+    /** @type {Map<string, T>} */
+    const results = new Map();
+    return p => {
+      if (!results.has(p)) results.set(p, lookup(p));
+      return /** @type {T} */ (results.get(p));
+    };
+  };
+  return {
+    fileExists: memoize(ts.sys.fileExists),
+    directoryExists: memoize(p => ts.sys.directoryExists(p)),
+    readFile: memoize(p => ts.sys.readFile(p)),
+    realpath: memoize(p => (ts.sys.realpath ? ts.sys.realpath(p) : p)),
+    getDirectories: memoize(p => ts.sys.getDirectories(p)),
+    getCurrentDirectory: ts.sys.getCurrentDirectory,
+    useCaseSensitiveFileNames: ts.sys.useCaseSensitiveFileNames,
+  };
+}
+
+/**
+ * The file TypeScript loads for a specifier imported from a file of the app, resolved with the
+ * app's compiler options. When it resolves none, the path the specifier names, so a missing file
+ * under `devtools/` or the DevTools folder never passes.
+ *
+ * @param {string} appRoot absolute
+ * @returns {(file: string, specifier: string) => { target: string | undefined, resolved: boolean }}
+ */
+function moduleLoader(appRoot) {
+  const options = readCompilerOptions(appRoot);
+  const aliases = pathAliases(options, appRoot);
+  const host = cachedResolutionHost();
+  const cache = ts.createModuleResolutionCache(appRoot, f => f, options);
+  return (file, specifier) => {
+    const { resolvedModule } = ts.resolveModuleName(specifier, file, options, host, cache);
+    if (resolvedModule) {
+      return { target: path.normalize(resolvedModule.resolvedFileName), resolved: true };
+    }
+    return { target: resolveSpecifier(file, specifier, aliases), resolved: false };
+  };
+}
+
+/**
+ * Check the source files of each host app under `DEVTOOLS_HOST_APP_RULE` and
+ * `DEVTOOLS_HOST_FOLDER_RULE`. Files under the app's `allowedUnder` folder are not checked. Each
+ * specifier is resolved by TypeScript with the app's compiler options, so the file compared
+ * against the entries is the one TypeScript loads.
+ *
+ * @param {string} workspaceRoot
+ * @param {DevtoolsHostApp[]} hostApps
+ * @returns {DevtoolsHostViolation[]}
+ */
+function findDevtoolsHostViolations(workspaceRoot, hostApps) {
+  const realRoot = fs.realpathSync(workspaceRoot);
+  const devtoolsRoot = path.join(realRoot, DEVTOOLS_ROOT);
+  /** @type {DevtoolsHostViolation[]} */
+  const violations = [];
+  /**
+   * @param {string | undefined} p
+   * @param {string} dir
+   * @returns {p is string}
+   */
+  const isUnder = (p, dir) => p !== undefined && (p === dir || p.startsWith(dir + path.sep));
+
+  for (const app of hostApps) {
+    const appRoot = path.join(realRoot, app.root);
+    const load = moduleLoader(appRoot);
+    const folder = path.resolve(appRoot, app.allowedUnder);
+    const entryFiles = new Set(app.entries.map(e => path.resolve(appRoot, e)));
+
+    walkSourceFiles(appRoot, file => {
+      if (isUnder(file, folder)) return;
+      const rel = path.relative(realRoot, file);
+      const isTest = TEST_FILE.test(path.relative(appRoot, file).split(path.sep).join("/"));
+
+      for (const { specifier, line } of moduleReferences(sourceFiles.parse(file))) {
+        if (specifier.startsWith("@devtools/")) {
+          violations.push({ file: rel, line, specifier, rule: "DEVTOOLS_HOST_APP_RULE" });
+          continue;
+        }
+        const { target, resolved } = load(file, specifier);
+        if (isUnder(target, devtoolsRoot)) {
+          violations.push({ file: rel, line, specifier, rule: "DEVTOOLS_HOST_APP_RULE" });
+        } else if (!isTest && isUnder(target, folder) && !(resolved && entryFiles.has(target))) {
+          violations.push({ file: rel, line, specifier, rule: "DEVTOOLS_HOST_FOLDER_RULE" });
+        }
+      }
+    });
+  }
+
+  return violations;
+}
+
+/**
  * Walk the Nx project graph and collect every edge that violates the
  * DEP_CONSTRAINTS rules. A given edge can match multiple constraints
  * (e.g. a `type:domain-api` source also has `scope:domain`); the
@@ -180,7 +679,7 @@ function findBannedDependencyViolations(graph, workspaceRoot, bannedDependencies
  * source tags. Exported for unit testing against a synthetic graph.
  *
  * @param {ProjectGraphLike} graph
- * @param {Array<{sourceRoot: string, targetRoot: string, allowedImport: string}>} exceptions
+ * @param {Array<{sourceRoot: string, targetRoot?: string, allowedImport: string}>} exceptions
  * @returns {Violation[]}
  */
 function findViolations(graph, exceptions = []) {
@@ -204,10 +703,19 @@ function findViolations(graph, exceptions = []) {
         exceptions.some(e => e.sourceRoot === sourceRoot && e.targetRoot === targetRoot);
       if (isExcepted) continue;
 
-      for (const { sourceTag, onlyDependOnLibsWithTags } of DEP_CONSTRAINTS) {
+      for (const {
+        sourceTag,
+        onlyDependOnLibsWithTags,
+        notDependOnLibsWithTags,
+      } of DEP_CONSTRAINTS) {
         if (!sourceTags.includes(sourceTag)) continue;
-        const allowed = targetTags.some(t => onlyDependOnLibsWithTags.includes(t));
-        if (allowed) continue;
+        const missesAllowedTag =
+          onlyDependOnLibsWithTags !== undefined &&
+          !targetTags.some(t => onlyDependOnLibsWithTags.includes(t));
+        const hasForbiddenTag =
+          notDependOnLibsWithTags !== undefined &&
+          targetTags.some(t => notDependOnLibsWithTags.includes(t));
+        if (!missesAllowedTag && !hasForbiddenTag) continue;
 
         const key = `${sourceName}
 ${edge.target}`;
@@ -224,65 +732,113 @@ ${edge.target}`;
   return [...byEdge.values()];
 }
 
+/** @param {DevtoolsImportViolation} v */
+function formatDevtoolsImportViolation(v) {
+  const where = v.file ? `  (${v.file}:${v.line} imports "${v.specifier}", breaks ${v.rule})` : "";
+  return `${v.source}  →  ${v.target}${where}`;
+}
+
+/** @param {DevtoolsHostViolation} v */
+function formatDevtoolsHostViolation(v) {
+  return `${v.file}:${v.line}  →  ${v.specifier}  (breaks ${v.rule})`;
+}
+
+const CONSTRAINTS_FILE = "tools/nx-plugins/enforce-boundaries/constraints.js";
+
+/**
+ * Print a check's violations, one per line, then its notes and where its rules are listed.
+ *
+ * @template V
+ * @param {string} label  the kind of violation, e.g. "module-boundary"
+ * @param {V[]} violations
+ * @param {(violation: V) => string} format
+ * @param {string} rules  what constraints.js lists for the check, e.g. "Allowed edges"
+ * @param {string[]} [notes]
+ * @returns {boolean} whether the check found violations
+ */
+function reportViolations(label, violations, format, rules, notes = []) {
+  if (violations.length === 0) return false;
+  console.error(`\n✗ ${violations.length} ${label} violation(s):\n`);
+  for (const v of violations) console.error(`  ${format(v)}`);
+  for (const note of notes) console.error(`\n${note}`);
+  console.error(`\n${rules} are listed in ${CONSTRAINTS_FILE}\n`);
+  return true;
+}
+
 async function main() {
-  let hasError = false;
-
   const graph = await createProjectGraphAsync({ exitOnError: true });
-  const graphViolations = findViolations(graph, BOUNDARY_EXCEPTIONS);
-
-  if (graphViolations.length > 0) {
-    hasError = true;
-    console.error(`\n✗ ${graphViolations.length} module-boundary violation(s):\n`);
-    for (const v of graphViolations) {
-      const tgtTags = v.targetTags.length > 0 ? v.targetTags.join(", ") : "untagged";
-      console.error(`  ${v.sourceName} [${v.sourceTags.join(", ")}] → ${v.target} [${tgtTags}]`);
-    }
-    console.error(
-      "\nAllowed edges are defined in tools/nx-plugins/enforce-boundaries/constraints.js\n",
-    );
-  }
-
   const workspaceRoot = process.cwd();
-  const legacyPackages = collectLegacyPackageNames(graph, workspaceRoot);
-  const sourceViolations = findSourceImportViolations(
-    workspaceRoot,
-    legacyPackages,
-    BOUNDARY_EXCEPTIONS,
-  );
-
-  if (sourceViolations.length > 0) {
-    hasError = true;
-    console.error(`\n✗ ${sourceViolations.length} legacy source-import violation(s):\n`);
-    for (const v of sourceViolations) {
-      console.error(`  ${v.file}  →  ${v.specifier}`);
-    }
-    console.error(
-      "\n@ledgerhq/* workspace-package imports are forbidden in shared/, domain/, features/ source files.\n",
-    );
-  }
-
+  const legacyPackages = new Set([
+    ...collectLegacyPackageNames(graph, workspaceRoot),
+    ...LEGACY_PACKAGES,
+  ]);
   const bannedDepViolations = findBannedDependencyViolations(
     graph,
     workspaceRoot,
     BANNED_DEPENDENCIES,
   );
 
-  if (bannedDepViolations.length > 0) {
-    hasError = true;
-    console.error(`\n✗ ${bannedDepViolations.length} banned-dependency violation(s):\n`);
-    for (const v of bannedDepViolations) {
-      console.error(`  ${v.manifest}  →  ${v.dependency}  (${v.field})`);
-    }
-    const reasons = new Map(bannedDepViolations.map(v => [v.dependency, v.reason]));
-    for (const [dependency, reason] of reasons) {
-      console.error(`\n${dependency} is banned: ${reason}`);
-    }
-    console.error(
-      "\nBanned packages are listed in tools/nx-plugins/enforce-boundaries/constraints.js\n",
-    );
-  }
+  const failed = [
+    reportViolations(
+      "module-boundary",
+      findViolations(graph, BOUNDARY_EXCEPTIONS),
+      v => {
+        const tgtTags = v.targetTags.length > 0 ? v.targetTags.join(", ") : "untagged";
+        return `${v.sourceName} [${v.sourceTags.join(", ")}] → ${v.target} [${tgtTags}]`;
+      },
+      "Allowed edges",
+    ),
+    reportViolations(
+      "legacy source-import",
+      findSourceImportViolations(workspaceRoot, legacyPackages, BOUNDARY_EXCEPTIONS),
+      v => `${v.file}  →  ${v.specifier}`,
+      "Legacy source roots and packages",
+      [LEGACY_IMPORT_RULE],
+    ),
+    reportViolations(
+      "banned-external",
+      findBannedExternalViolations(graph, workspaceRoot, BANNED_EXTERNALS_BY_TAG),
+      v => `${v.file}  →  ${v.specifier}${v.field ? ` (${v.field})` : ""}  [${v.sourceTag}]`,
+      "Packages banned per source tag",
+    ),
+    reportViolations(
+      "banned-dependency",
+      bannedDepViolations,
+      v => `${v.manifest}  →  ${v.dependency}  (${v.field})`,
+      "Banned packages",
+      [...new Map(bannedDepViolations.map(v => [v.dependency, v.reason]))].map(
+        ([dependency, reason]) => `${dependency} is banned: ${reason}`,
+      ),
+    ),
+    reportViolations(
+      "devtools import",
+      findDevtoolsImportViolations(
+        graph,
+        workspaceRoot,
+        DEVTOOLS_ALLOWED_IMPORTS,
+        DEVTOOLS_TYPE_ONLY_IMPORTS,
+        DEVTOOLS_LAZY_IMPORTS,
+      ),
+      formatDevtoolsImportViolation,
+      "Allowed @devtools/* imports (DEVTOOLS_ALLOWED_IMPORTS, DEVTOOLS_TYPE_ONLY_IMPORTS, DEVTOOLS_LAZY_IMPORTS)",
+      [
+        `DEVTOOLS_TYPE_ONLY_RULE: ${DEVTOOLS_TYPE_ONLY_RULE}`,
+        `DEVTOOLS_LAZY_RULE: ${DEVTOOLS_LAZY_RULE}`,
+      ],
+    ),
+    reportViolations(
+      "devtools host-app",
+      findDevtoolsHostViolations(workspaceRoot, DEVTOOLS_HOST_APPS),
+      formatDevtoolsHostViolation,
+      "Host apps, their DevTools folder and its entries (DEVTOOLS_HOST_APPS)",
+      [
+        `DEVTOOLS_HOST_APP_RULE: ${DEVTOOLS_HOST_APP_RULE}`,
+        `DEVTOOLS_HOST_FOLDER_RULE: ${DEVTOOLS_HOST_FOLDER_RULE}`,
+      ],
+    ),
+  ].includes(true);
 
-  if (hasError) process.exit(1);
+  if (failed) process.exit(1);
   console.log("✓ module boundaries ok");
 }
 
@@ -291,6 +847,16 @@ module.exports = {
   findSourceImportViolations,
   collectLegacyPackageNames,
   findBannedDependencyViolations,
+  findBannedExternalViolations,
+  findDevtoolsImportViolations,
+  findDevtoolsHostViolations,
+  formatDevtoolsImportViolation,
+  formatDevtoolsHostViolation,
+  sourceFiles,
+  walkSourceFiles,
+  SKIP_DIRS,
+  SOURCE_EXTS,
+  DEVTOOLS_ROOT,
 };
 
 if (require.main === module) {

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { track } from "./segment";
+import { track } from "@shared/analytics";
 
 const QUOTE = "Swap - Quote";
 const EXECUTE = "Swap - Execute";
@@ -56,8 +56,8 @@ export function trackSwapSimulated(p: {
 
 export function trackSwapFailed(p: {
   flowId: string;
-  fromCurrency: string;
-  toCurrency: string;
+  fromCurrency?: string;
+  toCurrency?: string;
   errorCode: string;
 }): void {
   track("swap_failed", {

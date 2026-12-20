@@ -2,7 +2,9 @@ import { renderHook, act } from "tests/testSetup";
 import { useNavigate } from "react-router";
 import { useAssetsViewModel } from "../useAssetsViewModel";
 import { padItems } from "../../utils/assetTableHelpers";
-import { dadaIdToMarketId } from "@ledgerhq/live-common/market/utils/index";
+import { parseMarketRef, toMarketId } from "@domain/api-aggregated-assets";
+import { AggregatedAssetIdSchema, type AggregatedAssetId } from "@domain/entity-aggregated-asset";
+import { mockCryptoAssetMeta } from "@domain/entity-aggregated-asset/schema.mock";
 import {
   createMockCategorizedAssets,
   BITCOIN_ASSET,
@@ -22,8 +24,8 @@ import { genAccount } from "@ledgerhq/ledger-wallet-framework/mocks/account";
 import { getCryptoCurrencyById } from "@domain/entity-currency-crypto";
 import { TokenCurrencyIdSchema } from "@domain/entity-currency-token";
 import type { TokenCurrency } from "@domain/entity-currency-token";
-import type { AssetTableItem } from "../../types";
-import type { AssetsDataWithPagination } from "@ledgerhq/live-common/dada-client/state-manager/types";
+import type { AssetTableItem } from "@features/platform-assets-table";
+import type { AssetsDataWithPagination } from "@domain/api-aggregated-assets";
 import { AFTER_ONBOARDING_STATE } from "~/renderer/reducers/settings";
 import useCryptoAssetsViewModel from "LLD/features/CryptoAddresses/hooks/useCryptoAssetsViewModel";
 import { buildPlaceholderAssetItemsFromAssetsData } from "../../utils/buildPlaceholderAssetItemsFromAssetsData";
@@ -32,7 +34,10 @@ const mockNavigate = jest.fn();
 const mockSetTrackingSource = jest.fn();
 const mockSearchParamsRef = { current: new URLSearchParams() };
 
-jest.mock("~/renderer/analytics/TrackPage", () => ({
+jest.mock("@shared/analytics", () => ({
+  ...jest.requireActual("@shared/analytics"),
+  track: jest.fn(),
+  trackPage: jest.fn(),
   setTrackingSource: (...args: unknown[]) => mockSetTrackingSource(...args),
 }));
 
@@ -53,12 +58,23 @@ jest.mock("LLD/hooks/useCategorizedAssets", () => ({
 }));
 
 const mockUseAssetsData = jest.fn();
-jest.mock("@ledgerhq/live-common/dada-client/hooks/useAssetsData", () => ({
+const mockUseMarketDayChange = jest.fn((_params: unknown) => new Map<string, number>());
+const mockHeldMarketDayChange = jest.fn(() => ({
+  byLedgerId: new Map<string, number>(),
+  byMarketId: new Map<string, number>(),
+}));
+jest.mock("@features/platform-aggregated-assets", () => ({
+  ...jest.requireActual("@features/platform-aggregated-assets"),
   useAssetsData: (...args: unknown[]) => mockUseAssetsData(...args),
+  useMarketDayChangeByCurrencyId: (params: unknown) => mockUseMarketDayChange(params),
+}));
+jest.mock("LLD/hooks/useMarketDayChange", () => ({
+  useMarketDayChange: () => mockHeldMarketDayChange(),
 }));
 
 const mockUseUsdToFiatRate = jest.fn();
-jest.mock("@ledgerhq/live-common/counterValues/hooks/useUsdToFiatRate", () => ({
+jest.mock("@features/platform-market-countervalues", () => ({
+  ...jest.requireActual("@features/platform-market-countervalues"),
   useUsdToFiatRate: (...args: unknown[]) => mockUseUsdToFiatRate(...args),
 }));
 
@@ -116,16 +132,17 @@ function buildMockAssetsData(
   const cryptoAssets: AssetsDataWithPagination["cryptoAssets"] = {};
   const cryptoOrTokenCurrencies: AssetsDataWithPagination["cryptoOrTokenCurrencies"] = {};
   const markets: AssetsDataWithPagination["markets"] = {};
-  const metaCurrencyIds: string[] = [];
+  const metaCurrencyIds: AggregatedAssetId[] = [];
 
   for (const c of cryptos) {
-    metaCurrencyIds.push(c.id);
-    cryptoAssets[c.id] = {
-      id: c.id,
+    const metaId = AggregatedAssetIdSchema.parse(c.id);
+    metaCurrencyIds.push(metaId);
+    cryptoAssets[metaId] = mockCryptoAssetMeta({
+      id: metaId,
       ticker: c.ticker,
       name: c.currencyObj.name,
       assetsIds: { [c.id]: c.id },
-    };
+    });
     cryptoOrTokenCurrencies[c.id] = c.currencyObj;
     markets[c.id] = { id: c.id, price: 100 };
   }
@@ -304,7 +321,7 @@ describe("useAssetsViewModel", () => {
     expect(mockNavigate).toHaveBeenCalledWith("/asset/bitcoin");
   });
 
-  it("should navigate to /market using marketId when onItemClick is called with a placeholder item", () => {
+  it("should navigate to /asset using marketId when onItemClick is called with a placeholder item", () => {
     const { result } = renderHook(() => useAssetsViewModel());
     const placeholderItem: AssetTableItem = {
       ...BITCOIN_ASSET,
@@ -316,10 +333,10 @@ describe("useAssetsViewModel", () => {
       result.current.sections[0].onItemClick(placeholderItem);
     });
 
-    expect(mockNavigate).toHaveBeenCalledWith("/market/bitcoin");
+    expect(mockNavigate).toHaveBeenCalledWith("/asset/bitcoin");
   });
 
-  it("should resolve URN marketId to its last segment when navigating to /market", () => {
+  it("should resolve URN marketId to its last segment when navigating to /asset", () => {
     const { result } = renderHook(() => useAssetsViewModel());
     const placeholderItem: AssetTableItem = {
       ...BITCOIN_ASSET,
@@ -331,7 +348,7 @@ describe("useAssetsViewModel", () => {
       result.current.sections[0].onItemClick(placeholderItem);
     });
 
-    expect(mockNavigate).toHaveBeenCalledWith("/market/ethereum");
+    expect(mockNavigate).toHaveBeenCalledWith("/asset/ethereum");
   });
 
   it("should resolve URN marketId with underscores to hyphenated market slug", () => {
@@ -346,7 +363,7 @@ describe("useAssetsViewModel", () => {
       result.current.sections[0].onItemClick(placeholderItem);
     });
 
-    expect(mockNavigate).toHaveBeenCalledWith("/market/usd-coin");
+    expect(mockNavigate).toHaveBeenCalledWith("/asset/usd-coin");
   });
 
   it("should use encodeURIComponent on currency.id when marketId is missing on a placeholder", () => {
@@ -361,11 +378,11 @@ describe("useAssetsViewModel", () => {
     });
 
     expect(mockNavigate).toHaveBeenCalledWith(
-      `/market/${encodeURIComponent(STABLECOIN_ASSET.currency.id)}`,
+      `/asset/${encodeURIComponent(STABLECOIN_ASSET.currency.id)}`,
     );
   });
 
-  it("should navigate to /market with marketId for token placeholder items instead of currency.id", () => {
+  it("should navigate to /asset with marketId for token placeholder items instead of currency.id", () => {
     const { result } = renderHook(() => useAssetsViewModel());
     const placeholderItem: AssetTableItem = {
       ...STABLECOIN_ASSET,
@@ -377,7 +394,7 @@ describe("useAssetsViewModel", () => {
       result.current.sections[0].onItemClick(placeholderItem);
     });
 
-    expect(mockNavigate).toHaveBeenCalledWith("/market/tether");
+    expect(mockNavigate).toHaveBeenCalledWith("/asset/tether");
   });
 
   it("should have pre-resolved titles in sections", () => {
@@ -622,6 +639,16 @@ describe("useCryptoAssetsViewModel", () => {
     ).toBe(true);
   });
 
+  it("uses the shared market 24h change for owned cryptos and skips the stocks lookup", () => {
+    mockSearchParamsRef.current.set("category", "cryptos");
+    renderHook(() => useCryptoAssetsViewModel(), { initialState: onboardedStateWithAccounts });
+
+    expect(mockHeldMarketDayChange).toHaveBeenCalled();
+    expect(mockUseMarketDayChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ currencyIds: [] }),
+    );
+  });
+
   it("navigates home when onBack is called", () => {
     const { result } = renderHook(() => useCryptoAssetsViewModel());
 
@@ -659,7 +686,7 @@ describe("useCryptoAssetsViewModel", () => {
     expect(mockNavigate).toHaveBeenCalledWith(`/asset/${real!.currency.id}`);
   });
 
-  it("navigates to the market page when a placeholder row is activated", () => {
+  it("navigates to the asset page when a placeholder row is activated", () => {
     const usdc = STABLECOIN_ASSET.currency;
     mockUseAssetsData.mockReturnValue({
       data: buildMockAssetsData([{ id: usdc.id, ticker: "USDC", currencyObj: usdc }]),
@@ -683,7 +710,9 @@ describe("useCryptoAssetsViewModel", () => {
     });
 
     expect(mockNavigate).toHaveBeenCalledWith(
-      `/market/${encodeURIComponent(dadaIdToMarketId(placeholder!.marketId ?? placeholder!.currency.id))}`,
+      `/asset/${encodeURIComponent(
+        toMarketId(parseMarketRef(placeholder!.marketId ?? placeholder!.currency.id)),
+      )}`,
     );
   });
 

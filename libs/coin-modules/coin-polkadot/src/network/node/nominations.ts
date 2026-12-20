@@ -1,8 +1,12 @@
+import { type PolkadotCoinConfig } from "../../config";
 import { SidecarNominations } from "../types";
 import getApiPromise from "./apiPromise";
 
-export const fetchNominations = async (address: string): Promise<SidecarNominations> => {
-  const api = await getApiPromise();
+export const fetchNominations = async (
+  config: PolkadotCoinConfig,
+  address: string,
+): Promise<SidecarNominations> => {
+  const api = await getApiPromise(config);
   const hash = await api.rpc.chain.getFinalizedHead();
 
   const [activeEraOption, nominationsOpt] = await Promise.all([
@@ -27,7 +31,7 @@ export const fetchNominations = async (address: string): Promise<SidecarNominati
 
   const stashes = await api.derive.staking.stashes();
 
-  const allStashes = stashes.map(stash => stash.toString());
+  const registeredIds = new Set(stashes.map(stash => stash.toString()));
   const returnTargets = [];
   const targetIds = targets.map(t => t.toString());
 
@@ -40,7 +44,7 @@ export const fetchNominations = async (address: string): Promise<SidecarNominati
     const exposure = exposures[targetIndex];
     targetIndex++;
     if (exposure.isNone) {
-      if (allStashes.includes(id)) {
+      if (registeredIds.has(id)) {
         status = "waiting";
       }
     } else {
@@ -63,6 +67,7 @@ export const fetchNominations = async (address: string): Promise<SidecarNominati
       address: id,
       value,
       status,
+      isRegistered: registeredIds.has(id),
     });
   }
   return {

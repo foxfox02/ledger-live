@@ -48,10 +48,10 @@ export const ContentBannerActionCard = (props: ContentBannerActionCardProps) => 
       <button
         type="button"
         onClick={onClick}
-        className="w-full cursor-pointer border-none bg-transparent p-0 text-left"
+        className="w-full cursor-pointer border-none bg-transparent p-0 text-start"
       >
-        <ContentBanner className="pr-48">
-          <Spot appearance="icon" icon={icon} size={48} />
+        <ContentBanner className="pe-48">
+          <Spot icon={icon} size={48} />
           <ContentBannerContent>
             {title && <ContentBannerTitle>{title}</ContentBannerTitle>}
             {description && <ContentBannerDescription>{description}</ContentBannerDescription>}
@@ -65,7 +65,7 @@ export const ContentBannerActionCard = (props: ContentBannerActionCardProps) => 
         size={16}
         aria-label={closeAriaLabel}
         onClick={handleClose}
-        className="absolute top-8 right-8"
+        className="absolute top-8 end-8"
       />
     </div>
   );

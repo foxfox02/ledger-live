@@ -5,7 +5,6 @@ import { ETH_ACCOUNT } from "LLD/features/__mocks__/accounts.mock";
 import CryptoAddresses from "../index";
 import useCryptoAddressesViewModel from "../hooks/useCryptoAddressesViewModel";
 import type { CryptoAddressesViewModel } from "../types";
-import { aggregatedAssetsFlags } from "../testUtils/aggregatedAssetsFlags";
 import { createWalletState } from "../testUtils/createWalletState";
 
 jest.mock("../hooks/useCryptoAddressesViewModel");
@@ -13,6 +12,8 @@ jest.mock("../hooks/useCryptoAddressesViewModel");
 const mockedUseCryptoAddressesViewModel = jest.mocked(useCryptoAddressesViewModel);
 
 const baseViewModel: CryptoAddressesViewModel = {
+  showBackButton: false,
+  navigateBack: jest.fn(),
   searchValue: "",
   setSearchValue: jest.fn(),
   emptyTableMessage: "",
@@ -41,7 +42,6 @@ describe("CryptoAddresses (Crypto page)", () => {
 
     const { user } = render(<CryptoAddresses />, {
       initialState: {
-        ...aggregatedAssetsFlags,
         ...createWalletState(new Map([[ETH_ACCOUNT.id, "My ETH account"]])),
       },
     });
@@ -67,5 +67,23 @@ describe("CryptoAddresses (Crypto page)", () => {
 
     expect(onAccountClick).toHaveBeenCalledTimes(1);
     expect(onAccountClick).toHaveBeenCalledWith(ETH_ACCOUNT, undefined);
+  });
+
+  it("should render and invoke the back button when opened from Contacts", async () => {
+    const navigateBack = jest.fn();
+    mockedUseCryptoAddressesViewModel.mockReturnValue({
+      ...baseViewModel,
+      showBackButton: true,
+      navigateBack,
+    });
+
+    const { user } = render(<CryptoAddresses />);
+    const backButton = within(screen.getByTestId("page-header")).getByRole("button");
+
+    expect(backButton).toBeVisible();
+
+    await user.click(backButton);
+
+    expect(navigateBack).toHaveBeenCalledTimes(1);
   });
 });

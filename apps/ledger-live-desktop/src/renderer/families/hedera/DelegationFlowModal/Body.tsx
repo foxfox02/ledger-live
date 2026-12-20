@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from "react";
+import React, { useState, useCallback, useEffect } from "react";
 import { compose } from "redux";
 import { connect } from "react-redux";
 import { useDispatch } from "LLD/hooks/redux";
@@ -8,14 +8,16 @@ import { createStructuredSelector } from "reselect";
 import type { Account, Operation } from "@ledgerhq/types-live";
 import { SyncSkipUnderPriority } from "@ledgerhq/live-common/bridge/react/index";
 import { useHederaValidators } from "@ledgerhq/live-common/families/hedera/react";
-import { HEDERA_TRANSACTION_MODES } from "@ledgerhq/live-common/families/hedera/constants";
-import type { HederaAccount, Transaction } from "@ledgerhq/live-common/families/hedera/types";
+import type {
+  HederaAccount,
+  HederaGenericTransaction,
+} from "@ledgerhq/live-common/families/hedera/types";
 import { getDefaultValidator } from "@ledgerhq/live-common/families/hedera/utils";
 import useBridgeTransaction from "@ledgerhq/live-common/bridge/useBridgeTransaction";
 import { useAccountBridge } from "@ledgerhq/live-common/bridge/useAccountBridge";
 import type { Device } from "@ledgerhq/live-common/hw/actions/types";
 import { addPendingOperation } from "@ledgerhq/live-common/account/index";
-import Track from "~/renderer/analytics/Track";
+import { Track } from "@shared/analytics-react";
 import { updateAccountWithUpdater } from "~/renderer/actions/accounts";
 import { getCurrentDevice } from "~/renderer/reducers/devices";
 import { OpenModal, openModal } from "~/renderer/actions/modals";
@@ -92,18 +94,16 @@ const Body = ({ t, stepId, device, onClose, openModal, onChangeStepId, params }:
   const [transactionError, setTransactionError] = useState<Error | null>(null);
   const [signed, setSigned] = useState(false);
   const dispatch = useDispatch();
-  const validators = useHederaValidators(account.currency);
-  const bridge = useAccountBridge<Transaction>(account);
+  const { validators } = useHederaValidators(account.currency.id);
+  const bridge = useAccountBridge<HederaGenericTransaction>(account);
   const { transaction, setTransaction, updateTransaction, status, bridgeError, bridgePending } =
     useBridgeTransaction(bridge, () => {
       const t = bridge.createTransaction(account);
       const defaultValidator = getDefaultValidator(validators);
 
       const transaction = bridge.updateTransaction(t, {
-        mode: HEDERA_TRANSACTION_MODES.Delegate,
-        properties: {
-          stakingNodeId: defaultValidator?.nodeId ?? null,
-        },
+        mode: "delegate",
+        valId: defaultValidator?.id,
       });
 
       return {
@@ -112,6 +112,21 @@ const Body = ({ t, stepId, device, onClose, openModal, onChangeStepId, params }:
         transaction,
       };
     });
+
+  // Validators load asynchronously, so on mount the lazy initializer above runs before any
+  // are available and leaves valId unset. Once the fetch resolves, backfill the
+  // default here, unless the user already picked a validator in the meantime.
+  useEffect(() => {
+    if (transaction?.mode !== "delegate") return;
+    if (transaction.valId || validators.length === 0) return;
+
+    const defaultValidator = getDefaultValidator(validators);
+    if (!defaultValidator) return;
+
+    updateTransaction(tx =>
+      bridge.updateTransaction(tx, { mode: "delegate", valId: defaultValidator.id }),
+    );
+  }, [validators, transaction, updateTransaction, bridge]);
 
   const handleStepChange = useCallback(
     (e: St) => {

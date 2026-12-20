@@ -1,0 +1,9 @@
+{
+  "extends": "@support/tsconfig/client-react",
+  "compilerOptions": {
+    "paths": {
+      "*": ["./*"]
+    },
+    "types": ["jest", "node", "@testing-library/jest-dom"]
+  }
+}

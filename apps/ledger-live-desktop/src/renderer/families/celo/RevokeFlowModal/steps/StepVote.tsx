@@ -3,13 +3,17 @@ import { Transaction } from "@ledgerhq/live-common/families/celo/types";
 import invariant from "invariant";
 import React, { useCallback, useMemo } from "react";
 import { Trans } from "react-i18next";
-import TrackPage from "~/renderer/analytics/TrackPage";
+import { TrackScreen } from "@shared/analytics-react";
 import Box from "~/renderer/components/Box";
 import Button from "~/renderer/components/Button";
 import ErrorBanner from "~/renderer/components/ErrorBanner";
 import RevokeVoteRow from "../components/RevokeVoteRow";
 import { useCeloPreloadData } from "@ledgerhq/live-common/families/celo/react";
-import { revokableVotes, fallbackValidatorGroup } from "@ledgerhq/live-common/families/celo/logic";
+import {
+  revokableVotes,
+  fallbackValidatorGroup,
+  getCeloLedgerValidator,
+} from "@ledgerhq/live-common/families/celo/logic";
 import Alert from "~/renderer/components/Alert";
 import { urls } from "~/config/urls";
 import * as S from "./StepVote.styles";
@@ -58,6 +62,10 @@ const StepVote = ({
     "celo account, resources and transaction required",
   );
   const unit = useAccountUnit(account);
+  const ledgerValidator = useMemo(
+    () => getCeloLedgerValidator(account.currency),
+    [account.currency],
+  );
   const bridge = useAccountBridge<Transaction>(account, parentAccount);
   const onChange = useCallback(
     (recipient: string, index: number) => {
@@ -86,7 +94,7 @@ const StepVote = ({
 
   return (
     <Box flow={1}>
-      <TrackPage
+      <TrackScreen
         category="Celo Revoke"
         name="Step 1"
         flow="stake"
@@ -113,6 +121,7 @@ const StepVote = ({
                 unit={unit}
                 amount={vote.amount}
                 type={vote.type}
+                ledgerValidator={ledgerValidator}
               ></RevokeVoteRow>
             );
           })}

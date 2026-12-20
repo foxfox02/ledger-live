@@ -1,6 +1,5 @@
 import React, { useEffect, lazy, Suspense } from "react";
 import styled, { useTheme } from "styled-components";
-import { ipcRenderer } from "electron";
 import { Navigate, Route, Routes, useNavigate, useLocation, useParams } from "react-router";
 import { useSelector } from "LLD/hooks/redux";
 import TrackAppStart from "~/renderer/components/TrackAppStart";
@@ -26,6 +25,9 @@ import DebugFirmwareUpdater from "~/renderer/components/debug/DebugFirmwareUpdat
 import Page from "LLD/components/Page";
 import NightlyLayer from "LLD/components/NightlyLayer";
 import { isFullscreenOverlayRoute, isWallet40Page } from "LLD/components/Page/utils";
+import { useIsAccountDetailPage } from "LLD/features/AccountDetail/hooks/useIsAccountDetailPage";
+import { useIsNewSettingsPage } from "LLD/features/Settings/hooks/useIsNewSettingsPage";
+import { useNewSettingsIdentify } from "LLD/features/Settings/hooks/useNewSettingsIdentify";
 import AnalyticsConsole from "~/renderer/components/AnalyticsConsole";
 import ThemeConsole from "~/renderer/components/ThemeConsole";
 import DebugMock from "~/renderer/components/debug/DebugMock";
@@ -37,13 +39,8 @@ import useUSBTroubleshooting from "~/renderer/hooks/useUSBTroubleshooting";
 import ModalsLayer from "./ModalsLayer";
 import { ToastOverlay } from "~/renderer/components/ToastOverlay";
 import Drawer from "~/renderer/drawers/Drawer";
-import VaultSignerBanner from "~/renderer/components/VaultSignerBanner";
 import { updateIdentify } from "./analytics/segment";
-import {
-  useFeature,
-  FeatureToggle,
-  useWalletFeaturesConfig,
-} from "@features/platform-feature-flags";
+import { useFeature, FeatureToggle } from "@features/platform-feature-flags";
 import {
   useFetchCurrencyAll,
   useFetchCurrencyFrom,
@@ -59,15 +56,21 @@ import { useAutoDismissPostOnboardingEntryPoint } from "@ledgerhq/live-common/po
 import useEnv from "@features/platform-env";
 import { useEnforceSupportedLanguage } from "./hooks/useEnforceSupportedLanguage";
 import { useSuppressQ2TourForNewUsers } from "LLD/features/Q2Tour/hooks/useSuppressQ2TourForNewUsers";
+import { useSuppressQ3TourForNewUsers } from "LLD/features/Q3Tour/hooks/useSuppressQ3TourForNewUsers";
 import { useDeviceManagementKit } from "@ledgerhq/live-dmk-desktop";
-import { AppGeoBlocker } from "LLD/features/AppBlockers/components/AppGeoBlocker";
+import { AppAvailability } from "@features/flow-app-availability";
+import { LiftSplashOnAppAvailability } from "LLD/features/AppBlockers/components/LiftSplashOnAppAvailability";
 import { AppVersionBlocker } from "LLD/features/AppBlockers/components/AppVersionBlocker";
-import { setSolanaLdmkEnabled } from "@ledgerhq/live-common/families/solana/setup";
+import { setSolanaTxcEnabled } from "@ledgerhq/live-common/families/solana/setup";
 import { setCosmosLdmkEnabled } from "@ledgerhq/live-common/families/cosmos/setup";
-import { setSuiGraphqlEnabled } from "@ledgerhq/live-common/families/sui/setup";
+import { setPolkadotLdmkEnabled } from "@ledgerhq/live-common/families/polkadot/setup";
+import { setXrpLdmkEnabled } from "@ledgerhq/live-common/families/xrp/setup";
+import { setTronLdmkEnabled } from "@ledgerhq/live-common/families/tron/setup";
+import { resolveSuiTransport, setSuiTransport } from "@ledgerhq/live-common/families/sui/setup";
 import { themeSelector } from "./actions/general";
 import useCheckAccountWithFunds from "./components/PostOnboardingHub/logic/useCheckAccountWithFunds";
 import GlobalDialogs from "LLD/features/GlobalDialogs";
+import { RecoverRouteGuard } from "LLD/features/LargeScreenUpsell/RecoverTriggerModal/RecoverRouteGuard";
 import GenericAwarenessModalAppStart from "LLD/features/GenericAwarenessModal/GenericAwarenessModalAppStart";
 import GlobalDrawers from "LLD/features/GlobalDrawers";
 import { useShouldShowDeferredModals } from "~/renderer/hooks/useShouldShowDeferredModals";
@@ -76,10 +79,11 @@ import {
   BACKGROUND_SIZE,
   preloadBackgrounds,
 } from "LLD/components/Page/backgrounds";
+import { SettingsRoute } from "LLD/features/Settings";
+import { SETTINGS_ROUTE_PATH } from "LLD/features/Settings/routes";
 const PlatformCatalog = lazy(() => import("~/renderer/screens/platform"));
 const PortfolioPage = lazy(() => import("LLD/features/Portfolio/screens/PortfolioPage"));
 const Settings = lazy(() => import("~/renderer/screens/settings"));
-const Accounts = lazy(() => import("~/renderer/screens/accounts"));
 const DevToolsScreen = lazy(() => import("LLD/features/DevTools/screens/DevToolsScreen"));
 const Card = lazy(() => import("~/renderer/screens/card"));
 const Manager = lazy(() => import("~/renderer/screens/manager"));
@@ -90,9 +94,14 @@ const SwapWeb = lazy(() => import("~/renderer/screens/swapWeb"));
 const Swap2 = lazy(() => import("~/renderer/screens/exchange/Swap2"));
 const Perps = lazy(() => import("LLD/features/Perps"));
 const Borrow = lazy(() => import("LLD/features/Borrow"));
+const Predictions = lazy(() => import("LLD/features/Predictions"));
+const AgentIntent = lazy(() =>
+  import("LLD/features/AgentIntent").then(module => ({
+    default: module.AgentIntentPlaceholderScreen,
+  })),
+);
 const Market = lazy(() => import("LLD/features/Market"));
 
-const MarketCoin = lazy(() => import("~/renderer/screens/market/MarketCoin"));
 const WelcomeScreenSettings = lazy(
   () => import("~/renderer/screens/settings/WelcomeScreenSettings"),
 );
@@ -103,9 +112,8 @@ const RecoverRestore = lazy(() => import("~/renderer/components/RecoverRestore")
 const Onboarding = lazy(() => import("~/renderer/components/Onboarding"));
 const PostOnboardingScreen = lazy(() => import("~/renderer/components/PostOnboardingScreen"));
 const USBTroubleshooting = lazy(() => import("~/renderer/screens/USBTroubleshooting"));
-const Asset = lazy(() => import("~/renderer/screens/asset"));
 const AssetDetails = lazy(() => import("LLD/features/AssetDetail"));
-const Account = lazy(() => import("~/renderer/screens/account"));
+const AccountDetailRoute = lazy(() => import("LLD/features/AccountDetail/AccountDetailRoute"));
 const Analytics = lazy(() => import("LLD/features/Analytics"));
 const CryptoAddresses = lazy(() => import("LLD/features/CryptoAddresses"));
 const CryptoAssets = lazy(() => import("LLD/features/CryptoAddresses/CryptoAssets"));
@@ -172,46 +180,23 @@ const LetThisCrashForCrashTest = () => {
   throw new Error("CrashTestRendering");
 };
 
-const LetInternalSendCrashTest = () => {
-  useEffect(() => {
-    ipcRenderer.send("internalCrashTest");
-  }, []);
-  return null;
-};
-
 const RedirectMarketToAsset = () => {
   const { currencyId } = useParams<{ currencyId: string }>();
   return <Navigate to={`/asset/${currencyId ?? ""}`} replace />;
 };
 
-export const TopBannerContainer = styled.div`
-  position: sticky;
-  top: 0;
-  z-index: 19;
-  & > *:not(:first-child) {
-    display: none;
-  }
-`;
-
 // Wrapper component for RecoverPlayer with FeatureToggle
 const RecoverPlayerWithFeatureToggle = () => {
   return (
-    <FeatureToggle featureId="protectServicesDesktop">
-      {withFullscreenSuspense(RecoverPlayer)({})}
-    </FeatureToggle>
+    <RecoverRouteGuard>
+      <FeatureToggle featureId="protectServicesDesktop">
+        {withFullscreenSuspense(RecoverPlayer)({})}
+      </FeatureToggle>
+    </RecoverRouteGuard>
   );
 };
 
-// Shared content for the main app layout
-type MainAppContentProps = Readonly<{
-  shouldDisplayAssetSection: boolean;
-  shouldDisplayAggregatedAssets: boolean;
-}>;
-
-function MainAppContent({
-  shouldDisplayAssetSection,
-  shouldDisplayAggregatedAssets,
-}: MainAppContentProps) {
+function MainAppContent() {
   const { pathname } = useLocation();
   const hideMainShell = isFullscreenOverlayRoute(pathname);
 
@@ -226,34 +211,16 @@ function MainAppContent({
           <SideBar />
 
           <Page>
-            <TopBannerContainer>
-              <VaultSignerBanner />
-            </TopBannerContainer>
             <Routes>
               <Route path="/" element={withSuspense(PortfolioPage)({})} />
-              <Route path="/settings/*" element={withSuspense(Settings)({})} />
+              <Route
+                path={SETTINGS_ROUTE_PATH}
+                element={<SettingsRoute legacySettings={withSuspense(Settings)({})} />}
+              />
               <Route path="/devtools" element={withSuspense(DevToolsScreen)({})} />
-              <Route path="/accounts" element={withSuspense(Accounts)({})} />
-              <Route
-                path="/cryptos"
-                element={
-                  shouldDisplayAssetSection ? (
-                    withSuspense(CryptoAddresses)({})
-                  ) : (
-                    <Navigate to="/accounts" replace />
-                  )
-                }
-              />
-              <Route
-                path="/assets"
-                element={
-                  shouldDisplayAssetSection ? (
-                    withSuspense(CryptoAssets)({})
-                  ) : (
-                    <Navigate to="/accounts" replace />
-                  )
-                }
-              />
+              <Route path="/accounts" element={<Navigate to="/cryptos" replace />} />
+              <Route path="/cryptos" element={withSuspense(CryptoAddresses)({})} />
+              <Route path="/assets" element={withSuspense(CryptoAssets)({})} />
               <Route path="/card-new-wallet" element={withSuspense(CardW40)({})} />
               <Route path="/card/:appId?" element={withSuspense(Card)({})} />
               <Route path="/paytab" element={withSuspense(PayTab)({})} />
@@ -263,30 +230,23 @@ function MainAppContent({
               <Route path="/platform/:appId" element={<LiveApp />} />
               <Route path="/earn/*" element={withSuspense(Earn)({})} />
               <Route path="/borrow/*" element={withSuspense(Borrow)({})} />
+              <Route path="/predictions/*" element={withSuspense(Predictions)({})} />
               <Route path="/exchange/:appId?" element={withSuspense(Exchange)({})} />
               <Route path="/swap-web" element={withSuspense(SwapWeb)({})} />
-              <Route path="/account/:parentId/:id/*" element={withSuspense(Account)({})} />
-              <Route path="/account/:id/*" element={withSuspense(Account)({})} />
               <Route
-                path="/asset/*"
-                element={withSuspense(shouldDisplayAggregatedAssets ? AssetDetails : Asset)({})}
+                path="/account/:parentId/:id/*"
+                element={withSuspense(AccountDetailRoute)({})}
               />
+              <Route path="/account/:id/*" element={withSuspense(AccountDetailRoute)({})} />
+              <Route path="/asset/*" element={withSuspense(AssetDetails)({})} />
               <Route path="/swap/*" element={withSuspense(Swap2)({})} />
-              <Route
-                path="/market/:currencyId"
-                element={
-                  shouldDisplayAggregatedAssets ? (
-                    <RedirectMarketToAsset />
-                  ) : (
-                    withSuspense(MarketCoin)({})
-                  )
-                }
-              />
+              <Route path="/market/:currencyId" element={<RedirectMarketToAsset />} />
               <Route path="/market" element={withSuspense(Market)({})} />
               <Route path="/bank/*" element={withSuspense(Bank)({})} />
               <Route path="/analytics" element={withSuspense(Analytics)({})} />
               <Route path="/history" element={withSuspense(History)({})} />
               <Route path="/contacts" element={withSuspense(Contacts)({})} />
+              <Route path="/agent-intent" element={withSuspense(AgentIntent)({})} />
             </Routes>
           </Page>
           <Drawer />
@@ -302,15 +262,13 @@ export const MainAppLayout = () => {
   const { pathname } = useLocation();
   const theme = useSelector(themeSelector);
   const styledComponentsTheme = useTheme();
-  const { shouldDisplayAssetSection, shouldDisplayAggregatedAssets } =
-    useWalletFeaturesConfig("desktop");
   const shouldShowDeferredModals = useShouldShowDeferredModals();
 
   const backgroundImage = getPageBackground(pathname, theme);
 
-  const useWallet40Layout = isWallet40Page(pathname, {
-    shouldDisplayAggregatedAssets,
-  });
+  const isAccountDetailPage = useIsAccountDetailPage(pathname);
+  const isNewSettingsPage = useIsNewSettingsPage(pathname);
+  const useWallet40Layout = isAccountDetailPage || isNewSettingsPage || isWallet40Page(pathname);
 
   useEffect(() => {
     preloadBackgrounds();
@@ -348,19 +306,13 @@ export const MainAppLayout = () => {
               }
         }
       >
-        <MainAppContent
-          shouldDisplayAssetSection={shouldDisplayAssetSection}
-          shouldDisplayAggregatedAssets={shouldDisplayAggregatedAssets}
-        />
+        <MainAppContent />
       </div>
 
       <NightlyLayer />
 
       <KeyboardContent sequence="CRASH_TEST">
         <LetThisCrashForCrashTest />
-      </KeyboardContent>
-      <KeyboardContent sequence="CRASH_INTERNAL">
-        <LetInternalSendCrashTest />
       </KeyboardContent>
     </>
   );
@@ -376,14 +328,19 @@ export default function Default() {
   const analyticsConsoleActive = useEnv("ANALYTICS_CONSOLE");
   const themeConsoleActive = useEnv("DEBUG_THEME");
   const providerNumber = useEnv("FORCE_PROVIDER");
-  const ldmkSolanaSignerFeatureFlag = useFeature("ldmkSolanaSigner");
+  const baseSocketUrl = useEnv("BASE_SOCKET_URL");
+  const ldmkSolanaSignerIsTxcActiveFeatureFlag = useFeature("ldmkSolanaSignerIsTxcActive");
   const ldmkCosmosSignerFeatureFlag = useFeature("ldmkCosmosSigner");
-  const suiGraphqlTransportFeatureFlag = useFeature("suiGraphqlTransport");
+  const ldmkPolkadotSignerFeatureFlag = useFeature("ldmkPolkadotSigner");
+  const ldmkXrpSignerFeatureFlag = useFeature("ldmkXrpSigner");
+  const ldmkTronSignerFeatureFlag = useFeature("ldmkTronSigner");
+  const suiTransportFeatureFlag = useFeature("suiTransport");
 
   const dmk = useDeviceManagementKit();
   const checkAccountsWithFunds = useCheckAccountWithFunds();
 
   useAccountsWithFundsListener(accounts, updateIdentify, checkAccountsWithFunds);
+  useNewSettingsIdentify();
   useTrackFundsReceived();
   useListenToHidDevices();
   useDeeplink();
@@ -394,12 +351,13 @@ export default function Default() {
   useAutoDismissPostOnboardingEntryPoint();
   useEnforceSupportedLanguage();
   useSuppressQ2TourForNewUsers();
+  useSuppressQ3TourForNewUsers();
 
   useEffect(() => {
-    if (typeof ldmkSolanaSignerFeatureFlag?.enabled === "boolean") {
-      setSolanaLdmkEnabled(ldmkSolanaSignerFeatureFlag?.enabled);
+    if (typeof ldmkSolanaSignerIsTxcActiveFeatureFlag?.enabled === "boolean") {
+      setSolanaTxcEnabled(ldmkSolanaSignerIsTxcActiveFeatureFlag?.enabled);
     }
-  }, [ldmkSolanaSignerFeatureFlag]);
+  }, [ldmkSolanaSignerIsTxcActiveFeatureFlag]);
 
   useEffect(() => {
     if (typeof ldmkCosmosSignerFeatureFlag?.enabled === "boolean") {
@@ -408,17 +366,41 @@ export default function Default() {
   }, [ldmkCosmosSignerFeatureFlag]);
 
   useEffect(() => {
-    setSuiGraphqlEnabled(suiGraphqlTransportFeatureFlag?.enabled === true);
-  }, [suiGraphqlTransportFeatureFlag]);
+    if (typeof ldmkPolkadotSignerFeatureFlag?.enabled === "boolean") {
+      setPolkadotLdmkEnabled(ldmkPolkadotSignerFeatureFlag.enabled);
+    }
+  }, [ldmkPolkadotSignerFeatureFlag]);
+
+  useEffect(() => {
+    if (typeof ldmkXrpSignerFeatureFlag?.enabled === "boolean") {
+      setXrpLdmkEnabled(ldmkXrpSignerFeatureFlag.enabled);
+    }
+  }, [ldmkXrpSignerFeatureFlag]);
+
+  useEffect(() => {
+    if (typeof ldmkTronSignerFeatureFlag?.enabled === "boolean") {
+      setTronLdmkEnabled(ldmkTronSignerFeatureFlag.enabled);
+    }
+  }, [ldmkTronSignerFeatureFlag]);
+
+  useEffect(() => {
+    setSuiTransport(resolveSuiTransport(suiTransportFeatureFlag));
+  }, [suiTransportFeatureFlag]);
 
   useEffect(() => {
     // WebHID is now always enabled, set provider if specified
     if (providerNumber) {
-      dmk?.setProvider(providerNumber);
+      dmk.setProvider(providerNumber);
     }
     // setting provider only at initialisation
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [dmk]);
+
+  useEffect(() => {
+    if (baseSocketUrl) {
+      dmk?.setWebSocketUrl(baseSocketUrl);
+    }
+  }, [dmk, baseSocketUrl]);
 
   useEffect(() => {
     if (!areSettingsLoadedSelector) {
@@ -440,11 +422,12 @@ export default function Default() {
   return (
     <>
       <TriggerAppReady />
+      <LiftSplashOnAppAvailability />
       <ExportLogsButton hookToShortcut />
       <TrackAppStart />
       <Idler />
       {process.platform === "darwin" ? <AppRegionDrag /> : null}
-      <AppGeoBlocker>
+      <AppAvailability>
         <AppVersionBlocker>
           <IsUnlocked>
             <BridgeSyncProvider>
@@ -506,7 +489,7 @@ export default function Default() {
                     ) : (
                       <>
                         <Route
-                          path="/settings/*"
+                          path={SETTINGS_ROUTE_PATH}
                           element={withSuspense(WelcomeScreenSettings)({})}
                         />
                         <Route
@@ -521,7 +504,7 @@ export default function Default() {
             </BridgeSyncProvider>
           </IsUnlocked>
         </AppVersionBlocker>
-      </AppGeoBlocker>
+      </AppAvailability>
 
       {analyticsConsoleActive ? <AnalyticsConsole /> : null}
       {themeConsoleActive || process.env.DEBUG_THEME ? <ThemeConsole /> : null}

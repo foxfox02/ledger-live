@@ -1,19 +1,4 @@
-import { CardanoCoinConfig } from "@ledgerhq/coin-cardano/config";
-import { CurrencyLiveConfigDefinition } from "../../config";
+import { cardanoDefaults } from "@ledgerhq/coin-cardano/config";
+import { currencyDefaultsToLiveConfig } from "../../config";
 
-export const cardanoConfig: CurrencyLiveConfigDefinition = {
-  config_currency_cardano: {
-    type: "object",
-    default: {
-      status: {
-        type: "active",
-        features: [
-          { id: "blockchain_txs", status: "active" },
-          { id: "staking_txs", status: "active" },
-        ],
-      },
-      maxFeesWarning: 5e6,
-      maxFeesError: 10e6,
-    } as CardanoCoinConfig,
-  },
-};
+export const cardanoConfig = currencyDefaultsToLiveConfig(cardanoDefaults);

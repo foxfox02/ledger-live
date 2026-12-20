@@ -1,9 +1,11 @@
+import { TrackScreen } from "@shared/analytics-react";
+import { track } from "@shared/analytics";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Dimensions, Linking, Platform, Share, View } from "react-native";
 import { useSelector, useDispatch } from "~/context/hooks";
-import QRCode from "react-native-qrcode-svg";
+import { QrCode } from "@shared/ui-qr-code";
 import { useTranslation } from "~/context/Locale";
-import ReactNativeHapticFeedback from "react-native-haptic-feedback";
+import * as Haptics from "expo-haptics";
 import type { Account, TokenAccount } from "@ledgerhq/types-live";
 import type { CryptoOrTokenCurrency } from "@domain/entity-currency";
 import type { TokenCurrency } from "@domain/entity-currency-token";
@@ -24,14 +26,14 @@ import NavigationScrollView from "~/components/NavigationScrollView";
 import ReceiveSecurityModal from "./ReceiveSecurityModal";
 import { addOneAccount } from "~/actions/accounts";
 import { ScreenName } from "~/const";
-import { track, TrackScreen } from "~/analytics";
 import byFamily from "../../generated/Confirmation";
 import byFamilyPostAlert from "../../generated/ReceiveConfirmationPostAlert";
 import byFamilyTokenAlert from "../../generated/ReceiveConfirmationTokenAlert";
+import byFamilyShouldCreateEmptyTokenAccount from "../../generated/shouldCreateEmptyTokenAccount";
 import { ReceiveFundsStackParamList } from "~/components/RootNavigator/types/ReceiveFundsNavigator";
 import { BaseComposite, StackNavigatorProps } from "~/components/RootNavigator/types/helpers";
 import styled, { BaseStyledProps } from "@ledgerhq/native-ui/components/styled";
-import Clipboard from "@react-native-clipboard/clipboard";
+import { copyToClipboard } from "@shared/clipboard";
 import ConfirmationHeaderTitle from "./ConfirmationHeaderTitle";
 import { BankMedium } from "@ledgerhq/native-ui/assets/icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -50,6 +52,7 @@ import SanctionedAccountModal from "./SanctionedAccountModal";
 import { useToastsActions } from "~/actions/toast";
 import { getFreshAccountAddress } from "~/utils/address";
 import { useOpenReceiveDrawer } from "LLM/features/Receive";
+import { leaveAppFor } from "LLM/features/AppLock/adapters/appVisibility";
 
 type ScreenProps = BaseComposite<
   StackNavigatorProps<ReceiveFundsStackParamList, ScreenName.ReceiveConfirmation>
@@ -63,6 +66,14 @@ type Props = {
 
 const StyledTouchableHightlight = styled.TouchableHighlight<BaseStyledProps>``;
 const StyledTouchableOpacity = styled.TouchableOpacity<BaseStyledProps>``;
+
+function shouldCreateEmptyTokenAccount(family = ""): boolean {
+  const familyRule = (byFamilyShouldCreateEmptyTokenAccount as Record<string, boolean | undefined>)[
+    family
+  ];
+
+  return familyRule ?? true;
+}
 
 export default function ReceiveConfirmation({ navigation }: Props) {
   const route = useRoute<ScreenProps["route"]>();
@@ -156,11 +167,13 @@ function ReceiveConfirmationInner({ navigation, route, account, parentAccount }:
           acc => (acc as TokenAccount)?.token?.id === (currency as CryptoOrTokenCurrency).id,
         )
       ) {
-        const emptyTokenAccount = makeEmptyTokenAccount(
-          newMainAccount as Account,
-          currency as TokenCurrency,
-        );
-        newMainAccount.subAccounts = [...(newMainAccount.subAccounts || []), emptyTokenAccount];
+        if (shouldCreateEmptyTokenAccount(mainAccount?.currency.family)) {
+          const emptyTokenAccount = makeEmptyTokenAccount(
+            newMainAccount as Account,
+            currency as TokenCurrency,
+          );
+          newMainAccount.subAccounts = [...(newMainAccount.subAccounts || []), emptyTokenAccount];
+        }
 
         dispatch(addOneAccount(newMainAccount as Account));
         setHasAddedTokenAccount(true);
@@ -203,29 +216,24 @@ function ReceiveConfirmationInner({ navigation, route, account, parentAccount }:
       page: "Receive Account Qr Code",
     });
     if (freshAccountAddress) {
-      Share.share({ message: freshAccountAddress });
+      leaveAppFor(() => Share.share({ message: freshAccountAddress }));
     }
   }, [freshAccountAddress]);
 
   const onCopyAddress = useCallback(
-    (eventName: string) => {
+    async (eventName: string) => {
       if (!freshAccountAddress) return;
-      Clipboard.setString(freshAccountAddress);
+      if (!(await copyToClipboard(freshAccountAddress))) return;
       setCopied(true);
       track("button_clicked", {
         button: eventName,
         page: "Receive Account Qr Code",
       });
-      const options = {
-        enableVibrateFallback: false,
-        ignoreAndroidSystemSettings: false,
-      };
-
       setTimeout(() => {
         setCopied(false);
       }, 3000);
 
-      ReactNativeHapticFeedback.trigger("soft", options);
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Soft);
       pushToast({
         id: `copy-receive`,
         type: "success",
@@ -274,20 +282,15 @@ function ReceiveConfirmationInner({ navigation, route, account, parentAccount }:
 
   if (!account || !currency || !mainAccount) return null;
 
-  if (currency.type === "CryptoCurrency" && Object.keys(byFamily).includes(currency.family)) {
-    const CustomConfirmation =
-      currency.type === "CryptoCurrency"
-        ? byFamily[currency.family as keyof typeof byFamily]
-        : null;
-    if (CustomConfirmation) {
-      return (
-        <CustomConfirmation
-          account={mainAccount || account}
-          parentAccount={mainAccount}
-          {...{ navigation, route }}
-        />
-      );
-    }
+  const CustomConfirmation = byFamily[mainAccount.currency.family as keyof typeof byFamily];
+  if (CustomConfirmation) {
+    return (
+      <CustomConfirmation
+        account={mainAccount}
+        parentAccount={mainAccount}
+        {...{ navigation, route }}
+      />
+    );
   }
 
   let CustomConfirmationAlert;
@@ -318,7 +321,7 @@ function ReceiveConfirmationInner({ navigation, route, account, parentAccount }:
       <NavigationScrollView
         testID="receive-screen-scrollView"
         style={{ flex: 1 }}
-        contentContainerStyle={{ paddingBottom: 80 }}
+        contentContainerStyle={{ paddingBottom: 80 + insets.bottom }}
       >
         <TrackScreen
           category="Deposit"
@@ -354,25 +357,24 @@ function ReceiveConfirmationInner({ navigation, route, account, parentAccount }:
               <Flex
                 p={6}
                 borderRadius={24}
-                position="relative"
                 bg="constant.white"
                 borderWidth={1}
                 borderColor="neutral.c40"
                 alignItems="center"
                 justifyContent="center"
+                accessible
+                accessibilityRole="image"
+                accessibilityLabel={t("transfer.receive.receiveConfirmation.qrCode")}
                 testID={"receive-qr-code-container-" + mainAccountName}
               >
-                <QRCode size={QRSize} value={freshAccountAddress} ecl="H" />
-                <Flex
-                  alignItems="center"
-                  justifyContent="center"
-                  width={QRSize * 0.3}
-                  height={QRSize * 0.3}
-                  bg="constant.white"
-                  position="absolute"
-                >
-                  <CurrencyIcon currency={currency} size={48} />
-                </Flex>
+                {freshAccountAddress ? (
+                  <QrCode
+                    value={freshAccountAddress}
+                    size={QRSize}
+                    foregroundColor={colors.constant.black}
+                    centerContent={<CurrencyIcon currency={currency} size={48} />}
+                  />
+                ) : null}
               </Flex>
               <Text
                 testID="receive-fresh-address"

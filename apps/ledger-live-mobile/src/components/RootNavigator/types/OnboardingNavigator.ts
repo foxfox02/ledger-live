@@ -12,9 +12,18 @@ export type OnboardingPreQuizModalNavigatorParamList = {
   [ScreenName.OnboardingPreQuizModal]: { onNext?: () => void };
 };
 
+export type OnboardingEntrySource =
+  | "portfolio"
+  | "lazy_onboarding"
+  | "my_wallet_empty"
+  | "my_wallet_add";
+
 export type OnboardingNavigatorParamList = {
   [ScreenName.OnboardingWelcome]: undefined;
-  [ScreenName.OnboardingPostWelcomeSelection]: { userHasDevice: boolean };
+  [ScreenName.OnboardingPostWelcomeSelection]: {
+    userHasDevice: boolean;
+    source?: OnboardingEntrySource;
+  };
   [ScreenName.OnboardingNotificationsOptIn]: undefined;
   [ScreenName.OnboardingWelcomeBack]: undefined;
   [NavigatorName.DeviceSelection]?: Partial<
@@ -24,7 +33,11 @@ export type OnboardingNavigatorParamList = {
     CommonAddAccountNavigatorParamsList;
   [ScreenName.OnboardingLanguage]: undefined;
   [ScreenName.OnboardingTermsOfUse]: undefined;
-  [ScreenName.OnboardingDeviceSelection]: undefined;
+  /**
+   * Set when the user taps "I don't see my device".
+   * This list must not start Bluetooth pairing.
+   */
+  [ScreenName.OnboardingDeviceSelection]: { missingDevice?: boolean } | undefined;
   [ScreenName.OnboardingUseCase]: { deviceModelId: DeviceModelId };
   [NavigatorName.OnboardingPreQuiz]: NavigatorScreenParams<OnboardingPreQuizModalNavigatorParamList>;
   [ScreenName.OnboardingModalSetupNewDevice]: { deviceModelId: DeviceModelId };
@@ -47,6 +60,8 @@ export type OnboardingNavigatorParamList = {
     showSeedWarning?: boolean;
     isProtectFlow?: boolean;
     fromAccessExistingWallet?: boolean;
+    /** A read-only user still goes to post-onboarding after pairing an existing wallet. */
+    resetPostOnboardingRedirect?: boolean;
     isRestoreSeed?: boolean;
   };
   [ScreenName.OnboardingSecureYourCrypto]: {
@@ -72,9 +87,12 @@ export type OnboardingNavigatorParamList = {
     success: boolean;
     deviceModelId: DeviceModelId;
   };
-  [ScreenName.OnboardingBleDevicePairingFlow]: {
-    filterByDeviceModelId: DeviceModelId;
-  };
+  // Undefined when opened from the ledgerlive://sync-onboarding deep link
+  [ScreenName.OnboardingBleDevicePairingFlow]:
+    | {
+        filterByDeviceModelId: DeviceModelId;
+      }
+    | undefined;
   [NavigatorName.AnalyticsOptInPrompt]: NavigatorScreenParams<AnalyticsOptInPromptNavigatorParamList>;
   [NavigatorName.LandingPages]: NavigatorScreenParams<LandingPagesNavigatorParamList>;
 };

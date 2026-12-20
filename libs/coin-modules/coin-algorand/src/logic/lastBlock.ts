@@ -1,17 +1,16 @@
 import { BlockInfo } from "@ledgerhq/coin-module-framework/api/types";
-import { getTransactionParams, getBlock } from "../network";
+import type { AlgorandContext } from "../config";
+import { getTransactionParams } from "../network";
+import { getBlockInfo } from "./getBlockInfo";
 
 /**
  * Get the last confirmed block info
- * @returns Block info with current round (height), hash, and time
+ * @param context - The coin-module context (config + logger)
+ * @returns Block info with current round (height), hash, time and parent
  */
-export async function lastBlock(): Promise<BlockInfo> {
-  const params = await getTransactionParams();
-  const blockData = await getBlock(params.lastRound);
+export async function lastBlock(context: AlgorandContext): Promise<BlockInfo> {
+  const config = await context.config();
+  const params = await getTransactionParams(config);
 
-  return {
-    height: params.lastRound,
-    hash: blockData.block.gh,
-    time: new Date(blockData.block.ts * 1000),
-  };
+  return getBlockInfo(context, params.lastRound);
 }

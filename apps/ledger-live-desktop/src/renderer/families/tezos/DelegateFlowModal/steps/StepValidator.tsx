@@ -5,9 +5,8 @@ import { Trans } from "react-i18next";
 import { useAccountBridge } from "@ledgerhq/live-common/bridge/useAccountBridge";
 import { useBakers } from "@ledgerhq/live-common/families/tezos/react";
 import { Baker, Transaction } from "@ledgerhq/live-common/families/tezos/types";
-import { whitelist as bakersWhitelistDefault } from "@ledgerhq/live-common/families/tezos/staking";
 import { openURL } from "~/renderer/linking";
-import TrackPage from "~/renderer/analytics/TrackPage";
+import { TrackScreen } from "@shared/analytics-react";
 import Box from "~/renderer/components/Box";
 import Text from "~/renderer/components/Text";
 import Button from "~/renderer/components/Button";
@@ -88,7 +87,7 @@ const StepValidator = ({
 }: StepProps) => {
   invariant(account, "account is required");
   const contentRef = useRef(null);
-  const bakers = useBakers(bakersWhitelistDefault);
+  const bakers = useBakers();
   const bridge = useAccountBridge<Transaction>(account, parentAccount);
 
   const onBakerClick = useCallback(
@@ -111,7 +110,7 @@ const StepValidator = ({
 
   return (
     <Box flow={4} mx={20}>
-      <TrackPage
+      <TrackScreen
         category={`Delegation Flow${eventType ? ` (${eventType})` : ""}`}
         name="Step Validator"
         flow="stake"
@@ -141,7 +140,7 @@ const StepValidator = ({
         >
           <ModalContent ref={contentRef}>
             {bakers.map(baker => (
-              <BakerRow baker={baker} key={baker.name} onClick={onBakerClick} />
+              <BakerRow baker={baker} key={baker.address} onClick={onBakerClick} />
             ))}
           </ModalContent>
         </Box>

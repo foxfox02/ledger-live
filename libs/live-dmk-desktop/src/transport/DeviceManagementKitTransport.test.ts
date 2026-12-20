@@ -7,6 +7,7 @@ import {
   DeviceSessionState,
   DeviceManagementKit,
 } from "@ledgerhq/device-management-kit";
+import { activeDeviceSessionSubject } from "@ledgerhq/live-dmk-shared";
 import { DeviceManagementKitTransport } from "./DeviceManagementKitTransport";
 import { getDeviceManagementKit } from "../hooks/useDeviceManagementKit";
 
@@ -271,5 +272,93 @@ describe("DeviceManagementKitTransport", () => {
         device: testDevice2,
       }),
     );
+  });
+
+  it("should emit the discovered device's own id as descriptor, not an empty string", async () => {
+    const mockAvailableDevices = new Observable<DiscoveredDevice[]>(subscriber => {
+      subscriber.next([testDevice1]);
+      subscriber.next([testDevice1, testDevice2]);
+      subscriber.next([testDevice2]);
+      subscriber.complete();
+    });
+
+    jest
+      .spyOn(deviceManagementKit, "listenToAvailableDevices")
+      .mockReturnValue(mockAvailableDevices);
+    jest
+      .spyOn(deviceManagementKit, "listenToConnectedDevice")
+      .mockReturnValue(new Observable<ConnectedDevice>());
+    jest.spyOn(deviceManagementKit, "getDeviceSessionState").mockReturnValue(new Observable());
+
+    DeviceManagementKitTransport.listen(mockObserver);
+    await new Promise(resolve => setTimeout(resolve, 0));
+
+    // DONJON-1409: each device must carry a distinct descriptor, not the previous
+    // hardcoded "" (which made every device indistinguishable here).
+    expect(mockObserver.next.mock.calls[0][0]).toEqual(
+      expect.objectContaining({ type: "add", descriptor: testDevice1.id }),
+    );
+    expect(mockObserver.next.mock.calls[1][0]).toEqual(
+      expect.objectContaining({ type: "add", descriptor: testDevice2.id }),
+    );
+    expect(mockObserver.next.mock.calls[2][0]).toEqual(
+      expect.objectContaining({ type: "remove", descriptor: testDevice1.id }),
+    );
+    expect(mockObserver.next.mock.calls[0][0].descriptor).not.toBe(
+      mockObserver.next.mock.calls[1][0].descriptor,
+    );
+  });
+
+  describe("disconnect listener", () => {
+    let sessionStates: Map<string, Subject<DeviceSessionState>>;
+    let sessionStateSpy: jest.SpyInstance;
+
+    beforeEach(() => {
+      sessionStates = new Map();
+      activeDeviceSessionSubject.next(null);
+      sessionStateSpy = jest
+        .spyOn(deviceManagementKit, "getDeviceSessionState")
+        .mockImplementation(({ sessionId }) => {
+          const state = new Subject<DeviceSessionState>();
+          sessionStates.set(sessionId, state);
+          return state;
+        });
+    });
+
+    afterEach(() => {
+      sessionStateSpy.mockRestore();
+      activeDeviceSessionSubject.next(null);
+    });
+
+    it("keeps a newer transport published when an older session disconnects late", () => {
+      const oldTransport = new DeviceManagementKitTransport(deviceManagementKit, "session-1");
+      activeDeviceSessionSubject.next({ sessionId: "session-1", transport: oldTransport });
+      const newTransport = new DeviceManagementKitTransport(deviceManagementKit, "session-2");
+      activeDeviceSessionSubject.next({ sessionId: "session-2", transport: newTransport });
+      const onDisconnect = jest.fn();
+      oldTransport.on("disconnect", onDisconnect);
+
+      sessionStates
+        .get("session-1")!
+        .next({ deviceStatus: DeviceStatus.NOT_CONNECTED } as DeviceSessionState);
+
+      expect(activeDeviceSessionSubject.value?.transport).toBe(newTransport);
+      expect(activeDeviceSessionSubject.value?.sessionId).toBe("session-2");
+      expect(onDisconnect).toHaveBeenCalledTimes(1);
+    });
+
+    it("clears the publication when the published transport disconnects", () => {
+      const transport = new DeviceManagementKitTransport(deviceManagementKit, "session-1");
+      activeDeviceSessionSubject.next({ sessionId: "session-1", transport });
+      const onDisconnect = jest.fn();
+      transport.on("disconnect", onDisconnect);
+
+      sessionStates
+        .get("session-1")!
+        .next({ deviceStatus: DeviceStatus.NOT_CONNECTED } as DeviceSessionState);
+
+      expect(activeDeviceSessionSubject.value).toBeNull();
+      expect(onDisconnect).toHaveBeenCalledTimes(1);
+    });
   });
 });

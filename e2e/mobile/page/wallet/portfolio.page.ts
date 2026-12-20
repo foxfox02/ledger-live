@@ -1,87 +1,97 @@
 import { Step } from "jest-allure2-reporter/api";
-import { openDeeplink } from "../../helpers/commonHelpers";
-import { DEFAULT_TIMEOUT, VISIBILITY_PROBE_TIMEOUT } from "../../helpers/elementHelpers";
-import { getFlags } from "../../bridge/server";
-import { isAggregatedAssetsEnabled, isAssetSectionEnabled } from "../../utils/featureFlagUtils";
+import { openDeeplink } from "@e2e/helpers/commonHelpers";
+import { byId, type NativeHandle } from "@e2e/helpers/elements/native";
+import { getFlags } from "@e2e/bridge/server";
+import { TIMEOUT } from "@e2e/utils/timeouts";
 import type { Features } from "@shared/feature-flags";
 
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
-export default class PortfolioPage {
-  addNewOrExistingAccount = "add-new-account-button";
-  assetsListId = "AssetsList";
-  baseLink = "portfolio";
-  baseAssetItem = "assetItem-";
-  analyticsBalanceAmountId = "analytics-balance-amount";
-  connectButtonId = "quick-action-connect";
-  readOnlyItemsId = "PortfolioReadOnlyItems";
-  accountsListView = "PortfolioAccountsList";
-  emptyPortfolioListId = "PortfolioEmptyList";
-  portfolioSettingsId = "topbar-settings";
-  myWalletHeaderSettingsButtonId = "my-wallet-header-settings-button";
-  topBarMyWalletId = "topbar-mywallet";
-  portfolioListIdRegex = new RegExp(`portfolio-screen|${this.readOnlyItemsId}`);
-  addAccountCta = "add-account-cta";
-  transactionHistorySectionTitleId = "portfolio-transaction-history-section";
-  showAllAssetsButton = "assets-button";
-  showAllAccountsButton = "show-all-accounts-button";
-  seeAllTransactionsButton = "portfolio-seeAll-transaction";
-  operationRowBody = "operationRowBody";
-  operationRowDate = "operationRowDate";
-  operationRowCounterValue = "operationRow-counterValue-label";
-  assetItemRegExp = new RegExp(`${this.baseAssetItem}[^-]+$`);
-  tabSelectorBase = "tab-selector-";
-  walletTabSelectorBase = "wallet-tab-";
-  selectAssetsPageTitle = "select-crypto-header-step1-title";
-  baseBigCurrency = "big-currency";
-  bigCurrencyRowRegex = new RegExp(`^${this.baseBigCurrency}-row-.*$`);
-  tabBarEarnButton = "tab-bar-earn";
-  marketBannerList = "market-banner-list";
-  marketBannerTileBase = "market-banner-tile-";
-  marketBannerViewAll = "market-banner-view-all";
-  fearAndGreedCard = "fear-and-greed-card";
-  fearAndGreedTitle = "fear-and-greed-title";
-  bottomSheetCloseButton = "bottom-sheet-header-close-button";
-  marketBannerTitle = "market-banner-title";
-  quickActionTransferButtonV4 = "quick-action-transfer";
-  quickActionSwapButtonV4 = "quick-action-swap";
-  quickActionBuyButtonV4 = "quick-action-buy";
-  portfolioBalanceNoAccount = "portfolio-balance-noAccounts";
-  portfolioBalanceNormal = "portfolio-balance-normal";
-  portfolioBalanceAmount = "portfolio-balance-amount";
-  portfolioBalanceAnalyticsPill = "portfolio-balance-analytics-pill";
-  portfolioBalanceDelta = "portfolio-balance-delta";
-  transferBottomSheetReceiveButton = "transfer-action-receive";
-  transferBottomSheetSendButton = "transfer-action-send";
-  transferBottomSheetBankTransferButton = "transfer-action-bank-transfer";
-  portfolioCryptosListId = "PortfolioCryptosList";
-  portfolioStablecoinsListId = "PortfolioStablecoinsList";
-  cryptoListId = "CryptoList";
-  stablecoinListId = "StablecoinList";
-  cryptosSectionHeaderId = "portfolio-cryptos-section-header";
-  cryptoAddressesListId = "CryptoAddressesList";
-  cryptoAddressItemId = (currencyId: string) => `crypto-address-item-${currencyId}`;
-  stablecoinsSectionHeaderId = "portfolio-stablecoins-section-header";
-  portfolioStocksListId = "PortfolioStocksList";
-  stocksListId = "StocksList";
-  stocksSectionHeaderId = "portfolio-stocks-section-header";
-  stocksDiscoveryId = "portfolio-stocks-discovery";
-  stocksDiscoveryHeaderId = "portfolio-stocks-discovery-header";
-  sectionAssetItemRegExp = (sectionId: string) => new RegExp(String.raw`^${sectionId}-item-\d+$`);
 
-  portfolioSettingsButton = async () => getElementById(this.portfolioSettingsId);
-  assetItemId = (currencyName: string) => `${this.baseAssetItem}${currencyName}`;
-  assetItemBalanceId = (currencyName: string) => `${this.baseAssetItem}${currencyName}-balance`;
-  assetItemCountervalueId = (currencyName: string) =>
-    `${this.baseAssetItem}${currencyName}-countervalue`;
-  assetItemExactRegExp = (currencyName: string) =>
-    new RegExp(`^${this.baseAssetItem}${escapeRegExp(currencyName)}$`);
-  tabSelector = (id: "Accounts" | "Assets") => getElementById(`${this.tabSelectorBase}${id}`);
-  walletTabSelector = (id: "Wallet" | "Market") =>
-    getElementById(`${this.walletTabSelectorBase}${id}`);
-  operationByType = (operationType: string | RegExp, accountName?: string) =>
-    accountName
-      ? getElementByIdWithDescendantTexts(this.operationRowBody, accountName, operationType)
-      : getElementByIdWithDescendantTexts(this.operationRowBody, operationType);
+const ASSET_ITEM_PREFIX = "assetItem-";
+const CRYPTOS_SECTION_ID = "PortfolioCryptosList";
+const STABLECOINS_SECTION_ID = "PortfolioStablecoinsList";
+
+type CheckSectionVisibleOptions = {
+  sectionId: string;
+  itemCount: number;
+  isEmptyPortfolio: boolean;
+};
+
+type AssetRowOptions = {
+  /** Scroll the full stablecoin list to the row first. */
+  inStablecoinList?: boolean;
+};
+
+type AssetRowCounterValueOptions = {
+  asset: string;
+  counterValue: string;
+};
+
+type CompareAccountsCountOptions = {
+  actual: number;
+  expected: number;
+};
+
+export default class PortfolioPage {
+  private readonly baseLink = "portfolio";
+
+  // The regex also matches the legacy wallet screen, until legacyWallet leaves the source code.
+  private readonly portfolioList = byId(/portfolio-screen|PortfolioReadOnlyItems/);
+  private readonly readOnlyItems = byId("PortfolioReadOnlyItems");
+  private readonly signerPortfolio = byId("portfolio-screen");
+  private readonly accountsList = byId("PortfolioAccountsList");
+  private readonly emptyPortfolioList = byId("PortfolioEmptyList");
+  private readonly heroScrollView = byId(/^(PortfolioAccountsList|PortfolioEmptyList)$/);
+  private readonly analyticsBalanceAmount = byId("analytics-balance-amount");
+  private readonly balanceNoSignerTitle = byId("portfolio-balance-noSigner-title");
+  private readonly balanceNoAccount = byId("portfolio-balance-noAccounts");
+  private readonly balanceNormal = byId("portfolio-balance-normal");
+  private readonly balanceAmount = byId("portfolio-balance-amount");
+  private readonly balanceAnalyticsPill = byId("portfolio-balance-analytics-pill");
+  private readonly quickActionsCtas = byId("quick-actions-ctas");
+  private readonly quickActionTransferButton = byId("quick-action-transfer");
+  private readonly quickActionSwapButton = byId("quick-action-swap");
+  private readonly quickActionBuyButton = byId("quick-action-buy");
+  private readonly quickActionSendButton = byId("quick-action-send");
+  private readonly quickActionBuyLedgerButton = byId("quick-action-buy-ledger");
+  private readonly connectButton = byId("quick-action-connect");
+  private readonly addAccountCta = byId("add-account-cta");
+  private readonly cryptoAddressesAddAccountCta = byId("crypto-addresses-add-account-cta");
+  private readonly cryptoAddressesButton = byId("crypto-addresses-button");
+  private readonly cryptoAddressesList = byId("CryptoAddressesList");
+  private readonly accountItemName = byId(/account-item-.*-name/);
+  private readonly marketBannerList = byId("market-banner-list");
+  private readonly marketBannerViewAll = byId("market-banner-view-all");
+  private readonly marketBannerTitle = byId("market-banner-title");
+  private readonly fearAndGreedCard = byId("fear-and-greed-card");
+  private readonly fearAndGreedTitle = byId("fear-and-greed-title");
+  private readonly bottomSheetCloseButton = byId("bottom-sheet-header-close-button");
+  private readonly cryptosSectionHeader = byId("portfolio-cryptos-section-header");
+  private readonly stablecoinsSectionHeader = byId("portfolio-stablecoins-section-header");
+  private readonly cryptoList = byId("CryptoList");
+  private readonly stablecoinList = byId("StablecoinList");
+  private readonly portfolioStocksList = byId("PortfolioStocksList");
+  private readonly stocksList = byId("StocksList");
+  private readonly stocksSectionHeader = byId("portfolio-stocks-section-header");
+  private readonly stocksDiscovery = byId("portfolio-stocks-discovery");
+  private readonly stocksDiscoveryHeader = byId("portfolio-stocks-discovery-header");
+  private readonly borrowEntryPoint = byId("portfolio-borrow-entry-point");
+  private readonly marketBannerTile = (index: number) => byId(`market-banner-tile-${index}`);
+  private readonly cryptoAddressItem = (currencyId: string) =>
+    byId(`crypto-address-item-${currencyId}`);
+  /** An asset row, not its "-countervalue" child. */
+  private readonly anyAssetItem = (index = 0) =>
+    byId(new RegExp(`${ASSET_ITEM_PREFIX}[^-]+$`), index);
+  private readonly assetItem = (currencyName: string) =>
+    byId(`${ASSET_ITEM_PREFIX}${currencyName}`);
+  private readonly assetItemExact = (currencyName: string) =>
+    byId(new RegExp(`^${ASSET_ITEM_PREFIX}${escapeRegExp(currencyName)}$`));
+  private readonly assetItemCountervalue = (currencyName: string) =>
+    byId(`${ASSET_ITEM_PREFIX}${currencyName}-countervalue`);
+  private readonly sectionAssetItems = (sectionId: string) =>
+    byId(new RegExp(String.raw`^${sectionId}-item-\d+$`));
+  private readonly sectionAssetItem = (sectionId: string, index: number) =>
+    byId(`${sectionId}-item-${index}`);
 
   private flags: Features["noah"] | null = null;
 
@@ -95,452 +105,409 @@ export default class PortfolioPage {
   }
 
   @Step("Wait for portfolio page to load")
-  async waitForPortfolioPageToLoad(timeout = 120000) {
-    await waitForElementById(this.portfolioListIdRegex, timeout); // TODO: Remove Regex when legacyWallet is removed from source code
+  async waitForPortfolioPageToLoad(timeout = TIMEOUT.xxxlarge) {
+    await this.portfolioList.waitVisible(timeout);
   }
 
-  @Step("Expect Portfolio read only")
-  async expectPortfolioReadOnly() {
-    await detoxExpect(await this.portfolioSettingsButton()).toBeVisible();
-    await waitForElementById(this.readOnlyItemsId);
-    await waitForElementById(this.connectButtonId);
+  @Step("Expect asset row {{{0.asset}}} to have the correct counter value {{{0.counterValue}}}")
+  async expectAssetRowCounterValue(options: AssetRowCounterValueOptions) {
+    const { asset, counterValue } = options;
+    await this.assetItemCountervalue(asset).scrollTo(this.accountsList);
+    await this.assetItemCountervalue(asset).expectText(counterValue, { containing: true });
   }
 
-  @Step("Expect asset row to be visible")
-  async expectAssetRowToBeVisible(asset: string) {
-    await detoxExpect(getElementById(this.assetItemBalanceId(asset))).toBeVisible();
-  }
-
-  @Step("Expect asset row to have the correct counter value")
-  async expectAssetRowCounterValue(asset: string, counterValue: string) {
-    if (await isAggregatedAssetsEnabled()) {
-      await scrollToId(this.assetItemCountervalueId(asset));
-      const text = await getTextOfElement(this.assetItemCountervalueId(asset));
-      jestExpect(text).toContain(counterValue);
-    } else {
-      await scrollToId(this.assetItemBalanceId(asset), this.accountsListView);
-      const text = await getTextOfElement(this.assetItemBalanceId(asset));
-      jestExpect(text).toContain(counterValue);
-    }
+  /**
+   * The balance and the quick-action row live in the portfolio list's first row, which Android
+   * detaches from the view hierarchy once the list is scrolled past it — the target is then absent,
+   * not merely under-visible, and no wait recovers it.
+   *
+   * Detox's `scrollTo("top")` force-breaks on this list: its pull-to-refresh control means the
+   * action never reports a top edge.
+   */
+  private async ensureHeroVisible(target: NativeHandle) {
+    await target.scrollTo(this.heroScrollView, { direction: "up" });
   }
 
   @Step("Expect balance to be visible")
   async expectBalanceToBeVisible() {
-    await detoxExpect(getElementById(this.analyticsBalanceAmountId)).toBeVisible();
+    await this.analyticsBalanceAmount.expectVisible();
   }
 
-  @Step("Expect total balance value")
+  @Step("Expect total balance value {{{0}}}")
   async expectTotalBalanceCounterValue(counterValue: string) {
-    const label = await getLabelOfElement(this.portfolioBalanceAmount);
-    jestExpect(label).toContain(counterValue);
+    await this.ensureHeroVisible(this.balanceNormal);
+    await this.balanceNormal.waitVisible();
+    await this.balanceAmount.expectLabel(counterValue, { containing: true });
   }
 
-  @Step("Expect balance diff to be visible")
-  async expectBalanceDiffToBeVisible() {
-    if (await isAggregatedAssetsEnabled()) {
-      return;
-    } else {
-      await waitForElementById(this.portfolioBalanceAnalyticsPill);
-    }
-  }
-
-  @Step("Expect operation row to be visible")
-  async expectOperationRowToBeVisible() {
-    await scrollToId(this.operationRowCounterValue, this.accountsListView);
-    await detoxExpect(getElementById(this.operationRowCounterValue)).toBeVisible();
-  }
-
-  @Step("Expect operation to contain counter value")
+  @Step("Expect operation to contain counter value {{{0}}}")
   async expectOperationCounterValue(counterValue: string) {
-    if (await isAggregatedAssetsEnabled()) {
-      await app.mainNavigation.tapTopBarTransactionHistory();
-      const text = await app.operation.getOperationCounterValue();
-      jestExpect(text).toContain(counterValue);
-    } else {
-      await this.expectOperationRowToBeVisible();
-      const text = await getTextOfElement(this.operationRowCounterValue);
-      jestExpect(text).toContain(counterValue);
-    }
+    await app.mainNavigation.tapTopBarTransactionHistory();
+    await app.operation.expectOperationCounterValue(counterValue);
   }
 
   @Step("Open Portfolio via deeplink")
-  async openViaDeeplink(timeout = 120000) {
+  async openViaDeeplink(timeout = TIMEOUT.xxxlarge) {
     await openDeeplink(this.baseLink);
     await this.waitForPortfolioPageToLoad(timeout); // Issue with RN75 : QAA-370
   }
 
   @Step("Click on Add account button in portfolio")
   async addAccount() {
-    if (await isAggregatedAssetsEnabled()) {
-      const ctaId = "crypto-addresses-add-account-cta";
-      await scrollToId(ctaId, this.emptyPortfolioListId, 500);
-      await tapById(ctaId);
-    } else {
-      await scrollToId(this.addAccountCta, this.emptyPortfolioListId, 500);
-      await tapById(this.addAccountCta);
-    }
+    await this.cryptoAddressesAddAccountCta.revealForTap(this.emptyPortfolioList);
+    await this.cryptoAddressesAddAccountCta.tap();
   }
 
   @Step("Expect Portfolio with accounts")
   async expectPortfolioWithAccounts() {
-    await detoxExpect(getElementById(this.accountsListView)).toBeVisible();
+    await this.accountsList.expectVisible();
   }
 
   @Step("Wait for Portfolio with accounts")
   async waitForPortfolioWithAccounts() {
-    await waitForElementById(this.accountsListView, 10000);
+    await this.accountsList.waitVisible(TIMEOUT.medium);
   }
 
-  @Step("Go to asset's accounts from portfolio")
-  async goToAccounts(currencyName: string, currencyId?: string) {
-    await waitForElementById(this.accountsListView, 10000);
-    if (await isAggregatedAssetsEnabled()) {
-      await scrollToId("crypto-addresses-button", this.accountsListView);
-      await tapById("crypto-addresses-button");
-      await waitForElementById(this.cryptoAddressesListId);
-      if (currencyId) {
-        await scrollToId(this.cryptoAddressItemId(currencyId), this.cryptoAddressesListId);
-        await tapById(this.cryptoAddressItemId(currencyId));
-      }
-    } else {
-      await scrollToId(this.assetItemId(currencyName), this.accountsListView);
-      await scrollByPixels(this.accountsListView, 100, "down");
-      await tapById(this.assetItemId(currencyName));
-    }
+  @Step("Go to {{{0}}} accounts from portfolio")
+  async goToAccounts(currencyId: string) {
+    await this.openCryptoAddresses();
+    await this.cryptoAddressItem(currencyId).scrollTo(this.cryptoAddressesList);
+    await this.cryptoAddressItem(currencyId).tap();
   }
 
   @Step("Check quick action buttons visibility")
   async checkQuickActionButtonsVisibility() {
-    await detoxExpect(getElementById(this.quickActionTransferButtonV4)).toBeVisible();
-    await detoxExpect(getElementById(this.quickActionSwapButtonV4)).toBeVisible();
-    await detoxExpect(getElementById(this.quickActionBuyButtonV4)).toBeVisible();
+    await this.ensureHeroVisible(this.quickActionsCtas);
+    await this.quickActionTransferButton.waitVisible();
+    await this.quickActionSwapButton.waitVisible();
+    await this.quickActionBuyButton.waitVisible();
   }
 
   @Step("Check asset allocation section")
   async checkAssetAllocationSection() {
-    if (await isAssetSectionEnabled()) {
-      await scrollToId(this.cryptosSectionHeaderId);
-      await detoxExpect(getElementById(this.cryptosSectionHeaderId)).toBeVisible();
-    } else {
-      await scrollToId(this.showAllAssetsButton);
-      const assetsCount = await countElementsById(this.assetItemRegExp);
-      jestExpect(assetsCount).toBeLessThanOrEqual(5);
-      await detoxExpect(getElementById(this.showAllAssetsButton)).toBeVisible();
-      await tapById(this.showAllAssetsButton);
-      jestExpect(await countElementsById(this.assetItemRegExp)).toBeGreaterThan(5);
-    }
+    await this.cryptosSectionHeader.scrollTo(this.accountsList);
+    await this.cryptosSectionHeader.expectVisible();
   }
 
-  @Step("Check accounts section")
-  async checkAccountsSection() {
-    if (await isAssetSectionEnabled()) {
-      await this.tapAddNewOrExistingAccountButton();
-      await app.addAccount.importWithYourLedger();
-    } else {
-      await this.tapTabSelector("Accounts");
-      await scrollToId(this.showAllAccountsButton, this.accountsListView, 400);
-      jestExpect(await countElementsById(app.common.accountItemNameRegExp)).toBeLessThanOrEqual(5);
-      await this.tapShowAllAccountsButton();
-      jestExpect(await countElementsById(app.common.accountItemNameRegExp)).toBeGreaterThan(5);
-      await this.tapAddNewOrExistingAccountButton();
-      await app.addAccount.importWithYourLedger();
-    }
+  @Step("Open Crypto Addresses from portfolio")
+  async openCryptoAddresses() {
+    await this.accountsList.waitVisible(TIMEOUT.medium);
+    await this.cryptoAddressesButton.revealForTap(this.accountsList);
+    await this.cryptoAddressesButton.tap();
+    await this.cryptoAddressesList.waitVisible();
   }
 
   @Step("Count Accounts")
   async countAccounts() {
-    return await countElementsById(app.common.accountItemNameRegExp);
+    await this.accountItemName.scrollTo(this.cryptoAddressesList);
+    return await this.accountItemName.count({ visibleOnly: true });
   }
 
-  @Step("Compare Accounts Count")
-  async compareAccountsCount(count1: number, count2: number) {
-    jestExpect(count1).toBe(count2);
+  @Step("Expect at least one account")
+  expectAtLeastOneAccount(count: number) {
+    jestExpect(count).toBeGreaterThan(0);
   }
 
-  @Step("Navigate asset Page")
+  @Step("Compare Accounts Count {{{0.actual}}} and {{{0.expected}}}")
+  async compareAccountsCount(options: CompareAccountsCountOptions) {
+    const { actual, expected } = options;
+    jestExpect(actual).toBe(expected);
+  }
+
+  @Step("Navigate asset Page {{{0}}}")
   async goToSpecificAsset(currencyName: string) {
-    if (!(await isAssetSectionEnabled())) {
-      await scrollToId(this.assetsListId);
-      if (await IsIdVisible(this.showAllAssetsButton)) {
-        await tapById(this.showAllAssetsButton);
-      }
-    }
-    if (await isAggregatedAssetsEnabled()) {
-      await scrollToId(this.assetItemId(currencyName));
-    } else {
-      await scrollToId(this.assetItemId(currencyName), this.accountsListView);
-    }
-    await tapById(this.assetItemId(currencyName));
+    await this.assetItem(currencyName).scrollTo(this.accountsList);
+    await this.assetItem(currencyName).tap();
   }
 
-  @Step("Check asset transaction history")
-  async checkTransactionHistorySection() {
-    await scrollToId(this.transactionHistorySectionTitleId, this.accountsListView);
-    await detoxExpect(getElementById(this.transactionHistorySectionTitleId)).toBeVisible();
-    jestExpect(await countElementsById(this.operationRowDate)).toBeLessThanOrEqual(3);
-    await scrollToId(this.seeAllTransactionsButton, this.accountsListView, 2000, "down");
-    await detoxExpect(getElementById(this.seeAllTransactionsButton)).toBeVisible();
-    await tapById(this.seeAllTransactionsButton);
-    jestExpect(await countElementsById(this.operationRowDate)).toBeGreaterThan(3);
-  }
-
-  @Step("Click on selected last operation")
-  async selectAndClickOnLastOperation(operationType: string | RegExp, accountName?: string) {
-    await tapByElement(this.operationByType(operationType, accountName).atIndex(0));
-  }
-
-  @Step("Tap on tab selector")
-  async tapTabSelector(id: "Accounts" | "Assets") {
-    if (await isAssetSectionEnabled()) {
-      return;
-    }
-    await tapByElement(this.tabSelector(id));
-  }
-
-  @Step("Tap on $0 tab selector")
-  async tapWalletTabSelector(id: "Wallet" | "Market") {
-    await tapByElement(this.walletTabSelector(id));
-  }
-
-  @Step("Tap on (Show All Accounts) button")
-  async tapShowAllAccountsButton() {
-    await scrollToId(this.showAllAccountsButton, this.accountsListView);
-    await tapById(this.showAllAccountsButton);
-  }
-
-  @Step("Expect (Select Asset) page")
-  async checkSelectAssetPage() {
-    await waitForElementById(this.selectAssetsPageTitle);
-    await detoxExpect(getElementById(this.selectAssetsPageTitle)).toBeVisible();
-    await app.common.expectSearchBarVisible();
-    jestExpect(await countElementsById(this.bigCurrencyRowRegex)).toBeGreaterThan(6);
-  }
-
-  @Step("Open Earn tab from navigation bar")
-  async openEarnTab() {
-    await tapById(this.tabBarEarnButton);
-  }
-
-  @Step("Tap on (Add new or existing account) button")
-  async tapAddNewOrExistingAccountButton() {
-    if (!(await IsIdVisible(this.addNewOrExistingAccount))) {
-      await scrollToId(this.addNewOrExistingAccount, app.portfolio.accountsListView, 400);
-    }
-    await tapById(this.addNewOrExistingAccount);
+  @Step("Tap on Connect button")
+  async tapConnectButton() {
+    await this.connectButton.tap();
   }
 
   @Step("Expect market banner to be visible")
-  async expectMarketBannerVisible(direction: "up" | "down" = "down") {
-    const scrollViewId = (await isAggregatedAssetsEnabled()) ? undefined : this.accountsListView;
-    await scrollToId(this.marketBannerTitle, scrollViewId, undefined, direction);
-    await detoxExpect(getElementById(this.marketBannerList)).toBeVisible();
+  async expectMarketBannerVisible() {
+    await this.marketBannerList.expectVisible();
   }
 
   @Step("Expect fear and greed card to be visible")
   async expectFearAndGreedCardVisible() {
-    await detoxExpect(getElementById(this.fearAndGreedCard)).toBeVisible();
+    await this.fearAndGreedCard.expectVisible();
   }
 
   @Step("Tap on fear and greed card")
   async tapFearAndGreedCard() {
-    await tapById(this.fearAndGreedCard);
+    await this.fearAndGreedCard.tap();
   }
 
   @Step("Expect fear and greed title in drawer")
   async expectFearAndGreedTitleInDrawer() {
-    await waitForElementById(this.fearAndGreedTitle);
-    await detoxExpect(getElementById(this.fearAndGreedTitle)).toBeVisible();
+    await this.fearAndGreedTitle.waitVisible();
+    await this.fearAndGreedTitle.expectVisible();
   }
 
   @Step("Close bottom sheet")
   async closeBottomSheet() {
-    await getElementById(this.bottomSheetCloseButton).swipe("down");
+    await this.bottomSheetCloseButton.swipe("down");
   }
 
-  @Step("Tap on market banner tile")
+  @Step("Tap on market banner tile {{{0}}}")
   async tapMarketBannerTile(index: number) {
-    await detoxExpect(getElementById(`${this.marketBannerTileBase}${index}`)).toBeVisible();
-    await tapById(`${this.marketBannerTileBase}${index}`);
+    await this.marketBannerTile(index).expectVisible();
+    await this.marketBannerTile(index).tap();
   }
 
   @Step("Tap on market banner view all")
   async tapMarketBannerViewAll() {
-    await scrollToId(this.marketBannerViewAll, this.marketBannerList);
-    await tapById(this.marketBannerViewAll);
+    await this.marketBannerViewAll.scrollTo(this.marketBannerList);
+    await this.marketBannerViewAll.tap();
   }
 
   @Step("Tap on market banner title")
   async tapMarketBannerTitle() {
-    await tapById(this.marketBannerTitle);
+    await this.marketBannerTitle.tap();
   }
 
   @Step("Swipe market banner to view all")
   async swipeMarketBannerToViewAll() {
-    await scrollToId(this.marketBannerViewAll, this.marketBannerList, 1000, "right");
+    await this.marketBannerViewAll.scrollTo(this.marketBannerList, { direction: "right" });
   }
 
   @Step("Check quick action transfer button visibility")
   async checkQuickActionTransferButtonVisibility() {
-    await detoxExpect(getElementById(this.quickActionTransferButtonV4)).toBeVisible();
+    await this.ensureHeroVisible(this.quickActionTransferButton);
+    await this.quickActionTransferButton.expectVisible();
   }
 
   @Step("Check quick action swap button visibility")
   async checkQuickActionSwapButtonVisibility() {
-    await detoxExpect(getElementById(this.quickActionSwapButtonV4)).toBeVisible();
+    await this.ensureHeroVisible(this.quickActionSwapButton);
+    await this.quickActionSwapButton.expectVisible();
   }
 
   @Step("Check quick action buy button visibility")
   async checkQuickActionBuyButtonVisibility() {
-    await detoxExpect(getElementById(this.quickActionBuyButtonV4)).toBeVisible();
+    await this.ensureHeroVisible(this.quickActionBuyButton);
+    await this.quickActionBuyButton.expectVisible();
+  }
+
+  private async waitForQuickActionsSettled() {
+    await this.ensureHeroVisible(this.quickActionsCtas);
+    await this.quickActionsCtas.waitFullyVisible();
   }
 
   @Step("Press quick action buy button")
   async pressQuickActionBuyButton() {
-    await tapById(this.quickActionBuyButtonV4);
+    await this.waitForQuickActionsSettled();
+    await this.quickActionBuyButton.tap();
   }
 
   @Step("Press quick action swap button")
   async pressQuickActionSwapButton() {
-    await tapById(this.quickActionSwapButtonV4);
+    await this.waitForQuickActionsSettled();
+    await this.quickActionSwapButton.tap();
   }
 
   @Step("Press quick action transfer button")
   async pressQuickActionTransferButton() {
-    await tapById(this.quickActionTransferButtonV4);
+    await this.waitForQuickActionsSettled();
+    await this.quickActionTransferButton.tap();
   }
+
+  @Step("Expect the read-only Wallet to be visible")
+  async expectReadOnlyPortfolioVisible(timeout = TIMEOUT.xxxlarge) {
+    await this.readOnlyItems.waitVisible(timeout);
+  }
+
+  @Step("Expect the portfolio out of read-only mode")
+  async expectSignerPortfolioVisible(timeout = TIMEOUT.xxxlarge) {
+    await this.signerPortfolio.waitVisible(timeout);
+    await this.readOnlyItems.waitNotVisible();
+    await this.connectButton.waitNotVisible();
+  }
+
+  @Step("Expect the no-signer balance title to be visible")
+  async expectNoSignerBalanceTitleVisible() {
+    await this.balanceNoSignerTitle.expectVisible();
+  }
+
+  @Step("Expect the portfolio balance amount not to be visible")
+  async expectBalanceAmountNotVisible() {
+    await this.balanceAmount.expectNotVisible();
+  }
+
+  @Step("Expect the Connect quick action to be visible")
+  async expectConnectQuickActionVisible() {
+    await this.connectButton.expectVisible();
+  }
+
+  @Step("Expect the Buy a Ledger quick action to be visible")
+  async expectBuyLedgerQuickActionVisible() {
+    await this.quickActionBuyLedgerButton.expectVisible();
+  }
+
+  @Step("Expect the Transfer, Send, Swap and Buy quick actions not to be visible")
+  async expectSignerQuickActionsNotVisible() {
+    await this.quickActionTransferButton.expectNotVisible();
+    await this.quickActionSendButton.expectNotVisible();
+    await this.quickActionSwapButton.expectNotVisible();
+    await this.quickActionBuyButton.expectNotVisible();
+  }
+
+  @Step("Expect the accounts list not to be visible")
+  async expectAccountsListNotVisible() {
+    await this.accountsList.expectNotVisible();
+  }
+
   @Step("Check no balance title visibility")
   async checkNoBalanceTitleVisibility() {
-    await detoxExpect(getElementById(this.portfolioBalanceNoAccount)).toBeVisible();
+    await this.ensureHeroVisible(this.balanceNoAccount);
+    await this.balanceNoAccount.expectVisible();
   }
 
   @Step("Check normal balance title visibility")
   async checkNormalBalanceTitleVisibility() {
-    await detoxExpect(getElementById(this.portfolioBalanceNormal)).toBeVisible();
+    await this.ensureHeroVisible(this.balanceNormal);
+    await this.balanceNormal.expectVisible();
   }
 
   @Step("Check portfolio balance analytics pill visibility")
   async checkPortfolioBalanceAnalyticsPillVisibility() {
-    await detoxExpect(getElementById(this.portfolioBalanceAnalyticsPill)).toBeVisible();
+    await this.ensureHeroVisible(this.balanceAnalyticsPill);
+    await this.balanceAnalyticsPill.expectVisible();
   }
 
   @Step("Tap on portfolio balance analytics pill")
   async tapPortfolioBalanceAnalyticsPill() {
-    await tapById(this.portfolioBalanceAnalyticsPill);
+    await this.ensureHeroVisible(this.balanceAnalyticsPill);
+    await this.balanceAnalyticsPill.tap();
   }
 
   @Step("Check transfer bottom sheet receive button visibility")
   async checkTransferBottomSheetReceiveButtonVisibility() {
-    await detoxExpect(getElementById(this.transferBottomSheetReceiveButton)).toBeVisible();
+    await app.transferDrawer.expectReceiveVisible();
   }
 
   @Step("Check transfer bottom sheet send button visibility")
   async checkTransferBottomSheetSendButtonVisibility() {
-    await detoxExpect(getElementById(this.transferBottomSheetSendButton)).toBeVisible();
+    await app.transferDrawer.expectSendVisible();
   }
 
   @Step("Check transfer bottom sheet bank transfer button visibility")
   async checkTransferBottomSheetBankTransferButtonVisibility() {
-    await detoxExpect(getElementById(this.transferBottomSheetBankTransferButton)).toBeVisible();
+    await app.transferDrawer.expectBankTransferVisible();
   }
 
   @Step("Press transfer bottom sheet receive button")
   async pressTransferBottomSheetReceiveButton() {
-    await tapById(this.transferBottomSheetReceiveButton);
+    await app.transferDrawer.tapReceive();
+  }
+
+  @Step("Open the receive drawer")
+  async openReceiveDrawer() {
+    await this.pressQuickActionTransferButton();
+    await this.pressTransferBottomSheetReceiveButton();
   }
 
   @Step("Press transfer bottom sheet send button")
   async pressTransferBottomSheetSendButton() {
-    await tapById(this.transferBottomSheetSendButton);
+    await app.transferDrawer.tapSend();
   }
 
   @Step("Press transfer bottom sheet bank transfer button")
   async pressTransferBottomSheetBankTransferButton() {
-    await tapById(this.transferBottomSheetBankTransferButton);
+    await app.transferDrawer.tapBankTransfer();
   }
 
-  private async checkSectionVisible(sectionId: string, isEmptyPortfolio: boolean) {
-    const scrollViewId = isEmptyPortfolio ? this.emptyPortfolioListId : this.accountsListView;
-    await scrollToId(sectionId, scrollViewId);
-    await detoxExpect(getElementById(sectionId)).toBeVisible();
+  private async checkSectionVisible(options: CheckSectionVisibleOptions) {
+    const { sectionId, itemCount, isEmptyPortfolio } = options;
+    const scrollView = isEmptyPortfolio ? this.emptyPortfolioList : this.accountsList;
+    const lastItem = this.sectionAssetItem(sectionId, itemCount - 1);
+    await lastItem.scrollTo(scrollView);
+    await lastItem.expectVisible();
   }
 
-  @Step("Check cryptos list section is visible")
-  async checkCryptosListSectionVisible(isEmptyPortfolio = false) {
-    await this.checkSectionVisible(this.portfolioCryptosListId, isEmptyPortfolio);
+  @Step("Check cryptos list section is visible {{{0}}}")
+  async checkCryptosListSectionVisible(itemCount: number, isEmptyPortfolio = false) {
+    await this.checkSectionVisible({
+      sectionId: CRYPTOS_SECTION_ID,
+      itemCount,
+      isEmptyPortfolio,
+    });
   }
 
-  @Step("Check stablecoins list section is visible")
-  async checkStablecoinsListSectionVisible(isEmptyPortfolio = false) {
-    await this.checkSectionVisible(this.portfolioStablecoinsListId, isEmptyPortfolio);
+  @Step("Check stablecoins list section is visible {{{0}}}")
+  async checkStablecoinsListSectionVisible(itemCount: number, isEmptyPortfolio = false) {
+    await this.checkSectionVisible({
+      sectionId: STABLECOINS_SECTION_ID,
+      itemCount,
+      isEmptyPortfolio,
+    });
   }
 
   @Step("Check add account CTA is visible")
   async checkAddAccountCtaVisible() {
-    await scrollToId(this.addAccountCta, this.emptyPortfolioListId, 500);
-    await detoxExpect(getElementById(this.addAccountCta)).toBeVisible();
+    await this.addAccountCta.scrollTo(this.emptyPortfolioList, { pixels: 500 });
+    await this.addAccountCta.expectVisible();
   }
 
-  @Step("Check total asset item count on page")
+  @Step("Check total asset item count on page {{{0}}}")
   async checkTotalAssetItemCount(expected: number) {
-    const count = await countElements(getElementsById(this.assetItemRegExp));
-    jestExpect(count).toBe(expected);
+    await this.anyAssetItem().expectCount(expected);
   }
 
-  private async checkSectionAssetItemCount(sectionId: string, expected: number) {
-    const count = await countElementsById(this.sectionAssetItemRegExp(sectionId));
-    jestExpect(count).toBe(expected);
-  }
-
-  @Step("Check cryptos section asset item count")
+  @Step("Check cryptos section asset item count {{{0}}}")
   async checkCryptosSectionAssetItemCount(expected: number) {
-    await this.checkSectionAssetItemCount(this.portfolioCryptosListId, expected);
+    await this.sectionAssetItems(CRYPTOS_SECTION_ID).expectCount(expected);
+  }
+
+  @Step("Check stablecoins section asset item count {{{0}}}")
+  async checkStablecoinsSectionAssetItemCount(expected: number) {
+    await this.sectionAssetItems(STABLECOINS_SECTION_ID).expectCount(expected);
   }
 
   @Step("Tap first asset item (wallet 4.0) and return its currency name")
   async tapFirstAssetItemW40(): Promise<string> {
-    const testId = await getIdByRegexp(this.assetItemRegExp, 0);
-    const currencyName = testId.replace("assetItem-", "");
-    await scrollToId(testId, this.emptyPortfolioListId);
-    await tapById(testId);
+    const firstAssetItem = this.anyAssetItem();
+    await firstAssetItem.revealForTap(this.emptyPortfolioList, { direction: "up" });
+    const currencyName = (await firstAssetItem.getIdentifier()).replace(ASSET_ITEM_PREFIX, "");
+    await firstAssetItem.tap();
     return currencyName;
   }
 
-  @Step("Check asset is visible on page")
+  @Step("Check asset is visible on page {{{0}}}")
   async checkAssetVisible(currencyName: string) {
-    await detoxExpect(getElementById(`assetItem-${currencyName}`)).toExist();
+    await this.assetItem(currencyName).expectExist();
   }
 
-  @Step("Check aggregated asset row is visible")
-  async checkAggregatedAssetRowVisible(currencyName: string, scrollViewId?: string) {
-    if (scrollViewId) {
-      await scrollToId(this.assetItemId(currencyName), scrollViewId);
+  @Step("Check aggregated asset row {{{0}}} is visible")
+  async checkAggregatedAssetRowVisible(currencyName: string, options: AssetRowOptions = {}) {
+    if (options.inStablecoinList) {
+      await this.assetItem(currencyName).scrollTo(this.stablecoinList);
     }
-
-    await detoxExpect(getElementById(this.assetItemId(currencyName))).toBeVisible();
+    await this.assetItem(currencyName).expectVisible();
   }
 
-  @Step("Get aggregated asset row count")
+  @Step("Get aggregated asset row count {{{0}}}")
   async getAggregatedAssetRowCount(currencyName: string) {
-    return await countElementsById(this.assetItemExactRegExp(currencyName));
+    return await this.assetItemExact(currencyName).count();
   }
 
-  @Step("Check asset countervalue is visible")
-  async checkAssetCountervalueVisible(currencyName: string, scrollViewId?: string) {
-    if (scrollViewId) {
-      await scrollToId(this.assetItemId(currencyName), scrollViewId);
+  @Step("Check asset counter value {{{0}}} is visible")
+  async checkAssetCountervalueVisible(currencyName: string, options: AssetRowOptions = {}) {
+    if (options.inStablecoinList) {
+      await this.assetItem(currencyName).scrollTo(this.stablecoinList);
     }
-
-    await detoxExpect(getElementById(this.assetItemCountervalueId(currencyName))).toBeVisible();
+    await this.assetItemCountervalue(currencyName).expectVisible();
   }
 
-  @Step("Open Wallet 4.0 asset detail")
-  async openAssetDetailW40(currencyName: string, scrollViewId?: string) {
-    if (scrollViewId) {
-      await scrollToId(this.assetItemId(currencyName), scrollViewId);
+  @Step("Open Wallet 4.0 asset detail {{{0}}}")
+  async openAssetDetailW40(currencyName: string, options: AssetRowOptions = {}) {
+    if (options.inStablecoinList) {
+      await this.assetItem(currencyName).scrollTo(this.stablecoinList);
     }
-
-    await detoxExpect(getElementById(this.assetItemId(currencyName))).toBeVisible();
-    await tapById(this.assetItemId(currencyName));
+    await this.assetItem(currencyName).expectVisible();
+    await this.assetItem(currencyName).tap();
   }
 
   @Step("Open Wallet 4.0 stablecoins list")
@@ -550,77 +517,99 @@ export default class PortfolioPage {
   }
 
   @Step("Check if full stablecoin list page is visible")
-  async isStablecoinListPageVisible(timeout = VISIBILITY_PROBE_TIMEOUT) {
-    return await IsIdVisible(this.stablecoinListId, timeout);
+  async isStablecoinListPageVisible(timeout = TIMEOUT.xxsmall) {
+    return await this.stablecoinList.isVisible(timeout);
+  }
+
+  /**
+   * Starts from the top of the list so the header is reached from below: a header already scrolled
+   * up to the floating top bar would otherwise be pushed under it by revealForTap.
+   */
+  private async revealSectionHeader(header: NativeHandle) {
+    await this.accountsList.waitVisible();
+    await this.ensureHeroVisible(this.quickActionsCtas);
+    await header.revealForTap(this.accountsList);
   }
 
   @Step("Tap cryptos section title")
   async tapCryptosSectionTitle() {
-    await scrollToId(this.quickActionTransferButtonV4, this.accountsListView, 150, "up");
-    await tapById(this.cryptosSectionHeaderId);
+    await this.revealSectionHeader(this.cryptosSectionHeader);
+    await this.cryptosSectionHeader.tap();
   }
 
   @Step("Tap stablecoins section title")
   async tapStablecoinsSectionTitle() {
-    await waitForElementById(this.accountsListView);
-    await scrollToId(this.stablecoinsSectionHeaderId, this.accountsListView, 700, "down");
-    await detoxExpect(getElementById(this.stablecoinsSectionHeaderId)).toBeVisible();
-    await tapById(this.stablecoinsSectionHeaderId);
+    await this.revealSectionHeader(this.stablecoinsSectionHeader);
+    await this.stablecoinsSectionHeader.tap();
   }
 
-  private async checkListPageVisible(listId: string) {
-    await waitForElementById(listId);
-    await detoxExpect(getElementById(listId)).toBeVisible();
+  private async checkListPageVisible(list: NativeHandle) {
+    await list.waitVisible();
+    await list.expectVisible();
   }
 
   @Step("Check full crypto list page is visible")
   async checkCryptoListPageVisible() {
-    await this.checkListPageVisible(this.cryptoListId);
+    await this.checkListPageVisible(this.cryptoList);
   }
 
   @Step("Check full stablecoin list page is visible")
   async checkStablecoinListPageVisible() {
-    await this.checkListPageVisible(this.stablecoinListId);
+    await this.checkListPageVisible(this.stablecoinList);
   }
 
-  @Step("Scroll to the top of the portfolio page")
-  async scrollToTopOfPortfolioPage() {
-    await scrollToId(this.portfolioBalanceNormal, this.accountsListView, 1000, "up");
-  }
-
-  private async scrollToStocksHeader(headerId: string) {
-    await waitForElementById(headerId, DEFAULT_TIMEOUT, { checkVisibility: false });
-    await scrollToId(headerId, this.accountsListView);
+  private async scrollToStocksHeader(header: NativeHandle) {
+    await header.waitExist(TIMEOUT.xxlarge);
+    await header.scrollTo(this.accountsList);
   }
 
   @Step("Check stocks discovery (empty) section is visible")
   async checkStocksDiscoverySectionVisible() {
-    await this.scrollToStocksHeader(this.stocksDiscoveryHeaderId);
-    await detoxExpect(getElementById(this.stocksDiscoveryId)).toExist();
-    await detoxExpect(getElementById(this.stocksDiscoveryHeaderId)).toBeVisible();
+    await this.scrollToStocksHeader(this.stocksDiscoveryHeader);
+    await this.stocksDiscovery.expectExist();
+    await this.stocksDiscoveryHeader.expectVisible();
   }
 
   @Step("Tap 'Explore all' in the stocks discovery section")
   async tapStocksExploreAll() {
-    await this.scrollToStocksHeader(this.stocksDiscoveryHeaderId);
-    await tapById(this.stocksDiscoveryHeaderId);
+    await this.stocksDiscoveryHeader.waitExist(TIMEOUT.xxlarge);
+    await this.stocksDiscoveryHeader.revealForTap(this.accountsList);
+    await this.stocksDiscoveryHeader.tap();
   }
 
   @Step("Check stocks holdings section is visible")
   async checkStocksHoldingsSectionVisible() {
-    await this.scrollToStocksHeader(this.stocksSectionHeaderId);
-    await detoxExpect(getElementById(this.stocksSectionHeaderId)).toBeVisible();
-    await detoxExpect(getElementById(this.portfolioStocksListId)).toExist();
+    await this.scrollToStocksHeader(this.stocksSectionHeader);
+    await this.stocksSectionHeader.expectVisible();
+    await this.portfolioStocksList.expectExist();
   }
 
   @Step("Tap stocks section title")
   async tapStocksSectionTitle() {
-    await this.scrollToStocksHeader(this.stocksSectionHeaderId);
-    await tapById(this.stocksSectionHeaderId);
+    await this.stocksSectionHeader.waitExist(TIMEOUT.xxlarge);
+    await this.stocksSectionHeader.revealForTap(this.accountsList);
+    await this.stocksSectionHeader.tap();
   }
 
   @Step("Check full stocks list page is visible")
   async checkStocksListPageVisible() {
-    await this.checkListPageVisible(this.stocksListId);
+    await this.checkListPageVisible(this.stocksList);
+  }
+
+  @Step("Expect borrow entry point to be visible")
+  async expectBorrowEntryPointVisible() {
+    await this.borrowEntryPoint.scrollTo(this.accountsList);
+    await this.borrowEntryPoint.waitVisible();
+  }
+
+  /**
+   * The card and its CTA share one onPress, so tap the card rather than the nested button.
+   * The card enters from the bottom, so it parks against the tab bar until revealForTap
+   * continues past it.
+   */
+  @Step("Click borrow entry point")
+  async clickBorrowEntryPoint() {
+    await this.borrowEntryPoint.revealForTap(this.accountsList);
+    await this.borrowEntryPoint.tap();
   }
 }

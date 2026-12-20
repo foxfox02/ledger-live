@@ -1,85 +1,47 @@
-import React, { useCallback, useEffect } from "react";
-import { useTranslation } from "react-i18next";
-import { useDispatch, useSelector } from "LLD/hooks/redux";
-import { useModularDrawerConfiguration } from "@ledgerhq/live-common/modularDrawer/hooks/useModularDrawerConfiguration";
-import {
-  modularDialogConfigurationSelector,
-  modularDialogFlowSelector,
-  modularDialogIsOpenSelector,
-  modularDialogOnAccountSelectedSelector,
-  modularDialogUiUseCaseSelector,
-  resetModularDialogState,
-} from "~/renderer/reducers/modularDialog";
-import { currentRouteNameRef } from "~/renderer/analytics/screenRefs";
-import { track } from "~/renderer/analytics/segment";
+import React, { Suspense } from "react";
 import { AccountSelector } from "./screens/AccountSelector";
 import AssetSelector from "./screens/AssetSelector";
 import { NetworkSelector } from "./screens/NetworkSelector";
 import AnimatedScreenWrapper from "./components/AnimatedScreenWrapper";
-import { useHasAccountsForAsset } from "./hooks/useHasAccountsForAsset";
-import { useModularDialogNavigation } from "./hooks/useModularDialogNavigation";
-import { useModularDialogRemoteData } from "./hooks/useModularDialogRemoteData";
+import SkeletonList from "./components/SkeletonList";
+import { NetworkHelpLink } from "./components/NetworkHelp/NetworkHelpLink";
+import { useModularDialogFlowViewModel } from "./useModularDialogFlowViewModel";
 import { MODULAR_DIALOG_STEP, type ModularDialogFlowProps, type ModularDialogStep } from "./types";
 
-const TRANSLATION_KEYS: Record<ModularDialogStep, string> = {
-  [MODULAR_DIALOG_STEP.ASSET_SELECTION]: "modularAssetDrawer.selectAsset",
-  [MODULAR_DIALOG_STEP.NETWORK_SELECTION]: "modularAssetDrawer.selectNetwork",
-  [MODULAR_DIALOG_STEP.ACCOUNT_SELECTION]: "modularAssetDrawer.selectAccount",
-};
-
-export function ModularDialogFlow({ children, onClose }: ModularDialogFlowProps) {
-  const { t } = useTranslation();
-  const dispatch = useDispatch();
-  const { currentStep, navigationDirection, goToStep, setCurrentStep } =
-    useModularDialogNavigation();
-  const flow = useSelector(modularDialogFlowSelector);
-  const isOpen = useSelector(modularDialogIsOpenSelector);
-  const onAccountSelected = useSelector(modularDialogOnAccountSelectedSelector);
-  const dialogConfiguration = useSelector(modularDialogConfigurationSelector);
-  const uiUseCase = useSelector(modularDialogUiUseCaseSelector);
-
-  const handleClose = useCallback(() => {
-    track("button_clicked", {
-      button: "Close",
-      flow,
-      page: currentRouteNameRef.current,
-    });
-    onClose?.();
-  }, [flow, onClose]);
-
-  useEffect(() => {
-    if (isOpen) {
-      setCurrentStep(MODULAR_DIALOG_STEP.ASSET_SELECTION);
-
-      return () => {
-        dispatch(resetModularDialogState());
-      };
-    }
-  }, [dispatch, isOpen, setCurrentStep]);
-
+export function ModularDialogFlow({
+  children,
+  fillAvailableHeight,
+  onClose,
+}: ModularDialogFlowProps) {
   const {
-    errorInfo,
-    refetch,
-    loadingStatus,
+    assetsConfiguration,
+    assetsSorted,
     assetsToDisplay,
+    currentStep,
+    description,
+    disabledAssetIds,
+    displayStep,
+    queryError,
+    handleAssetSelected,
+    handleBack,
+    handleClose,
+    handleNetworkSelected,
+    isAwaitingAutoSkip,
+    isOpen,
+    loadNext,
+    loadingStatus,
+    networkHelp,
+    navigationDirection,
+    networkConfiguration,
     networksToDisplay,
+    onAccountSelected,
+    refetch,
+    selectableNetworkIds,
     selectedAsset,
     selectedNetwork,
-    handleAssetSelected,
-    handleNetworkSelected,
-    handleBack,
-    loadNext,
-    assetsSorted,
-  } = useModularDialogRemoteData({
-    currentStep,
-    goToStep,
-  });
-
-  const { assetsConfiguration, networkConfiguration } = useModularDrawerConfiguration(
-    "lldModularDrawer",
-    dialogConfiguration,
-  );
-  const hasAccounts = useHasAccountsForAsset(selectedAsset);
+    title,
+    uiUseCase,
+  } = useModularDialogFlowViewModel({ onClose });
 
   const renderStepContent = (step: ModularDialogStep) => {
     switch (step) {
@@ -89,30 +51,44 @@ export function ModularDialogFlow({ children, onClose }: ModularDialogFlowProps)
             assetsToDisplay={assetsToDisplay}
             providersLoadingStatus={loadingStatus}
             assetsConfiguration={assetsConfiguration}
+            fillAvailableHeight={fillAvailableHeight}
             onAssetSelected={handleAssetSelected}
             loadNext={loadNext}
-            errorInfo={errorInfo}
+            queryError={queryError}
             refetch={refetch}
             assetsSorted={assetsSorted}
+            disabledAssetIds={disabledAssetIds}
           />
         );
       case MODULAR_DIALOG_STEP.NETWORK_SELECTION:
         return (
-          <NetworkSelector
-            networks={networksToDisplay}
-            networksConfiguration={networkConfiguration}
-            onNetworkSelected={handleNetworkSelected}
-            selectedAssetId={selectedAsset?.id}
-          />
+          <>
+            {networkHelp ? (
+              <NetworkHelpLink
+                assetTicker={selectedAsset?.ticker ?? ""}
+                networkHelp={networkHelp}
+              />
+            ) : null}
+            <NetworkSelector
+              networks={networksToDisplay}
+              networksConfiguration={networkConfiguration}
+              onNetworkSelected={handleNetworkSelected}
+              selectedAssetId={selectedAsset?.id}
+              selectedAssetName={selectedAsset?.name}
+              selectableNetworkIds={selectableNetworkIds}
+            />
+          </>
         );
       case MODULAR_DIALOG_STEP.ACCOUNT_SELECTION:
         if (selectedAsset && selectedNetwork && onAccountSelected) {
           return (
-            <AccountSelector
-              asset={selectedAsset}
-              onAccountSelected={onAccountSelected}
-              uiUseCase={uiUseCase}
-            />
+            <Suspense fallback={<SkeletonList />}>
+              <AccountSelector
+                asset={selectedAsset}
+                onAccountSelected={onAccountSelected}
+                uiUseCase={uiUseCase}
+              />
+            </Suspense>
           );
         }
         return null;
@@ -123,30 +99,26 @@ export function ModularDialogFlow({ children, onClose }: ModularDialogFlowProps)
 
   const content = (
     <AnimatedScreenWrapper
-      key={`${currentStep}-${navigationDirection}`}
-      screenKey={currentStep}
+      key={`${displayStep}-${navigationDirection}`}
+      fillAvailableHeight={fillAvailableHeight}
+      screenKey={displayStep}
       direction={navigationDirection}
     >
-      {renderStepContent(currentStep)}
+      {isAwaitingAutoSkip ? <SkeletonList /> : renderStepContent(currentStep)}
     </AnimatedScreenWrapper>
   );
-  const description =
-    currentStep === MODULAR_DIALOG_STEP.ACCOUNT_SELECTION && selectedNetwork?.name && !hasAccounts
-      ? t("dialogs.selectAccount.description", {
-          network: selectedNetwork.name,
-        })
-      : undefined;
 
   return (
     <>
       {children({
         content,
-        currentStep,
-        title: t(TRANSLATION_KEYS[currentStep]),
+        currentStep: displayStep,
+        title,
         description,
         hasBackButton: Boolean(handleBack),
         isOpen,
         navigationDirection,
+        networkHelp,
         onBack: handleBack,
         onClose: handleClose,
       })}

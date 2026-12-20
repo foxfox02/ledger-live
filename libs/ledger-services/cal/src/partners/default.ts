@@ -116,6 +116,15 @@ export const SWAP_DATA_CDN: Record<string, AdditionalProviderConfig> = {
     mainUrl: "https://www.thorswap.finance/",
     needsKYC: false,
   },
+  swapkit_hyperliquid: {
+    type: "CEX",
+    useInExchangeApp: true,
+    displayName: "SwapKit",
+    termsOfUseUrl: "https://swapkit.dev/terms-of-service/",
+    supportUrl: "https://ledgerhelp.swapkit.dev/",
+    mainUrl: "https://swapkit.dev/",
+    needsKYC: false,
+  },
   nearintents: {
     type: "CEX",
     useInExchangeApp: true,
@@ -151,6 +160,15 @@ export const SWAP_DATA_CDN: Record<string, AdditionalProviderConfig> = {
     supportUrl: "https://scan.li.fi/",
     termsOfUseUrl: "https://li.fi/legal/terms-and-conditions/",
     type: "CEX",
+  },
+  lifi_intents: {
+    type: "CEX",
+    useInExchangeApp: true,
+    displayName: "LI.FI Intents",
+    termsOfUseUrl: "https://li.fi/legal/terms-and-conditions",
+    supportUrl: "https://help.li.fi",
+    mainUrl: "https://li.fi/",
+    needsKYC: false,
   },
   uniswap: {
     type: "DEX",

@@ -1,5 +1,6 @@
 import BigNumber from "bignumber.js";
 import * as bech32 from "bech32";
+import bs58check from "bs58check";
 import { bech32m } from "../crypto/bech32m";
 
 import * as utils from "../utils";
@@ -137,11 +138,13 @@ describe("Unit tests for various utils functions", () => {
     validateAddrs(["MFYvHZcZ35typC4k2XyvRVooCDZxnoDS4B"], "qtum", true);
     validateAddrs(["t1b1Rbw2shhJkP6MCnCyxCPuyFedHrwKty8"], "zcash", true);
     validateAddrs(["t3PU1j7YW3fJ67jUbkGhSRto8qK2qXCUiW3"], "zcash", true);
+    // zcash_regtest reuses zcash's own (mainnet) version bytes -- see crypto/factory.ts.
+    validateAddrs(["t1b1Rbw2shhJkP6MCnCyxCPuyFedHrwKty8"], "zcash_regtest", true);
+    validateAddrs(["t3PU1j7YW3fJ67jUbkGhSRto8qK2qXCUiW3"], "zcash_regtest", true);
     validateAddrs(["AYRf8r4SJhmfaEwmWvY8ujmrepbrWyenFr"], "bitcoin_gold", true);
     validateAddrs(["D8cMCRimfjwQ9E8jJvgUswt18WnZbCUAaW"], "dogecoin", true);
     validateAddrs(["dgb1q7zjgqa23xzf602ljfrc94248a9u27xml08nhct"], "digibyte", true);
     validateAddrs(["REnTkuvjsmfshAZ3vukYfuS3ZGvfUatqFc"], "komodo", true);
-    validateAddrs(["zndVnjbrzRxvhPGRea4jgsfSWE1hXFja1dc"], "zencash", true);
     validateAddrs(["Dso59DoPRkfATcZgHGgfh9mpku7taw9srAv"], "decred", true);
     validateAddrs(["Dcck4QrFF5wuLzQpwxb5evhSRD7ZTsJZwuh"], "decred", true);
 
@@ -155,13 +158,49 @@ describe("Unit tests for various utils functions", () => {
     validateAddrs(["MFYvHZcZ35typC4k2XyvRVooCDZxnoDS44"], "qtum", false);
     validateAddrs(["t1b1Rbw2shhJkP6MCnCyxCPuyFedHrwKtyy"], "zcash", false);
     validateAddrs(["t3PU1j7YW3fJ67jUbkGySRto8qK2qXCUiW3"], "zcash", false);
+    validateAddrs(["t1b1Rbw2shhJkP6MCnCyxCPuyFedHrwKtyy"], "zcash_regtest", false);
+    validateAddrs(["t3PU1j7YW3fJ67jUbkGySRto8qK2qXCUiW3"], "zcash_regtest", false);
     validateAddrs(["AYRf8r4SJhmfaEwmWvY8ujmrepbrWyenFF"], "bitcoin_gold", false);
     validateAddrs(["D8cMCRimfjwQ9E8jJvgUswt18WnZbCUAaa"], "dogecoin", false);
     validateAddrs(["dgb1q7zjgqa23xzf602ljfrc94248a9u27xml08nhcc"], "digibyte", false);
     validateAddrs(["REnTkuvjsmfshAZ3vukYfuS3ZGvfUatqFF"], "komodo", false);
-    validateAddrs(["zndVnjbrzRxvhPGRea4jgsfSWE1hXFja1dd"], "zencash", false);
     validateAddrs(["Dso59DoPRkfATcZgHGgff9mpku7taw9srAv"], "decred", false);
     validateAddrs(["Dcck4QrFF5wuLQzpwxb5evhSRD7ZTsJZwuh"], "decred", false);
+  });
+});
+
+describe("bitcoin_signet addresses", () => {
+  it("accepts the testnet address formats", () => {
+    validateAddrs(
+      [
+        "mkpZhYtJu2r87Js3pDiWJDmPte2NRZ8bJV", // P2PKH
+        "tb1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3q0sl5k7", // P2WSH
+        "tb1pqqqqp399et2xygdj5xreqhjjvcmzhxw4aywxecjdzew6hylgvsesf3hn0c", // P2TR
+      ],
+      "bitcoin_signet",
+      true,
+    );
+  });
+
+  it("refuses mainnet addresses", () => {
+    validateAddrs(
+      [
+        "BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4",
+        "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0",
+      ],
+      "bitcoin_signet",
+      false,
+    );
+  });
+
+  it.each([
+    ["tb1pqqqqp399et2xygdj5xreqhjjvcmzhxw4aywxecjdzew6hylgvsesf3hn0c", true],
+    ["tb1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3q0sl5k7", false],
+    ["mkpZhYtJu2r87Js3pDiWJDmPte2NRZ8bJV", false],
+    ["bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0", false],
+    ["tb1pnotanaddress", false],
+  ])("isTaprootAddress(%s) is %s", (address, expected) => {
+    expect(utils.isTaprootAddress(address, "bitcoin_signet")).toBe(expected);
   });
 });
 
@@ -342,5 +381,64 @@ describe("scriptToAddress", () => {
     const script = Buffer.concat([Buffer.from([0x00, 0x14]), Buffer.alloc(20, 1)]);
     const address = utils.scriptToAddress(script, bitcoinTestnet as any);
     expect(address).toMatch(/^tb1q/);
+  });
+});
+
+describe("zcash_testnet addresses", () => {
+  const hash = Buffer.alloc(20, 0x2a);
+  const p2pkh = bs58check.encode(Buffer.concat([Buffer.from([0x1d, 0x25]), hash]));
+  const p2sh = bs58check.encode(Buffer.concat([Buffer.from([0x1c, 0xba]), hash]));
+  const mainnetP2pkh = bs58check.encode(Buffer.concat([Buffer.from([0x1c, 0xb8]), hash]));
+  const mainnetP2sh = bs58check.encode(Buffer.concat([Buffer.from([0x1c, 0xbd]), hash]));
+  const flipLast = (address: string) => address.slice(0, -1) + (address.endsWith("a") ? "b" : "a");
+
+  it("encodes the testnet version bytes as tm and t2", () => {
+    expect(p2pkh.startsWith("tm")).toBe(true);
+    expect(p2sh.startsWith("t2")).toBe(true);
+  });
+
+  it("validates tm and t2 addresses for zcash_testnet", () => {
+    validateAddrs([p2pkh, p2sh], "zcash_testnet", true);
+  });
+
+  it("rejects a tm or t2 address with a bad checksum", () => {
+    validateAddrs([flipLast(p2pkh), flipLast(p2sh)], "zcash_testnet", false);
+  });
+
+  it("rejects mainnet addresses for zcash_testnet and testnet addresses for zcash", () => {
+    validateAddrs([mainnetP2pkh, mainnetP2sh], "zcash_testnet", false);
+    validateAddrs([p2pkh, p2sh], "zcash", false);
+    validateAddrs([p2pkh, p2sh], "zcash_regtest", false);
+  });
+
+  it("turns a tm and a t2 address into p2pkh and p2sh scripts carrying the same hash", () => {
+    const crypto = cryptoFactory("zcash_testnet");
+    const p2pkhScript = crypto.toOutputScript(p2pkh);
+    const p2shScript = crypto.toOutputScript(p2sh);
+
+    // OP_DUP OP_HASH160 <20> hash OP_EQUALVERIFY OP_CHECKSIG
+    expect(p2pkhScript.toString("hex")).toBe(`76a914${hash.toString("hex")}88ac`);
+    // OP_HASH160 <20> hash OP_EQUAL
+    expect(p2shScript.toString("hex")).toBe(`a914${hash.toString("hex")}87`);
+  });
+
+  it("derives a tm address from a testnet xpub", async () => {
+    const payload = Buffer.concat([
+      Buffer.from([0x04, 0x35, 0x87, 0xcf]), // testnet xpub version
+      Buffer.alloc(9), // depth, parent fingerprint, child index
+      Buffer.alloc(32, 0x11), // chain code
+      Buffer.from("0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798", "hex"),
+    ]);
+    const xpub = bs58check.encode(payload);
+
+    const address = await cryptoFactory("zcash_testnet").getAddress(
+      DerivationModes.LEGACY,
+      xpub,
+      0,
+      0,
+    );
+
+    expect(address.startsWith("tm")).toBe(true);
+    expect(utils.isValidAddress(address, "zcash_testnet")).toBe(true);
   });
 });

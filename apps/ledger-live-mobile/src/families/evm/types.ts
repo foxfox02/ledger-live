@@ -1,4 +1,4 @@
-import { Strategy } from "@ledgerhq/coin-evm/types/index";
+import { Strategy } from "@ledgerhq/coin-evm/types";
 import { Result } from "@ledgerhq/live-common/bridge/useBridgeTransaction";
 import { Transaction } from "@ledgerhq/live-common/generated/types";
 import { Account, AccountLike, TransactionStatusCommon } from "@ledgerhq/types-live";
@@ -17,7 +17,6 @@ export type SendRowsFeeProps<T extends Transaction = Transaction> = {
   account: AccountLike;
   parentAccount?: Account | null;
   setTransaction: Result<T>["setTransaction"];
-  shouldPrefillEvmGasOptions?: boolean;
   transactionToUpdate?: T;
   status?: TransactionStatusCommon;
 } & CompositeScreenProps<

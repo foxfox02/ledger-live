@@ -1,6 +1,6 @@
-import { step } from "../../misc/reporters/step";
+import { step } from "tests/misc/reporters/step";
 import { Currency } from "@ledgerhq/live-e2e-shared/enum/Currency";
-import { Dialog } from "../../component/dialog.component";
+import { Dialog } from "tests/component/dialog.component";
 import { expect } from "@playwright/test";
 
 export class ModularAssetDialog extends Dialog {
@@ -20,9 +20,9 @@ export class ModularAssetDialog extends Dialog {
     await this.dialogOverlay.waitFor({ state: "attached" });
   }
 
-  @step("Validate modular asset dialog is visible")
-  async isModularAssetDialogVisible(): Promise<boolean> {
-    return await this.modularAssetSelectorContainer.isVisible();
+  @step("Verify the asset selection is shown")
+  async checkAssetSelectionVisible() {
+    await expect(this.modularAssetSelectorContainer).toBeVisible();
   }
 
   @step("Validate asset dialog elements")
@@ -38,7 +38,11 @@ export class ModularAssetDialog extends Dialog {
   async selectAssetByTicker(currency: Currency) {
     await expect(this.searchInput).toBeVisible();
     await this.searchInput.fill(currency.ticker);
-    await this.assetItemRow(currency.ticker).first().click();
+    const row = this.assetItemRow(currency.ticker).first();
+    await expect(row).toBeVisible();
+    await this.assetListContainer.hover();
+    await this.page.mouse.wheel(0, 1);
+    await row.click();
   }
 
   @step("Check asset $0 amount is masked in discreet mode")
@@ -48,8 +52,10 @@ export class ModularAssetDialog extends Dialog {
 
     const row = this.assetItemRow(ticker).first();
     await expect(row).toBeVisible();
-    await expect(row).toContainText("$***");
-    await expect(row).toContainText(new RegExp(`\\*\\*\\*\\s+${ticker}`, "i"));
+    await this.softExpect(async soft => {
+      await soft(row).toContainText("$***");
+      await soft(row).toContainText(new RegExp(String.raw`\*\*\*\s+${ticker}`, "i"));
+    });
   }
 
   @step("Check listed asset amounts are masked in discreet mode")

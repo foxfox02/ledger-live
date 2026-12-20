@@ -1,8 +1,10 @@
+import { TrackScreen } from "@shared/analytics-react";
+import { track } from "@shared/analytics";
 import { Flex } from "@ledgerhq/native-ui";
 import React, { useState, useMemo } from "react";
 import { useLargeMover } from "./hooks/useLargeMover";
 import getWindowDimensions from "~/logic/getWindowDimensions";
-import { Card } from "./components/Card";
+import { LargeMoverCard } from "./components/LargeMoverCard";
 import { LandingPagesNavigatorParamList } from "~/components/RootNavigator/types/LandingPagesNavigator";
 import { ScreenName } from "~/const";
 import { StackNavigatorProps } from "~/components/RootNavigator/types/helpers";
@@ -16,9 +18,7 @@ import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { BaseNavigatorStackParamList } from "~/components/RootNavigator/types/BaseNavigator";
 import { LoadingIndicator } from "./components/Loading";
 import { CardType } from "./types";
-import { track, TrackScreen } from "~/analytics";
 import { PAGE_NAME } from "./const";
-import { useLargeMoverChartData } from "@ledgerhq/live-common/market/hooks/useLargeMoverChartData";
 import { useLargeMoverCurrencies } from "@ledgerhq/live-common/market/hooks/useLargeMoverCurrencies";
 import { counterValueCurrencySelector } from "~/reducers/settings";
 import { KeysPriceChange } from "@ledgerhq/live-common/market/utils/types";
@@ -31,29 +31,29 @@ type LargeMoverLandingPageProps = StackNavigatorProps<
   ScreenName.LargeMoverLandingPage
 >;
 
-export const LargeMoverLandingPage = ({ route }: LargeMoverLandingPageProps) => {
-  const { currencyIds, initialRange = "day", ledgerIds } = route.params;
+type LargeMoverLandingPageViewProps = LargeMoverLandingPageProps & {
+  preferDismiss?: boolean;
+};
+
+export const LargeMoverLandingPage = ({
+  route,
+  preferDismiss,
+}: Readonly<LargeMoverLandingPageViewProps>) => {
+  const { ledgerIds, initialRange = "day" } = route.params;
   const counterValueCurrency = useSelector(counterValueCurrencySelector);
 
   const [range, setRange] = useState<KeysPriceChange>(rangeMap[initialRange]);
 
-  const { currencies, currenciesIds, chartIds, loading, isError } = useLargeMover({
-    currencyIds,
+  const { currencies, currenciesIds, loading, isError } = useLargeMover({
     ledgerIds,
   });
 
-  const { chartDataArray, loadingChart } = useLargeMoverChartData({
-    ids: chartIds,
+  const { markets, isLoading: loadingMarket } = useLargeMoverCurrencies({
+    ledgerIds: currenciesIds,
     counterCurrency: counterValueCurrency.ticker,
-    range,
+    isCryptoCountervalue: counterValueCurrency.type === "CryptoCurrency",
   });
 
-  const marketDataArray = useLargeMoverCurrencies({
-    ids: chartIds,
-    counterCurrency: counterValueCurrency.ticker,
-  });
-
-  const loadingMarket = marketDataArray.some(entry => entry.isLoading);
   const isLoading = loading || loadingMarket;
 
   const navigation = useNavigation<NativeStackNavigationProp<BaseNavigatorStackParamList>>();
@@ -80,56 +80,40 @@ export const LargeMoverLandingPage = ({ route }: LargeMoverLandingPageProps) => 
   const currenciesWithId = useMemo(() => {
     if (!currencies?.cryptoOrTokenCurrencies) return [];
 
+    const marketByLedgerId = new Map(markets.map(({ ledgerId, market }) => [ledgerId, market]));
+
     return currenciesIds.flatMap((currencyId, index) => {
       const currency = currencies.cryptoOrTokenCurrencies[currencyId];
-
-      const transformedId = chartIds[index];
-      const marketData = marketDataArray[index]?.data;
+      const marketData = marketByLedgerId.get(currencyId);
 
       if (!currency || !marketData) return [];
-
-      const chartDataEntry = chartDataArray.find(
-        chartData => chartData.idChartData === transformedId,
-      );
 
       return {
         id: currencyId,
         data: marketData,
-        chartData: chartDataEntry?.chartData,
-        loading: loadingChart,
         idCard: index,
       };
     });
-  }, [
-    chartDataArray,
-    chartIds,
-    currencies?.cryptoOrTokenCurrencies,
-    marketDataArray,
-    currenciesIds,
-    loadingChart,
-  ]);
-  const renderCard = (card: CardType) => {
+  }, [currencies?.cryptoOrTokenCurrencies, markets, currenciesIds]);
+  const renderCard = (card: CardType, moveBy?: (step: 1 | -1) => void) => {
     if (!card.data) return null;
 
     const cardIndex = currenciesWithId.findIndex(c => c.id === card.id);
-    const transformedId = cardIndex >= 0 ? chartIds[cardIndex] : null;
-    const chartDataEntry = transformedId
-      ? chartDataArray.find(c => c.idChartData === transformedId)
-      : null;
-
     const currency = currencies?.cryptoOrTokenCurrencies?.[card.id];
     if (!currency) return null;
 
     return (
-      <Card
+      <LargeMoverCard
+        ledgerId={card.id}
+        counterCurrency={counterValueCurrency.ticker}
+        isCryptoCountervalue={counterValueCurrency.type === "CryptoCurrency"}
         data={card.data}
         currency={currency}
-        chartData={chartDataEntry?.chartData}
-        loading={loadingChart}
         height={height}
         range={range}
         setRange={setRange}
         currentIndex={currentIndex}
+        coinPicker={moveBy && { moveBy, position: cardIndex + 1, total: currenciesWithId.length }}
       />
     );
   };
@@ -141,13 +125,8 @@ export const LargeMoverLandingPage = ({ route }: LargeMoverLandingPageProps) => 
     <>
       {showOverlay && !isLoading && <OverlayTutorial />}
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.neutral.c00, paddingTop: 40 }}>
-        <TrackScreen
-          name={PAGE_NAME}
-          initialRange={initialRange}
-          currencyIds={currencyIds}
-          ledgerIds={ledgerIds}
-        />
-        <StickyHeader />
+        <TrackScreen name={PAGE_NAME} initialRange={initialRange} ledgerIds={ledgerIds} />
+        <StickyHeader preferDismiss={preferDismiss} />
         <Flex paddingTop={25}>
           {isLoading ? (
             <LoadingIndicator height={height} />

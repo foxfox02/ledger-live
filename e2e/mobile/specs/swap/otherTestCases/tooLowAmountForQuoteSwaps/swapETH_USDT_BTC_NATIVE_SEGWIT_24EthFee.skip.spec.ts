@@ -1,10 +1,14 @@
 import { Account } from "@ledgerhq/live-e2e-shared/enum/Account";
-import { runTooLowAmountForQuoteSwapsTest } from "../swap.other";
+import { runTooLowAmountForQuoteSwapsTest } from "@e2e/specs/swap/otherTestCases/swap.other";
 
 // Enable test when "Sponsored" program is over
 
 const transactionE2E = {
-  swap: new Swap(TokenAccount.ETH_USDT_2, Account.BTC_NATIVE_SEGWIT_1, "USE_MIN_AMOUNT"),
+  swap: new Swap({
+    accountToDebit: TokenAccount.ETH_USDT_2,
+    accountToCredit: Account.BTC_NATIVE_SEGWIT_1,
+    amount: "USE_MIN_AMOUNT",
+  }),
   tmsLinks: ["B2CQA-3241"],
   errorMessage: new RegExp(/\d+(\.\d{1,10})? ETH needed for network fees\./),
   ctaBanner: true,
@@ -23,11 +27,4 @@ const transactionE2E = {
   ],
 };
 
-runTooLowAmountForQuoteSwapsTest(
-  transactionE2E.swap,
-  transactionE2E.tmsLinks,
-  transactionE2E.errorMessage,
-  transactionE2E.ctaBanner,
-  transactionE2E.quotesVisible,
-  transactionE2E.tags,
-);
+runTooLowAmountForQuoteSwapsTest(transactionE2E);

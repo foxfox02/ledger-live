@@ -1,17 +1,22 @@
-import type { Balance, Stake, StakeState } from "@ledgerhq/coin-module-framework/api/index";
+import { getAssociatedTokenAddressSync } from "@solana/spl-token";
+import { PublicKey } from "@solana/web3.js";
+import type { Balance } from "@ledgerhq/coin-module-framework/api/index";
+import type { SolanaCoinConfig } from "../config";
 import type { ChainAPI } from "../network";
 import { PARSED_PROGRAMS } from "../network/chain/program/constants";
 import type { ParsedOnChainTokenAccount } from "../network/chain/web3";
+import { getTokenAccountProgramId } from "../helpers/token";
 import type { SolanaTokenProgram } from "../types";
 import {
-  computeFrameworkStakeActions,
   computeUnstakeReserve,
   getStakeAccounts,
+  mapStakeAccountToFrameworkStake,
   type StakeAccount,
 } from "./getStakes";
 
 export async function getBalance(
   api: ChainAPI,
+  config: SolanaCoinConfig,
   address: string,
   options?: { token2022Enabled?: boolean },
 ): Promise<Balance[]> {
@@ -35,24 +40,14 @@ export async function getBalance(
     api.getEpochInfo(),
   ]);
 
-  const stakedLamports = stakeAccounts.reduce(
-    (sum, sa) => sum + BigInt(sa.account.onChainAcc.account.lamports),
-    0n,
-  );
-
-  const unstakeReserve = await computeUnstakeReserve(api, address, stakeAccounts);
+  const unstakeReserve = await computeUnstakeReserve(api, config, address, stakeAccounts);
 
   const balanceLamportBigInt = BigInt(balanceLamports);
-  const totalBalance = balanceLamportBigInt + stakedLamports;
-  const rentExemptMinBigInt = BigInt(rentExemptMin);
-  const lockedLamports =
-    balanceLamportBigInt < rentExemptMinBigInt ? balanceLamportBigInt : rentExemptMinBigInt;
-
-  const rawLocked = lockedLamports + stakedLamports + BigInt(unstakeReserve);
+  const rawLocked = BigInt(rentExemptMin) + BigInt(unstakeReserve);
   const nativeBalance: Balance = {
-    value: totalBalance,
+    value: balanceLamportBigInt,
     asset: { type: "native" },
-    locked: rawLocked > totalBalance ? totalBalance : rawLocked,
+    locked: rawLocked > balanceLamportBigInt ? balanceLamportBigInt : rawLocked,
   };
 
   const stakeBalances = mapStakeAccountsToBalances(stakeAccounts, address, epoch);
@@ -77,33 +72,12 @@ function mapStakeAccountsToBalances(
   epoch: number,
 ): Balance[] {
   return stakeAccounts.map(stakeAccount => {
-    const { account, activation } = stakeAccount;
-    const delegation = account.info.stake?.delegation;
-    const delegateAddress = delegation?.voter.toBase58();
-    const amount = BigInt(account.onChainAcc.account.lamports);
-
-    const stake: Stake = {
-      uid: account.onChainAcc.pubkey.toBase58(),
-      address: account.onChainAcc.pubkey.toBase58(),
-      state: activation.state as StakeState,
-      asset: { type: "native" },
-      amount,
-      actions: computeFrameworkStakeActions(stakeAccount, mainAccountAddress, epoch),
-    };
-
-    if (delegateAddress) {
-      stake.delegate = delegateAddress;
-    }
-    if (delegation) {
-      const deposited = BigInt(delegation.stake.toString());
-      stake.amountDeposited = deposited;
-      stake.amountRewarded = amount > deposited ? amount - deposited : 0n;
-    }
-
+    const lamports = BigInt(stakeAccount.account.onChainAcc.account.lamports);
     return {
-      value: amount,
+      value: lamports,
       asset: { type: "native" as const },
-      stake,
+      locked: lamports,
+      stake: mapStakeAccountToFrameworkStake(stakeAccount, mainAccountAddress, epoch),
     };
   });
 }
@@ -113,20 +87,30 @@ function mapTokenAccountsToBalances(
   tokenProgram: SolanaTokenProgram,
   ownerAddress: string,
 ): Balance[] {
-  const balancesByMint = new Map<string, bigint>();
+  const owner = new PublicKey(ownerAddress);
+  const programId = getTokenAccountProgramId(tokenProgram);
 
-  for (const { account } of accounts) {
-    const { mint, tokenAmount } = account.data.parsed.info;
-    const amount = BigInt(tokenAmount.amount);
-    balancesByMint.set(mint, (balancesByMint.get(mint) ?? 0n) + amount);
-  }
+  return accounts.flatMap(({ pubkey, account }) => {
+    const { mint, tokenAmount, state } = account.data.parsed.info;
+    const associatedAddress = getAssociatedTokenAddressSync(
+      new PublicKey(mint),
+      owner,
+      undefined,
+      programId,
+    );
+    if (!associatedAddress.equals(pubkey)) return [];
 
-  return Array.from(balancesByMint.entries()).map(([mint, value]) => ({
-    value,
-    asset: {
-      type: tokenProgram,
-      assetReference: mint,
-      assetOwner: ownerAddress,
-    },
-  }));
+    const value = BigInt(tokenAmount.amount);
+    return [
+      {
+        value,
+        asset: {
+          type: tokenProgram,
+          assetReference: mint,
+          assetOwner: ownerAddress,
+        },
+        ...(state === "frozen" ? { locked: value } : {}),
+      },
+    ];
+  });
 }

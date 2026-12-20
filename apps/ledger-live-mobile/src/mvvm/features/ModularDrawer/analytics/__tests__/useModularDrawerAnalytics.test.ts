@@ -1,6 +1,6 @@
+import { track } from "@shared/analytics";
 import { renderHook, act } from "@tests/test-renderer";
 import { useModularDrawerAnalytics } from "../useModularDrawerAnalytics";
-import { track } from "~/analytics/segment";
 import { EnhancedModularDrawerConfiguration } from "@ledgerhq/live-common/wallet-api/ModularDrawer/types";
 import { EVENTS_NAME } from "../modularDrawer.types";
 
@@ -20,6 +20,17 @@ describe("useModularDrawerAnalytics", () => {
     });
 
     expect(track).toHaveBeenCalledWith(eventName, params);
+  });
+
+  it("tracks the receive flow as `receive`", () => {
+    const { result } = renderHook(() => useModularDrawerAnalytics());
+    const params = { flow: "receive_flow", source: "sourcetest", asset: "assettest", page: "p" };
+
+    act(() => {
+      result.current.trackModularDrawerEvent(EVENTS_NAME.ASSET_CLICKED, params);
+    });
+
+    expect(track).toHaveBeenCalledWith(EVENTS_NAME.ASSET_CLICKED, { ...params, flow: "receive" });
   });
 
   it("formats and tracks asset configuration when formatAssetConfig is true", () => {

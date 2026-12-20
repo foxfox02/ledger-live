@@ -1,29 +1,14 @@
 import { useMemo } from "react";
-import { useAssetsData } from "@ledgerhq/live-common/dada-client/hooks/useAssetsData";
-import VersionNumber from "react-native-version-number";
-import { getCurrencyIdsFromTickers } from "../utils";
-import { useMapLedgerIdsToCoinGeckoIds } from "./useLedgerMapping";
+import { useAssetsData } from "@features/platform-aggregated-assets";
+import { appVersion } from "LLM/utils/appVersion";
+import { parseLargeMoverLedgerIds } from "../utils/parseLargeMoverLedgerIds";
 
 type UseLargeMoverProps = {
-  currencyIds?: string;
-  ledgerIds?: string;
+  ledgerIds: string;
 };
 
-export const useLargeMover = ({ currencyIds, ledgerIds }: UseLargeMoverProps) => {
-  const currenciesIds = useMemo(() => {
-    if (ledgerIds) {
-      return ledgerIds.split(",");
-    } else {
-      const currencyIdsArray = currencyIds?.split(",") || [];
-      return getCurrencyIdsFromTickers(currencyIdsArray);
-    }
-  }, [currencyIds, ledgerIds]);
-
-  const {
-    coinGeckoIds: chartIds,
-    isLoading: mappingLoading,
-    error: mappingError,
-  } = useMapLedgerIdsToCoinGeckoIds(currenciesIds);
+export const useLargeMover = ({ ledgerIds }: UseLargeMoverProps) => {
+  const currenciesIds = useMemo(() => parseLargeMoverLedgerIds(ledgerIds), [ledgerIds]);
 
   const {
     data: currencies,
@@ -32,15 +17,14 @@ export const useLargeMover = ({ currencyIds, ledgerIds }: UseLargeMoverProps) =>
   } = useAssetsData({
     currencyIds: currenciesIds,
     product: "llm",
-    version: VersionNumber.appVersion,
+    version: appVersion,
     areCurrenciesFiltered: true,
   });
 
   return {
     currencies,
     currenciesIds,
-    chartIds,
-    loading: loading || mappingLoading,
-    isError: isError || !!mappingError,
+    loading,
+    isError,
   };
 };

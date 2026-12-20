@@ -1,15 +1,17 @@
 # domain/
 
-> Part of the [DDD monorepo architecture](../docs/ddd-monorepo-architecture.md).
+> Part of the [monorepo architecture](../docs/monorepo-architecture.md).
 
-Business domain packages — the foundation of the emerging DDD layout. This model is still maturing and is not yet the default home for new code: use it only when the work clearly fits, otherwise add a new `libs/*` package.
+Business domain packages — the foundation of the monorepo layers.
 
 ## Layers
 
 | Path | Purpose | README |
 | --- | --- | --- |
 | `entity/` | Canonical data models (Zod schemas), entity Redux slices, selectors | [entity/README.md](entity/README.md) |
-| `api/` | RTK Query `createApi` endpoints / `createAsyncThunk` actions for a domain | [api/README.md](api/README.md) |
+| `api/` | RTK Query endpoints injected into an `@shared/api-services` base, `createAsyncThunk` actions for a domain | [api/README.md](api/README.md) |
+
+Rules and examples for both: the [`domain-data`](../.agents/skills/domain-data/SKILL.md) skill.
 
 ## Dependency direction
 

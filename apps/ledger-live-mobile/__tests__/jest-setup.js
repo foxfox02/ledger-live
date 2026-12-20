@@ -4,6 +4,10 @@ import { LiveConfig } from "@ledgerhq/live-config/LiveConfig";
 import { liveConfig } from "@ledgerhq/live-common/config/sharedConfig";
 import { setCurrenciesResolver } from "@ledgerhq/ledger-wallet-framework/currencies";
 import { setCryptoAssetsStore as setFrameworkCryptoAssetsStore } from "@ledgerhq/ledger-wallet-framework/cryptoAssetsStore";
+import { setRateLookup as setAssetAggregationRateLookup } from "@ledgerhq/asset-aggregation/rateLookup";
+import { setRateLookup as setWalletAnalyticsRateLookup } from "@ledgerhq/wallet-analytics";
+import { calculate, historyKey, inferCurrencyAPIID } from "@domain/entity-market-countervalues";
+import { setRateLookup as setWalletPnlRateLookup } from "@ledgerhq/wallet-pnl";
 import {
   getCryptoCurrencyById,
   findCryptoCurrencyById,
@@ -28,24 +32,27 @@ setFrameworkCryptoAssetsStore({
   findTokenByAddressInCurrency: () => Promise.resolve(undefined),
   getTokensSyncHash: () => Promise.resolve(""),
 });
+
+setAssetAggregationRateLookup({ calculate });
+setWalletAnalyticsRateLookup({ calculate });
+setWalletPnlRateLookup({ calculate, historyKey, currencyApiId: inferCurrencyAPIID });
 import "react-native-gesture-handler/jestSetup";
 import "@shopify/flash-list/jestSetup";
 import "@mocks/console";
 import { server } from "./server";
 import { NativeModules } from "react-native";
 import mockSafeAreaContext from "react-native-safe-area-context/jest/mock";
-import mockRNCNetInfo from "@react-native-community/netinfo/jest/netinfo-mock.js";
+import {
+  useNetworkState as mockUseNetworkState,
+  connectedNetworkState,
+} from "@shared/network-status";
 import mockGorhomBottomSheet from "@gorhom/bottom-sheet/mock";
 import mockAsyncStorage from "@react-native-async-storage/async-storage/jest/async-storage-mock";
-import mockLocalize from "react-native-localize/mock";
 import { EventEmitter } from "events";
 
-jest.mock("expo-crypto", () => ({
-  CryptoDigestAlgorithm: { SHA256: "SHA-256" },
-  CryptoEncoding: { BASE64: "base64" },
-  getRandomBytesAsync: jest.fn(() => Promise.resolve(new Uint8Array(32))),
-  digestStringAsync: jest.fn(() => Promise.resolve("Y29kZS1jaGFsbGVuZ2U=")),
-}));
+function mockBottomSheetFooter({ children }) {
+  return children;
+}
 
 // Disable max listeners warning for MSW (known issue with multiple tests)
 EventEmitter.defaultMaxListeners = 0;
@@ -53,6 +60,10 @@ EventEmitter.defaultMaxListeners = 0;
 // Needed for react-reanimated https://docs.swmansion.com/react-native-reanimated/docs/3.x/guides/testing#timers
 jest.useFakeTimers();
 jest.runAllTimers();
+
+global.requestIdleCallback = callback =>
+  setTimeout(() => callback({ didTimeout: false, timeRemaining: () => 0 }), 0);
+global.cancelIdleCallback = handle => clearTimeout(handle);
 
 beforeAll(() =>
   server.listen({
@@ -62,12 +73,7 @@ beforeAll(() =>
 afterEach(() => {
   server.resetHandlers();
   // Reset shared mocks to prevent state leaking between tests (mock cannibalization)
-  mockRNCNetInfo.useNetInfo.mockReturnValue({
-    type: "cellular",
-    isConnected: true,
-    isInternetReachable: true,
-    details: { isConnectionExpensive: true, cellularGeneration: "3g" },
-  });
+  mockUseNetworkState.mockReturnValue(connectedNetworkState);
   mockUseCameraPermission.mockReturnValue({
     hasPermission: true,
     requestPermission: jest.fn(() => Promise.resolve(true)),
@@ -121,12 +127,6 @@ jest.mock("react-native-gesture-handler", () => {
 
 jest.mock("react-native-gesture-handler/ReanimatedSwipeable");
 
-jest.mock("react-native-haptic-feedback", () => ({
-  default: {
-    trigger: jest.fn(),
-  },
-}));
-
 jest.mock("expo-haptics", () => ({
   impactAsync: jest.fn().mockResolvedValue(undefined),
   notificationAsync: jest.fn().mockResolvedValue(undefined),
@@ -147,6 +147,17 @@ jest.mock("expo-haptics", () => ({
 
 jest.mock("react-native-launch-arguments", () => ({}));
 
+// Dev-only tooling: its runtime loads ESM-only deps (nanoid) and opens a bridge client
+jest.mock("@rozenite/redux-devtools-plugin", () => ({
+  rozeniteDevToolsEnhancer: () => next => next,
+}));
+
+NativeModules.AppVisibilityModule = {
+  isInForeground: () => true,
+  addListener: () => {},
+  removeListeners: () => {},
+};
+
 NativeModules.BluetoothHelperModule = {
   E_BLE_CANCELLED: "BLE_UNKNOWN_STATE",
 };
@@ -155,12 +166,49 @@ NativeModules.ReduceTransparencyModule = {
   getReduceTransparencyEnabled: () => Promise.resolve(false),
 };
 
+// react-native-keychain reads this module when it loads, and every call goes straight to it. The app
+// password needs it (see AuthPass), and so does the Pay Card session, which any suite that builds
+// the real store pulls in through cardApiExtra. One entry per service, in memory, is a device with
+// an empty keychain.
+const keychainEntries = new Map();
+
+NativeModules.RNKeychainManager = {
+  setGenericPasswordForOptions: async ({ service = "default" } = {}, username, password) => {
+    keychainEntries.set(service, { username, password });
+    return { service, storage: "KeystoreAESGCM_NoAuth" };
+  },
+  getGenericPasswordForOptions: async ({ service = "default" } = {}) => {
+    const entry = keychainEntries.get(service);
+    return entry ? { ...entry, service, storage: "KeystoreAESGCM_NoAuth" } : false;
+  },
+  hasGenericPasswordForOptions: async ({ service = "default" } = {}) =>
+    keychainEntries.has(service),
+  resetGenericPasswordForOptions: async ({ service = "default" } = {}) =>
+    keychainEntries.delete(service),
+  getAllGenericPasswordServices: async () => [...keychainEntries.keys()],
+  getSupportedBiometryType: async () => null,
+};
+
 jest.mock("react-native-share", () => ({
-  default: jest.fn(),
+  __esModule: true,
+  default: { open: jest.fn(() => Promise.resolve({ success: true })) },
+}));
+
+jest.mock(
+  "react-native-fit-image",
+  () => {
+    const { Image } = require("react-native");
+    return { __esModule: true, default: Image };
+  },
+  { virtual: true },
+);
+
+jest.mock("react-native-view-shot", () => ({
+  captureRef: jest.fn(() => Promise.resolve("file://mock.png")),
 }));
 
 // Global mocks for Lottie and env config (used by LaunchScreen and other components)
-jest.mock("lottie-react-native", () => {
+jest.mock("@shared/lottie/native", () => {
   const React = require("react");
   const { View, Text } = require("react-native");
   const MockLottie = ({ source, testID }) =>
@@ -169,7 +217,7 @@ jest.mock("lottie-react-native", () => {
       { testID: testID ?? "lottie-mock" },
       React.createElement(Text, { testID: "lottie-source" }, JSON.stringify(source)),
     );
-  return MockLottie;
+  return { Lottie: MockLottie };
 });
 
 jest.mock("react-native-config");
@@ -204,21 +252,23 @@ jest.mock("react-native-vision-camera", () => {
 });
 
 jest.mock("~/analytics/segment", () => ({
-  track: jest.fn(),
   setAnalyticsFeatureFlagMethod: jest.fn(),
-  screen: jest.fn(),
-  useAnalytics: jest.fn(() => ({
-    track: jest.fn(),
-    screen: jest.fn(),
-    identify: jest.fn(),
-    group: jest.fn(),
-    alias: jest.fn(),
-    reset: jest.fn(),
-  })),
+  usePageNameFromRoute: jest.fn(() => "portfolio_navigator"),
 }));
 
-// Mock of Native Modules
-jest.mock("react-native-localize", () => mockLocalize);
+jest.mock("@shared/analytics", () => ({
+  ...jest.requireActual("@shared/analytics"),
+  track: jest.fn(),
+  trackPage: jest.fn(),
+}));
+
+jest.mock("@shared/analytics-react", () => {
+  const actual = jest.requireActual("@shared/analytics-react");
+  return {
+    ...actual,
+    TrackScreen: jest.fn(props => actual.TrackScreen(props)),
+  };
+});
 
 jest.mock("react-redux", () => {
   const actual = jest.requireActual("react-redux");
@@ -237,29 +287,46 @@ jest.mock("react-redux", () => {
 jest.mock("@react-native-async-storage/async-storage", () => mockAsyncStorage);
 
 // Upstream mock's dismiss() is a no-op that never fires onDismiss, breaking any
-// queued-drawer cleanup that relies on it. Patched locally until the fix is merged:
+// queued-bottom-sheet cleanup that relies on it. Patched locally until the fix is merged:
 // https://github.com/gorhom/react-native-bottom-sheet/pull/2714
 // TODO: remove this override once @gorhom/bottom-sheet ships the fix.
+// The upstream mock also renders children only, so it drops the footerComponent slot and omits
+// BottomSheetFooter: a sheet's primary action would be missing from every test. Both are restored
+// here, rendering the footer inline after the content.
 jest.mock("@gorhom/bottom-sheet", () => {
+  const React = require("react");
+
   class BottomSheetModal extends mockGorhomBottomSheet.BottomSheetModal {
     dismiss() {
       super.dismiss();
       this.props?.onDismiss?.();
     }
+
+    render() {
+      const FooterComponent = this.props?.footerComponent;
+      if (!FooterComponent) return super.render();
+
+      return React.createElement(
+        React.Fragment,
+        null,
+        super.render(),
+        React.createElement(FooterComponent, { animatedFooterPosition: {} }),
+      );
+    }
   }
-  return { ...mockGorhomBottomSheet, BottomSheetModal };
+
+  return {
+    ...mockGorhomBottomSheet,
+    BottomSheetModal,
+    BottomSheetFooter: mockBottomSheetFooter,
+    useBottomSheetInternal: () => null,
+  };
 });
 
-jest.mock("react-native-version-number", () => ({
-  appVersion: "1.0.0",
-  buildVersion: "1",
+jest.mock("expo-application", () => ({
+  nativeApplicationVersion: "1.0.0",
+  nativeBuildVersion: "1",
 }));
-
-jest.mock("react-native-startup-time", () => ({
-  getStartupTime: jest.fn(),
-}));
-
-jest.mock("@react-native-community/netinfo", () => mockRNCNetInfo);
 
 jest.mock("react-native-safe-area-context", () => mockSafeAreaContext);
 
@@ -270,9 +337,19 @@ jest.mock("react-native-worklets", () => require("react-native-worklets/lib/modu
 // Setup Reanimated testing environment
 require("react-native-reanimated").setUpTests();
 
+// useAnimatedScrollHandler needs the worklets Babel transform, which Jest (SWC) doesn't run.
+jest.mock("LLM/components/Wallet40Background/useScrollOffset", () => {
+  const { useSharedValue } = jest.requireActual("react-native-reanimated");
+  return {
+    useScrollOffset: scrollY => {
+      const ownScrollY = useSharedValue(0);
+      return { scrollY: scrollY ?? ownScrollY, onScroll: undefined };
+    },
+  };
+});
+
 jest.mock("~/analytics", () => ({
   ...jest.requireActual("~/analytics"),
-  track: jest.fn(),
   updateIdentify: jest.fn(),
 }));
 
@@ -291,6 +368,9 @@ jest.mock("@react-native-firebase/messaging", () => ({
     requestPermission: jest.fn(() => Promise.resolve(true)),
     getToken: jest.fn(() => Promise.resolve("myMockToken")),
   })),
+  // Modular functions delegate to the instance so tests can keep mocking `getMessaging()`.
+  hasPermission: jest.fn(messaging => messaging.hasPermission()),
+  requestPermission: jest.fn((messaging, permissions) => messaging.requestPermission(permissions)),
   notifications: jest.fn(() => ({
     onNotification: jest.fn(),
     onNotificationDisplayed: jest.fn(),
@@ -306,21 +386,24 @@ jest.mock("@react-native-firebase/messaging", () => ({
  */
 jest.mock("@react-native-firebase/remote-config", () => {
   const rc = {
-    getValue: jest.fn().mockReturnValue(),
-    setConfigSettings: jest.fn().mockResolvedValue(null),
-    setDefaults: jest.fn().mockResolvedValue(null),
-    fetchAndActivate: jest.fn().mockResolvedValue(null),
-    getAll: jest.fn().mockReturnValue({}),
+    settings: { fetchTimeoutMillis: 60000, minimumFetchIntervalMillis: 43200000 },
+    defaultConfig: {},
   };
-  return { getRemoteConfig: jest.fn().mockReturnValue(rc) };
+  return {
+    getRemoteConfig: jest.fn().mockReturnValue(rc),
+    activate: jest.fn().mockResolvedValue(false),
+    fetchAndActivate: jest.fn().mockResolvedValue(true),
+    getAll: jest.fn().mockReturnValue({}),
+    getValue: jest.fn().mockReturnValue(),
+  };
 });
 
 // Inert mock — avoids the real module's `getRemoteConfig()` + `LiveConfig` import side
 // effects. Boot readiness comes from the Redux `remoteFlagsReady` flag instead.
 jest.mock("~/firebase/remoteConfig", () => ({
+  readCachedFlags: jest.fn().mockResolvedValue({}),
   fetchRemoteFlags: jest.fn().mockResolvedValue({}),
   subscribeToRemoteFlags: jest.fn(() => () => {}),
-  whenReady: jest.fn().mockResolvedValue(undefined),
 }));
 
 jest.mock("@braze/react-native-sdk", () => ({
@@ -332,6 +415,12 @@ jest.mock("@braze/react-native-sdk", () => ({
     logContentCardClicked: jest.fn(),
     logContentCardImpression: jest.fn(),
     requestContentCardsRefresh: jest.fn(),
+    addListener: jest.fn(() => ({ remove: jest.fn() })),
+    Events: {
+      CONTENT_CARDS_UPDATED: "contentCardsUpdated",
+    },
+    wipeData: jest.fn(),
+    enableSDK: jest.fn(),
     getContentCards: jest.fn().mockResolvedValue([]),
     getInitialPushPayload: jest.fn(),
   },
@@ -339,22 +428,10 @@ jest.mock("@braze/react-native-sdk", () => ({
 
 jest.mock("react-native-webview", () => jest.fn());
 
-jest.mock("react-native-linear-gradient", () => {
-  const { View } = require("react-native");
-  return { __esModule: true, default: View };
-});
-
-jest.mock("react-native-device-info", () => ({
-  getDeviceNameSync: jest.fn(() => "Mocked Device"),
+jest.mock("expo-device", () => ({
+  deviceName: "Mocked Device",
+  isDevice: true,
 }));
-
-jest.mock("react-native-linear-gradient", () => {
-  const React = require("react");
-  return {
-    __esModule: true,
-    default: jest.fn(({ children, ...props }) => React.createElement("View", props, children)),
-  };
-});
 
 const originalError = console.error;
 const originalWarn = console.warn;

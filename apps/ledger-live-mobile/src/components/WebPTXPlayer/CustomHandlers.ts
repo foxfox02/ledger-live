@@ -1,3 +1,4 @@
+import { track } from "@shared/analytics";
 import type { Device } from "@ledgerhq/live-common/hw/actions/types";
 import {
   CompleteExchangeUiRequest,
@@ -13,9 +14,8 @@ import { AccountLike } from "@ledgerhq/types-live";
 import { useNavigation, useRoute } from "@react-navigation/native";
 import type { NavigationProp, ParamListBase } from "@react-navigation/native";
 import { useMemo, useState, useRef, useEffect, useCallback } from "react";
-import { track } from "~/analytics";
-import { currentRouteNameRef } from "~/analytics/screenRefs";
 import { NavigatorName, ScreenName } from "~/const";
+import { getTrackingRouteLiveAppSource } from "../Web3AppWebview/analytics";
 import { BaseNavigatorStackParamList } from "../RootNavigator/types/BaseNavigator";
 import { StackNavigatorNavigation } from "../RootNavigator/types/helpers";
 import { WebviewProps } from "../Web3AppWebview/types";
@@ -33,6 +33,7 @@ import {
   decodeTokenAccountId,
 } from "@ledgerhq/ledger-wallet-framework/account/index";
 import { getAccountIdFromWalletAccountId } from "@ledgerhq/live-common/wallet-api/converters";
+import { getIsSwapRetryPending } from "@ledgerhq/live-common/exchange/error";
 import { getUpdateAccountWithUpdaterParams } from "@ledgerhq/live-common/exchange/swap/getUpdateAccountWithUpdaterParams";
 import { useOpenStakeDrawer } from "LLM/features/Stake";
 import { useStakingDrawer } from "~/components/Stake/useStakingDrawer";
@@ -53,12 +54,13 @@ import {
 } from "~/reducers/settings";
 import { ExchangeSwap } from "@ledgerhq/live-common/exchange/swap/types";
 import { useWalletFeaturesConfig, useFeatureFlags } from "@features/platform-feature-flags";
+import { useStakeDepositEstimateHandlers } from "LLM/hooks/useStake/useStakeDepositEstimateHandlers";
+import { DrawerClosedError, exchangeDeviceSession } from "LLM/features/WalletApiExchange/session";
+import { useDeviceIntentExchangeEnabled } from "LLM/features/WalletApiExchange/hooks/useDeviceIntentExchangeEnabled";
 import type { Feature, FeatureId } from "@shared/feature-flags";
 
-class DrawerClosedError extends Error {
-  override name = "DrawerClosedError";
-}
-const drawerClosedError = new DrawerClosedError("User closed the drawer");
+const drawerClosedError = new DrawerClosedError();
+
 const unknownSwapError = new Error("Unknown swap error");
 
 type CustomExchangeHandlersHookType = {
@@ -104,6 +106,9 @@ export function useCustomExchangeHandlers({
 }: CustomExchangeHandlersHookType) {
   const navigation = useNavigation<StackNavigatorNavigation<BaseNavigatorStackParamList>>();
   const route = useRoute();
+  // When on, the device steps run in the Device Intent Executor drawer of the webview (see
+  // WalletApiExchange) instead of the PlatformStartExchange / PlatformCompleteExchange screens.
+  const deviceIntentExchangeEnabled = useDeviceIntentExchangeEnabled(manifest.id);
   const [device, setDevice] = useState<Device>();
   const deviceRef = useRef<Device | undefined>(undefined);
   const syncAccountById = useSyncAccountById();
@@ -115,6 +120,7 @@ export function useCustomExchangeHandlers({
     (id: FeatureId): Feature | null => featureFlagsMap[id] ?? null,
     [featureFlagsMap],
   );
+  const stakeDepositEstimateHandlers = useStakeDepositEstimateHandlers(accounts);
   const locale = useSelector(localeSelector);
   const counterValueCurrency = useSelector(counterValueCurrencySelector);
   const lastSeenDevice = useSelector(lastSeenDeviceSelector);
@@ -187,10 +193,7 @@ export function useCustomExchangeHandlers({
       trackingWrapper((eventName: string, properties?: Record<string, unknown> | null) =>
         track(eventName, {
           ...properties,
-          flowInitiatedFrom:
-            currentRouteNameRef.current === "Platform Catalog"
-              ? "Discover"
-              : currentRouteNameRef.current,
+          flowInitiatedFrom: getTrackingRouteLiveAppSource(),
         }),
       ),
     [],
@@ -335,6 +338,7 @@ export function useCustomExchangeHandlers({
       "custom.bottomSheet.info": createOpenInfoBottomSheetHandler(dispatch),
       "custom.bottomSheet.menu": createOpenMenuBottomSheetHandler(dispatch),
       "custom.dialog.confirmation": createOpenActionDialogHandler(dispatch),
+      ...stakeDepositEstimateHandlers,
     };
 
     return {
@@ -348,7 +352,18 @@ export function useCustomExchangeHandlers({
         counterValueCurrency: counterValueCurrency.ticker,
         deviceModelId: lastSeenDevice?.modelId,
         uiHooks: {
-          "custom.exchange.start": ({ exchangeParams, onSuccess, onCancel }) => {
+          "custom.exchange.start": ({ exchangeParams, continuesOnDevice, onSuccess, onCancel }) => {
+            if (deviceIntentExchangeEnabled) {
+              void exchangeDeviceSession.requestStart({
+                manifest: { id: manifest.id, name: manifest.name },
+                exchangeParams,
+                continuesOnDevice: continuesOnDevice ?? false,
+                onSuccess,
+                onCancel,
+              });
+              return;
+            }
+
             const promiseId = `start-${Date.now()}`;
 
             navigation.navigate(NavigatorName.PlatformExchange, {
@@ -375,6 +390,11 @@ export function useCustomExchangeHandlers({
                     onSuccess(
                       result.startExchangeResult.nonce,
                       result.startExchangeResult.device || result.device,
+                      {
+                        exchangeAppVersion: result.startExchangeResult.exchangeAppVersion,
+                        signingAppName: result.startExchangeResult.signingAppName,
+                        signingAppVersion: result.startExchangeResult.signingAppVersion,
+                      },
                     );
                   }
                   navigation.pop();
@@ -390,6 +410,20 @@ export function useCustomExchangeHandlers({
             });
           },
           "custom.exchange.complete": ({ exchangeParams, onSuccess, onCancel }) => {
+            if (deviceIntentExchangeEnabled) {
+              void exchangeDeviceSession.requestComplete({
+                manifest: { id: manifest.id, name: manifest.name },
+                exchangeParams,
+                onSuccess: operation => {
+                  onCompleteResult?.(exchangeParams, operation.hash);
+                  onSuccess(operation.hash);
+                },
+                // The drawer tells the user what went wrong: no error screen on top of it.
+                onCancel,
+              });
+              return;
+            }
+
             if (handleLoaderDrawer) {
               navigation.pop();
             }
@@ -438,7 +472,11 @@ export function useCustomExchangeHandlers({
             });
           },
           "custom.exchange.error": ({ error }) => {
-            if (handleLoaderDrawer) {
+            if (deviceIntentExchangeEnabled) {
+              // The drawer that is open tells the user. No loader screen was pushed, so there is
+              // nothing to pop either way. Without a drawer to show it, the error screen does.
+              if (exchangeDeviceSession.showError(manifest.id, error ?? unknownSwapError)) return;
+            } else if (handleLoaderDrawer) {
               navigation.pop();
             }
 
@@ -459,9 +497,6 @@ export function useCustomExchangeHandlers({
             }
           },
           "custom.exchange.swap": ({ exchangeParams, onSuccess, onCancel }) => {
-            if (handleLoaderDrawer) {
-              navigation.pop();
-            }
             let cancelCalled = false;
 
             const safeOnCancel = (error: Error) => {
@@ -470,6 +505,48 @@ export function useCustomExchangeHandlers({
                 onCancel(error);
               }
             };
+
+            if (deviceIntentExchangeEnabled) {
+              // Refused before the device: a swap without its id could not be reported once broadcast.
+              const { swapId } = exchangeParams;
+              if (!swapId) {
+                safeOnCancel(new Error("The swap has no swapId"));
+                return;
+              }
+
+              void exchangeDeviceSession.requestComplete({
+                manifest: { id: manifest.id, name: manifest.name },
+                exchangeParams,
+                onSuccess: operation => {
+                  syncAccountById(exchangeParams.exchange.fromAccount.id);
+                  onCompleteResult?.(exchangeParams, operation.hash);
+
+                  const params = getUpdateAccountWithUpdaterParams({
+                    result: { operation, swapId },
+                    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+                    exchange: exchangeParams.exchange as ExchangeSwap,
+                    transaction: exchangeParams.transaction,
+                    magnitudeAwareRate: exchangeParams.magnitudeAwareRate!,
+                    provider: exchangeParams.provider,
+                  });
+                  if (params.length) {
+                    dispatch(
+                      updateAccountWithUpdater({ accountId: params[0], updater: params[1] }),
+                    );
+                  }
+
+                  // The operation is broadcast: report it even when there is no account to update.
+                  onSuccess({ operationHash: operation.hash, swapId });
+                },
+                // The drawer tells the user what went wrong: no error screen on top of it.
+                onCancel: safeOnCancel,
+              });
+              return;
+            }
+
+            if (handleLoaderDrawer) {
+              navigation.pop();
+            }
 
             const currentDevice = deviceRef.current || device;
 
@@ -492,7 +569,9 @@ export function useCustomExchangeHandlers({
                   if (result.error) {
                     safeOnCancel(result.error);
                     navigation.pop();
-                    onCompleteError?.(result.error);
+                    if (!getIsSwapRetryPending(exchangeParams, result.error)) {
+                      onCompleteError?.(result.error);
+                    }
                   }
                   if (result.operation && exchangeParams.swapId) {
                     syncAccountById(exchangeParams.exchange.fromAccount.id);
@@ -540,6 +619,7 @@ export function useCustomExchangeHandlers({
     handleLoaderDrawer,
     flags,
     getFeature,
+    stakeDepositEstimateHandlers,
     locale,
     counterValueCurrency,
     lastSeenDevice,
@@ -553,6 +633,7 @@ export function useCustomExchangeHandlers({
     dispatch,
     route.name,
     returnToPreviousScreenOnClose,
+    deviceIntentExchangeEnabled,
   ]);
 }
 

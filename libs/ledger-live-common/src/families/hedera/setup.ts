@@ -4,9 +4,9 @@ import invariant from "invariant";
 import { createBridges } from "@ledgerhq/coin-hedera/bridge/index";
 import Transport from "@ledgerhq/hw-transport";
 import Hedera from "@ledgerhq/hw-app-hedera";
-import type { HederaCoinConfig } from "@ledgerhq/coin-hedera/config";
 import hederaResolver from "@ledgerhq/coin-hedera/signer/index";
 import type {
+  HederaCoinConfig,
   TransactionStatus,
   Transaction,
   HederaAccount,
@@ -15,6 +15,8 @@ import type { Bridge } from "@ledgerhq/types-live";
 import { CreateSigner, createResolver, executeWithSigner } from "../../bridge/setup";
 import { getCurrencyConfiguration } from "../../config";
 import { Resolver } from "../../hw/getAddress/types";
+import { withGenericTransactionSupport } from "./legacyBridgeAdapter";
+import { deriveAccountDescriptor } from "./deriveAccountDescriptor";
 
 const createSigner: CreateSigner<Hedera> = (transport: Transport) => {
   return new Hedera(transport);
@@ -25,11 +27,16 @@ const getCurrencyConfig = (currencyId?: string) => {
   return getCurrencyConfiguration<HederaCoinConfig>(currencyId);
 };
 
-const bridge: Bridge<Transaction, HederaAccount, TransactionStatus> = createBridges(
+const legacyBridge: Bridge<Transaction, HederaAccount, TransactionStatus> = createBridges(
   executeWithSigner(createSigner),
   getCurrencyConfig,
 );
 
+const bridge: Bridge<Transaction, HederaAccount, TransactionStatus> = {
+  ...legacyBridge,
+  accountBridge: withGenericTransactionSupport(legacyBridge.accountBridge),
+};
+
 const resolver: Resolver = createResolver(createSigner, hederaResolver);
 
-export { bridge, resolver };
+export { bridge, resolver, deriveAccountDescriptor };

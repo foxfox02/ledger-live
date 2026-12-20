@@ -1,12 +1,27 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import Client from "bitcoin-core";
 
-// fetched from bitcoin.conf
-const client: any = new Client({
-  version: "0.24.1",
-  username: "user",
-  password: "pass",
-  host: "http://localhost:18443",
-});
+// The wallet of the tester on the node. The coin-sandbox node has its own wallet loaded too, so
+// every wallet call names this one.
+export const WALLET = "coinTester";
+
+// The RPC of the coin-sandbox instance, known once it is up (credentials of coin-sandbox's node)
+let rpc: any;
+
+export function setBitcoinRpc(host: string): void {
+  rpc = new Client({ version: "0.24.1", username: "user", password: "pass", host, wallet: WALLET });
+}
+
+const client: any = new Proxy(
+  {},
+  {
+    get: (_, key) => {
+      if (rpc === undefined) throw new Error("the Bitcoin RPC is not set: is the sandbox up?");
+      const value = rpc[key];
+      return typeof value === "function" ? value.bind(rpc) : value;
+    },
+  },
+);
 
 export async function loadWallet(name: string): Promise<void> {
   try {
@@ -47,6 +62,10 @@ async function loadExistingWallet(name: string): Promise<void> {
   }
 }
 
+export async function getWalletAddress(): Promise<string> {
+  return await client.getNewAddress();
+}
+
 export async function mineToWalletAddress(param: string) {
   const address = await client.getNewAddress();
   const nbBlocks = parseInt(param);
@@ -68,6 +87,16 @@ export const mineBlock = async (address: string) => {
 export const getCurrentBlock = async () => {
   return await client.command("getblockcount");
 };
+
+// The client refuses `waitfornewblock` (not in its 0.24.1 method list): polls the height instead
+async function waitForNewBlock(timeoutMs: number): Promise<void> {
+  const start = await getCurrentBlock();
+  const deadline = Date.now() + timeoutMs;
+  while ((await getCurrentBlock()) === start) {
+    if (Date.now() > deadline) throw new Error(`no new block after ${timeoutMs}ms`);
+    await sleep(200);
+  }
+}
 
 /*
  * Note that it sets the input sequence to 4294967293, <=0xFFFFFFFD — Replace By Fee (RBF).
@@ -253,6 +282,10 @@ export async function sendTransaction(
   amount: number,
   rbf: boolean = true,
 ): Promise<string> {
+  // The sandbox node mines a block every 10 seconds: broadcasting right after one leaves the
+  // scenario a whole interval to find the transaction in the mempool and replace it
+  await waitForNewBlock(15000);
+
   // Send an RBF-enabled transaction
   const txid = await client.sendToAddress(recipientAddress, amount, "", "", rbf);
 
@@ -322,3 +355,73 @@ export const getRawMempool = async () => {
   # dustTransaction <address>                   - Create a dust transaction
   # multisig <address>                          - Test a multisig transaction`;
 */
+
+/** A transaction as the node decodes it (`getrawtransaction` / `getblock` verbosity 2), values in BTC. */
+export type NodeTransaction = {
+  txid: string;
+  vin: { txid: string; vout: number }[];
+  vout: {
+    value: number;
+    n: number;
+    scriptPubKey: { address?: string; type?: string; hex?: string };
+  }[];
+};
+
+export const toSatoshis = (btc: number): bigint => BigInt(Math.round(btc * 1e8));
+
+/** "txid:vout" of every output the transaction spends: the ids `listHoldings` uses. */
+export const spentOutpoints = (tx: NodeTransaction): string[] =>
+  tx.vin.map(input => `${input.txid}:${input.vout}`);
+
+/**
+ * A transaction by id, from the node's mempool or, once mined, from the blocks (the node keeps
+ * no transaction index, so a mined transaction is found by reading the chain from its tip).
+ */
+export async function getNodeTransaction(txid: string): Promise<NodeTransaction> {
+  try {
+    return await client.command("getrawtransaction", txid, true);
+  } catch {
+    // Not in the mempool: read the blocks, newest first.
+    for (let height = await getCurrentBlock(); height >= 0; height--) {
+      const hash = await client.command("getblockhash", height);
+      const block = await client.command("getblock", hash, 2);
+      const found = block.tx.find((tx: NodeTransaction) => tx.txid === txid);
+      if (found) return found;
+    }
+  }
+  throw new Error(`transaction ${txid} is neither in the mempool nor in a block`);
+}
+
+/** Every transaction id of the chain, coinbases included. */
+export async function getMinedTxids(): Promise<Set<string>> {
+  const txids = new Set<string>();
+  for (let height = await getCurrentBlock(); height >= 0; height--) {
+    const hash = await client.command("getblockhash", height);
+    const block = await client.command("getblock", hash, 1);
+    for (const txid of block.tx) txids.add(txid);
+  }
+  return txids;
+}
+
+/**
+ * Keeps a mempool transaction out of every block the node mines, the coin-sandbox's own blocks
+ * included: the node selects it as if it paid 1 BTC less, below the minimum block fee rate. The fee
+ * it pays is unchanged, and a replacement evicts it as usual.
+ */
+export async function keepOutOfBlocks(txid: string): Promise<void> {
+  await client.command("prioritisetransaction", txid, 0, -1_0000_0000);
+  // The node's miner selects by the modified fee: unless it is negative, nothing keeps the
+  // transaction out of the next block.
+  const entry = await client.command("getmempoolentry", txid);
+  if (!(entry.fees.modified < 0)) {
+    throw new Error(
+      `keepOutOfBlocks: ${txid} still has a modified fee of ${entry.fees.modified} BTC (base ${entry.fees.base})`,
+    );
+  }
+}
+
+/** Fee (satoshis) and virtual size of a transaction waiting in the mempool. */
+export async function getMempoolFee(txid: string): Promise<{ fee: bigint; vsize: number }> {
+  const entry = await client.command("getmempoolentry", txid);
+  return { fee: toSatoshis(entry.fees.base), vsize: entry.vsize };
+}

@@ -1,5 +1,5 @@
 import Prando from "prando";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import type { CryptoCurrency } from "@domain/entity-currency-crypto";
 import type { Account } from "@ledgerhq/types-live";
 import type { GenAccountOptions } from "@ledgerhq/ledger-wallet-framework/mocks/account";
@@ -10,11 +10,11 @@ import {
 } from "@ledgerhq/ledger-wallet-framework/mocks/account";
 import { getAccountBridge } from "../bridge";
 import { getLoadedMockAccountForFamily, loadMockAccountForFamily } from "../coin-modules/registry";
-import { CosmosAccount } from "../families/cosmos/types";
+
 import { BitcoinAccount } from "@ledgerhq/coin-bitcoin/types";
 import { PolkadotAccount } from "@ledgerhq/coin-polkadot/types/index";
 import type { TezosAccount } from "../families/tezos/types";
-import { TronAccount } from "@ledgerhq/coin-tron/types/index";
+import type { TronAccount } from "../families/tron/types";
 import { CardanoAccount, PaymentChain } from "@ledgerhq/coin-cardano/types";
 import { types } from "@stricahq/typhonjs";
 import { SolanaAccount } from "@ledgerhq/coin-solana/types";
@@ -54,26 +54,32 @@ export function genAccountLegacy(id: number | string, opts: GenAccountOptions = 
     (account: Account, currency: CryptoCurrency, address: string) => {
       switch (currency.family) {
         case "solana":
-          (account as SolanaAccount).solanaResources = {
-            stakes: [],
-            unstakeReserve: new BigNumber(0),
-          };
-          break;
-        case "cosmos":
-          (account as CosmosAccount).cosmosResources = {
-            // TODO variation in these
+          (account as SolanaAccount).stakingResources = {
             delegations: [],
             redelegations: [],
             unbondings: [],
             delegatedBalance: new BigNumber(0),
             pendingRewardsBalance: new BigNumber(0),
             unbondingBalance: new BigNumber(0),
-            withdrawAddress: address,
-            sequence: 0,
-            publicKey: "",
+            actionFeeReserve: new BigNumber(0),
           };
           break;
+        case "cosmos":
+          Object.assign(account, {
+            sequence: 0,
+            // TODO variation in these
+            stakingResources: {
+              delegations: [],
+              redelegations: [],
+              unbondings: [],
+              delegatedBalance: new BigNumber(0),
+              pendingRewardsBalance: new BigNumber(0),
+              unbondingBalance: new BigNumber(0),
+            },
+          });
+          break;
         case "bitcoin":
+        case "zcash":
           (account as BitcoinAccount).bitcoinResources = {
             utxos: [],
             walletAccount: undefined,

@@ -9,8 +9,8 @@ export type HgraphResponse<Data> =
       }[];
     };
 
-export interface LatestIndexedConsensusTimestamp {
-  consensus_timestamp: number;
+export interface ErcWatermark {
+  last_processed_ns: number;
 }
 
 export interface ERC20TokenAccount {
@@ -28,7 +28,6 @@ export interface ERC20TokenTransfer {
   sender_account_id: number | null;
   receiver_evm_address: string | null;
   receiver_account_id: number | null;
-  payer_account_id: number;
   amount: number;
   transfer_type: string;
   consensus_timestamp: number;
@@ -36,7 +35,7 @@ export interface ERC20TokenTransfer {
 }
 
 export type HgraphLatestIndexedConsensusTimestampResponse = HgraphResponse<{
-  ethereum_transaction: LatestIndexedConsensusTimestamp[];
+  erc_watermark: ErcWatermark[];
 }>;
 
 export type HgraphErcTokenAccountResponse = HgraphResponse<{

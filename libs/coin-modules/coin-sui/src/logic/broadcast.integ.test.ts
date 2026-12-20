@@ -1,34 +1,27 @@
 import { Ed25519Keypair } from "@mysten/sui/keypairs/ed25519";
-import { JsonRpcHTTPTransport, SuiJsonRpcClient } from "@mysten/sui/jsonRpc";
 import { Transaction } from "@mysten/sui/transactions";
-import coinConfig from "../config";
+import { type SuiCoinConfig, suiDefaults } from "../config";
+import { createConfigFetcher } from "../network/fetcher";
+import { createSuiGrpcClient } from "../network/grpc/client";
+import { withoutBuildSimulation } from "../network/sdk.grpc";
+import { makeResolvedContext } from "../test/context";
 import { fetchForeignOwnedSuiGasPayment } from "../test/testUtils";
 import { broadcast } from "./broadcast";
 
-const executeOptions = {
-  showInput: true,
-  showBalanceChanges: true,
-  showEffects: true,
-  showEvents: true,
-} as const;
+const config: SuiCoinConfig = {
+  ...suiDefaults.sui,
+  status: { type: "active" },
+  features: { transport: "grpc" },
+  ledgerClientVersion: "lld/2.124.0-dev",
+};
+const context = makeResolvedContext(config);
 
 describe("Broadcast", () => {
-  beforeAll(() => {
-    coinConfig.setCoinConfig(() => ({
-      status: { type: "active" },
-      node: {
-        url: "https://sui.coin.ledger.com",
-        graphqlUrl: "https://graphql.mainnet.sui.io/graphql",
-      },
-      features: { graphql: false },
-    }));
-  });
-
   it("throws when sender does not match gas object owner", async () => {
-    const client = new SuiJsonRpcClient({
-      transport: new JsonRpcHTTPTransport({ url: coinConfig.getCoinConfig().node.url }),
-      network: "mainnet",
-    });
+    // Without the build-time simulation, the ownership failure surfaces at broadcast.
+    const client = withoutBuildSimulation(
+      createSuiGrpcClient({ url: config.node.grpcUrl, fetch: createConfigFetcher(config) }),
+    );
     const keypair = Ed25519Keypair.generate();
     const sender = keypair.toSuiAddress();
 
@@ -47,7 +40,10 @@ describe("Broadcast", () => {
     const unsignedB64 = Buffer.from(unsigned).toString("base64");
 
     await expect(
-      broadcast({ transactionBlock: unsignedB64, signature, options: executeOptions }, "sui"),
+      broadcast(context, {
+        transactionBlock: unsignedB64,
+        signature,
+      }),
     ).rejects.toThrow(/Transaction was not signed by the correct sender/);
   });
 });

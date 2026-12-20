@@ -1,6 +1,8 @@
 import React from "react";
 import { DRAWER_ENTRIES } from "./registry";
+import { AppProtectionPromptProvider } from "LLM/features/AppLock/AppProtectionPrompt";
 import { NotificationsPromptProvider } from "LLM/features/NotificationsPrompt";
+import { ConnectDeviceRequestProvider } from "LLM/features/Reborn/drawers/ConnectDeviceRequestProvider";
 
 type GlobalDrawersProps = Readonly<{
   children: React.JSX.Element;
@@ -39,10 +41,14 @@ type GlobalDrawersProps = Readonly<{
 function GlobalDrawers({ children }: GlobalDrawersProps) {
   return (
     <NotificationsPromptProvider>
-      {children}
-      {DRAWER_ENTRIES.map(({ key, component: DrawerWrapper }) => (
-        <DrawerWrapper key={key} />
-      ))}
+      <AppProtectionPromptProvider>
+        <ConnectDeviceRequestProvider>
+          {children}
+          {DRAWER_ENTRIES.map(({ key, component: DrawerWrapper }) => (
+            <DrawerWrapper key={key} />
+          ))}
+        </ConnectDeviceRequestProvider>
+      </AppProtectionPromptProvider>
     </NotificationsPromptProvider>
   );
 }

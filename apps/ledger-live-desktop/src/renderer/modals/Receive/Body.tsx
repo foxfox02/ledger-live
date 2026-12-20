@@ -6,7 +6,7 @@ import { TFunction } from "i18next";
 import { Trans, withTranslation } from "react-i18next";
 import { createStructuredSelector } from "reselect";
 import { SyncSkipUnderPriority } from "@ledgerhq/live-common/bridge/react/index";
-import Track from "~/renderer/analytics/Track";
+import { Track } from "@shared/analytics-react";
 import { Account, AccountLike, TokenAccount } from "@ledgerhq/types-live";
 import { TokenCurrency } from "@domain/entity-currency-token";
 import { Device } from "@ledgerhq/live-common/hw/actions/types";
@@ -44,6 +44,8 @@ export type Data = {
   eventType?: string;
   isFromPostOnboardingEntryPoint?: boolean;
   shouldUseReceiveOptions?: boolean;
+  /** Asset page assets: when set, they decide whether the Noah options show. */
+  currencyIds?: readonly string[];
   sourcePage?: string;
 };
 

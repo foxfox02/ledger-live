@@ -1,76 +1,42 @@
-import { Account, AccountRaw, OperationExtra, OperationExtraRaw } from "@ledgerhq/types-live";
-import { BigNumber } from "bignumber.js";
+import {
+  Account,
+  AccountRaw,
+  createEmptyStakingResources,
+  OperationExtra,
+  OperationExtraRaw,
+  StakingAccount,
+  StakingResources,
+} from "@ledgerhq/types-live";
+import {
+  assignStakingResourcesFromAccountRaw,
+  assignStakingResourcesToAccountRaw,
+} from "@ledgerhq/ledger-wallet-framework/serialization";
+import BigNumber from "bignumber.js";
 import {
   CosmosOperationExtra,
   CosmosOperationExtraRaw,
   isCosmosOperationExtraRaw,
   type CosmosAccount,
   type CosmosAccountRaw,
-  type CosmosResources,
   type CosmosResourcesRaw,
+  type LegacyCosmosResourcesFields,
 } from "./types";
 
-function toCosmosResourcesRaw(r: CosmosResources): CosmosResourcesRaw {
-  const {
-    delegatedBalance,
-    delegations,
-    pendingRewardsBalance,
-    unbondingBalance,
-    withdrawAddress,
-    redelegations,
-    unbondings,
-    sequence,
-    publicKey,
-  } = r;
+/** The classic sync still keeps the sequence and public key inside the account resources. */
+type LegacyCosmosAccount = CosmosAccount & {
+  stakingResources?: LegacyCosmosResourcesFields;
+  cosmosResources?: LegacyCosmosResourcesFields;
+};
 
+function parseLegacyCosmosResourcesRaw(r: CosmosResourcesRaw): StakingResources {
   return {
-    delegations: delegations.map(({ amount, status, pendingRewards, validatorAddress }) => ({
-      amount: amount.toString(),
-      status,
-      pendingRewards: pendingRewards.toString(),
-      validatorAddress,
-    })),
-    redelegations: redelegations.map(
-      ({ amount, completionDate, validatorSrcAddress, validatorDstAddress }) => ({
-        amount: amount.toString(),
-        completionDate: completionDate.toString(),
-        validatorSrcAddress,
-        validatorDstAddress,
-      }),
-    ),
-    unbondings: unbondings.map(({ amount, completionDate, validatorAddress }) => ({
-      amount: amount.toString(),
-      completionDate: completionDate.toString(),
-      validatorAddress,
-    })),
-    delegatedBalance: delegatedBalance.toString(),
-    pendingRewardsBalance: pendingRewardsBalance.toString(),
-    unbondingBalance: unbondingBalance.toString(),
-    withdrawAddress,
-    sequence,
-    publicKey: publicKey ?? "",
-  };
-}
-function fromCosmosResourcesRaw(r: CosmosResourcesRaw): CosmosResources {
-  const {
-    delegatedBalance,
-    delegations,
-    pendingRewardsBalance,
-    redelegations,
-    unbondingBalance,
-    withdrawAddress,
-    unbondings,
-    sequence,
-    publicKey,
-  } = r;
-  return {
-    delegations: delegations.map(({ amount, status, pendingRewards, validatorAddress }) => ({
+    delegations: r.delegations.map(({ amount, status, pendingRewards, validatorAddress }) => ({
       amount: new BigNumber(amount),
       status,
       pendingRewards: new BigNumber(pendingRewards),
       validatorAddress,
     })),
-    redelegations: redelegations.map(
+    redelegations: r.redelegations.map(
       ({ amount, completionDate, validatorSrcAddress, validatorDstAddress }) => ({
         amount: new BigNumber(amount),
         completionDate: new Date(completionDate),
@@ -78,33 +44,58 @@ function fromCosmosResourcesRaw(r: CosmosResourcesRaw): CosmosResources {
         validatorDstAddress,
       }),
     ),
-    unbondings: unbondings.map(({ amount, completionDate, validatorAddress }) => ({
+    unbondings: r.unbondings.map(({ amount, completionDate, validatorAddress }) => ({
       amount: new BigNumber(amount),
       completionDate: new Date(completionDate),
       validatorAddress,
     })),
-    delegatedBalance: new BigNumber(delegatedBalance),
-    pendingRewardsBalance: new BigNumber(pendingRewardsBalance),
-    unbondingBalance: new BigNumber(unbondingBalance),
-    withdrawAddress,
-    sequence,
-    publicKey: publicKey ?? "",
+    delegatedBalance: new BigNumber(r.delegatedBalance),
+    pendingRewardsBalance: new BigNumber(r.pendingRewardsBalance),
+    unbondingBalance: new BigNumber(r.unbondingBalance),
   };
 }
 
 export function assignToAccountRaw(account: Account, accountRaw: AccountRaw) {
-  const cosmosAccount = account as CosmosAccount;
-  if (cosmosAccount.cosmosResources) {
-    (accountRaw as CosmosAccountRaw).cosmosResources = toCosmosResourcesRaw(
-      cosmosAccount.cosmosResources,
-    );
+  assignStakingResourcesToAccountRaw(account, accountRaw);
+  const cosmosAccount = account as LegacyCosmosAccount;
+  const sequence =
+    cosmosAccount.sequence ??
+    cosmosAccount.stakingResources?.sequence ??
+    cosmosAccount.cosmosResources?.sequence;
+  if (sequence !== undefined) {
+    (accountRaw as CosmosAccountRaw).sequence = sequence;
+  }
+
+  const legacyPublicKey =
+    cosmosAccount.stakingResources?.publicKey || cosmosAccount.cosmosResources?.publicKey;
+  if (legacyPublicKey && (!accountRaw.xpub || accountRaw.xpub === account.freshAddress)) {
+    accountRaw.xpub = legacyPublicKey;
   }
 }
 
+/**
+ * Accounts persisted before the generic adapter keep their staking data in `cosmosResources` and
+ * their sequence in `cosmosResources`/`stakingResources`: read them so those accounts still load.
+ */
 export function assignFromAccountRaw(accountRaw: AccountRaw, account: Account) {
-  const cosmosResourcesRaw = (accountRaw as CosmosAccountRaw).cosmosResources;
-  if (cosmosResourcesRaw)
-    (account as CosmosAccount).cosmosResources = fromCosmosResourcesRaw(cosmosResourcesRaw);
+  assignStakingResourcesFromAccountRaw(accountRaw, account);
+  const { sequence, stakingResources, cosmosResources } = accountRaw as CosmosAccountRaw;
+  const cosmosAccount = account as CosmosAccount;
+
+  cosmosAccount.sequence = sequence ?? stakingResources?.sequence ?? cosmosResources?.sequence ?? 0;
+
+  // The compressed public key used to live in the resources; `xpub` holds it now. Only accounts
+  // whose `xpub` is still the plain address (synced before the key was persisted) are migrated.
+  const legacyPublicKey = stakingResources?.publicKey || cosmosResources?.publicKey;
+  if (legacyPublicKey && (!account.xpub || account.xpub === account.freshAddress)) {
+    account.xpub = legacyPublicKey;
+  }
+
+  const stakingAccount = account as StakingAccount;
+  if (!stakingResources && cosmosResources) {
+    stakingAccount.stakingResources = parseLegacyCosmosResourcesRaw(cosmosResources);
+  }
+  stakingAccount.stakingResources ??= createEmptyStakingResources();
 }
 
 export function fromOperationExtraRaw(extraRaw: OperationExtraRaw): OperationExtra {

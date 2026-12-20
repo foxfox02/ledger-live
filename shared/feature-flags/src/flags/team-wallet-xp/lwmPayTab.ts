@@ -3,12 +3,16 @@ import { z } from "zod";
 
 export const lwmPayTab = flagWith(
   {
-    card: z.boolean(),
+    card_native: z.boolean(),
+    card_live_app: z.boolean(),
+    card_disclaimer: z.boolean(),
   },
   {
     enabled: false,
     params: {
-      card: true,
+      card_native: false,
+      card_live_app: false,
+      card_disclaimer: false,
     },
   },
 );

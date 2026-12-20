@@ -1,130 +1,128 @@
 import { describe, expect, it } from "bun:test";
 import {
   parseNetworkArg,
-  serializeNetwork,
+  normalizeNetworkArg,
+  mainnetOf,
+  networkOfV0,
   networkFromCurrencyId,
-  networkStringFromCurrencyId,
   currencyIdFromNetwork,
+  NetworkIdSchema,
   UnknownNetworkError,
+  UnsupportedNetworkError,
 } from "./network";
+import { CryptoCurrencyIdSchema, listCryptoCurrencies } from "@domain/entity-currency-crypto";
+
+const net = (id: string) => NetworkIdSchema.parse(id);
 
 describe("parseNetworkArg", () => {
-  it("bare name defaults to main env", () => {
-    expect(parseNetworkArg("bitcoin")).toEqual({ name: "bitcoin", env: "main" });
+  it.each([
+    ["bitcoin", "bitcoin"],
+    ["Ethereum", "ethereum"],
+    ["bitcoin_testnet", "bitcoin_testnet"],
+    ["Ethereum_Sepolia", "ethereum_sepolia"],
+  ])("reads the network id %s", (input, network) => {
+    expect(parseNetworkArg(input)).toBe(net(network));
   });
 
-  it("lowercases the name", () => {
-    expect(parseNetworkArg("Ethereum")).toEqual({ name: "ethereum", env: "main" });
-  });
-
-  it("normalizes 'mainnet' alias to 'main'", () => {
-    expect(parseNetworkArg("ethereum:mainnet")).toEqual({ name: "ethereum", env: "main" });
-  });
-
-  it("explicit 'main' env stays as main", () => {
-    expect(parseNetworkArg("bitcoin:main")).toEqual({ name: "bitcoin", env: "main" });
-  });
-
-  it("parses testnet env", () => {
-    expect(parseNetworkArg("bitcoin:testnet")).toEqual({ name: "bitcoin", env: "testnet" });
-  });
-
-  it("parses devnet env", () => {
-    expect(parseNetworkArg("solana:devnet")).toEqual({ name: "solana", env: "devnet" });
-  });
-
-  it("parses named testnet (goerli)", () => {
-    expect(parseNetworkArg("ethereum:goerli")).toEqual({ name: "ethereum", env: "goerli" });
-  });
-
-  it("lowercases the env alias", () => {
-    expect(parseNetworkArg("ethereum:MAINNET")).toEqual({ name: "ethereum", env: "main" });
+  it.each([
+    ["ethereum:mainnet", "ethereum"],
+    ["ethereum:MAINNET", "ethereum"],
+    ["bitcoin", "bitcoin"],
+    ["bitcoin:testnet", "bitcoin_testnet"],
+    ["solana:devnet", "solana_devnet"],
+    ["Bitcoin:TESTNET", "bitcoin_testnet"],
+  ])("reads the deprecated <name>:<env> form %s", (input, network) => {
+    expect(parseNetworkArg(input)).toBe(net(network));
   });
 });
 
-describe("serializeNetwork", () => {
-  it("serializes mainnet", () => {
-    expect(serializeNetwork({ name: "bitcoin", env: "main" })).toBe("bitcoin:main");
+describe("parseNetworkArg rejects", () => {
+  it.each(["ethereum:main:sepolia", "ethereum:", "", "bit coin", "bitcoin ", "bit coin:testnet"])(
+    "the malformed selector %p",
+    input => {
+      expect(() => parseNetworkArg(input)).toThrow(UnknownNetworkError);
+    },
+  );
+});
+
+describe("normalizeNetworkArg", () => {
+  it.each([
+    ["Bit Coin", "bit coin"],
+    ["Bitcoin:TESTNET", "bitcoin_testnet"],
+  ])("normalizes %p without checking the network id", (input, network) => {
+    expect(normalizeNetworkArg(input)).toBe(network);
   });
 
-  it("serializes testnet", () => {
-    expect(serializeNetwork({ name: "bitcoin", env: "testnet" })).toBe("bitcoin:testnet");
-  });
-
-  it("round-trips with parseNetworkArg", () => {
-    const net = parseNetworkArg("ethereum:goerli");
-    expect(serializeNetwork(net)).toBe("ethereum:goerli");
+  it.each(["ethereum:main:sepolia", "ethereum:"])("rejects the malformed form %p", input => {
+    expect(() => normalizeNetworkArg(input)).toThrow(UnknownNetworkError);
   });
 });
 
-describe("networkFromCurrencyId", () => {
-  it("maps bitcoin to main env", () => {
-    expect(networkFromCurrencyId("bitcoin")).toEqual({ name: "bitcoin", env: "main" });
+describe("networkOfV0", () => {
+  it("reads the network of the currency id", () => {
+    expect(networkOfV0({ currencyId: "bitcoin_testnet" })).toBe(net("bitcoin_testnet"));
   });
 
-  it("maps ethereum to main env", () => {
-    expect(networkFromCurrencyId("ethereum")).toEqual({ name: "ethereum", env: "main" });
-  });
-
-  it("maps bitcoin_testnet to testnet env", () => {
-    expect(networkFromCurrencyId("bitcoin_testnet")).toEqual({
-      name: "bitcoin",
-      env: "testnet",
-    });
-  });
-
-  it("maps solana_devnet to devnet env", () => {
-    expect(networkFromCurrencyId("solana_devnet")).toEqual({
-      name: "solana",
-      env: "devnet",
-    });
-  });
-
-  it("throws UnknownNetworkError for unknown currency", () => {
-    expect(() => networkFromCurrencyId("not_a_currency")).toThrow(UnknownNetworkError);
-  });
-});
-
-describe("networkStringFromCurrencyId", () => {
-  it("maps mainnet currencyId to canonical string", () => {
-    expect(networkStringFromCurrencyId("bitcoin")).toBe("bitcoin:main");
-  });
-
-  it("maps testnet currencyId to canonical string", () => {
-    expect(networkStringFromCurrencyId("bitcoin_testnet")).toBe("bitcoin:testnet");
-  });
-
-  it("maps devnet currencyId to canonical string", () => {
-    expect(networkStringFromCurrencyId("solana_devnet")).toBe("solana:devnet");
-  });
-
-  it("throws UnknownNetworkError for unknown currencyId", () => {
-    expect(() => networkStringFromCurrencyId("not_a_currency")).toThrow(UnknownNetworkError);
+  it.each([
+    ["", 'Unknown network ""'],
+    ["notachain", 'Unknown network "notachain"'],
+  ])("throws UnknownNetworkError for the currency id %p", (currencyId, message) => {
+    expect(() => networkOfV0({ currencyId })).toThrow(new UnknownNetworkError(message));
   });
 });
 
 describe("currencyIdFromNetwork", () => {
-  it("returns the name for mainnet", () => {
-    expect(currencyIdFromNetwork({ name: "bitcoin", env: "main" })).toBe("bitcoin");
-  });
-
-  it("returns name_env for testnet", () => {
-    expect(currencyIdFromNetwork({ name: "bitcoin", env: "testnet" })).toBe("bitcoin_testnet");
-  });
-
-  it("returns name_env for devnet", () => {
-    expect(currencyIdFromNetwork({ name: "solana", env: "devnet" })).toBe("solana_devnet");
+  it.each(["bitcoin", "bitcoin_testnet", "solana_devnet", "ethereum"])("round-trips %s", id => {
+    const currencyId = CryptoCurrencyIdSchema.parse(id);
+    expect(currencyIdFromNetwork(networkFromCurrencyId(currencyId))).toBe(currencyId);
   });
 
   it("throws UnknownNetworkError for unknown network", () => {
-    expect(() => currencyIdFromNetwork({ name: "notachain", env: "main" })).toThrow(
-      UnknownNetworkError,
-    );
+    expect(() => currencyIdFromNetwork(net("notachain"))).toThrow(UnknownNetworkError);
   });
 
-  it("round-trips with networkFromCurrencyId", () => {
-    expect(currencyIdFromNetwork(networkFromCurrencyId("bitcoin"))).toBe("bitcoin");
-    expect(currencyIdFromNetwork(networkFromCurrencyId("bitcoin_testnet"))).toBe("bitcoin_testnet");
-    expect(currencyIdFromNetwork(networkFromCurrencyId("ethereum"))).toBe("ethereum");
+  it("throws UnsupportedNetworkError for a known network wallet-cli does not support", () => {
+    expect(() => currencyIdFromNetwork(net("base"))).toThrow(UnsupportedNetworkError);
+    expect(() => currencyIdFromNetwork(net("base"))).toThrow(/"base" is not supported/);
+  });
+
+  it("throws UnsupportedNetworkError for a testnet of an unsupported network", () => {
+    expect(() => currencyIdFromNetwork(net("base_sepolia"))).toThrow(UnsupportedNetworkError);
+  });
+
+  it.each([
+    "bitcoin_testnet",
+    "bitcoin_regtest",
+    "ethereum_sepolia",
+    "ethereum_hoodi",
+    "solana_devnet",
+    "solana_testnet",
+  ])("accepts the %s testnet of a supported network", network => {
+    expect(currencyIdFromNetwork(net(network))).toBe(CryptoCurrencyIdSchema.parse(network));
+  });
+});
+
+describe("mainnetOf", () => {
+  it("maps a testnet to its mainnet and keeps a mainnet", () => {
+    expect(mainnetOf(net("solana_testnet"))).toBe(net("solana"));
+    expect(mainnetOf(net("solana_devnet"))).toBe(net("solana"));
+    expect(mainnetOf(net("ethereum_sepolia"))).toBe(net("ethereum"));
+    expect(mainnetOf(net("solana"))).toBe(net("solana"));
+  });
+
+  it("throws on an unknown network", () => {
+    expect(() => mainnetOf(net("nope"))).toThrow(UnknownNetworkError);
+  });
+
+  it("maps alpen_testnet to alpen, which is not a known network", () => {
+    expect(mainnetOf(net("alpen_testnet"))).toBe(net("alpen"));
+  });
+
+  it.each(
+    listCryptoCurrencies(true).flatMap(c =>
+      c.isTestnetFor === undefined ? [] : [[c.id, c.isTestnetFor]],
+    ),
+  )("maps the testnet %s to its isTestnetFor %s", (testnet, mainnet) => {
+    expect(mainnetOf(net(testnet))).toBe(net(mainnet));
   });
 });

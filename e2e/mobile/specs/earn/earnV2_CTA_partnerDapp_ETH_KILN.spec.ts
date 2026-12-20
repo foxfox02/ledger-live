@@ -1,6 +1,6 @@
 import { Account } from "@ledgerhq/live-e2e-shared/enum/Account";
 import { EarnProvider } from "@ledgerhq/live-e2e-shared/enum/Provider";
-import { runPartnerDappCTATest } from "./earnV2";
+import { runPartnerDappCTATest } from "@e2e/specs/earn/earnV2";
 
 const testConfig = {
   account: Account.ETH_1,
@@ -11,10 +11,10 @@ const testConfig = {
   tags: ["@NanoSP", "@LNS", "@NanoX", "@Stax", "@Flex", "@NanoGen5", "@ethereum", "@family-evm"],
 };
 
-runPartnerDappCTATest(
-  testConfig.account,
-  testConfig.provider.name,
-  testConfig.dappUrlSubstring,
-  testConfig.tmsLinks,
-  testConfig.tags,
-);
+runPartnerDappCTATest({
+  account: testConfig.account,
+  providerId: testConfig.provider.name,
+  dappUrlSubstring: testConfig.dappUrlSubstring,
+  tmsLinks: testConfig.tmsLinks,
+  tags: testConfig.tags,
+});

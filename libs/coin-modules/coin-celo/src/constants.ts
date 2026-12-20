@@ -18,26 +18,13 @@ export const getStableTokenRegistryName = (tokenTicker: string): RegistryContrac
 /** Minimum gas for a simple native transfer (EVM standard). */
 export const MIN_GAS_FOR_NATIVE_TRANSFER = 21000;
 
-export const MAX_FEES_THRESHOLD_MULTIPLIER = 4;
-
-/**
- * Fallback gas limit for staking transactions when `eth_estimateGas` reverts.
- *
- * A Celo staking op can legitimately fail gas estimation when a prerequisite
- * step is not yet on-chain (e.g. estimating a `vote` before the CELO is locked,
- * or an `activate` before pending votes exist). This ceiling is deliberately
- * generous — real Celo staking ops settle well under it — so fee estimation
- * still returns a usable value instead of throwing.
- */
-export const CELO_STAKING_FALLBACK_GAS_LIMIT = 1_000_000n;
-
 /**
  * Celo Fee Abstraction — allowlisted fee currencies.
  *
  * Celo's protocol allows users to pay gas in tokens other than the native CELO.
  * The on-chain allowlist is managed by `FeeCurrencyDirectory.sol`.
  *
- * Tokens with fewer than 18 decimals (USDC, USDT) use an **adapter** contract
+ * Tokens with fewer than 18 decimals (USDC, USDT, USAT) use an **adapter** contract
  * instead of the token address for `feeCurrency`. The adapter normalizes values
  * to 18 decimals so the protocol can price gas consistently. For these tokens:
  *   - `feeCurrency` on the transaction → adapter address
@@ -70,6 +57,11 @@ export const FEE_CURRENCY_OPTIONS: {
     name: "USDC",
     adapterAddress: "0x2F25deB3848C207fc8E0c34035B3Ba7fC157602B",
     contractAddress: "0xcebA9300f2b948710d2653dD7B07f33A8B32118C",
+  },
+  {
+    name: "USAT",
+    adapterAddress: "0x0357EE22278c922e1D36cFe6b899269b161880C4",
+    contractAddress: "0xD2ab3C9A02DBBAB236BfEC45D1d755DF4267F771",
   },
   {
     name: "PHPm",
@@ -174,6 +166,9 @@ export const FEE_CURRENCY_BY_ADAPTER: Map<string, (typeof FEE_CURRENCY_OPTIONS)[
 /** Stored in `feeCurrencyAddress` to mark a tx as confirmed-non-CIP-64, so
  *  subsequent syncs can skip the per-hash RPC for already-inspected native ops. */
 export const NATIVE_FEE_CURRENCY_MARKER = "native";
+
+/** GoldToken, the ERC-20 interface of native CELO: its transfers move the native balance. */
+export const CELO_ERC20_ADDRESS = "0x471EcE3750Da237f93B8E339c536989b8978a438";
 
 export const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 

@@ -10,28 +10,43 @@ import { useSelector } from "LLD/hooks/redux";
 import { modularDialogSearchedSelector } from "~/renderer/reducers/modularDialog";
 import { AssetData } from "@ledgerhq/live-common/modularDrawer/utils/type";
 import { AssetSelectorContent } from "./components/AssetSelectorContent";
-import { ErrorInfo } from "@ledgerhq/live-common/dada-client/utils/errorUtils";
+import type { QueryError } from "@shared/api-services";
+
+function genericErrorType(error: QueryError): "network" | "backend" {
+  switch (error.kind) {
+    case "network":
+      return "network";
+    case "http":
+    case "parsing":
+    case "unknown":
+      return "backend";
+  }
+}
 
 export type AssetSelectorProps = {
   assetsToDisplay: CryptoOrTokenCurrency[];
   providersLoadingStatus: LoadingStatus;
   assetsConfiguration: EnhancedModularDrawerConfiguration["assets"];
+  fillAvailableHeight?: boolean;
   onAssetSelected: (asset: CryptoOrTokenCurrency) => void;
   loadNext?: () => void;
-  errorInfo?: ErrorInfo;
+  queryError?: QueryError;
   refetch?: () => void;
   assetsSorted?: AssetData[];
+  disabledAssetIds?: ReadonlySet<string>;
 };
 
 const AssetSelector = ({
   assetsToDisplay,
   providersLoadingStatus,
   assetsConfiguration,
+  fillAvailableHeight,
   onAssetSelected,
   loadNext,
-  errorInfo,
+  queryError,
   refetch,
   assetsSorted,
+  disabledAssetIds,
 }: Readonly<AssetSelectorProps>) => {
   const searchedValue = useSelector(modularDialogSearchedSelector);
 
@@ -59,18 +74,20 @@ const AssetSelector = ({
         />
       )}
       <SearchInputContainer />
-      {errorInfo?.hasError ? (
-        <GenericError onClick={refetch} type={errorInfo.isNetworkError ? "network" : "backend"} />
+      {queryError ? (
+        <GenericError onClick={refetch} type={genericErrorType(queryError)} />
       ) : (
         <AssetSelectorContent
           assetsToDisplay={assetsToDisplay}
           providersLoadingStatus={providersLoadingStatus}
           assetsConfiguration={assetsConfiguration}
+          fillAvailableHeight={fillAvailableHeight}
           scrollToTop={shouldScrollToTop}
           onAssetSelected={onAssetSelected}
           onScrolledToTop={() => setShouldScrollToTop(false)}
           loadNext={loadNext}
           assetsSorted={assetsSorted}
+          disabledAssetIds={disabledAssetIds}
         />
       )}
     </>

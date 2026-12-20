@@ -5,7 +5,7 @@ import { getEnv } from "@shared/env";
 import calService from "@ledgerhq/ledger-cal-service";
 // Minimum version of a currency app which has exchange capabilities, meaning it can be used
 // for sell/swap, and do silent signing.
-const exchangeSupportAppVersions = {
+const exchangeSupportAppVersions: Record<string, string> = {
   bitcoin_cash: "1.5.0",
   bitcoin_gold: "1.5.0",
   bitcoin: "1.5.0",
@@ -22,7 +22,6 @@ const exchangeSupportAppVersions = {
   tezos: "2.2.13",
   tron: "0.4.100",
   zcash: "1.5.0",
-  zencash: "1.5.0",
   sui: "1.2.0",
 };
 
@@ -37,7 +36,7 @@ export const isExchangeSupportedByApp = (appName: string, appVersion: string): b
 };
 
 const ARC_NATIVE_USDC_TOKEN_ID_BY_CURRENCY_ID: Record<string, string> = {
-  arc: "arc/erc20/usdc_0x0000000000000000000000000000000000000000",
+  arc: "arc/erc20/usdc_0x3600000000000000000000000000000000000000",
   arc_testnet: "arc_testnet/erc20/usdc_0x3600000000000000000000000000000000000000",
 };
 

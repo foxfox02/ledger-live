@@ -2,10 +2,30 @@ import { Account, TokenAccount } from "@ledgerhq/live-e2e-shared/enum/Account";
 import { SwapProvider } from "@ledgerhq/live-e2e-shared/enum/Provider";
 import { allure } from "jest-allure2-reporter/api";
 import { floatNumberRegex } from "@ledgerhq/live-e2e-shared/data/regexes";
-import { getEnv } from "@shared/env";
 import BigNumber from "bignumber.js";
-import { deleteSpeculos, launchSpeculos, registerSpeculos } from "./speculosUtils";
-import { log } from "detox";
+import { withTemporarySpeculos } from "@e2e/utils/speculosUtils";
+import { revokeAllowance } from "@e2e/utils/allowanceUtils";
+import { QUOTES_FETCH_TIMEOUT } from "@e2e/utils/constants";
+import { escapeHtml } from "@e2e/helpers/allure/allure-helper";
+import { needsTokenAllowance } from "@ledgerhq/live-e2e-shared/swap";
+
+type SelectCurrencyOptions = {
+  account: Account;
+  isFromCurrency?: boolean;
+};
+
+type PerformSwapUntilQuoteSelectionStepOptions = {
+  accountToDebit: Account;
+  accountToCredit: Account;
+  amount: string;
+  continueToQuotes?: boolean;
+};
+
+type TokenApprovalOptions = {
+  fromAccount: Account | TokenAccount;
+  provider: SwapProvider;
+  minAmount: string;
+};
 
 /**
  * Mirrors swap-live-app's remote-config decimal cap (currently defaults to 8, see
@@ -17,109 +37,73 @@ export function truncateSwapAmount(amount: string): string {
   return new BigNumber(amount).decimalPlaces(8, BigNumber.ROUND_DOWN).toFixed();
 }
 
-async function selectCurrency(
-  account: Account,
-  isFromCurrency: boolean = true,
-  selectSpecificAccount: boolean = false,
-) {
-  // Check the appropriate field based on whether we're selecting FROM or TO
-  const currentCurrencyText = isFromCurrency
-    ? await app.swapLiveApp.getFromCurrencyTexts()
-    : await app.swapLiveApp.getToCurrencyTexts();
-
-  // When a specific (non-default) account is required, always open the drawer to pick it —
-  // even if the currency already matches — otherwise the default first account is kept.
-  if (!selectSpecificAccount && currentCurrencyText.includes(account.currency.ticker)) {
-    return;
-  }
+async function selectCurrency(options: SelectCurrencyOptions) {
+  const { account, isFromCurrency = true } = options;
   if (isFromCurrency) {
     await app.swapLiveApp.tapFromCurrency();
+    await app.modularDrawer.selectAssetAndAccount(account);
+    await app.swapLiveApp.checkAssetFromMatchesAccount(account);
   } else {
     await app.swapLiveApp.tapToCurrency();
-  }
-
-  if (selectSpecificAccount) {
     await app.modularDrawer.selectAssetAndAccount(account);
-  } else {
-    await app.modularDrawer.selectAsset(account);
+    await app.swapLiveApp.checkAssetToMatchesAccount(account);
   }
-  await app.swapLiveApp.verifyCurrencyIsSelected(account.currency.ticker, isFromCurrency);
 }
 
 export async function performSwapUntilQuoteSelectionStep(
-  accountToDebit: Account,
-  accountToCredit: Account,
-  amount: string,
-  continueToQuotes: boolean = true,
-  selectSpecificToAccount: boolean = false,
+  options: PerformSwapUntilQuoteSelectionStepOptions,
 ) {
-  await selectCurrency(accountToDebit, true);
-  await selectCurrency(accountToCredit, false, selectSpecificToAccount);
+  const { accountToDebit, accountToCredit, amount, continueToQuotes = true } = options;
+  await selectCurrency({ account: accountToDebit, isFromCurrency: true });
+  await selectCurrency({ account: accountToCredit, isFromCurrency: false });
   await app.swapLiveApp.inputAmount(amount);
   if (continueToQuotes) {
-    await waitForWebElementToMatchRegex(app.swapLiveApp.toAmountInput, floatNumberRegex, 20000);
+    await app.swapLiveApp.waitForAmountToReceive(floatNumberRegex, QUOTES_FETCH_TIMEOUT);
     await app.swapLiveApp.tapGetQuotesButton();
     await app.swapLiveApp.waitForQuotes();
   }
 }
-export async function ensureTokenApproval(
-  fromAccount: Account | TokenAccount,
-  provider: SwapProvider,
-  minAmount: string,
-) {
-  if (!provider.contractAddress || !fromAccount.parentAccount) return;
+export async function ensureTokenApproval(options: TokenApprovalOptions) {
+  const { fromAccount, provider, minAmount } = options;
+  if (!needsTokenAllowance(fromAccount, provider)) return;
+  const approvalNeeded = await isTokenApprovalExpected(options);
+  if (!approvalNeeded) return;
 
-  const currentAllowance = await isTokenAllowanceSufficientCommand(
-    fromAccount,
-    provider.contractAddress,
-    minAmount,
-  );
-  log.warn("CLI result: Current Allowance: ", currentAllowance);
-  if (currentAllowance) return;
-
-  const previousSpeculosPort = getEnv("SPECULOS_API_PORT");
-  const speculos = await launchSpeculos(fromAccount.currency.speculosApp.name);
-  await registerSpeculos(speculos.port);
-  try {
-    const result = await approveTokenCommand(
-      fromAccount,
-      provider.contractAddress,
-      new BigNumber(minAmount).times(12).div(10).toFixed(),
+  // A short allowance is revoked first, as USDT rejects a change from one non-zero allowance to another.
+  await revokeTokenApproval(fromAccount, provider);
+  await withTemporarySpeculos(fromAccount.currency.speculosApp.name, async () => {
+    const result = await approveTokenCommand({
+      account: fromAccount,
+      spender: provider.contractAddress,
+      approveAmount: new BigNumber(minAmount).times(12).div(10).toFixed(),
+    });
+    allure.descriptionHtml(
+      `<p>Token approval result for ${escapeHtml(provider.uiName)}:</p><pre>${escapeHtml(result)}</pre>`,
     );
-    allure.description(`Token approval result for ${provider.uiName}:\n\n ${result}`);
-  } finally {
-    await deleteSpeculos(speculos.id);
-    if (previousSpeculosPort > 0) {
-      await registerSpeculos(previousSpeculosPort);
-    }
-  }
+  });
+}
+
+export async function isTokenApprovalExpected(options: TokenApprovalOptions): Promise<boolean> {
+  const { fromAccount, provider, minAmount } = options;
+  if (!needsTokenAllowance(fromAccount, provider)) return false;
+
+  const sufficientAllowance = await isTokenAllowanceSufficientCommand({
+    account: fromAccount,
+    spenderAddress: provider.contractAddress,
+    minAmount,
+  });
+  return !sufficientAllowance;
 }
 
 export async function revokeTokenApproval(
   fromAccount: Account | TokenAccount,
   provider: SwapProvider,
 ) {
-  if (!provider.contractAddress || !fromAccount.parentAccount) return;
+  if (!needsTokenAllowance(fromAccount, provider)) return;
 
-  let allowance = await getTokenAllowanceCommand(fromAccount, provider.contractAddress);
-  if (allowance !== "0") {
-    const previousSpeculosPort = getEnv("SPECULOS_API_PORT");
-    const speculos = await launchSpeculos(fromAccount.currency.speculosApp.name);
-    await registerSpeculos(speculos.port);
-    try {
-      const result = await revokeTokenCommand(fromAccount, provider.contractAddress);
-      allure.description(`Token revoke result for ${provider.uiName}:\n\n ${result}`);
-    } finally {
-      await deleteSpeculos(speculos.id);
-      if (previousSpeculosPort > 0) {
-        await registerSpeculos(previousSpeculosPort);
-      }
-    }
-    allowance = await getTokenAllowanceCommand(fromAccount, provider.contractAddress);
-  }
-  if (allowance !== "0") {
-    throw new Error(
-      `Token allowance revoke did not settle for ${provider.uiName}: expected "0", got "${allowance}"`,
-    );
-  }
+  await revokeAllowance({
+    account: fromAccount,
+    spender: provider.contractAddress,
+    label: provider.uiName,
+  });
 }

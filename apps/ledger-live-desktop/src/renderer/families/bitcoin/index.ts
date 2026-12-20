@@ -2,23 +2,17 @@ import "./live-common-setup";
 import sendAmountFields from "./SendAmountFields";
 import sendRecipientFields from "./SendRecipientFields";
 import StepReceiveFundsPostAlert from "./StepReceiveFundsPostAlert";
-import SendStepRecipientFromSelector from "./ZcashTransferFromSelector";
-import SendModalTitle from "./SendModalTitle";
 import accountHeaderManageActions from "./AccountHeaderManageActions";
-import AccountBalanceSummaryFooter from "./AccountBalanceSummaryFooter";
-import operationDetails from "./operationDetails";
 import AccountBodyHeader from "./AccountBodyHeader";
+import { receiveAddressConfig } from "./receiveAddressConfig";
 import { BitcoinFamily } from "./types";
 
 const family: BitcoinFamily = {
   sendAmountFields,
   sendRecipientFields,
   StepReceiveFundsPostAlert,
-  SendStepRecipientFromSelector,
-  SendModalTitle,
+  receiveAddressConfig,
   accountHeaderManageActions,
-  AccountBalanceSummaryFooter,
-  operationDetails,
   AccountBodyHeader,
   handlesEditTransaction: ({ account, parentAccount, mainAccount, operation, featureFlags }) => {
     const isPending = !operation.blockHeight;
@@ -54,7 +48,7 @@ const family: BitcoinFamily = {
       },
     };
   },
-  modalsToPreload: ["MODAL_ZCASH_EXPORT_KEY", "MODAL_BITCOIN_EDIT_TRANSACTION"],
+  modalsToPreload: ["MODAL_BITCOIN_EDIT_TRANSACTION"],
 };
 
 export default family;

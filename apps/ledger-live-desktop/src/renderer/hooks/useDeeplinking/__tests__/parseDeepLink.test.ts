@@ -130,6 +130,19 @@ describe("parseDeepLink", () => {
       });
     });
 
+    it("creates earn simulate route", () => {
+      const parsed = parseDeepLink("ledgerwallet://earn/simulate");
+      const route = createRoute(parsed);
+
+      expect(route).toEqual({
+        type: "earn",
+        path: "simulate",
+        cryptoAssetId: undefined,
+        accountId: undefined,
+        search: "",
+      });
+    });
+
     it("creates borrow route", () => {
       const parsed = parseDeepLink("ledgerwallet://borrow?action=open");
       const route = createRoute(parsed);
@@ -137,7 +150,22 @@ describe("parseDeepLink", () => {
       expect(route).toEqual({
         type: "borrow",
         path: "",
+        query: { action: "open" },
         search: "?action=open",
+      });
+    });
+
+    it("creates borrow route with deposit params", () => {
+      const parsed = parseDeepLink(
+        "ledgerwallet://borrow?intent=deposit&loanCurrencyId=ethereum/erc20/usd__coin",
+      );
+      const route = createRoute(parsed);
+
+      expect(route).toEqual({
+        type: "borrow",
+        path: "",
+        query: { intent: "deposit", loanCurrencyId: "ethereum/erc20/usd__coin" },
+        search: "?intent=deposit&loanCurrencyId=ethereum/erc20/usd__coin",
       });
     });
 
@@ -179,6 +207,13 @@ describe("parseDeepLink", () => {
         affiliate: undefined,
         fromPath: "/market",
       });
+    });
+
+    it("creates swap history route with swapId", () => {
+      const parsed = parseDeepLink("ledgerwallet://swap/history?swapId=abc-123");
+      const route = createRoute(parsed);
+
+      expect(route).toEqual({ type: "swap", history: true, swapId: "abc-123" });
     });
 
     it("creates bridge route", () => {
@@ -257,6 +292,26 @@ describe("parseDeepLink", () => {
         path: "paraswap",
         query: { accountId: "123" },
         search: "?accountId=123",
+      });
+    });
+
+    it("creates predictions route", () => {
+      const parsed = parseDeepLink("ledgerwallet://predictions");
+      const route = createRoute(parsed);
+
+      expect(route).toEqual({
+        type: "predictions",
+        query: {},
+      });
+    });
+
+    it("creates predictions route with an event slug", () => {
+      const parsed = parseDeepLink("ledgerwallet://predictions?eventSlug=will-btc-hit-100k");
+      const route = createRoute(parsed);
+
+      expect(route).toEqual({
+        type: "predictions",
+        query: { eventSlug: "will-btc-hit-100k" },
       });
     });
 
@@ -347,6 +402,38 @@ describe("parseDeepLink", () => {
 
       expect(route).toEqual({
         type: "paytab",
+        code: undefined,
+      });
+    });
+
+    it("creates paytab route with the Card login authorization code", () => {
+      const parsed = parseDeepLink("ledgerlive://paytab?code=auth-code&app_id=app-value");
+      const route = createRoute(parsed);
+
+      expect(route).toEqual({
+        type: "paytab",
+        code: "auth-code",
+        appId: "app-value",
+      });
+    });
+
+    it("creates paytab route with the authorization code and the attempt state", () => {
+      const parsed = parseDeepLink("ledgerlive://paytab?code=auth-code&state=attempt-state");
+      const route = createRoute(parsed);
+
+      expect(route).toEqual({
+        type: "paytab",
+        code: "auth-code",
+        state: "attempt-state",
+      });
+    });
+
+    it("creates contacts route", () => {
+      const parsed = parseDeepLink("ledgerlive://contacts");
+      const route = createRoute(parsed);
+
+      expect(route).toEqual({
+        type: "contacts",
       });
     });
 

@@ -5,15 +5,15 @@ import {
   Timestamp,
   Transaction as HederaSDKTransaction,
   TransactionId,
-} from "@hashgraph/sdk";
+} from "@hiero-ledger/sdk";
 import type { AssetInfo, TransactionIntent } from "@ledgerhq/coin-module-framework/api/types";
-import { getEnv } from "@ledgerhq/live-env";
 import { log } from "@ledgerhq/logs";
 import type { ExplorerView, TokenCurrency } from "@ledgerhq/ledger-wallet-framework/types";
 import type { AccountLike, Operation as LiveOperation } from "@ledgerhq/types-live";
 import BigNumber from "bignumber.js";
 import invariant from "invariant";
-import coinConfig, { type HederaCoinConfig } from "../config";
+import coinConfig from "../config";
+import type { HederaMirrorNode } from "../types/mirror";
 import {
   HEDERA_DELEGATION_STATUS,
   HEDERA_OPERATION_TYPES,
@@ -24,8 +24,8 @@ import {
   HEDERA_TRANSACTION_NAMES,
   STAKING_REWARD_HASH_SUFFIX,
 } from "../constants";
-import { getCurrentHederaPreloadData } from "../preload-data";
 import type {
+  HederaCoinConfig,
   EnrichedERC20Transfer,
   HederaAccount,
   HederaMemo,
@@ -58,22 +58,65 @@ export const deserializeTransaction = (tx: string) => {
   return HederaSDKTransaction.fromBytes(Buffer.from(tx, "hex"));
 };
 
-export const getOperationValue = ({
+/**
+ * Map a Ledger operation of `accountAddress` to the coin-module-framework fields that carry its balance change.
+ *
+ * A native operation splits the account's HBAR change like `getBlock` does: its transfer excluding the fees it paid,
+ * the fees being accounted once, in `tx.fees`. An incoming operation has that amount as value, an outgoing-like one
+ * its opposite: the value is negative when the account got back more than it sent, e.g. when another account paid
+ * part of the fees. The account is then kept among the senders, so that its value reads as leaving it.
+ */
+export const getOperationFields = ({
   asset,
   operation,
+  accountAddress,
+  feesPayer,
 }: {
   asset: AssetInfo;
   operation: LiveOperation<HederaOperationExtra>;
-}) => {
+  accountAddress: string;
+  feesPayer?: string;
+}): { type: string; value: bigint; senders: string[]; recipients: string[] } => {
+  const value = BigInt(operation.value.toFixed(0));
+  const fields = {
+    type: operation.type,
+    value,
+    senders: operation.senders,
+    recipients: operation.recipients,
+  };
+
   if (operation.type === "FEES") {
-    return BigInt(0);
+    return { ...fields, value: BigInt(0) };
   }
 
-  if (asset.type === "native" && OP_TYPES_EXCLUDING_FEES.includes(operation.type)) {
-    return BigInt(operation.value.toFixed(0)) - BigInt(operation.fee.toFixed(0));
+  if (asset.type !== "native" || operation.type === "REWARD") {
+    return fields;
   }
 
-  return BigInt(operation.value.toFixed(0));
+  // `parseTransfers` lists the account as a sender if and only if its balance decreased
+  const isSender = operation.senders.includes(accountAddress);
+  const isFeesPayer = feesPayer === accountAddress;
+  const transferred = isSender ? -value : value;
+  const amount = transferred + (isFeesPayer ? BigInt(operation.fee.toFixed(0)) : BigInt(0));
+
+  if (operation.type === "IN") {
+    return { ...fields, value: amount };
+  }
+
+  if (!OP_TYPES_EXCLUDING_FEES.includes(operation.type)) {
+    return fields;
+  }
+
+  // someone else's contract call that only credited the account is a receive for it
+  if (operation.type === "CONTRACT_CALL" && !isFeesPayer && transferred > BigInt(0)) {
+    return { ...fields, type: "IN", value: amount };
+  }
+
+  return {
+    ...fields,
+    value: -amount,
+    senders: isSender || !isFeesPayer ? fields.senders : [...fields.senders, accountAddress],
+  };
 };
 
 /**
@@ -179,16 +222,26 @@ export function base64ToUrlSafeBase64(data: string): string {
   return data.replace(/\//g, "_").replace(/\+/g, "-");
 }
 
+const SHA384_BYTE_LENGTH = 48;
+
+const toHexTransactionHash = (base64Hash: string): string | undefined => {
+  const bytes = Buffer.from(base64Hash, "base64");
+  return bytes.length === SHA384_BYTE_LENGTH ? bytes.toString("hex") : undefined;
+};
+
 export const getTransactionExplorer = (
   explorerView: ExplorerView | null | undefined,
   operation: LiveOperation,
 ): string | undefined => {
   const extra = isValidExtra(operation.extra) ? operation.extra : null;
+  const hash =
+    extra?.consensusTimestamp ?? extra?.transactionId ?? toHexTransactionHash(operation.hash);
 
-  return explorerView?.tx?.replace(
-    "$hash",
-    extra?.consensusTimestamp ?? extra?.transactionId ?? "0",
-  );
+  if (typeof hash !== "string") {
+    return undefined;
+  }
+
+  return explorerView?.tx?.replace("$hash", hash);
 };
 
 export const isTokenAssociateTransaction = (
@@ -362,15 +415,41 @@ export const extractCompanyFromNodeDescription = (description: string): string =
     .trim();
 };
 
-export const sortValidators = (validators: HederaValidator[]): HederaValidator[] => {
-  const ledgerNodeId = getEnv("HEDERA_STAKING_LEDGER_NODE_ID");
+export function mapMirrorNodesToValidators(
+  nodes: HederaMirrorNode[],
+  ledgerNodeId: string,
+): HederaValidator[] {
+  const validators: HederaValidator[] = nodes.map(mirrorNode => {
+    const id = mirrorNode.node_id.toString();
+    const minStake = new BigNumber(mirrorNode.min_stake);
+    const maxStake = new BigNumber(mirrorNode.max_stake);
+    const activeStake = new BigNumber(mirrorNode.stake_rewarded);
+    const activeStakePercentage = maxStake.gt(0)
+      ? activeStake.dividedBy(maxStake).multipliedBy(100).dp(0, BigNumber.ROUND_CEIL)
+      : new BigNumber(0);
 
+    return {
+      id,
+      address: mirrorNode.node_account_id,
+      addressChecksum: getChecksum(mirrorNode.node_account_id),
+      name: extractCompanyFromNodeDescription(mirrorNode.description),
+      minStake,
+      maxStake,
+      activeStake,
+      activeStakePercentage,
+      overstaked: activeStake.gte(maxStake),
+      isLedgerNode: id === ledgerNodeId,
+    };
+  });
+
+  return sortValidators(validators);
+}
+
+export const sortValidators = (validators: HederaValidator[]): HederaValidator[] => {
   // sort validators by active stake in DESC order, with Ledger node first if it exists
   return [...validators].sort((a, b) => {
-    if (typeof ledgerNodeId === "number") {
-      if (a.nodeId === ledgerNodeId) return -1;
-      if (b.nodeId === ledgerNodeId) return 1;
-    }
+    if (a.isLedgerNode) return -1;
+    if (b.isLedgerNode) return 1;
 
     return b.activeStake.toNumber() - a.activeStake.toNumber();
   });
@@ -386,29 +465,14 @@ export const filterValidatorBySearchTerm = (
     : validator.address;
 
   return (
-    validator.nodeId.toString().includes(lowercaseSearch) ||
+    validator.id.includes(lowercaseSearch) ||
     validator.name.toLowerCase().includes(lowercaseSearch) ||
     addressWithChecksum.toLowerCase().includes(lowercaseSearch)
   );
 };
 
-export const getValidatorFromAccount = (account: HederaAccount): HederaValidator | null => {
-  const { delegation } = account.hederaResources ?? {};
-
-  if (!delegation) {
-    return null;
-  }
-
-  const validators = getCurrentHederaPreloadData(account.currency);
-  const validator = validators.validators.find(v => v.nodeId === delegation.nodeId) ?? null;
-
-  return validator;
-};
-
 export const getDefaultValidator = (validators: HederaValidator[]): HederaValidator | null => {
-  const ledgerNodeId = getEnv("HEDERA_STAKING_LEDGER_NODE_ID");
-
-  return validators.find(v => v.nodeId === ledgerNodeId) ?? null;
+  return validators.find(v => v.isLedgerNode) ?? null;
 };
 
 export const getDelegationStatus = (

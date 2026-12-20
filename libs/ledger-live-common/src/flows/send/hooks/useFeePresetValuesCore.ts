@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from "react";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import type { Account, AccountBridge, AccountLike } from "@ledgerhq/types-live";
 import type { Unit } from "@domain/entity-currency-unit";
 import type { Currency } from "@domain/entity-currency";
@@ -15,6 +15,7 @@ import { formatFeeCurrencyAmount } from "../utils/networkFeesDisplay";
 
 /** Formatted fee amounts for one preset. Either side is `null` when it cannot be computed. */
 export type FeePresetValues = Readonly<{
+  amount: BigNumber;
   fiat: string | null;
   crypto: string | null;
 }>;
@@ -82,6 +83,7 @@ async function estimateValuesForPresets(params: {
           estimatedFees,
         );
         const values: FeePresetValues = {
+          amount: estimatedFees,
           fiat: formatCountervalueAsFiat(params.fiatUnit, countervalue, params.locale),
           crypto: formatFeeCurrencyAmount(params.displayUnit, estimatedFees, params.locale),
         };
@@ -165,6 +167,7 @@ export function useFeePresetValuesCore({
     for (const option of feePresetOptions) {
       const countervalue = calculateCountervalue(mainAccount.currency, option.amount);
       next[option.id] = {
+        amount: option.amount,
         fiat: formatCountervalueAsFiat(fiatUnit, countervalue, locale),
         crypto: formatFeeCurrencyAmount(displayUnit, option.amount, locale),
       };

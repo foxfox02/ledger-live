@@ -1,6 +1,6 @@
 import { renderHook } from "tests/testSetup";
 import { useModularDialogAnalytics } from "../useModularDialogAnalytics";
-import { track } from "~/renderer/analytics/segment";
+import { track } from "@shared/analytics";
 import { EnhancedModularDrawerConfiguration } from "@ledgerhq/live-common/wallet-api/ModularDrawer/types";
 import { EVENTS_NAME } from "../modularDialog.types";
 
@@ -18,6 +18,21 @@ describe("useModularDialogAnalytics", () => {
     result.current.trackModularDialogEvent(eventName, params);
 
     expect(track).toHaveBeenCalledWith(eventName, { ...params, ...madState });
+  });
+
+  it("tracks the receive flow as `receive`", () => {
+    const { result } = renderHook(() => useModularDialogAnalytics(), {
+      initialState: { modularDialog: { flow: "receive_flow", source: "testSource" } },
+    });
+    const params = { asset: "assettest", page: "pagetest" };
+
+    result.current.trackModularDialogEvent(EVENTS_NAME.ASSET_CLICKED, params);
+
+    expect(track).toHaveBeenCalledWith(EVENTS_NAME.ASSET_CLICKED, {
+      ...params,
+      flow: "receive",
+      source: "testSource",
+    });
   });
 
   it("formats and tracks asset configuration when formatAssetConfig is true", () => {

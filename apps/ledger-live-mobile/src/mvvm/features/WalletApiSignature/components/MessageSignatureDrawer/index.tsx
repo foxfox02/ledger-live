@@ -1,6 +1,6 @@
 import React, { memo, useMemo } from "react";
 import { StyleSheet, View } from "react-native";
-import { DeviceIntentExecutorLWM } from "LLM/components/DeviceIntentExecutor";
+import { DeviceIntentExecutor } from "LLM/components/DeviceIntentExecutor";
 import { useMessageSignatureDrawerViewModel } from "./useMessageSignatureDrawerViewModel";
 import type { WalletApiDeviceIntentSignMessageRequest } from "./types";
 
@@ -22,10 +22,12 @@ const noop = () => undefined;
  */
 function MessageSignatureDrawer({ request, onClose }: Props) {
   const {
+    sourceFlow,
     deviceInitializationInput,
     signatureIntent,
     onIntentJobStateChanged,
     onIntentJobError,
+    onExecutorStateChanged,
     onUserCancel,
   } = useMessageSignatureDrawerViewModel({ request, onClose });
 
@@ -44,15 +46,15 @@ function MessageSignatureDrawer({ request, onClose }: Props) {
       pointerEvents="box-none"
       testID="wallet-api-message-signature-step"
     >
-      <DeviceIntentExecutorLWM
+      <DeviceIntentExecutor
         enabled
-        sourceFlow="wallet_api"
+        sourceFlow={sourceFlow}
         analyticsProperties={analyticsProperties}
         deviceConnectionParams={deviceConnectionParams}
         deviceInitializationInput={deviceInitializationInput}
         intent={signatureIntent}
         intentComponentExtraProps={undefined}
-        onExecutorStateChanged={noop}
+        onExecutorStateChanged={onExecutorStateChanged}
         onIntentJobStateChanged={onIntentJobStateChanged}
         onIntentJobComplete={noop}
         onIntentJobError={onIntentJobError}

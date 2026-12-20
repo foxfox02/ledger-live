@@ -1,13 +1,17 @@
 import { useMemo, useRef } from "react";
 import { formatCurrencyUnit } from "@ledgerhq/live-common/currencies/index";
 import { formatPrice } from "@ledgerhq/live-currency-format";
-import { useCountervaluesState } from "@ledgerhq/live-countervalues-react";
-import { calculate } from "@ledgerhq/live-countervalues/logic";
+import { useCountervaluesState } from "@features/platform-market-countervalues";
+import { calculate } from "@domain/entity-market-countervalues";
 import {
+  alignFlatDayCountervalueChange,
   getCurrencyPortfolio,
   getCurrentBalanceCountervalueChange,
-} from "@ledgerhq/live-countervalues/portfolio";
-import { useThrottledValue } from "@ledgerhq/live-hooks/useThrottledFunction";
+} from "@ledgerhq/live-common/portfolio/portfolio";
+import { useMarketDayChangeByCurrencyId } from "@features/platform-aggregated-assets";
+import { BASIC_REFETCH, REFETCH_TIME_ONE_MINUTE } from "@ledgerhq/live-common/market/utils/timers";
+import { appVersion } from "LLM/utils/appVersion";
+import { useThrottledValues } from "@ledgerhq/live-common/hooks/useThrottledValues";
 import { ValueChange } from "@ledgerhq/types-live";
 import BigNumber from "bignumber.js";
 import { useLocale } from "~/context/Locale";
@@ -33,6 +37,7 @@ interface SharedState {
   range: "day";
   locale: string;
   discreet: boolean;
+  marketDayChangeByCurrencyId: ReadonlyMap<string, number>;
 }
 
 // ---------------------------------------------------------------------------
@@ -86,12 +91,26 @@ function getCountervalueChange(
     return { value: 0, percentage: 0 };
   }
 
-  const { countervalueChange } = getCurrencyPortfolio(
+  const portfolio = getCurrencyPortfolio(
     asset.accounts,
     state.range,
     state.cvState,
     state.counterValueCurrency,
   );
+  const balanceAtRangeStart = portfolio.history[0]?.value;
+  const balanceAtRangeEnd = portfolio.history.at(-1)?.value;
+
+  const countervalueChange =
+    balanceAtRangeStart == null || balanceAtRangeEnd == null
+      ? portfolio.countervalueChange
+      : alignFlatDayCountervalueChange({
+          range: state.range,
+          countervalueChange: portfolio.countervalueChange,
+          balanceAtRangeStart,
+          balanceAtRangeEnd,
+          currentCountervalue: portfolio.history.at(-1)?.countervalue,
+          marketDayChangePercentPoints: state.marketDayChangeByCurrencyId.get(asset.currency.id),
+        });
 
   // Fallback: when the 24h portfolio change is unavailable (e.g. freshly-held positions
   // whose 24h-ago balance was zero), show the asset's 1D price change computed from countervalues.
@@ -149,9 +168,20 @@ export function usePrecomputedAssetListData(
   const counterValueCurrency = useSelector(counterValueCurrencySelector);
   const discreet = useSelector(discreetModeSelector);
   const range = "day" as const;
+  const heldCurrencyIds = useMemo(
+    () => assets.filter(asset => asset.accounts.length > 0).map(asset => asset.currency.id),
+    [assets],
+  );
+  const marketDayChangeByCurrencyId = useMarketDayChangeByCurrencyId({
+    currencyIds: heldCurrencyIds,
+    product: "llm",
+    version: appVersion,
+    pollingInterval: REFETCH_TIME_ONE_MINUTE * BASIC_REFETCH,
+    skipPollingIfUnfocused: true,
+  });
 
   const rawCvState = useCountervaluesState();
-  const cvState = useThrottledValue(rawCvState, CV_THROTTLE_MS);
+  const [cvState] = useThrottledValues([rawCvState], CV_THROTTLE_MS);
 
   const cacheRef = useRef(new Map<string, AssetListItemViewModelResult>());
 
@@ -162,6 +192,7 @@ export function usePrecomputedAssetListData(
       range,
       locale,
       discreet,
+      marketDayChangeByCurrencyId,
     };
     const prev = cacheRef.current;
     const next = new Map<string, AssetListItemViewModelResult>();
@@ -182,5 +213,5 @@ export function usePrecomputedAssetListData(
     if (!changed) return prev;
     cacheRef.current = next;
     return next;
-  }, [assets, cvState, counterValueCurrency, range, locale, discreet]);
+  }, [assets, cvState, counterValueCurrency, range, locale, discreet, marketDayChangeByCurrencyId]);
 }

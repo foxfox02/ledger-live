@@ -2,7 +2,6 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 
 const testPathIgnorePatterns = [
-  "benchmark/",
   "tools/",
   "mobile-test-app/",
   "lib/",
@@ -10,6 +9,8 @@ const testPathIgnorePatterns = [
   ".yalc",
   "cli/",
   "src/__tests__/(test-helpers/|handlers/|server\\.ts)",
+  "src/portfolio/__tests__/currencies\\.ts$",
+  "__tests__/testHelpers\\.ts$",
 ];
 
 // Dependencies shipped as ESM that jest has to transform. Matched against pnpm's store directory
@@ -24,13 +25,8 @@ const swcOptions = { inputSourceMap: false, jsc: { target: "esnext" } };
 // Excluded from the per-PR and daily integration runs; executed weekly instead
 // (see .github/workflows/test-integration-weekly.yml).
 const weeklyIntegrationTests = [
-  "src/families/cosmos/lastBlock.integration.test.ts",
-  "src/families/cosmos/datasets/cosmos.integration.test.ts",
-  "src/families/cosmos/datasets/persistence.integration.test.ts",
-  "src/families/cosmos/datasets/stargaze.integration.test.ts",
-  "src/families/cosmos/datasets/quicksilver.integration.test.ts",
-  "src/families/cosmos/datasets/xion.integration.test.ts",
-  "src/families/mina/bridge.integration.test.ts",
+  "src/families/cosmos/scanAccounts.weekly.integration.test.ts",
+  "src/families/cosmos/accountBridge.weekly.integration.test.ts",
 ];
 
 const weeklyIntegrationTestsRegex = weeklyIntegrationTests.map(
@@ -52,13 +48,6 @@ if (process.env.ONLY_WEEKLY_INTEGRATION_TESTS) {
   testRegex = weeklyIntegrationTestsRegex;
 }
 
-if (process.env.USE_BACKEND_MOCKS) {
-  testRegex = [
-    "algorand/bridge.integration.test.ts",
-    // $ to not match with test.snap files
-  ];
-}
-
 const reporters = [
   "default",
   [
@@ -68,10 +57,17 @@ const reporters = [
       reportedFilePath: "absolute",
     },
   ],
+  "@ledgerhq/test-quarantine/jest",
 ];
 if (process.env.CI) {
   reporters.push("github-actions");
 }
+
+// portfolio tests use local-time Date constructors (new Date(year, month, date)) and their
+// snapshots were generated in America/New_York. Setting TZ here propagates to all workers via
+// process inheritance (the only reliable mechanism — setting it inside a worker or setupFiles
+// does not flush the C library's tzset cache reliably on macOS).
+process.env.TZ = "America/New_York";
 
 const defaultConfig = {
   globals: {
@@ -83,12 +79,12 @@ const defaultConfig = {
   setupFilesAfterEnv: [
     "@ledgerhq/wallet-framework-test-setup",
     "<rootDir>/src/__tests__/test-helpers/setup-registry.ts",
+    "@ledgerhq/test-quarantine/jest-retries",
   ],
   coveragePathIgnorePatterns: ["src/__tests__/test-helpers", "src/wallet-api/SmartWebsocket.ts"], // Type issue with event in SmartWebsocket.ts breaking coverage report
   modulePathIgnorePatterns: [
     "__tests__/fixtures",
     "__tests__/migration",
-    "<rootDir>/benchmark/.*",
     "<rootDir>/cli/.yalc/.*",
     "<rootDir>/lib-es",
     "<rootDir>/lib",
@@ -124,16 +120,6 @@ const defaultConfig = {
 };
 
 export default {
-  globalSetup: process.env.UPDATE_BACKEND_MOCKS
-    ? "<rootDir>/src/__tests__/test-helpers/bridgeSetupUpdateMocks.ts"
-    : process.env.USE_BACKEND_MOCKS
-      ? "<rootDir>/src/__tests__/test-helpers/bridgeSetupUseMocks.ts"
-      : undefined,
-  globalTeardown: process.env.UPDATE_BACKEND_MOCKS
-    ? "<rootDir>/src/__tests__/test-helpers/bridgeTeardownUpdateMocks.ts"
-    : process.env.USE_BACKEND_MOCKS
-      ? "<rootDir>/src/__tests__/test-helpers/bridgeTeardownUseMocks.ts"
-      : undefined,
   collectCoverage: true,
   collectCoverageFrom: ["src/**/*.{ts,tsx}"],
   reporters: defaultConfig.reporters,

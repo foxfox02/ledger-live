@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useCallback } from "react";
 import {
   render,
   waitFor,
@@ -15,18 +15,15 @@ import {
   mockedAccounts,
   ARB_ACCOUNT,
 } from "./shared";
+import { ModularDrawer, useModularDrawerController } from "..";
+import { Button } from "@ledgerhq/native-ui";
 import { State } from "~/reducers/types";
 import { INITIAL_STATE } from "~/reducers/settings";
 
 import { http, HttpResponse } from "msw";
 import { server } from "@tests/server";
-import {
-  NetInfoStateType,
-  useNetInfo,
-  type NetInfoState,
-  type NetInfoNoConnectionState,
-  type NetInfoUnknownState,
-} from "@react-native-community/netinfo";
+import { useNetworkState, type NetworkState } from "@shared/network-status";
+import { parseAnyAccountId } from "@domain/entity-account";
 
 jest.mock("@ledgerhq/live-common/modularDrawer/hooks/useAcceptedCurrency", () => ({
   useAcceptedCurrency: () => mockUseAcceptedCurrency(),
@@ -34,45 +31,9 @@ jest.mock("@ledgerhq/live-common/modularDrawer/hooks/useAcceptedCurrency", () =>
 
 const mockUseAcceptedCurrency = jest.fn(() => () => true);
 
-// Use global netinfo mock from jest-setup - do not replace to avoid mock cannibalization
-type NetInfoOverride =
-  | ({
-      type: NetInfoStateType.none;
-    } & Partial<Omit<NetInfoNoConnectionState, "type">>)
-  | ({
-      type?: NetInfoStateType.unknown;
-    } & Partial<Omit<NetInfoUnknownState, "type">>);
-
-const buildNetInfoState = (override?: NetInfoOverride): NetInfoState => {
-  if (override?.type === NetInfoStateType.none) {
-    const noConnectionBase: NetInfoNoConnectionState = {
-      type: NetInfoStateType.none,
-      isConnected: false,
-      isInternetReachable: false,
-      details: null,
-    };
-
-    return {
-      ...noConnectionBase,
-      ...override,
-    };
-  }
-
-  const unknownBase: NetInfoUnknownState = {
-    type: NetInfoStateType.unknown,
-    isConnected: null,
-    isInternetReachable: null,
-    details: null,
-  };
-
-  return {
-    ...unknownBase,
-    ...override,
-  };
-};
-
-const setNetInfoState = (override?: NetInfoOverride) => {
-  jest.mocked(useNetInfo).mockReturnValue(buildNetInfoState(override));
+// Use global @shared/network-status mock from jest-setup - do not replace to avoid mock cannibalization
+const setNetworkState = (override?: NetworkState) => {
+  jest.mocked(useNetworkState).mockReturnValue({ ...override });
 };
 
 const advanceTimers = () => {
@@ -103,7 +64,7 @@ describe.each(DRAWER_VARIANTS)(
   ({ backButtonTestId, renderOptions }) => {
     beforeEach(() => {
       jest.clearAllMocks();
-      setNetInfoState();
+      setNetworkState();
     });
 
     afterEach(() => {
@@ -141,6 +102,42 @@ describe.each(DRAWER_VARIANTS)(
       expect(getByText(/Connect Device/i)).toBeVisible();
     });
 
+    it("should explain the network choice on the receive flow, with its help in a sheet of its own", async () => {
+      const { getByText, getByTestId, getByRole, user } = render(
+        <ModularDrawerSharedNavigator flow="receive_flow" />,
+        renderOptions,
+      );
+
+      await user.press(getByText(WITHOUT_ACCOUNT_SELECTION));
+      advanceTimers();
+      await user.press(getByText(/ethereum/i));
+      advanceTimers();
+
+      expect(getByTestId("receive-network-help-description")).toHaveTextContent(
+        "Select the same network ETH will be sent on. Learn more",
+      );
+
+      await user.press(getByRole("link", { name: "Learn more" }));
+      advanceTimers();
+      expect(getByText("How to select the network?")).toBeVisible();
+      expect(getByTestId("receive-network-help")).toBeVisible();
+    });
+
+    it("should not explain the network choice on another flow", async () => {
+      const { getByText, queryByTestId, user } = render(
+        <ModularDrawerSharedNavigator />,
+        renderOptions,
+      );
+
+      await user.press(getByText(WITHOUT_ACCOUNT_SELECTION));
+      advanceTimers();
+      await user.press(getByText(/ethereum/i));
+      advanceTimers();
+
+      expect(getByText(/select network/i)).toBeVisible();
+      expect(queryByTestId("receive-network-help-description")).toBeNull();
+    });
+
     it("should go directly to Device selection for Bitcoin", async () => {
       const { getByText, user } = render(<ModularDrawerSharedNavigator />, renderOptions);
 
@@ -151,6 +148,21 @@ describe.each(DRAWER_VARIANTS)(
       advanceTimers();
 
       expect(getByText(/Connect Device/i)).toBeVisible();
+    });
+
+    it("should give each asset row a testID from its meta-currency id", async () => {
+      const { getByText, getByTestId, user } = render(
+        <ModularDrawerSharedNavigator />,
+        renderOptions,
+      );
+
+      await user.press(getByText(WITHOUT_ACCOUNT_SELECTION));
+      advanceTimers();
+
+      const ethereumRow = getByTestId("asset-item-meta-urn:crypto:meta-currency:ethereum");
+      expect(ethereumRow).toBeVisible();
+      expect(ethereumRow).toContainElement(getByTestId("asset-item-ETH"));
+      expect(getByTestId("asset-item-meta-bitcoin")).toBeVisible();
     });
 
     it("should allow searching for assets", async () => {
@@ -236,7 +248,7 @@ describe.each(DRAWER_VARIANTS)(
             accounts: { active: mockedAccounts },
             wallet: {
               ...state.wallet,
-              accountNames: new Map([[ARB_ACCOUNT.id, "Arbitrum One"]]),
+              accountNames: new Map([[parseAnyAccountId(ARB_ACCOUNT.id), "Arbitrum One"]]),
             },
           }),
       });
@@ -277,10 +289,9 @@ describe.each(DRAWER_VARIANTS)(
     });
 
     it("should display generic error when an internet error occurs", async () => {
-      setNetInfoState({
+      setNetworkState({
         isConnected: false,
         isInternetReachable: false,
-        type: NetInfoStateType.none,
       });
 
       const { getByText, user } = render(<ModularDrawerSharedNavigator />, renderOptions);
@@ -295,6 +306,62 @@ describe.each(DRAWER_VARIANTS)(
   },
 );
 
+describe("ModularDrawer — onCancel callback", () => {
+  const mockOnCancel = jest.fn();
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.mocked(mockUseAcceptedCurrency).mockReturnValue(() => true);
+  });
+
+  const CancelCallbackTestComponent = ({ onCancel }: { onCancel: () => void }) => {
+    const { openDrawer, closeDrawer, isOpen } = useModularDrawerController();
+
+    const handleOpen = useCallback(() => {
+      openDrawer({ flow: "test", source: "test", onCancel });
+    }, [openDrawer, onCancel]);
+
+    return (
+      <>
+        <Button onPress={handleOpen}>Open Drawer</Button>
+        <Button onPress={closeDrawer}>Close Drawer</Button>
+        <ModularDrawer isOpen={isOpen} onClose={closeDrawer} onAccountSelected={jest.fn()} />
+      </>
+    );
+  };
+
+  it("should invoke onCancel when the drawer is closed without selecting an account", async () => {
+    const { getByText, user } = render(<CancelCallbackTestComponent onCancel={mockOnCancel} />, {
+      overrideInitialState: (state: State) =>
+        withFlagOverrides({ ...mockedFF })(withReadOnlyDisabled(state)),
+    });
+
+    await user.press(getByText("Open Drawer"));
+    act(() => {
+      jest.advanceTimersByTime(500);
+    });
+
+    await user.press(getByText("Close Drawer"));
+    act(() => {
+      jest.advanceTimersByTime(500);
+    });
+
+    expect(mockOnCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it("should not invoke onCancel when the drawer is not closed", async () => {
+    const { getByText, user } = render(<CancelCallbackTestComponent onCancel={mockOnCancel} />, {
+      overrideInitialState: (state: State) =>
+        withFlagOverrides({ ...mockedFF })(withReadOnlyDisabled(state)),
+    });
+
+    await user.press(getByText("Open Drawer"));
+    act(() => jest.advanceTimersByTime(500));
+
+    expect(mockOnCancel).not.toHaveBeenCalled();
+  });
+});
+
 describe("ModularDrawer — Lumen BottomSheet specific", () => {
   const lumenOverride = {
     overrideInitialState: (state: State) =>
@@ -303,7 +370,7 @@ describe("ModularDrawer — Lumen BottomSheet specific", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    setNetInfoState();
+    setNetworkState();
   });
 
   it("should show BottomSheetHeader title and hide legacy Title when Lumen path is active", async () => {

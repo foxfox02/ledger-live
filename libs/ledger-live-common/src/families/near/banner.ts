@@ -1,6 +1,5 @@
-import { getCurrentNearPreloadData } from "@ledgerhq/coin-near/preload";
 import { FIGMENT_NEAR_VALIDATOR_ADDRESS } from "@ledgerhq/coin-near/constants";
-import { canStake, canUnstake } from "@ledgerhq/coin-near/logic";
+import { canStake, canUnstake, getNearStakingPositions } from "@ledgerhq/coin-near/logic";
 import type { NearAccount, NearValidatorItem } from "@ledgerhq/coin-near/types";
 
 export interface AccountBannerState {
@@ -10,18 +9,15 @@ export interface AccountBannerState {
   ledgerValidator: NearValidatorItem | undefined;
 }
 
-export function getAccountBannerState(account: NearAccount): AccountBannerState {
-  // Group current validator
-  const nearResources = account.nearResources ? account.nearResources : { stakingPositions: [] };
-
-  const delegations = nearResources?.stakingPositions.map(delegation => {
-    return delegation;
-  });
-
-  // Get ledger validator data
-  const { validators } = getCurrentNearPreloadData() ?? {
-    validators: [],
-  };
+/**
+ * `validators` is the list the caller loaded for the staking screens (`useNearValidators`); while it
+ * is empty, the Ledger validator is unknown and the banner stays hidden.
+ */
+export function getAccountBannerState(
+  account: NearAccount,
+  validators: NearValidatorItem[],
+): AccountBannerState {
+  const delegations = getNearStakingPositions(account);
 
   const ledgerValidator = validators.find(
     validator => validator.validatorAddress === FIGMENT_NEAR_VALIDATOR_ADDRESS,

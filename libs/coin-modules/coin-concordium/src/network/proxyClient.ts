@@ -1,47 +1,47 @@
 import network from "@ledgerhq/live-network";
 import type { LiveNetworkRequest } from "@ledgerhq/live-network/network";
-import { retry } from "@ledgerhq/live-promise";
-import coinConfig from "../config";
+import { retry } from "@ledgerhq/coin-module-framework/promises";
 import type {
   AccountBalanceResponse,
   BlockInfoResponse,
   BlocksAtHeightResponse,
   BlockTransactionEventsResponse,
+  ConcordiumCoinConfig,
+  ConcordiumContext,
   ConsensusInfoResponse,
   GetTransactionCostParams,
+  PltTokenInfo,
   TransactionsResponse,
   PublicKeyAccountsResponse,
   SubmitCredentialData,
   SubmitTransferData,
   TransactionQueryParams,
 } from "../types";
+import { nonNegativeInt, positiveInt } from "../tuning";
 
 interface ProxyClient {
   baseUrl: string;
   request<TResponse, TRequest = unknown>(config: LiveNetworkRequest<TRequest>): Promise<TResponse>;
 }
 
-const PROXY_TIMEOUT = 30000;
-const DEFAULT_RETRIES = 2;
-const RETRY_DELAY = 1000;
-
-function createProxyClient(currencyId: string): ProxyClient {
-  const baseUrl = coinConfig.getCoinConfig(currencyId).proxyUrl;
+function createProxyClient(config: ConcordiumCoinConfig): ProxyClient {
+  const baseUrl = config.proxyUrl;
+  const timeout = positiveInt("gateway.timeoutMs", config.gateway?.timeoutMs);
 
   const request = async <TResponse, TRequest = unknown>(
-    config: LiveNetworkRequest<TRequest>,
+    requestConfig: LiveNetworkRequest<TRequest>,
   ): Promise<TResponse> => {
-    if (!config.url) {
+    if (!requestConfig.url) {
       throw new Error("URL is required for proxy client requests");
     }
     const response = await network<TResponse, TRequest>({
-      ...config,
-      url: `${baseUrl}${config.url}`,
-      timeout: PROXY_TIMEOUT,
+      ...requestConfig,
+      url: `${baseUrl}${requestConfig.url}`,
+      timeout,
       headers: {
         "Content-Type": "application/json",
         Accept: "application/json",
-        ...config.headers,
+        ...requestConfig.headers,
       },
     });
     return response.data;
@@ -50,36 +50,28 @@ function createProxyClient(currencyId: string): ProxyClient {
   return { baseUrl, request };
 }
 
-const CLIENTS_BY_CURRENCY = new Map<string, ProxyClient>();
-
-function getClient(currencyId: string): ProxyClient {
-  const existing = CLIENTS_BY_CURRENCY.get(currencyId);
-  if (existing) return existing;
-
-  const client = createProxyClient(currencyId);
-  CLIENTS_BY_CURRENCY.set(currencyId, client);
-  return client;
-}
-
 /**
- * Executes a function with a proxy client, handling retries and error handling
+ * Executes a function with a proxy client built from `context.config()`, retrying on failure.
  *
- * @param currencyId - The Concordium currency ID
+ * @param context - The Concordium context
  * @param execute - Function to execute with the client
- * @param retries - Number of retries (default: 2)
+ * @param options.retries - Number of retries (default: `config.gateway.retries`)
+ * @param options.signal - Stops retrying and rejects with its reason once aborted
  * @returns Result of the execute function
  */
 export async function withClient<T>(
-  currencyId: string,
+  context: ConcordiumContext,
   execute: (client: ProxyClient) => Promise<T>,
-  retries = DEFAULT_RETRIES,
+  { retries, signal }: { retries?: number; signal?: AbortSignal } = {},
 ): Promise<T> {
-  const client = getClient(currencyId);
+  const config = await context.config();
+  const client = createProxyClient(config);
 
   return retry(() => execute(client), {
-    maxRetry: retries,
-    interval: RETRY_DELAY,
+    maxRetry: retries ?? nonNegativeInt("gateway.retries", config.gateway?.retries),
+    interval: nonNegativeInt("gateway.retryDelayMs", config.gateway?.retryDelayMs),
     intervalMultiplicator: 1,
+    signal,
   });
 }
 
@@ -87,8 +79,8 @@ export async function withClient<T>(
  * Get consensus info from the Concordium network.
  * GET /v0/consensusInfo
  */
-export function getConsensusInfo(currencyId: string): Promise<ConsensusInfoResponse> {
-  return withClient(currencyId, async client =>
+export function getConsensusInfo(context: ConcordiumContext): Promise<ConsensusInfoResponse> {
+  return withClient(context, async client =>
     client.request<ConsensusInfoResponse>({
       method: "GET",
       url: "/v0/consensusInfo",
@@ -101,10 +93,10 @@ export function getConsensusInfo(currencyId: string): Promise<ConsensusInfoRespo
  * GET /v0/blockInfo/{blockHash}
  */
 export function getBlockInfoByHash(
-  currencyId: string,
+  context: ConcordiumContext,
   blockHash: string,
 ): Promise<BlockInfoResponse> {
-  return withClient(currencyId, async client =>
+  return withClient(context, async client =>
     client.request<BlockInfoResponse>({
       method: "GET",
       url: `/v0/blockInfo/${blockHash}`,
@@ -117,10 +109,10 @@ export function getBlockInfoByHash(
  * GET /v0/blocksAtHeight/{blockHeight}
  */
 export function getBlocksAtHeight(
-  currencyId: string,
+  context: ConcordiumContext,
   height: number,
 ): Promise<BlocksAtHeightResponse> {
-  return withClient(currencyId, async client =>
+  return withClient(context, async client =>
     client.request<BlocksAtHeightResponse>({
       method: "GET",
       url: `/v0/blocksAtHeight/${height}`,
@@ -134,10 +126,10 @@ export function getBlocksAtHeight(
  * Returns an empty array for blocks with no transactions.
  */
 export function getBlockTransactionEvents(
-  currencyId: string,
+  context: ConcordiumContext,
   blockHash: string,
 ): Promise<BlockTransactionEventsResponse> {
-  return withClient(currencyId, async client =>
+  return withClient(context, async client =>
     client.request<BlockTransactionEventsResponse>({
       method: "GET",
       url: `/v0/blockTransactionEvents/${blockHash}`,
@@ -150,14 +142,18 @@ export function getBlockTransactionEvents(
  * GET /v0/keyAccounts/{publicKey}
  */
 export function getAccountsByPublicKey(
-  currencyId: string,
+  context: ConcordiumContext,
   publicKey: string,
+  signal?: AbortSignal,
 ): Promise<PublicKeyAccountsResponse> {
-  return withClient(currencyId, async client =>
-    client.request<PublicKeyAccountsResponse>({
-      method: "GET",
-      url: `/v0/keyAccounts/${publicKey}`,
-    }),
+  return withClient(
+    context,
+    async client =>
+      client.request<PublicKeyAccountsResponse>({
+        method: "GET",
+        url: `/v0/keyAccounts/${publicKey}`,
+      }),
+    signal ? { signal } : {},
   );
 }
 
@@ -166,13 +162,45 @@ export function getAccountsByPublicKey(
  * GET /v2/accBalance/{address}
  */
 export async function getAccountBalance(
-  currencyId: string,
+  context: ConcordiumContext,
   accountAddress: string,
 ): Promise<AccountBalanceResponse> {
-  return withClient(currencyId, async client =>
+  return withClient(context, async client =>
     client.request<AccountBalanceResponse>({
       method: "GET",
       url: `/v2/accBalance/${accountAddress}`,
+    }),
+  );
+}
+
+/**
+ * List every protocol-level token on the chain.
+ * GET /v0/plt/tokens
+ *
+ * Returns full token info, not just identifiers: the proxy resolves each id
+ * before responding.
+ */
+export async function getPltTokens(context: ConcordiumContext): Promise<PltTokenInfo[]> {
+  return withClient(context, async client =>
+    client.request<PltTokenInfo[]>({
+      method: "GET",
+      url: "/v0/plt/tokens",
+    }),
+  );
+}
+
+/**
+ * Get the global info for one protocol-level token.
+ * GET /v0/plt/tokenInfo/{tokenId}
+ */
+export async function getPltTokenInfo(
+  context: ConcordiumContext,
+  tokenId: string,
+): Promise<PltTokenInfo> {
+  return withClient(context, async client =>
+    client.request<PltTokenInfo>({
+      method: "GET",
+      url: `/v0/plt/tokenInfo/${encodeURIComponent(tokenId)}`,
     }),
   );
 }
@@ -182,10 +210,10 @@ export async function getAccountBalance(
  * GET /v0/accNonce/{address}
  */
 export async function getAccountNonce(
-  currencyId: string,
+  context: ConcordiumContext,
   accountAddress: string,
 ): Promise<{ nonce: number }> {
-  return withClient(currencyId, async client =>
+  return withClient(context, async client =>
     client.request<{ nonce: number }>({
       method: "GET",
       url: `/v0/accNonce/${accountAddress}`,
@@ -198,11 +226,11 @@ export async function getAccountNonce(
  * GET /v3/accTransactions/{address}
  */
 export async function getTransactions(
-  currencyId: string,
+  context: ConcordiumContext,
   accountAddress: string,
   params?: TransactionQueryParams,
 ): Promise<TransactionsResponse> {
-  return withClient(currencyId, async client =>
+  return withClient(context, async client =>
     client.request<TransactionsResponse>({
       method: "GET",
       url: `/v3/accTransactions/${accountAddress}`,
@@ -212,45 +240,65 @@ export async function getTransactions(
 }
 
 /**
+ * Flattens the cost parameters into the query string the proxy parses.
+ *
+ * `tokenOperationTypeCount` is serialized rather than spread: a bracket or
+ * repeated-key encoding is a parse error, not an equivalent form.
+ */
+function toCostQueryParams(params: GetTransactionCostParams): Record<string, string | number> {
+  if (params.type === "tokenUpdate") {
+    return {
+      type: params.type,
+      numSignatures: params.numSignatures,
+      tokenId: params.tokenId,
+      listOperationsSize: params.listOperationsSize,
+      tokenOperationTypeCount: JSON.stringify(params.tokenOperationTypeCount),
+    };
+  }
+
+  return {
+    type: params.type,
+    numSignatures: params.numSignatures,
+    ...(params.memoSize ? { memoSize: params.memoSize } : {}),
+  };
+}
+
+/**
  * Calculate transaction cost
  * GET /v0/transactionCost
  *
- * Always uses "simpleTransfer" type as it's the only supported type for regular transfers.
- * Memo overhead is calculated via the optional memoSize parameter.
+ * The energy returned is a ceiling the caller is expected to buffer, not the
+ * amount the chain will bill.
  */
 export async function getTransactionCost(
-  currencyId: string,
-  { numSignatures, memoSize }: GetTransactionCostParams,
+  context: ConcordiumContext,
+  params: GetTransactionCostParams,
 ): Promise<{ cost: string; energy: number }> {
-  return withClient(currencyId, async client =>
+  return withClient(context, async client =>
     client.request<{ cost: string; energy: number }>({
       method: "GET",
       url: "/v0/transactionCost",
-      params: {
-        type: "simpleTransfer",
-        numSignatures,
-        ...(memoSize ? { memoSize } : {}),
-      },
+      params: toCostQueryParams(params),
     }),
   );
 }
 
 /**
  * Submit a signed transfer transaction to the network
- * PUT /v0/submitTransfer/
+ * PUT /v0/submitTransfer
  *
- * @param currencyId - The Concordium currency ID
+ * @param context - The Concordium context
  * @param data - The transfer payload (hex-encoded transaction body and signatures)
  * @returns Submission ID
  */
 export async function submitTransfer(
-  currencyId: string,
+  context: ConcordiumContext,
   data: SubmitTransferData,
 ): Promise<{ submissionId: string }> {
-  return withClient(currencyId, async client => {
+  return withClient(context, async client => {
     const request: LiveNetworkRequest<SubmitTransferData> = {
       method: "PUT",
-      url: "/v0/submitTransfer/",
+      url: "/v0/submitTransfer",
       data,
     };
     return client.request<{ submissionId: string }, SubmitTransferData>(request);
@@ -259,20 +307,20 @@ export async function submitTransfer(
 
 /**
  * Submit a credential deployment transaction to the network
- * PUT /v0/submitCredential/
+ * PUT /v0/submitCredential
  *
- * @param currencyId - The Concordium currency ID
+ * @param context - The Concordium context
  * @param data - The credential deployment data in proxy format
  * @returns Submission ID
  */
 export async function submitCredential(
-  currencyId: string,
+  context: ConcordiumContext,
   data: SubmitCredentialData,
 ): Promise<{ submissionId: string }> {
-  return withClient(currencyId, async client => {
+  return withClient(context, async client => {
     const request: LiveNetworkRequest<SubmitCredentialData> = {
       method: "PUT",
-      url: "/v0/submitCredential/",
+      url: "/v0/submitCredential",
       data: data,
     };
 

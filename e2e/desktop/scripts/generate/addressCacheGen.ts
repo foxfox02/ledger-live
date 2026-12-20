@@ -14,7 +14,7 @@ import {
   type AddressCacheFile,
 } from "@ledgerhq/live-e2e-shared/addressCache";
 import type { Currency } from "@ledgerhq/live-e2e-shared/enum/Currency";
-import { resolveFromRoot } from "./shared";
+import { resolveFromRoot } from "scripts/generate/shared";
 
 type AccountToDerive = { index: number; derivationMode: string; accountPath: string };
 type CoinGroup = { currency: Currency; accounts: AccountToDerive[] };
@@ -58,7 +58,9 @@ async function generateCoin(
   let device: SpeculosDevice | undefined;
   try {
     const specKey = group.currency.speculosApp.name.replace(/ /g, "_");
-    device = await startSpeculos(`addresses-${coinId}`, specs[specKey]);
+    device = await startSpeculos(`addresses-${coinId}`, specs[specKey], {
+      suite: "desktop-e2e-addresses",
+    });
     if (!device) throw new Error(`Speculos not started for ${specKey}`);
 
     setEnv("SPECULOS_API_PORT", device.port);
@@ -70,7 +72,11 @@ async function generateCoin(
         path: accountPath,
         ...(derivationMode ? { derivationMode } : {}),
       });
-      setCachedAddressEntry(cache, coinId, { index, derivationMode, address });
+      setCachedAddressEntry({
+        cache,
+        currencyId: coinId,
+        entry: { index, derivationMode, address },
+      });
     }
 
     return `${coinId}: ${group.accounts.length} address(es)`;

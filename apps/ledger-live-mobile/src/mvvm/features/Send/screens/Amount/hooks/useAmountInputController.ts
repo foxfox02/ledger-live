@@ -1,10 +1,10 @@
 import { useCallback, useMemo, useRef, useState } from "react";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { useSelector } from "~/context/hooks";
 import {
   useSendAmount,
   useCalculateCountervalueCallback,
-} from "@ledgerhq/live-countervalues-react";
+} from "@features/platform-market-countervalues";
 import type { Account, AccountLike } from "@ledgerhq/types-live";
 import type { Transaction, TransactionStatus } from "@ledgerhq/live-common/generated/types";
 import { counterValueCurrencySelector } from "~/reducers/settings";
@@ -21,6 +21,7 @@ import {
 } from "@ledgerhq/live-common/flows/send/amount/utils/amountInput";
 import { useSendAmountDisplayMode } from "@ledgerhq/live-common/flows/send/amount/SendAmountDisplayModeContext";
 import { syncAmountInputs } from "@ledgerhq/live-common/flows/send/amount/utils/amountInputSync";
+import { sendFeatures } from "@ledgerhq/live-common/bridge/descriptor/send/features";
 
 type UseAmountInputControllerParams = Readonly<{
   account: AccountLike;
@@ -56,7 +57,7 @@ export function useAmountInputController({
   }, [transaction.amount, transaction.useAllAmount, status.amount]);
 
   const { fiatAmount, calculateCryptoAmount } = useSendAmount({
-    account,
+    cryptoCurrency: accountCurrency,
     fiatCurrency: counterValueCurrency,
     cryptoAmount,
   });
@@ -65,12 +66,16 @@ export function useAmountInputController({
     to: counterValueCurrency,
   });
 
-  const { displayMode: inputMode, setDisplayMode: setInputMode } = useSendAmountDisplayMode();
+  const {
+    displayMode: inputMode,
+    setDisplayMode: setInputMode,
+    isFiatModeAvailable,
+  } = useSendAmountDisplayMode();
   const [fiatInputValue, setFiatInputValue] = useState<string>("");
   const [cryptoInputValue, setCryptoInputValue] = useState<string>("");
   const [isTyping, setIsTyping] = useState<boolean>(false);
-  const debounceTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-  const typingTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const debounceTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastTransactionAmountRef = useRef<BigNumber | null>(cryptoAmount);
   const lastFiatAmountRef = useRef<BigNumber | null>(fiatAmount);
   const lastUseAllAmountRef = useRef<boolean>(transaction.useAllAmount ?? false);
@@ -161,7 +166,10 @@ export function useAmountInputController({
         return;
       }
 
-      const nextAmount = calculateCryptoAmount(processed.value) ?? new BigNumber(0);
+      const nextAmount = sendFeatures.roundAmount(
+        accountCurrency,
+        calculateCryptoAmount(processed.value) ?? new BigNumber(0),
+      );
       lastFiatAmountRef.current = processed.value;
       lastTransactionAmountRef.current = nextAmount;
       debouncedUpdateTransaction({
@@ -169,7 +177,7 @@ export function useAmountInputController({
         useAllAmount: false,
       });
     },
-    [calculateCryptoAmount, debouncedUpdateTransaction, fiatUnit, locale],
+    [accountCurrency, calculateCryptoAmount, debouncedUpdateTransaction, fiatUnit, locale],
   );
 
   const handleCryptoInput = useCallback(
@@ -265,6 +273,7 @@ export function useAmountInputController({
       currencyPosition,
       secondaryValue,
       inputMode,
+      isFiatModeAvailable,
       maxDecimalLength: amountInputMaxDecimalLength,
       isTyping,
       onChangeText: handleAmountChange,
@@ -278,6 +287,7 @@ export function useAmountInputController({
       currencyPosition,
       secondaryValue,
       inputMode,
+      isFiatModeAvailable,
       amountInputMaxDecimalLength,
       isTyping,
       handleAmountChange,

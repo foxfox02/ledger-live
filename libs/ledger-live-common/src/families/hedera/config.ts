@@ -1,35 +1,4 @@
-import { ConfigInfo } from "@ledgerhq/live-config/LiveConfig";
-import { getEnv } from "@shared/env";
+import { hederaDefaults } from "@ledgerhq/coin-hedera/config";
+import { currencyDefaultsToLiveConfig } from "../../config";
 
-export const hederaConfig: Record<string, ConfigInfo> = {
-  config_currency_hedera: {
-    type: "object",
-    default: {
-      status: {
-        type: "active",
-        features: [{ id: "blockchain_txs", status: "active" }],
-      },
-      useNetworkTimestamp: true,
-      networkType: "mainnet",
-      apiUrls: {
-        mirrorNode: getEnv("API_HEDERA_MIRROR"),
-        hgraph: getEnv("API_HEDERA_HGRAPH"),
-      },
-    },
-  },
-  config_currency_hedera_testnet: {
-    type: "object",
-    default: {
-      status: {
-        type: "active",
-        features: [{ id: "blockchain_txs", status: "active" }],
-      },
-      useNetworkTimestamp: true,
-      networkType: "testnet",
-      apiUrls: {
-        mirrorNode: getEnv("API_HEDERA_MIRROR_TESTNET"),
-        hgraph: getEnv("API_HEDERA_HGRAPH_TESTNET"),
-      },
-    },
-  },
-};
+export const hederaConfig = currencyDefaultsToLiveConfig(hederaDefaults);

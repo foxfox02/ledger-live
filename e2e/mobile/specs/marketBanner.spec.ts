@@ -1,5 +1,6 @@
 import { Team } from "@ledgerhq/live-e2e-shared/enum/Team";
-import { setTeamOwner } from "helpers/allure/allure-helper";
+import { setTeamOwner } from "@e2e/helpers/allure/allure-helper";
+import { liveDataOnEachApp } from "@e2e/utils/seedAccounts";
 
 const testConfig = {
   tmsLinks: [
@@ -18,20 +19,19 @@ const testConfig = {
 const CURRENCY = Currency.BTC;
 
 setTeamOwner(Team.WALLET_XP);
-describe("Wallet 4.0 - Market Banner", () => {
-  testConfig.tmsLinks.forEach(link => $TmsLink(link));
-  testConfig.tags.forEach(tag => $Tag(tag));
-
+describe("Market banner", () => {
   beforeAll(async () => {
     await app.init({
-      userdata: "1AccountBTC1AccountETHReadOnlyFalse",
+      cliCommandsOnApp: liveDataOnEachApp([Account.BTC_NATIVE_SEGWIT_1, Account.ETH_1]),
     });
-    await app.wallet40Drawers.closeWallet40BlockingDrawersIfVisible(10_000);
     await app.mainNavigation.waitForWallet40Ready();
     await app.wallet40Drawers.closeWallet40BlockingDrawersIfVisible();
   });
 
-  it("should display and interact with market banner", async () => {
+  testConfig.tmsLinks.forEach(link => $TmsLink(link));
+  testConfig.tags.forEach(tag => $Tag(tag));
+
+  it(`[${CURRENCY.testLabel}] - Market banner elements, interactions and navigation`, async () => {
     await app.portfolio.expectMarketBannerVisible();
 
     await app.portfolio.expectFearAndGreedCardVisible();
@@ -45,20 +45,20 @@ describe("Wallet 4.0 - Market Banner", () => {
 
     await app.portfolio.expectMarketBannerVisible();
     await app.portfolio.tapMarketBannerTitle();
-    await app.market.expectMarketRowTitle(CURRENCY);
-    await app.market.goBackToPortfolio();
+    await app.market.expectMarketRowVisible(CURRENCY);
+    await app.market.goBack();
 
     await app.portfolio.expectMarketBannerVisible();
     await app.portfolio.swipeMarketBannerToViewAll();
     await app.portfolio.tapMarketBannerViewAll();
-    await app.market.expectMarketRowTitle(CURRENCY);
+    await app.market.expectMarketRowVisible(CURRENCY);
 
     await app.market.expectFiltersVisible();
 
     await app.market.openAssetPage(CURRENCY);
     await app.market.starFavoriteCoin();
     await app.market.backToAssetList();
-    await app.market.filterStaredAsset();
-    await app.market.expectMarketRowTitle(CURRENCY);
+    await app.market.filterStarredAsset();
+    await app.market.expectMarketRowVisible(CURRENCY);
   });
 });

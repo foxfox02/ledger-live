@@ -1,6 +1,6 @@
 {
   "name": "@domain/api-currency-token",
-  "version": "0.2.2",
+  "version": "0.9.2",
   "private": true,
   "description": "Domain API client for token currencies (Crypto Asset List): RTK Query endpoints typed on @domain/entity-currency-token",
   "main": "src/index.ts",
@@ -11,18 +11,21 @@
   },
   "sideEffects": false,
   "scripts": {
+    "lint": "oxlint ./src",
+    "format": "oxfmt src",
+    "format:check": "oxfmt src --check",
     "typecheck": "tsc --noEmit",
     "test": "jest",
     "test:watch": "jest --watch",
-    "coverage": "jest --coverage",
-    "unimported": "pnpm knip --directory ../../.. -W domain/api/currency-token"
+    "coverage": "jest --coverage"
   },
   "dependencies": {
+    "@shared/api-services": "workspace:*",
     "@domain/entity-currency-crypto": "workspace:*",
     "@domain/entity-currency-token": "workspace:*",
     "@domain/entity-currency-unit": "workspace:*",
     "@reduxjs/toolkit": "catalog:",
-    "lodash": "^4.17.21",
+    "lodash": "catalog:",
     "zod": "catalog:"
   },
   "peerDependencies": {
@@ -31,12 +34,17 @@
   },
   "devDependencies": {
     "@jest/globals": "catalog:",
+    "@ledgerhq/test-quarantine": "workspace:*",
     "@swc/core": "catalog:",
     "@swc/jest": "catalog:",
     "@types/jest": "catalog:",
-    "@types/lodash": "^4.14.191",
+    "@types/lodash": "catalog:",
     "@types/node": "catalog:",
+    "@typescript/native": "catalog:",
     "jest": "catalog:",
+    "msw": "catalog:",
+    "oxfmt": "catalog:",
+    "oxlint": "catalog:",
     "react": "catalog:",
     "react-redux": "catalog:",
     "typescript": "catalog:"

@@ -1,7 +1,7 @@
+import { settingsAssetManagementInitialState } from "@domain/entity-settings-asset-management";
 import BigNumber from "bignumber.js";
 import { genAccount, genTokenAccount } from "@ledgerhq/ledger-wallet-framework/mocks/account";
-import { initialState as countervaluesInitialState } from "@ledgerhq/live-countervalues/logic";
-import type { CountervaluesSettings } from "@ledgerhq/live-countervalues/types";
+import { initialState as countervaluesInitialState } from "@domain/entity-market-countervalues";
 import type { Account, AccountLike, Operation } from "@ledgerhq/types-live";
 import { FEATURE_FLAGS_INITIAL_STATE } from "@shared/feature-flags";
 import {
@@ -19,10 +19,10 @@ import historyReducer, {
   hasUnreadOperationsSelector,
 } from "../history";
 import type { State } from "../index";
-import type { CountervaluesState } from "../countervalues";
+import type { CountervaluesStoreState } from "@features/platform-market-countervalues";
 
 const settingsUnreadBase = {
-  currenciesSettings: {},
+  ...settingsAssetManagementInitialState,
   filterTokenOperationsZeroAmount: false,
 };
 
@@ -40,28 +40,20 @@ function makeUnreadTestState(lastSeenDate: string | null, accounts: Account[]): 
   return {
     accounts,
     history: { lastSeenOperationDate: lastSeenDate },
-    settings: settingsUnreadBase,
+    settings: {},
+    settingsAssetManagement: settingsUnreadBase,
     featureFlags: FEATURE_FLAGS_INITIAL_STATE,
   } as unknown as State;
 }
 
-function createCountervaluesState(): CountervaluesState {
+function createCountervaluesState(): CountervaluesStoreState {
   return {
-    countervalues: {
-      state: countervaluesInitialState,
-      pending: false,
+    rates: countervaluesInitialState,
+    sync: {
+      load: "idle",
       error: null,
-    },
-    polling: {
       isPolling: true,
-      triggerLoad: false,
     },
-    userSettings: {
-      trackingPairs: [],
-      autofillGaps: true,
-      refreshRate: 0,
-      marketCapBatchingAfterRank: 0,
-    } satisfies CountervaluesSettings,
   };
 }
 
@@ -104,6 +96,9 @@ function withDustPreferenceEnabled(state: State): State {
     ...state,
     settings: {
       ...state.settings,
+    },
+    settingsAssetManagement: {
+      ...state.settingsAssetManagement,
       hideSmallValueTokenOperations: true,
     },
   };

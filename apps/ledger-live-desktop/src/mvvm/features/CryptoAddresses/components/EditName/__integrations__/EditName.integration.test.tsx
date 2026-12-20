@@ -1,58 +1,46 @@
-import React from "react";
-import { render, screen, waitFor, fireEvent } from "tests/testSetup";
+import React, { useState } from "react";
+import { render, screen, waitFor } from "tests/testSetup";
 import { Button } from "@ledgerhq/lumen-ui-react";
 import { ETH_ACCOUNT } from "LLD/features/__mocks__/accounts.mock";
 import { EditName } from "LLD/features/CryptoAddresses/components/EditName";
-
-/** How long the ghost-click guard blocks outside-click closes (must match the component). */
-const GHOST_CLICK_GUARD_MS = 300;
+import { parseAnyAccountId } from "@domain/entity-account";
 
 const ASSET_NAME = "Ethereum";
 
-const renderEditName = () => {
-  return render(
-    <EditName account={ETH_ACCOUNT} asset={ASSET_NAME}>
-      <Button data-testid="edit-name-trigger">Edit</Button>
-    </EditName>,
-    { initialState: { accounts: [ETH_ACCOUNT] } },
+const EditNameHarness = ({ isSyncing }: { isSyncing: boolean }) => {
+  const [open, setOpen] = useState(false);
+  const [session, setSession] = useState(0);
+
+  return (
+    <>
+      <Button
+        data-testid="edit-name-trigger"
+        onClick={() => {
+          setSession(prev => prev + 1);
+          setOpen(true);
+        }}
+      >
+        Edit
+      </Button>
+      <EditName
+        key={session}
+        account={ETH_ACCOUNT}
+        asset={ASSET_NAME}
+        open={open}
+        onOpenChange={setOpen}
+        isSyncing={isSyncing}
+      />
+    </>
   );
 };
 
+const renderEditName = (isSyncing = false) => {
+  return render(<EditNameHarness isSyncing={isSyncing} />, {
+    initialState: { accounts: [ETH_ACCOUNT] },
+  });
+};
+
 describe("EditName", () => {
-  it("stays open when outside is clicked within the ghost-click guard window", async () => {
-    const { user } = renderEditName();
-
-    await user.click(screen.getByTestId("edit-name-trigger"));
-    await waitFor(() => {
-      expect(screen.getByTestId("edit-crypto-address-name-dialog-content")).toBeVisible();
-    });
-
-    // Immediately fire an outside pointerdown (within the 300ms guard window)
-    fireEvent.pointerDown(document);
-
-    // Dialog must still be open
-    expect(screen.getByTestId("edit-crypto-address-name-dialog-content")).toBeVisible();
-  });
-
-  it("closes when outside is clicked after the ghost-click guard window", async () => {
-    const { user } = renderEditName();
-
-    await user.click(screen.getByTestId("edit-name-trigger"));
-    await waitFor(() => {
-      expect(screen.getByTestId("edit-crypto-address-name-dialog-content")).toBeVisible();
-    });
-
-    // Wait past the guard window then simulate an outside click
-    await new Promise(r => setTimeout(r, GHOST_CLICK_GUARD_MS + 50));
-    fireEvent.pointerDown(document);
-
-    await waitFor(() => {
-      expect(
-        screen.queryByTestId("edit-crypto-address-name-dialog-content"),
-      ).not.toBeInTheDocument();
-    });
-  });
-
   it("should open dialog, interact with chips and input, confirm, then reopen and close via X", async () => {
     const { user, store } = renderEditName();
 
@@ -93,7 +81,9 @@ describe("EditName", () => {
     });
 
     await waitFor(() => {
-      expect(store.getState().wallet.accountNames.get(ETH_ACCOUNT.id)).toBe("My ETH wallet");
+      expect(store.getState().wallet.accountNames.get(parseAnyAccountId(ETH_ACCOUNT.id))).toBe(
+        "My ETH wallet",
+      );
     });
 
     await user.click(screen.getByTestId("edit-name-trigger"));
@@ -108,5 +98,18 @@ describe("EditName", () => {
         screen.queryByTestId("edit-crypto-address-name-dialog-content"),
       ).not.toBeInTheDocument();
     });
+  });
+
+  it("should disable the confirm button while accounts are syncing", async () => {
+    const { user } = renderEditName(true);
+
+    await user.click(screen.getByTestId("edit-name-trigger"));
+    await waitFor(() => {
+      expect(screen.getByTestId("edit-crypto-address-name-dialog-content")).toBeVisible();
+    });
+
+    await user.click(screen.getByRole("button", { name: "Ethereum savings" }));
+
+    expect(screen.getByTestId("edit-crypto-address-name-dialog-cta")).toBeDisabled();
   });
 });

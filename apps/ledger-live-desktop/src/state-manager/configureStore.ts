@@ -1,50 +1,64 @@
-import {
-  configureStore,
-  createListenerMiddleware,
-  type Middleware,
-  type ThunkDispatch,
-} from "@reduxjs/toolkit";
+import { configureStore, type Middleware, type ThunkDispatch } from "@reduxjs/toolkit";
 import { UnknownAction } from "redux";
-import { AuthSDK } from "@ledgerhq/ledger-auth";
 import { getEnv } from "@shared/env";
-import { authApiExtra } from "@shared/auth";
-import { LkrpIdentityProvider } from "@ledgerhq/ledger-key-ring-protocol";
-import { calApiExtra } from "@domain/api-currency-token";
-import { cvsApiExtra } from "@domain/api-currency-fiat";
-import { marketSentimentApiExtra } from "@domain/api-market-sentiment";
-import { altcoinsSentimentApiExtra } from "@domain/api-altcoins-sentiment";
-import { payCardApiExtra } from "@domain/api-pay-card";
+import { createAppConfigMiddleware } from "@shared/app-config";
+import { createLiveConfigOverridesMiddleware } from "@shared/live-config-overrides";
+import { LiveConfig } from "@ledgerhq/live-config/LiveConfig";
+import {
+  cardApi,
+  redactCardApiAction,
+  redactCardApiState,
+  redactEarnApiAction,
+  redactEarnApiState,
+  redactPortfolioApiAction,
+  redactPortfolioApiState,
+} from "@shared/api-services";
+import { configureCardSessionRenewal } from "@features/platform-card";
+import { setSignedIn } from "@features/flow-pay-card-auth/state";
+import {
+  createAccountAliasMiddleware,
+  withAccountAliases,
+} from "~/renderer/middlewares/accountAlias";
 import logger from "~/renderer/middlewares/logger";
 import reducers, { State } from "~/renderer/reducers";
-import { applyLldRTKApiMiddlewares } from "~/renderer/reducers/rtkQueryApi";
-import { createIdentitiesSyncMiddleware, pushDevicesApiExtra } from "@domain/api-push-devices";
-import { canPushDeviceIdsSelector, languageSelector } from "~/renderer/reducers/settings";
-import { createFeatureFlagsMiddleware, type PartialFeatures } from "@shared/feature-flags";
-import { fetchRemoteFlags as defaultFetchRemoteFlags } from "~/firebase/remoteConfig";
-type Props = {
+import { apiServices, applyLldRTKApiMiddlewares } from "~/renderer/reducers/rtkQueryApi";
+import { createIdentitiesSyncMiddleware } from "@domain/api-push-devices";
+import { accountDataExtra } from "@domain/api-account-data";
+import { accountDataSources, accountDataTaps } from "~/config/account-data-setup";
+import { canPushDeviceIdsSelector } from "~/renderer/reducers/settings";
+import { loadAppConfig } from "~/setup";
+import { sleepingListener } from "./sleepingListener";
+import {
+  createDesktopFeatureFlagsMiddleware,
+  type FeatureFlagsSources,
+} from "./middleware/feature-flags";
+import {
+  createDesktopCountervaluesMiddleware,
+  type CountervaluesSources,
+} from "./middleware/countervalues";
+import { createDesktopAuthMiddleware } from "./middleware/auth";
+
+type Props = FeatureFlagsSources & {
   state?: State;
   dbMiddleware?: Middleware;
   analyticsMiddleware?: Middleware;
-  /**
-   * Remote-flags fetcher driving the polling loop. Defaults to the Firebase fetcher.
-   * Pass `null` to disable polling (e.g. unit tests, which must not hit a live backend).
-   */
-  fetchRemoteFlags?: (() => Promise<PartialFeatures>) | null;
+  /** The countervalues loop's app wiring (window events, persistence); left out by unit tests. */
+  countervalues?: CountervaluesSources;
+  appConfig?: ReturnType<typeof loadAppConfig>;
 };
 
 const customCreateStore = ({
   state,
   dbMiddleware,
   analyticsMiddleware,
-  fetchRemoteFlags = defaultFetchRemoteFlags,
+  fetchRemoteFlags,
+  readCachedFlags,
+  countervalues,
+  appConfig: { config: appConfig, session: appConfigSession } = loadAppConfig(),
 }: Props) => {
-  // This listenerMiddleware is cross-scope as it is preferable to have one instance per store
-  // Source: https://github.com/reduxjs/redux-toolkit/discussions/3665
-  const listenerMiddleware = createListenerMiddleware<State>();
-
   const store = configureStore({
     reducer: reducers,
-    preloadedState: state,
+    preloadedState: withAccountAliases(state),
     middleware: getDefaultMiddleware =>
       applyLldRTKApiMiddlewares(
         getDefaultMiddleware({
@@ -52,51 +66,21 @@ const customCreateStore = ({
           immutableCheck: false,
           thunk: {
             extraArgument: {
-              ...calApiExtra({
-                calServiceUrl: getEnv("CAL_SERVICE_URL"),
-                ledgerClientVersion: getEnv("LEDGER_CLIENT_VERSION"),
-              }),
-              ...cvsApiExtra({
-                countervaluesServiceUrl: getEnv("LEDGER_COUNTERVALUES_API"),
-              }),
-              ...marketSentimentApiExtra({
-                coinMarketCapApiUrl: getEnv("CMC_API_URL"),
-              }),
-              ...altcoinsSentimentApiExtra({
-                coinMarketCapApiUrl: getEnv("CMC_API_URL"),
-              }),
-              ...pushDevicesApiExtra({
-                pushDevicesServiceUrl: getEnv("PUSH_DEVICES_SERVICE_URL"),
-                ledgerClientVersion: getEnv("LEDGER_CLIENT_VERSION"),
-              }),
-              ...payCardApiExtra({
-                // LIVE-33829: force mocks until Pay Card API base URL is wired.
-                payCardApiMocksEnabled: true,
-              }),
-              ...authApiExtra({
-                authFeatureId: "lwdAuth",
-                startListening: listenerMiddleware.startListening,
-                providerParams: {
-                  identityProvider: new LkrpIdentityProvider<State>({
-                    startListening: listenerMiddleware.startListening,
-                  }),
-                },
-                createAuthProvider: (environment, { identityProvider }) =>
-                  new AuthSDK(
-                    {
-                      clientId: getEnv("LEDGER_AUTH_CLIENT_ID"),
-                      keycloakBaseUrl: getEnv(`LEDGER_AUTH_KEYCLOAK_BASE_URL_${environment}`),
-                      keycloakRealm: getEnv("LEDGER_AUTH_KEYCLOAK_REALM"),
-                      disablePkce: true,
-                    },
-                    { provider: identityProvider },
-                  ),
-              }),
+              ...accountDataExtra(
+                accountDataSources(
+                  (): State => store.getState(),
+                  (action): unknown => store.dispatch(action),
+                ),
+              ),
+              ...apiServices.createExtra({ ledgerClientVersion: getEnv("LEDGER_CLIENT_VERSION") }),
             },
           },
-        }).prepend(listenerMiddleware.middleware),
+        }),
       )
+        // Before the app's middlewares, so the provider request stops here instead of reaching the logger and db.
+        .concat(createDesktopAuthMiddleware(appConfig))
         .concat(logger)
+        .concat(createAccountAliasMiddleware())
         .concat(analyticsMiddleware ? [analyticsMiddleware] : [])
         .concat(dbMiddleware ? [dbMiddleware] : [])
         .concat(
@@ -107,17 +91,36 @@ const customCreateStore = ({
           }),
         )
         .concat(
-          createFeatureFlagsMiddleware<State>({
-            resolutionConfig: {
-              platform: "desktop",
-              appVersion: __APP_VERSION__,
-              envFlags: getEnv("FEATURE_FLAGS") as PartialFeatures,
-            },
-            fetchRemoteFlags: fetchRemoteFlags ?? undefined,
-            getAppLanguage: languageSelector,
+          createAppConfigMiddleware({
+            session: appConfigSession,
+            reload: () => window.api?.reloadRenderer(),
           }),
-        ),
-    devTools: __DEV__,
+        )
+        .concat(createDesktopFeatureFlagsMiddleware({ fetchRemoteFlags, readCachedFlags }))
+        .concat(
+          createLiveConfigOverridesMiddleware({
+            applyOverrides: overrides => LiveConfig.setAllOverrides(overrides),
+          }),
+        )
+        .concat(sleepingListener.middleware)
+        .concat(createDesktopCountervaluesMiddleware(countervalues))
+        .concat(accountDataTaps.middleware),
+    devTools: __DEV__
+      ? {
+          actionSanitizer: action =>
+            redactEarnApiAction(redactPortfolioApiAction(redactCardApiAction(action))),
+          stateSanitizer: state =>
+            redactEarnApiState(redactPortfolioApiState(redactCardApiState(state))),
+        }
+      : false,
+  });
+
+  configureCardSessionRenewal({
+    dispatch: store.dispatch,
+    onCardSessionEnded: () => {
+      store.dispatch(setSignedIn(false));
+      setTimeout(() => store.dispatch(cardApi.util.resetApiState()), 0);
+    },
   });
 
   return store;

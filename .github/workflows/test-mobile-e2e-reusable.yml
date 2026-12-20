@@ -3,31 +3,44 @@ run-name: >
   @Mobile E2E • ${{ github.event_name == 'workflow_dispatch' && 'Manual' || github.event_name == 'schedule' && 'Scheduled' || github.event_name }} • ${{ inputs.tests_type || 'All' }} • ${{ inputs.ref || github.ref_name }} • ${{ github.actor }}
 
 # One concurrent run per: workflow definition ref (Use workflow from), code ref/sha under test,
-# test surface (tests_type or schedule cron). Matches checkout ref: inputs.ref || github.sha.
+# test surface (tests_type or schedule cron). A direct dispatch with an empty ref keys on the branch, like
+# ref=<branch>. CI smoke callers (a dispatched build-and-test-scheduled) keep the sha.
 # NB: test_filter is intentionally reduced to a bounded "filtered"/"all" token rather than embedded verbatim.
 # It is free-text and can be very long; the concurrency group name must stay under 400 characters.
 concurrency:
-  # Broadcast runs (enable_broadcast) share ONE group regardless of tests_type, so separate
-  # iOS-Only / Android-Only dispatches QUEUE instead of overlapping —
-  # they would otherwise race on the same on-chain accounts across machines, which no per-run
-  # mechanism can prevent. Non-broadcast runs keep the original per-ref/tests_type group.
+  # Broadcast runs (enable_broadcast, and the Wednesday/Friday broadcast nightlies) share ONE group
+  # regardless of tests_type, so separate iOS-Only / Android-Only dispatches QUEUE instead of
+  # overlapping — they would otherwise race on the same on-chain accounts across machines, which no
+  # per-run mechanism can prevent. Non-broadcast runs keep the original per-ref/tests_type group.
   group: >-
-    ${{ (inputs.enable_broadcast || (github.event_name == 'schedule' && github.event.schedule == '0 3 * * 1,3,5')) && 'mobile-e2e-broadcast' || format('mobile-e2e-{0}-{1}-{2}-{3}', github.ref_name, inputs.ref || github.sha, github.event_name == 'schedule' && github.event.schedule || inputs.tests_type, inputs.test_filter && 'filtered' || 'all') }}
+    ${{ (inputs.enable_broadcast || github.event.schedule == '0 2 * * 3' || github.event.schedule == '0 2 * * 5') && 'mobile-e2e-broadcast' || format('mobile-e2e-{0}-{1}-{2}-{3}', github.ref_name, inputs.ref || (github.event_name == 'workflow_dispatch' && !inputs.ci_smoke && github.ref_name || github.sha), github.event_name == 'schedule' && github.event.schedule || inputs.tests_type, (inputs.test_filter || (inputs.team && inputs.team != 'all')) && 'filtered' || 'all') }}
   cancel-in-progress: false
 
 on:
   schedule:
-    - cron: "0 3 * * 1,3,5"
-    - cron: "0 3 * * 2,4"
+    # One broadcast nightly per platform: iOS on Wednesday, Android on Friday. Both platforms still
+    # run every weekday, only broadcast rotates — a single broadcasting platform per run keeps the
+    # shared QAA on-chain accounts free of allowance/nonce races (desktop broadcasts on Monday).
+    # Each platform's device rotates per weekday (see "Resolve per-platform Speculos device").
+    # These cron expressions are matched verbatim in the env block below — keep both in sync.
+    - cron: "0 2 * * 3"
+    - cron: "0 2 * * 5"
+    - cron: "0 2 * * 1,2,4"
   workflow_dispatch:
     inputs:
       ref:
         description: "Specify branch to checkout and test or leave blank to use the workflow branch"
         required: false
       test_filter:
-        description: Filter pattern(s) to execute only selected test suites by test name, file path or tag, separated by ',' or '|' (e.g. "Accounts @smoke", "@generic-coin-framework,@solana", "@bitcoin,@family-evm" or "addAccount deeplinks")
+        description: Filter pattern(s) to select spec files by file path or declared @-tag (mobile matches whole spec files, not test names), separated by ',' or '|' (e.g. "@smoke", "@generic-coin-framework,@solana", "@bitcoin,@family-evm" or "addAccount deeplinks")
         required: false
         type: string
+      team:
+        description: "Run only one team's tests. ANDed with test_filter, Smoke and the device."
+        required: false
+        type: choice
+        options: [all, bst, buy-and-sell, coin-integration, earn, engagement, swap, wallet-xp]
+        default: all
       tests_type:
         description: "Which tests to run"
         required: true
@@ -49,6 +62,14 @@ on:
           - flex
           - nanoGen5
         default: nanoX
+      app_provider:
+        description: "Nano app provider (4 = pre-release apps, falling back to 1 for apps it doesn't publish)"
+        required: false
+        type: choice
+        options:
+          - "1"
+          - "4"
+        default: "1"
       production_firebase:
         description: "Target Firebase Production env"
         required: false
@@ -64,19 +85,6 @@ on:
         required: false
         type: boolean
         default: false
-      export_to_xray:
-        description: "Send results to Xray"
-        required: false
-        type: boolean
-        default: false
-      test_execution_android:
-        description: "Xray execution key for Android (optional)"
-        required: false
-        type: string
-      test_execution_ios:
-        description: "Xray execution key for iOS (optional)"
-        required: false
-        type: string
       smoke_tests:
         description: "Run smoke tests"
         required: false
@@ -87,13 +95,19 @@ on:
         required: false
         type: boolean
         default: false
+      emulator_diagnostics:
+        description: "Capture host diagnostics and crash backtraces when an emulator dies"
+        required: false
+        type: boolean
+        default: false
       feature_flags:
         description: "Choose a feature flag set for the run"
         required: false
         type: choice
         options:
           - defaults
-          - wallet40-q1
+          - account-detail
+          - new-receive
         default: defaults
       feature_flags_json:
         description: "JSON to override feature flags"
@@ -108,9 +122,14 @@ on:
         required: false
         type: string
       test_filter:
-        description: Filter pattern(s) to execute only selected test suites by test name, file path or tag, separated by ',' or '|' (e.g. "Accounts @smoke", "@generic-coin-framework,@solana", "@bitcoin,@family-evm" or "addAccount deeplinks")
+        description: Filter pattern(s) to select spec files by file path or declared @-tag (mobile matches whole spec files, not test names), separated by ',' or '|' (e.g. "@smoke", "@generic-coin-framework,@solana", "@bitcoin,@family-evm" or "addAccount deeplinks")
         required: false
         type: string
+      team:
+        description: "Team slug whose specs to run. One of: all, bst, buy-and-sell, coin-integration, earn, engagement, swap, wallet-xp."
+        required: false
+        type: string
+        default: all
       tests_type:
         description: "Which tests to run"
         required: false
@@ -120,6 +139,11 @@ on:
         description: "Speculos device to use"
         required: true
         type: string
+      app_provider:
+        description: "Nano app provider (4 = pre-release apps, falling back to 1 for apps it doesn't publish)"
+        required: false
+        type: string
+        default: "1"
       production_firebase:
         description: "Target Firebase Production env"
         required: false
@@ -155,9 +179,59 @@ on:
         required: false
         type: string
         default: ""
+      ci_smoke:
+        description: "Smoke run from the Build and Test workflows (PR, push, scheduled): pins the Speculos firmware and reports to Allure PR-checks only (no Slack, QAA Allure, AI artifacts or timing cache)"
+        required: false
+        type: boolean
+        default: false
+      macos_runner_label:
+        description: "macOS runner pool for the iOS build and tests (e.g. performance-pool, general-pool). Empty keeps the build on general-pool and the tests on the QAA pool"
+        required: false
+        type: string
+        default: ""
+      android_runner_label:
+        description: "Runner label for the Android tests"
+        required: false
+        type: string
+        default: ledger-wallet-8cpu-github-public-cached
+      max_shards:
+        description: "Max number of shards per platform (0 = no cap)"
+        required: false
+        type: number
+        default: 0
+      check_pod_lockfile:
+        description: "Validate the iOS Pod lockfile when the native build is cached"
+        required: false
+        type: boolean
+        default: false
+      js_bundle_hash_ios:
+        description: "Nx hash of live-mobile:e2e:bundle:ios; when set, the iOS JS build is skipped if the Nx cache has it"
+        required: false
+        type: string
+        default: ""
+      js_bundle_hash_android:
+        description: "Nx hash of live-mobile:e2e:bundle:android; when set, the Android JS build is skipped if the Nx cache has it"
+        required: false
+        type: string
+        default: ""
+      native_fingerprint_ios:
+        description: "Expo fingerprint of the iOS native project (mobile-e2e-hashes action) that keys the iOS native build; computed in determine-builds when empty"
+        required: false
+        type: string
+        default: ""
+      native_fingerprint_android:
+        description: "Expo fingerprint of the Android native project (mobile-e2e-hashes action) that keys the Android native build; computed in determine-builds when empty"
+        required: false
+        type: string
+        default: ""
+      build_plan:
+        description: "Plan from the mobile-e2e-plan action; skips determine-builds when set"
+        required: false
+        type: string
+        default: ""
     secrets:
       SPECULINHO_URL:
-        description: Base URL for the Speculinho operator (remote Speculos on iOS E2E). Repository secret; pass via secrets inherit when reusing this workflow.
+        description: Base URL for the Speculinho operator (remote Speculos, both platforms). Repository secret; pass via secrets inherit when reusing this workflow.
         required: false
       ALLURE_LEDGER_LIVE_PASSWORD:
         required: false
@@ -174,6 +248,14 @@ on:
       AWS_CACHE_REGION:
         required: false
       AWS_CACHE_ROLE_NAME:
+        required: false
+      CARD_BAANX_API_URL:
+        required: false
+      CARD_BAANX_CLIENT_KEY:
+        required: false
+      CARD_BAANX_HOSTED_UI:
+        required: false
+      CARD_OAUTH_REDIRECT_URI:
         required: false
       GH_BOT_CLIENT_ID:
         required: false
@@ -195,10 +277,6 @@ on:
         required: false
       SLACK_BOT_USER_OAUTH_ACCESS_TOKEN:
         required: false
-      XRAY_CLIENT_ID:
-        required: false
-      XRAY_CLIENT_SECRET:
-        required: false
 
 permissions:
   contents: read
@@ -207,34 +285,29 @@ env:
   cache-bucket: ll-nx-cache
   ANDROID_APK_PATH: apps/ledger-live-mobile/android/app/build/outputs/apk/detox${{ inputs.production_firebase == true && 'PreRelease' || '' }}/app-x86_64-detox${{ inputs.production_firebase == true && 'PreRelease' || '' }}.apk
   ANDROID_JSBUNDLE_PATH: apps/ledger-live-mobile/main.jsbundle
-  ANDROID_TESTBINARY_PATH: apps/ledger-live-mobile/android/app/build/outputs/apk/androidTest/detox${{ inputs.production_firebase == true && 'PreRelease' || '' }}/app-detox${{ inputs.production_firebase == true && 'PreRelease' || '' }}-androidTest.apk
   IOS_JSBUNDLE_PATH: apps/ledger-live-mobile/ios/build/Build/Products/Release-iphonesimulator/ledgerlivemobile.app/main.jsbundle
   IOS_NATIVE_PATH: apps/ledger-live-mobile/ios/build/Build/Products/Release-iphonesimulator
-  SPECULOS_IMAGE_TAG_ANDROID: ghcr.io/ledgerhq/speculos:${{ inputs.speculos_device == 'nanoS' && '1be65b91a8e0691866f880fd437ac05fce78af9d' || 'latest' }}
-  SPECULOS_IMAGE_TAG_IOS: ghcr.io/ledgerhq/speculos:${{ inputs.speculos_device == 'nanoS' && 'speculos-38ccc68068db-coinapps-83978f0' || 'latest' }}
-  COINAPPS: ${{ github.workspace }}/coin-apps
-  SPECULOS_DEVICE: ${{ inputs.speculos_device || 'nanoX' }}
+  SMOKE_SPECULOS_FIRMWARE_VERSION: 2.8.0
+  NIGHTLY_RUN: ${{ github.event_name == 'schedule' && !inputs.ci_smoke }}
   ANDROID_FEATURE_FLAGS: ${{ inputs.feature_flags || 'defaults' }}
   IOS_FEATURE_FLAGS: ${{ inputs.feature_flags || 'defaults' }}
   E2E_FEATURE_FLAGS_JSON: ${{ inputs.feature_flags_json || '' }}
+  SPECULOS_APP_PROVIDER: ${{ inputs.app_provider || '1' }}
   USERDATA_CACHE_ENABLED: ${{ !inputs.production_firebase }}
   E2E_GENERATED_USERDATA_DIR: ${{ !inputs.production_firebase && format('{0}/e2e/userdata/generated', github.workspace) || '' }}
-  # True only when a single run covers BOTH platforms (tests_type = "iOS & Android").
-  # broadcastRotation.ts uses it to pin each broadcast swap flow to one platform per run,
-  # avoiding the shared-EOA nonce race; single-platform runs keep full coverage. (QAA-1411)
-  E2E_BOTH_PLATFORMS: ${{ inputs.tests_type != 'iOS Only' && inputs.tests_type != 'Android Only' }}
+  # Broadcast on explicit request, or on the platform's own broadcast nightly (see the schedule above).
+  IOS_BROADCAST_ENABLED: ${{ inputs.enable_broadcast || github.event.schedule == '0 2 * * 3' }}
+  ANDROID_BROADCAST_ENABLED: ${{ inputs.enable_broadcast || github.event.schedule == '0 2 * * 5' }}
+  # True only when BOTH platforms broadcast in the same run, which the nightlies never do: only an
+  # explicit enable_broadcast dispatch covering both platforms. Equivalent to
+  # IOS_BROADCAST_ENABLED && ANDROID_BROADCAST_ENABLED, which the env context cannot express here.
+  # broadcastRotation.ts then pins each broadcast swap flow to one platform per run, avoiding the
+  # shared-EOA nonce race. (QAA-1411)
+  E2E_BROADCAST_BOTH_MOBILE_PLATFORMS: ${{ inputs.enable_broadcast == true && inputs.tests_type != 'iOS Only' && inputs.tests_type != 'Android Only' }}
   # iOS Simulator configuration
   IOS_SIMULATOR_DEVICE: iPhone 15
-  # Android AVD configuration
-  AVD_API: 36
-  AVD_ARCH: x86_64
-  AVD_PROFILE: pixel_9_pro
-  AVD_TARGET: google_apis
-  AVD_NAME: "Android_Emulator"
-  AVD_CORES: 2
-  AVD_RAM_SIZE: 3072
-  AVD_HEAP_SIZE: 1024
-  AVD_OPTIONS: -no-window -gpu swiftshader_indirect -accel on -no-audio -no-boot-anim -camera-back none -camera-front none -no-metrics
+  # Android AVD configuration: tools/actions/composites/setup-android-avd/avd.env, loaded
+  # into each job that needs it by that action at @develop, never from the checkout under test.
   MOBILE_ARTIFACTS_ROOT: e2e/mobile/artifacts
   E2E_TEST_RESULTS_PREFIX_IOS: e2e-test-results-ios
   E2E_TEST_RESULTS_PREFIX_ANDROID: e2e-test-results-android
@@ -242,54 +315,28 @@ env:
 jobs:
   determine-builds:
     name: "Determine Builds & Generate Shards"
+    if: ${{ inputs.build_plan == '' }}
     permissions:
       id-token: write
       contents: read
-    runs-on: ubuntu-24.04
+    runs-on: ledger-wallet-4cpu-aws-public-cached
     outputs:
-      ios_device: ${{ steps.devices.outputs.ios_device }}
-      android_device: ${{ steps.devices.outputs.android_device }}
-      matrix_ios: ${{ steps.generate-shards.outputs.matrix_ios }}
-      matrix_android: ${{ steps.generate-shards.outputs.matrix_android }}
-      test_files_for_sharding: ${{ steps.generate-shards.outputs.test_files_for_sharding }}
-      test_filter: ${{ steps.test-filter.outputs.filter }}
-      ios_timeout: ${{ steps.generate-shards.outputs.ios_timeout }}
-      android_timeout: ${{ steps.generate-shards.outputs.android_timeout }}
-      ios_native_exists: ${{ steps.check-ios-native.outputs.cache-hit }}
-      ios_js_exists: ${{ steps.check-ios-js.outputs.cache-hit }}
-      android_native_exists: ${{ steps.check-android-native.outputs.cache-hit }}
-      android_js_exists: ${{ steps.check-android-js.outputs.cache-hit }}
-      ios_native_key: ${{ steps.cache-keys.outputs.ios_native_key }}
-      ios_js_key: ${{ steps.cache-keys.outputs.ios_js_key }}
-      android_native_key: ${{ steps.cache-keys.outputs.android_native_key }}
-      android_js_key: ${{ steps.cache-keys.outputs.android_js_key }}
-      android_timing_cache_key: ${{ steps.cache-keys.outputs.android_timing_cache_key }}
-      ios_timing_cache_key: ${{ steps.cache-keys.outputs.ios_timing_cache_key }}
-      avd_cache_key: ${{ steps.cache-keys.outputs.avd_cache_key }}
-      avd_exists: ${{ steps.check-avd.outputs.cache-hit }}
+      plan: ${{ steps.plan.outputs.plan }}
     steps:
       - name: generate token
         id: generate-token
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
           client-id: ${{ secrets.GH_BOT_CLIENT_ID }}
           private-key: ${{ secrets.GH_BOT_PRIVATE_KEY }}
           repositories: |
-            coin-apps
             ledger-live
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+          permission-contents: read
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref || github.sha }}
           repository: LedgerHQ/ledger-live
           persist-credentials: false
-          sparse-checkout: |
-            apps/ledger-live-mobile
-            e2e/mobile
-            e2e/tooling/filter
-            libs/ledger-live-common/src/bridge/generic-coin-framework/genericCoinFrameworkFamilies.json
-            .pnpmfile.cjs
-            tools
-            .mise/tasks
           token: ${{ steps.generate-token.outputs.token }}
 
       - name: Setup the caches
@@ -297,7 +344,6 @@ jobs:
         id: setup-caches
         with:
           use-mise: true
-          skip-pnpm-cache: "true"
           skip-pod-cache: "true"
           skip-nx-cache: "true"
 
@@ -309,42 +355,59 @@ jobs:
           roleName: ${{ secrets.AWS_CACHE_ROLE_NAME }}
           region: ${{ secrets.AWS_CACHE_REGION }}
 
-      - name: Resolve per-platform Speculos device
-        id: devices
-        shell: bash
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          SPECULOS_DEVICE_INPUT: ${{ inputs.speculos_device || 'nanoX' }}
-        run: |
-          # Per-platform mapping for scheduled nightly runs (QAA-1193)
-          declare -A PLATFORM_DEVICE=(
-            [ios]=stax        # iOS     - Stax
-            [android]=nanoX   # Android - LNX
-          )
+      - name: JFrog npm auth
+        if: ${{ !(inputs.js_bundle_hash_ios && inputs.js_bundle_hash_android && inputs.native_fingerprint_ios && inputs.native_fingerprint_android) }}
+        uses: LedgerHQ/ledger-live/tools/actions/composites/jfrog-npm-auth@develop
+        with:
+          registry: ${{ vars.ARTIFACTORY_URL }}
 
-          if [ "$EVENT_NAME" = "schedule" ]; then
-            echo "ios_device=${PLATFORM_DEVICE[ios]}"           >> $GITHUB_OUTPUT
-            echo "android_device=${PLATFORM_DEVICE[android]}"  >> $GITHUB_OUTPUT
-          else
-            INPUT_DEVICE="$SPECULOS_DEVICE_INPUT"
-            echo "ios_device=$INPUT_DEVICE"     >> $GITHUB_OUTPUT
-            echo "android_device=$INPUT_DEVICE" >> $GITHUB_OUTPUT
-          fi
+      - name: Install dependencies for the root workspace and mobile
+        if: ${{ !(inputs.js_bundle_hash_ios && inputs.js_bundle_hash_android && inputs.native_fingerprint_ios && inputs.native_fingerprint_android) }}
+        run: pnpm i --frozen-lockfile --filter=live-mobile... --filter=ledger-live --ignore-scripts
+
+      - name: Compute the build hashes
+        id: hashes
+        uses: LedgerHQ/ledger-live/tools/actions/composites/mobile-e2e-hashes@develop
+        with:
+          js_bundle_hash_ios: ${{ inputs.js_bundle_hash_ios }}
+          js_bundle_hash_android: ${{ inputs.js_bundle_hash_android }}
+          native_fingerprint_ios: ${{ inputs.native_fingerprint_ios }}
+          native_fingerprint_android: ${{ inputs.native_fingerprint_android }}
+
+      - name: Plan the builds and shards
+        id: plan
+        uses: LedgerHQ/ledger-live/tools/actions/composites/mobile-e2e-plan@develop
+        with:
+          ref: ${{ inputs.ref || github.ref_name }}
+          event_name: ${{ inputs.ci_smoke && 'workflow_call' || github.event_name }}
+          nightly_run: ${{ env.NIGHTLY_RUN }}
+          speculos_device: ${{ inputs.speculos_device || 'nanoX' }}
+          test_filter: ${{ inputs.test_filter }}
+          smoke_tests: ${{ inputs.smoke_tests }}
+          team: ${{ inputs.team || 'all' }}
+          max_shards: ${{ inputs.max_shards || 0 }}
+          tests_type: ${{ inputs.tests_type }}
+          production_firebase: ${{ inputs.production_firebase }}
+          feature_flags_json: ${{ env.E2E_FEATURE_FLAGS_JSON }}
+          js_bundle_hash_ios: ${{ steps.hashes.outputs.js_bundle_hash_ios }}
+          js_bundle_hash_android: ${{ steps.hashes.outputs.js_bundle_hash_android }}
+          native_fingerprint_ios: ${{ steps.hashes.outputs.native_fingerprint_ios }}
+          native_fingerprint_android: ${{ steps.hashes.outputs.native_fingerprint_android }}
+          cache_bucket: ${{ env.cache-bucket }}
+          aws_region: ${{ secrets.AWS_CACHE_REGION }}
+          r2_access_key: ${{ secrets.R2_ACCESS_KEY_ID }}
+          r2_secret_key: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          r2_endpoint: ${{ secrets.R2_ENDPOINT }}
 
       - name: Write summary
         env:
           FILTER_PATTERN: ${{ inputs.test_filter || '' }}
-          IOS_DEVICE: ${{ steps.devices.outputs.ios_device }}
-          ANDROID_DEVICE: ${{ steps.devices.outputs.android_device }}
           BUILD_TYPE: ${{ inputs.production_firebase && 'production' || 'testing' }}
-          BROADCAST_ENABLED: ${{ inputs.enable_broadcast }}
           SMOKE_TESTS: ${{ inputs.smoke_tests }}
-          TEST_EXECUTION_ANDROID: ${{ inputs.test_execution_android || '(not provided)' }}
-          TEST_EXECUTION_IOS: ${{ inputs.test_execution_ios || '(not provided)' }}
           WORKFLOW_REF: ${{ github.ref_name }}
           TRIGGERED_BRANCH: ${{ inputs.ref || github.ref_name }}
           COMMIT_SHA: ${{ github.sha }}
-          SLACK_NOTIF_STATUS: ${{ (inputs.slack_notif || github.event_name == 'schedule') && 'enabled' || 'disabled' }}
+          SLACK_NOTIF_STATUS: ${{ (inputs.slack_notif || env.NIGHTLY_RUN == 'true') && 'enabled' || 'disabled' }}
         run: |
           EXTRA_FEATURE_FLAGS="$E2E_FEATURE_FLAGS_JSON"
 
@@ -362,184 +425,51 @@ jobs:
           echo "- **Workflow source branch:** $WORKFLOW_REF"
           echo "- **Triggered branch:** $TRIGGERED_BRANCH"
           echo "- **Commit SHA:** $COMMIT_SHA"
-          echo "- **iOS device:** $IOS_DEVICE"
-          echo "- **Android device:** $ANDROID_DEVICE"
           echo "$FILTER_SUMMARY"
           echo "- **Smoke tests:** $SMOKE_TESTS"
-          echo "- **Test Execution ticket ID (Android):** $TEST_EXECUTION_ANDROID"
-          echo "- **Test Execution ticket ID (iOS):** $TEST_EXECUTION_IOS"
           echo "- **Firebase env to target:** $BUILD_TYPE"
-          echo "- **Broadcast enabled:** $BROADCAST_ENABLED"
+          echo "- **Broadcast enabled (iOS):** $IOS_BROADCAST_ENABLED"
+          echo "- **Broadcast enabled (Android):** $ANDROID_BROADCAST_ENABLED"
           echo "- **Slack notification:** $SLACK_NOTIF_STATUS"
           echo "- **Android Feature Flags:** $ANDROID_FEATURE_FLAGS"
           echo "- **iOS Feature Flags:** $IOS_FEATURE_FLAGS"
           echo "- **JSON override feature flags:** $EXTRA_FEATURE_FLAGS"
           } >> $GITHUB_STEP_SUMMARY
 
-      - name: Validate feature flags JSON input
-        shell: bash
-        run: |
-          raw="$E2E_FEATURE_FLAGS_JSON"
-          if [ -z "$raw" ]; then
-            exit 0
-          fi
-          node -e '
-            try {
-              JSON.parse(process.argv[1]);
-            } catch (error) {
-              const message = error instanceof Error ? error.message : String(error);
-              console.error(`Invalid E2E_FEATURE_FLAGS_JSON: ${message}`);
-              process.exit(1);
-            }
-          ' "$raw"
-
-      - name: Determine cache keys
-        id: cache-keys
-        env:
-          REF_NAME: ${{ github.ref_name }}
-        run: |
-          PREFIX=""
-          if [ "$REF_NAME" = "develop" ]; then
-            PREFIX="develop/"
-          fi
-          echo "ios_native_key=${PREFIX}longterm-${{ hashFiles('apps/ledger-live-mobile/ios') }}-detox-native-ios-${{ inputs.production_firebase == true && 'prod-2' || '3' }}" >> $GITHUB_OUTPUT
-          echo "android_native_key=${PREFIX}longterm-${{ hashFiles('apps/ledger-live-mobile/android', 'apps/ledger-live-mobile/package.json') }}-detox-native-android-${{ inputs.production_firebase == true && 'prod-2' || '3' }}" >> $GITHUB_OUTPUT
-          HEAD_SHA=$(git rev-parse HEAD)
-          echo "ios_js_key=${PREFIX}${HEAD_SHA}-detox-js-ios" >> $GITHUB_OUTPUT
-          echo "android_js_key=${PREFIX}${HEAD_SHA}-detox-js-android" >> $GITHUB_OUTPUT
-          echo "android_timing_cache_key=${PREFIX}android-e2e-timing-${{ hashFiles('e2e/mobile/specs') }}-2" >> $GITHUB_OUTPUT
-          echo "ios_timing_cache_key=${PREFIX}ios-e2e-timing-${{ hashFiles('e2e/mobile/specs') }}-2" >> $GITHUB_OUTPUT
-          echo "avd_cache_key=${{ runner.os }}-detox-avd-${{ env.AVD_NAME }}_5-${{ env.AVD_PROFILE }}-${{ env.AVD_TARGET }}-${{ env.AVD_API }}-${{ env.AVD_ARCH }}-${{ env.AVD_CORES }}-${{ env.AVD_RAM_SIZE }}-${{ env.AVD_HEAP_SIZE }}-r2-v8" >> $GITHUB_OUTPUT
-
-      - name: Prepare test filter
-        id: test-filter
-        run: |
-          RESOLVED_FILTER="$(node e2e/tooling/filter/resolve.mjs \
-            --input "$TEST_FILTER_INPUT" \
-            --smoke-tests "$SMOKE_TESTS_INPUT" \
-            --check-dir "e2e/mobile/specs")"
-          echo "filter=$RESOLVED_FILTER" >> $GITHUB_OUTPUT
-        shell: bash
-        env:
-          TEST_FILTER_INPUT: ${{ inputs.test_filter }}
-          SMOKE_TESTS_INPUT: ${{ inputs.smoke_tests }}
-
-      - name: Write resolved filter to GitHub Summary
-        run: |
-          FILTER_PATTERN="${{ steps.test-filter.outputs.filter }}"
-          if [ -z "$FILTER_PATTERN" ]; then
-            FILTER_PATTERN="(none)"
-          fi
-          echo "- **Resolved filtered pattern:** $FILTER_PATTERN" >> $GITHUB_STEP_SUMMARY
-        shell: bash
-
-      - name: Generate shards matrix and test files
-        id: generate-shards
-        uses: LedgerHQ/ledger-live/tools/actions/composites/generate-shards-matrix@develop
-        with:
-          test_directory: e2e/mobile
-          test_filter: ${{ steps.test-filter.outputs.filter }}
-          event_name: ${{ github.event_name }}
-          ref: ${{ inputs.ref || github.ref_name }}
-          ios_timing_cache_key: ${{ steps.cache-keys.outputs.ios_timing_cache_key }}
-          android_timing_cache_key: ${{ steps.cache-keys.outputs.android_timing_cache_key }}
-          aws_access_key_id: ${{ env.AWS_ACCESS_KEY_ID }}
-          aws_secret_access_key: ${{ env.AWS_SECRET_ACCESS_KEY }}
-          aws_session_token: ${{ env.AWS_SESSION_TOKEN }}
-          cache_bucket: ${{ env.cache-bucket }}
-          aws_region: ${{ secrets.AWS_CACHE_REGION }}
-
-      - name: Check if iOS Native Build exists already
-        id: check-ios-native
-        uses: tespkg/actions-cache/restore@570a8ae32f67c95bcaca3f8cc88702cd318291e9 # v1.10.0
-        with:
-          path: apps/ledger-live-mobile/ios/build/Build/Products/Release-iphonesimulator
-          key: ${{ steps.cache-keys.outputs.ios_native_key }}
-          accessKey: ${{ env.AWS_ACCESS_KEY_ID }}
-          secretKey: ${{ env.AWS_SECRET_ACCESS_KEY }}
-          sessionToken: ${{ env.AWS_SESSION_TOKEN}}
-          bucket: ${{ env.cache-bucket }}
-          region: ${{ secrets.AWS_CACHE_REGION }}
-          use-fallback: false
-          lookup-only: true
-
-      - name: Check if Android Native Build exists already
-        id: check-android-native
-        uses: tespkg/actions-cache/restore@570a8ae32f67c95bcaca3f8cc88702cd318291e9 # v1.10.0
-        with:
-          path: apps/ledger-live-mobile/android/app/build/outputs/apk/detox/app-x86_64-detox.apk
-          key: ${{ steps.cache-keys.outputs.android_native_key }}
-          accessKey: ${{ env.AWS_ACCESS_KEY_ID }}
-          secretKey: ${{ env.AWS_SECRET_ACCESS_KEY }}
-          sessionToken: ${{ env.AWS_SESSION_TOKEN}}
-          bucket: ${{ env.cache-bucket }}
-          region: ${{ secrets.AWS_CACHE_REGION }}
-          use-fallback: false
-          lookup-only: true
-
-      - name: Check if iOS JS Build exists already
-        id: check-ios-js
-        uses: tespkg/actions-cache/restore@570a8ae32f67c95bcaca3f8cc88702cd318291e9 # v1.10.0
-        with:
-          path: apps/ledger-live-mobile/main.jsbundle
-          key: ${{ steps.cache-keys.outputs.ios_js_key }}
-          accessKey: ${{ env.AWS_ACCESS_KEY_ID }}
-          secretKey: ${{ env.AWS_SECRET_ACCESS_KEY }}
-          sessionToken: ${{ env.AWS_SESSION_TOKEN}}
-          bucket: ${{ env.cache-bucket }}
-          region: ${{ secrets.AWS_CACHE_REGION }}
-          use-fallback: false
-          lookup-only: true
-
-      - name: Check if Android JS Build exists already
-        id: check-android-js
-        uses: tespkg/actions-cache/restore@570a8ae32f67c95bcaca3f8cc88702cd318291e9 # v1.10.0
-        with:
-          path: apps/ledger-live-mobile/main.jsbundle
-          key: ${{ steps.cache-keys.outputs.android_js_key }}
-          accessKey: ${{ env.AWS_ACCESS_KEY_ID }}
-          secretKey: ${{ env.AWS_SECRET_ACCESS_KEY }}
-          sessionToken: ${{ env.AWS_SESSION_TOKEN}}
-          bucket: ${{ env.cache-bucket }}
-          region: ${{ secrets.AWS_CACHE_REGION }}
-          use-fallback: false
-          lookup-only: true
-
-      - name: Check if Android AVD cache exists
-        id: check-avd
-        if: ${{ inputs.tests_type != 'iOS Only' }}
-        uses: LedgerHQ/ledger-live/tools/actions/composites/cache/exists@develop
-        with:
-          key: ${{ steps.cache-keys.outputs.avd_cache_key }}
-          accessKey: ${{ secrets.R2_ACCESS_KEY_ID }}
-          secretKey: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          bucket: ledger-live-cache
-          endpoint: ${{ secrets.R2_ENDPOINT }}
-          region: auto
-
   build-ios:
     name: "iOS Build"
     needs: [determine-builds]
-    if: ${{ inputs.tests_type != 'Android Only' && needs.determine-builds.outputs.test_files_for_sharding != '' }}
+    if: ${{ !cancelled() && !failure() && inputs.tests_type != 'Android Only' && fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).test_files_for_sharding != '' }}
     uses: LedgerHQ/ledger-live/.github/workflows/test-mobile-build-ios-reusable.yml@develop
     permissions:
       id-token: write
       contents: read
     with:
       ref: ${{ inputs.ref || github.sha }}
-      macos-specificity-runner-label: "general-pool"
+      macos-specificity-runner-label: ${{ inputs.macos_runner_label || 'general-pool' }}
       disable-nx-cache: false
-      build-ios-js: ${{ needs.determine-builds.outputs.ios_js_exists == 'false' }}
-      build-ios-native: ${{ needs.determine-builds.outputs.ios_native_exists == 'false' }}
-      ios-native-cache-key: ${{ needs.determine-builds.outputs.ios_native_key }}
-      ios-js-cache-key: ${{ needs.determine-builds.outputs.ios_js_key }}
+      build-ios-js: ${{ fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).ios_js_exists == 'false' }}
+      build-ios-native: ${{ fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).ios_native_exists == 'false' }}
+      ios-native-cache-key: ${{ fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).ios_native_key }}
+      ios-js-cache-key: ${{ fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).ios_js_key }}
       production_firebase: ${{ inputs.production_firebase || false }}
-    secrets: inherit
+    secrets:
+      AWS_ACCOUNT_ID_PROD: ${{ secrets.AWS_ACCOUNT_ID_PROD }}
+      AWS_CACHE_OIDC_ROLE_ARN_BRANCH: ${{ secrets.AWS_CACHE_OIDC_ROLE_ARN_BRANCH }}
+      AWS_CACHE_OIDC_ROLE_ARN_DEVELOP: ${{ secrets.AWS_CACHE_OIDC_ROLE_ARN_DEVELOP }}
+      AWS_CACHE_REGION: ${{ secrets.AWS_CACHE_REGION }}
+      AWS_CACHE_ROLE_NAME: ${{ secrets.AWS_CACHE_ROLE_NAME }}
+      CARD_BAANX_API_URL: ${{ secrets.CARD_BAANX_API_URL }}
+      CARD_BAANX_CLIENT_KEY: ${{ secrets.CARD_BAANX_CLIENT_KEY }}
+      CARD_BAANX_HOSTED_UI: ${{ secrets.CARD_BAANX_HOSTED_UI }}
+      CARD_OAUTH_REDIRECT_URI: ${{ secrets.CARD_OAUTH_REDIRECT_URI }}
+      NX_KEY: ${{ secrets.NX_KEY }}
+      S3_DIRECTCONNECT_ENDPOINT: ${{ secrets.S3_DIRECTCONNECT_ENDPOINT }}
 
   build-android:
     name: "Android Build"
     needs: [determine-builds]
-    if: ${{ inputs.tests_type != 'iOS Only' && needs.determine-builds.outputs.test_files_for_sharding != '' }}
+    if: ${{ !cancelled() && !failure() && inputs.tests_type != 'iOS Only' && fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).test_files_for_sharding != '' }}
     uses: LedgerHQ/ledger-live/.github/workflows/test-mobile-build-android-reusable.yml@develop
     permissions:
       id-token: write
@@ -547,36 +477,96 @@ jobs:
     with:
       ref: ${{ inputs.ref || github.sha }}
       disable-nx-cache: false
-      build-android-js: ${{ needs.determine-builds.outputs.android_js_exists == 'false' }}
-      build-android-native: ${{ needs.determine-builds.outputs.android_native_exists == 'false' }}
-      android-native-cache-key: ${{ needs.determine-builds.outputs.android_native_key }}
-      android-js-cache-key: ${{ needs.determine-builds.outputs.android_js_key }}
+      build-android-js: ${{ fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).android_js_exists == 'false' }}
+      build-android-native: ${{ fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).android_native_exists == 'false' }}
+      android-native-cache-key: ${{ fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).android_native_key }}
+      android-js-cache-key: ${{ fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).android_js_key }}
       production_firebase: ${{ inputs.production_firebase || false }}
-    secrets: inherit
+    secrets:
+      AWS_ACCOUNT_ID_PROD: ${{ secrets.AWS_ACCOUNT_ID_PROD }}
+      AWS_CACHE_OIDC_ROLE_ARN_BRANCH: ${{ secrets.AWS_CACHE_OIDC_ROLE_ARN_BRANCH }}
+      AWS_CACHE_OIDC_ROLE_ARN_DEVELOP: ${{ secrets.AWS_CACHE_OIDC_ROLE_ARN_DEVELOP }}
+      AWS_CACHE_REGION: ${{ secrets.AWS_CACHE_REGION }}
+      AWS_CACHE_ROLE_NAME: ${{ secrets.AWS_CACHE_ROLE_NAME }}
+      CARD_BAANX_API_URL: ${{ secrets.CARD_BAANX_API_URL }}
+      CARD_BAANX_CLIENT_KEY: ${{ secrets.CARD_BAANX_CLIENT_KEY }}
+      CARD_BAANX_HOSTED_UI: ${{ secrets.CARD_BAANX_HOSTED_UI }}
+      CARD_OAUTH_REDIRECT_URI: ${{ secrets.CARD_OAUTH_REDIRECT_URI }}
+      NX_KEY: ${{ secrets.NX_KEY }}
 
   setup-android-avd:
     name: "Setup Android AVD"
     needs: [determine-builds]
-    if: ${{ inputs.tests_type != 'iOS Only' && needs.determine-builds.outputs.test_files_for_sharding != '' && needs.determine-builds.outputs.avd_exists != 'true' }}
-    runs-on: [ledger-live-linux-e2e-8CPU-32RAM]
+    if: ${{ !cancelled() && !failure() && inputs.tests_type != 'iOS Only' && fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).test_files_for_sharding != '' && fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).avd_exists != 'true' }}
+    # Same runner as the shards that load its snapshot.
+    runs-on: ${{ inputs.android_runner_label || 'ledger-wallet-8cpu-github-public-cached' }}
     steps:
+      # Same version determine-builds loaded the configuration from, so the AVD matches its key.
       - name: Setup Android AVDs
         uses: LedgerHQ/ledger-live/tools/actions/composites/setup-android-avd@develop
         with:
-          ref: ${{ inputs.ref || github.sha }}
-          avd_api: ${{ env.AVD_API }}
-          avd_arch: ${{ env.AVD_ARCH }}
-          avd_profile: ${{ env.AVD_PROFILE }}
-          avd_target: ${{ env.AVD_TARGET }}
-          avd_name: ${{ env.AVD_NAME }}
-          avd_cores: ${{ env.AVD_CORES }}
-          avd_ram_size: ${{ env.AVD_RAM_SIZE }}
-          avd_heap_size: ${{ env.AVD_HEAP_SIZE }}
-          avd_options: ${{ env.AVD_OPTIONS }}
-          cache_key: ${{ needs.determine-builds.outputs.avd_cache_key }}
           r2_access_key: ${{ secrets.R2_ACCESS_KEY_ID }}
           r2_secret_key: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           r2_endpoint: ${{ secrets.R2_ENDPOINT }}
+
+  test-pod-lockfile:
+    name: "Test Pod Lockfile"
+    permissions:
+      id-token: write
+      contents: read
+    runs-on: [macOS, ARM64]
+    needs: [determine-builds]
+    # A native build validates the lockfile itself (pod install --deployment)
+    if: ${{ !cancelled() && !failure() && inputs.check_pod_lockfile && inputs.tests_type != 'Android Only' && fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).test_files_for_sharding != '' && fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).ios_native_exists == 'true' && fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).pod_lockfile_validated != 'true' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          repository: LedgerHQ/ledger-live
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: setup caches
+        id: setup-caches
+        uses: LedgerHQ/ledger-live/tools/actions/composites/setup-caches@develop
+        with:
+          skip-pod-cache: "true"
+          cache-develop-role-arn: ${{ secrets.AWS_CACHE_OIDC_ROLE_ARN_DEVELOP }}
+          cache-branch-role-arn: ${{ secrets.AWS_CACHE_OIDC_ROLE_ARN_BRANCH }}
+          accountId: ${{ secrets.AWS_ACCOUNT_ID_PROD }}
+          roleName: ${{ secrets.AWS_CACHE_ROLE_NAME }}
+          region: ${{ secrets.AWS_CACHE_REGION }}
+          use-mise: true
+          gh-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: JFrog npm auth
+        uses: LedgerHQ/ledger-live/tools/actions/composites/jfrog-npm-auth@develop
+        with:
+          registry: ${{ vars.ARTIFACTORY_URL }}
+
+      - name: Install dependencies
+        timeout-minutes: 10
+        run: |
+          pnpm i --frozen-lockfile --filter="live-mobile..." --unsafe-perm --ignore-scripts
+
+      - name: Test Pod Lockfile
+        run: |
+          pnpm mobile postinstall
+
+      - name: Cache pod lockfile validation
+        run: |
+          echo "pod-lockfile-validated=true" > pod-lockfile-cache.txt
+
+      - name: Write cache
+        uses: LedgerHQ/ledger-live/tools/actions/composites/cache/upload@develop
+        with:
+          path: pod-lockfile-cache.txt
+          key: ${{ fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).pod_check_key }}
+          accessKey: ${{ env.AWS_ACCESS_KEY_ID }}
+          secretKey: ${{ env.AWS_SECRET_ACCESS_KEY }}
+          sessionToken: ${{ env.AWS_SESSION_TOKEN}}
+          bucket: ${{ env.cache-bucket }}
+          region: ${{ secrets.AWS_CACHE_REGION }}
 
   detox-tests-ios:
     name: iOS E2E Tests (${{ matrix.shard }}, ${{ matrix.total }})
@@ -584,14 +574,19 @@ jobs:
       id-token: write
       contents: read
     needs: [build-ios, determine-builds]
-    if: ${{ always() && !cancelled() && needs.build-ios.result == 'success' && needs.determine-builds.result == 'success' && inputs.tests_type != 'Android Only' && needs.determine-builds.outputs.test_files_for_sharding != '' }}
-    runs-on: ["qaa", macOS, ARM64, "performance-pool"]
+    if: ${{ always() && !cancelled() && contains(fromJSON('["success","skipped"]'), needs.build-ios.result) && contains(fromJSON('["success","skipped"]'), needs.determine-builds.result) && inputs.tests_type != 'Android Only' && fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).test_files_for_sharding != '' }}
+    runs-on: ${{ fromJSON(inputs.macos_runner_label && format('["{0}","macOS","ARM64"]', inputs.macos_runner_label) || '["qaa","macOS","ARM64","performance-pool"]') }}
     env:
       NODE_OPTIONS: "--max-old-space-size=8192"
       LANG: en_US.UTF-8
       LANGUAGE: en_US.UTF-8
       LC_ALL: en_US.UTF-8
-      SPECULOS_DEVICE: ${{ needs.determine-builds.outputs.ios_device }}
+      SPECULOS_DEVICE: ${{ fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).ios_device }}
+      # nanoS needs the pinned Speculinho snapshot. Keyed on the resolved device, not inputs.speculos_device,
+      # which is empty on nightlies. Keep the tag in sync with the Android job.
+      SPECULOS_IMAGE_TAG: ghcr.io/ledgerhq/speculos:${{ fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).ios_device == 'nanoS' && 'speculos-38ccc68068db-coinapps-85c7e5c' || 'latest' }}
+      # Device logs only feed the AI artifact, so stream them only when that artifact is built.
+      E2E_DEVICE_LOGS: ${{ ((github.event_name == 'schedule' && !inputs.ci_smoke) || inputs.generate_ai_artifacts) && 'true' || 'false' }}
     outputs:
       status: ${{ steps.run-ios.outcome }}
       artifact: ${{ steps.test-artifacts.outputs.artifact-id }}
@@ -610,9 +605,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.determine-builds.outputs.matrix_ios) }}
+        include: ${{ fromJSON(fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).matrix_ios) }}
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref || github.sha }}
           repository: LedgerHQ/ledger-live
@@ -625,7 +620,6 @@ jobs:
           use-mise: true
           gh-token: ${{ secrets.GITHUB_TOKEN }}
           skip-pod-cache: "true"
-          skip-pnpm-cache: "true"
           cache-develop-role-arn: ${{ secrets.AWS_CACHE_OIDC_ROLE_ARN_DEVELOP }}
           cache-branch-role-arn: ${{ secrets.AWS_CACHE_OIDC_ROLE_ARN_BRANCH }}
           nx-key: ${{ secrets.NX_KEY }}
@@ -645,14 +639,9 @@ jobs:
         with:
           registry: ${{ vars.ARTIFACTORY_URL }}
 
-      - uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
-        name: install dependencies
-        id: install-dependencies
-        with:
-          max_attempts: 2
-          timeout_minutes: 15
-          command: pnpm i --filter="live-mobile..."  --filter="@ledgerhq/dummy-*-app..." --filter="ledger-live" --filter="ledger-live-mobile-e2e-tests" --filter="live-cli*..." --no-frozen-lockfile --unsafe-perm --ignore-scripts
-          new_command_on_retry: rm -rf ~/.cocoapods/ && pnpm clean && pnpm i --filter="live-mobile..." --filter="@ledgerhq/dummy-*-app..." --filter="ledger-live" --filter="ledger-live-mobile-e2e-tests" --filter="live-cli*..." --no-frozen-lockfile --unsafe-perm --ignore-scripts
+      - name: Install dependencies
+        timeout-minutes: 10
+        run: pnpm i --filter="ledger-live-mobile-e2e-tests..." --frozen-lockfile --unsafe-perm --ignore-scripts
 
       - name: Boot iOS Simulator in Background
         uses: LedgerHQ/ledger-live/tools/actions/composites/boot-ios-simulators-background@develop
@@ -660,15 +649,16 @@ jobs:
           worker_count: 3
           artifacts_root: ${{ env.MOBILE_ARTIFACTS_ROOT }}
 
-      - name: Detox Post Install
-        run: node node_modules/detox/scripts/postinstall.js
-        working-directory: apps/ledger-live-mobile
+      # Build the Detox framework cache for iOS before running tests
+      # See https://wix.github.io/Detox/docs/cli/build-framework-cache
+      - name: Build Detox iOS Framework Cache
+        run: GITHUB_STEP_SUMMARY=/dev/null pnpm exec nx run ledger-live-mobile-e2e-tests:build:ios:framework-cache
 
       - name: Download Native Build
         uses: LedgerHQ/ledger-live/tools/actions/composites/cache/download@develop
         with:
           endpoint: ${{ secrets.S3_DIRECTCONNECT_ENDPOINT }}
-          key: ${{ needs.determine-builds.outputs.ios_native_key }}
+          key: ${{ fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).ios_native_key }}
           accessKey: ${{ env.AWS_ACCESS_KEY_ID }}
           secretKey: ${{ env.AWS_SECRET_ACCESS_KEY }}
           sessionToken: ${{ env.AWS_SESSION_TOKEN}}
@@ -676,31 +666,36 @@ jobs:
           region: ${{ secrets.AWS_CACHE_REGION }}
 
       - name: Download JS Build
+        if: ${{ fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).ios_js_exists != 'true' }}
         uses: LedgerHQ/ledger-live/tools/actions/composites/cache/download@develop
         with:
           endpoint: ${{ secrets.S3_DIRECTCONNECT_ENDPOINT }}
-          key: ${{ needs.determine-builds.outputs.ios_js_key }}
+          key: ${{ fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).ios_js_key }}
           accessKey: ${{ env.AWS_ACCESS_KEY_ID }}
           secretKey: ${{ env.AWS_SECRET_ACCESS_KEY }}
           sessionToken: ${{ env.AWS_SESSION_TOKEN}}
           bucket: ${{ env.cache-bucket }}
           region: ${{ secrets.AWS_CACHE_REGION }}
 
+      - name: Fetch JS Build from the Nx cache
+        if: ${{ fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).ios_js_exists == 'true' }}
+        env:
+          NX_CACHE_KEY_PREFIX: ${{ fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).ios_js_prefix }}
+          ENDPOINT: ${{ secrets.S3_DIRECTCONNECT_ENDPOINT }}
+          REGION: ${{ secrets.AWS_CACHE_REGION }}
+          CACHE_BUCKET: ${{ env.cache-bucket }}
+          HASH: ${{ fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).js_bundle_hash_ios }}
+        run: bash tools/scripts/fetch-nx-cached-file.sh "$HASH" apps/ledger-live-mobile/main.jsbundle
+
       - name: Copy JS build
         run: |
-          cp apps/ledger-live-mobile/main.jsbundle ${{ env.IOS_JSBUNDLE_PATH }} 
+          cp apps/ledger-live-mobile/main.jsbundle ${{ env.IOS_JSBUNDLE_PATH }}
           cp apps/ledger-live-mobile/main.jsbundle ${{ env.IOS_NATIVE_PATH }}/main.jsbundle
-
-      - name: Build e2e dependencies (CLI + libs)
-        uses: LedgerHQ/ledger-live/tools/actions/composites/nx-step@develop
-        with:
-          command: pnpm exec nx run ledger-live-mobile-e2e-tests:build-e2e-deps
-          disable_cache: false
 
       - name: Set DISABLE_TRANSACTION_BROADCAST
         uses: LedgerHQ/ledger-live/tools/actions/composites/setup-e2e-env@develop
         with:
-          enable_broadcast: ${{ inputs.enable_broadcast }}
+          enable_broadcast: ${{ env.IOS_BROADCAST_ENABLED }}
           build_type: ${{ inputs.production_firebase == true && 'js' || 'testing' }}
 
       - name: Get iOS device info
@@ -721,9 +716,10 @@ jobs:
         uses: tespkg/actions-cache/restore@570a8ae32f67c95bcaca3f8cc88702cd318291e9 # v1.10.0
         with:
           path: e2e/userdata/generated
-          key: develop/e2e-userdata-mobile-${{ steps.userdata-meta.outputs.date }}
+          key: develop/e2e-userdata-${{ steps.userdata-meta.outputs.date }}
+          # Also matches the legacy per-app keys (e2e-userdata-desktop-/-mobile-) until they expire.
           restore-keys: |
-            develop/e2e-userdata-mobile-
+            develop/e2e-userdata-
           accessKey: ${{ env.AWS_ACCESS_KEY_ID }}
           secretKey: ${{ env.AWS_SECRET_ACCESS_KEY }}
           sessionToken: ${{ env.AWS_SESSION_TOKEN }}
@@ -731,28 +727,63 @@ jobs:
           region: ${{ secrets.AWS_CACHE_REGION }}
           use-fallback: false
 
+      - name: Check iOS simulators are ready
+        # 10 minutes for the simulator checks, plus up to 6 for the trust store update wait.
+        timeout-minutes: 16
+        uses: LedgerHQ/ledger-live/tools/actions/composites/check-ios-simulators@develop
+
+      - name: Check the exclusive lock store (R2)
+        id: exclusive-lock
+        uses: LedgerHQ/ledger-live/tools/actions/composites/check-exclusive-lock@develop
+        with:
+          r2_endpoint: ${{ secrets.R2_ENDPOINT }}
+          r2_access_key: ${{ secrets.R2_ACCESS_KEY_ID }}
+          r2_secret_key: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+
       - name: Run iOS Detox shard ${{ matrix.shard }}/${{ matrix.total }}
         id: run-ios
-        timeout-minutes: ${{ fromJSON(needs.determine-builds.outputs.ios_timeout) }}
+        # A broadcast run can also wait up to 30 minutes for each busy exclusive lock.
+        timeout-minutes: ${{ env.IOS_BROADCAST_ENABLED == 'true' && 120 || fromJSON(fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).ios_timeout) }}
         env:
           SEED: ${{ secrets.SEED_QAA_B2C }}
           SPECULINHO_URL: ${{ secrets.SPECULINHO_URL }}
           INPUT_E2E: "true"
           REMOTE_SPECULOS: "true"
           PRODUCTION: ${{ inputs.production_firebase }}
-          INPUTS_TEST_FILTER: ${{ needs.determine-builds.outputs.test_filter }}
+          INPUTS_TEST_FILTER: ${{ fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).test_filter }}
           SWAP_API_BASE: ${{ env.SWAP_API_BASE }}
           SHARD_INDEX: ${{ matrix.shard }}
           DEVICE_INFO: ${{ env.DEVICE_INFO }}
-          NX_SKIP_NX_CACHE: true
-          SPECULOS_IMAGE_TAG: ${{ env.SPECULOS_IMAGE_TAG_IOS }}
+          SPECULOS_FIRMWARE_VERSION: ${{ inputs.ci_smoke && env.SMOKE_SPECULOS_FIRMWARE_VERSION || '' }}
           E2E_FEATURE_FLAGS_JSON: ${{ env.E2E_FEATURE_FLAGS_JSON }}
           E2E_MOBILE_FEATURE_FLAGS: ${{ env.IOS_FEATURE_FLAGS }}
-        run: pnpm run mobile e2e:ci -p ios -t --e2e $([[ "$PRODUCTION" == "true" ]] && printf %s '--production') $SHARD_TEST_FILES --outputFile=artifacts/${{ env.E2E_TEST_RESULTS_PREFIX_IOS }}-${{ matrix.shard }}.json
+          E2E_EXCLUSIVE_LOCK_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          E2E_EXCLUSIVE_LOCK_BUCKET: ${{ secrets.R2_ENDPOINT && 'ledger-live-cache' || '' }}
+          E2E_EXCLUSIVE_LOCK_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          E2E_EXCLUSIVE_LOCK_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          E2E_EXCLUSIVE_LOCK_MODE: ${{ steps.exclusive-lock.outputs.mode }}
+          E2E_EXCLUSIVE_LOCK_PRIORITY: ${{ contains(fromJSON('["release","hotfix"]'), inputs.ref || github.ref_name) && 'high' || 'normal' }}
+        run: |
+          GITHUB_STEP_SUMMARY=/dev/null pnpm exec nx run ledger-live-mobile-e2e-tests:test:ci -- -p ios $([[ "$PRODUCTION" == "true" ]] && printf %s '--production') $SHARD_TEST_FILES --outputFile=artifacts/${{ env.E2E_TEST_RESULTS_PREFIX_IOS }}-${{ matrix.shard }}.json
+
+      - name: Add workflow inputs to Allure environment
+        if: (!cancelled() || steps.run-ios.outcome == 'cancelled') && matrix.shard == 1
+        continue-on-error: true
+        uses: LedgerHQ/ledger-live/tools/actions/composites/add-allure-run-context@develop
+        with:
+          path: ${{ env.MOBILE_ARTIFACTS_ROOT }}
+          context: |
+            ref=${{ inputs.ref || github.ref_name }}
+            broadcast=${{ env.IOS_BROADCAST_ENABLED }}
+            exclusive_lock=${{ steps.exclusive-lock.outputs.mode || 'remote' }}
+            firebase_env=${{ inputs.production_firebase && 'production' || 'testing' }}
+            team=${{ inputs.team || 'all' }}
+            test_filter=${{ inputs.test_filter }}
+            smoke_tests=${{ inputs.smoke_tests || false }}
 
       - name: Upload iOS artifacts
         if: (!cancelled() || steps.run-ios.outcome == 'cancelled')
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: "test-artifacts"
         with:
           name: ios-test-artifacts-${{ matrix.shard }}
@@ -760,18 +791,19 @@ jobs:
           retention-days: 7
 
       - name: Setup iOS Shard timing artifacts
-        if: (!cancelled() || steps.run-ios.outcome == 'cancelled')
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: (!cancelled() || steps.run-ios.outcome == 'cancelled') && steps.run-ios.outcome != 'skipped'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: ${{ env.MOBILE_ARTIFACTS_ROOT }}/${{ env.E2E_TEST_RESULTS_PREFIX_IOS }}-${{ matrix.shard }}.json
           name: ${{ env.E2E_TEST_RESULTS_PREFIX_IOS }}-${{ matrix.shard }}
           retention-days: 7
 
+      # A failed lock check skips the tests: report it as a failure, not as a missing shard.
       - name: Set job output based on detox result
         id: set-output
         if: ${{ !cancelled() }}
         run: |
-          echo "status_${{ matrix.shard }}=${{ steps.run-ios.outcome }}" >> $GITHUB_OUTPUT
+          echo "status_${{ matrix.shard }}=${{ steps.exclusive-lock.outcome == 'failure' && 'failure' || steps.run-ios.outcome }}" >> $GITHUB_OUTPUT
 
   detox-tests-android:
     name: Android E2E Tests (${{ matrix.shard }}, ${{ matrix.total }})
@@ -779,14 +811,18 @@ jobs:
       id-token: write
       contents: read
     needs: [build-android, determine-builds, setup-android-avd]
-    if: ${{ always() && !cancelled() && inputs.tests_type != 'iOS Only' && needs.determine-builds.outputs.test_files_for_sharding != '' && needs.determine-builds.result == 'success' && needs.build-android.result == 'success' && (needs.setup-android-avd.result == 'success' || needs.setup-android-avd.result == 'skipped') }}
-    runs-on: [ledger-live-linux-e2e-8CPU-32RAM]
+    if: ${{ always() && !cancelled() && contains(fromJSON('["success","skipped"]'), needs.determine-builds.result) && inputs.tests_type != 'iOS Only' && fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).test_files_for_sharding != '' && contains(fromJSON('["success","skipped"]'), needs.build-android.result) && (needs.setup-android-avd.result == 'success' || needs.setup-android-avd.result == 'skipped') }}
+    runs-on: ${{ inputs.android_runner_label || 'ledger-wallet-8cpu-github-public-cached' }}
     env:
       NODE_OPTIONS: "--max-old-space-size=7168"
       LANG: en_US.UTF-8
       LANGUAGE: en_US.UTF-8
       LC_ALL: en_US.UTF-8
-      SPECULOS_DEVICE: ${{ needs.determine-builds.outputs.android_device }}
+      SPECULOS_DEVICE: ${{ fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).android_device }}
+      # Same nanoS snapshot rule as the iOS job.
+      SPECULOS_IMAGE_TAG: ghcr.io/ledgerhq/speculos:${{ fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).android_device == 'nanoS' && 'speculos-38ccc68068db-coinapps-85c7e5c' || 'latest' }}
+      # Device logs only feed the AI artifact, so stream them only when that artifact is built.
+      E2E_DEVICE_LOGS: ${{ ((github.event_name == 'schedule' && !inputs.ci_smoke) || inputs.generate_ai_artifacts) && 'true' || 'false' }}
     outputs:
       status: ${{ steps.run-android.outcome }}
       artifact: ${{ steps.test-artifacts.outputs.artifact-id }}
@@ -805,18 +841,37 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.determine-builds.outputs.matrix_android) }}
+        include: ${{ fromJSON(fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).matrix_android) }}
     steps:
       - name: Start resource usage sampler
         id: start-sampler
         continue-on-error: true
         uses: LedgerHQ/ledger-live/tools/actions/composites/start-usage-sampler@develop
 
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      # On the Android E2E runner image the AVD sits on a disk whose first read can be slow: copying
+      # it in "Duplicate AVDs" has taken up to 94 s. Read it now in the background, so that read
+      # overlaps the checkout, install and e2e dependency build instead of holding up the copy.
+      - name: Read the preinstalled AVD ahead (background)
+        run: |
+          [ -f "${HOME}/.android/avd-cache-key" ] || exit 0
+          log="${RUNNER_TEMP}/avd-read-ahead.log"
+          echo "started $(date -u +%T)" > "$log"
+          nohup bash -c '
+            start=$(date +%s)
+            find "${HOME}/.android/avd" -type f -exec cat {} + > /dev/null
+            echo "read $(du -sh "${HOME}/.android/avd" | cut -f1) in $(( $(date +%s) - start ))s, done $(date -u +%T)"
+          ' >> "$log" 2>&1 &
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref || github.sha }}
           repository: LedgerHQ/ledger-live
           persist-credentials: false
+
+      - name: Load AVD configuration
+        uses: LedgerHQ/ledger-live/tools/actions/composites/setup-android-avd@develop
+        with:
+          config_only: "true"
 
       - name: Setup the caches
         uses: LedgerHQ/ledger-live/tools/actions/composites/setup-caches@develop
@@ -824,7 +879,6 @@ jobs:
         with:
           use-mise: true
           gh-token: ${{ secrets.GITHUB_TOKEN }}
-          skip-pnpm-cache: "false"
           cache-develop-role-arn: ${{ secrets.AWS_CACHE_OIDC_ROLE_ARN_DEVELOP }}
           cache-branch-role-arn: ${{ secrets.AWS_CACHE_OIDC_ROLE_ARN_BRANCH }}
           nx-key: ${{ secrets.NX_KEY }}
@@ -832,22 +886,10 @@ jobs:
           roleName: ${{ secrets.AWS_CACHE_ROLE_NAME }}
           region: ${{ secrets.AWS_CACHE_REGION }}
 
-      - name: Install scrcpy 3.x and dependencies
+      - name: Install scrcpy
         timeout-minutes: 10
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg xvfb libsdl2-2.0-0 libusb-1.0-0
-
-          # Download scrcpy 3.3.4 from GitHub releases (apt/snap versions are obsolete)
-          # See: https://github.com/Genymobile/scrcpy/blob/master/doc/linux.md
-          SCRCPY_VERSION="3.3.4"
-          curl -L "https://github.com/Genymobile/scrcpy/releases/download/v${SCRCPY_VERSION}/scrcpy-linux-x86_64-v${SCRCPY_VERSION}.tar.gz" -o /tmp/scrcpy.tar.gz
-          tar -xzf /tmp/scrcpy.tar.gz -C /tmp
-          sudo cp /tmp/scrcpy-linux-x86_64-v${SCRCPY_VERSION}/scrcpy /usr/local/bin/
-          sudo cp /tmp/scrcpy-linux-x86_64-v${SCRCPY_VERSION}/scrcpy-server /usr/local/bin/
-
-          scrcpy --version
-          ls -la /usr/local/bin/scrcpy*
+        continue-on-error: true
+        uses: LedgerHQ/ledger-live/tools/actions/composites/install-scrcpy@develop
 
       - name: Set shard test files from pre-computed matrix
         run: |
@@ -858,11 +900,14 @@ jobs:
 
       - name: Setup Android Environment
         uses: LedgerHQ/ledger-live/tools/actions/composites/setup-android-env@develop
+        with:
+          # The shard runs no sdkmanager: adb, build-tools and the emulator are already here.
+          install_sdk: "false"
 
       - name: Download Native Build
         uses: LedgerHQ/ledger-live/tools/actions/composites/cache/download@develop
         with:
-          key: ${{ needs.determine-builds.outputs.android_native_key }}
+          key: ${{ fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).android_native_key }}
           accessKey: ${{ env.AWS_ACCESS_KEY_ID }}
           secretKey: ${{ env.AWS_SECRET_ACCESS_KEY }}
           sessionToken: ${{ env.AWS_SESSION_TOKEN}}
@@ -870,24 +915,34 @@ jobs:
           region: ${{ secrets.AWS_CACHE_REGION }}
 
       - name: Download JS Bundle
+        if: ${{ fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).android_js_exists != 'true' }}
         uses: LedgerHQ/ledger-live/tools/actions/composites/cache/download@develop
         with:
-          key: ${{ needs.determine-builds.outputs.android_js_key }}
+          key: ${{ fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).android_js_key }}
           accessKey: ${{ env.AWS_ACCESS_KEY_ID }}
           secretKey: ${{ env.AWS_SECRET_ACCESS_KEY }}
           sessionToken: ${{ env.AWS_SESSION_TOKEN}}
           bucket: ${{ env.cache-bucket }}
           region: ${{ secrets.AWS_CACHE_REGION }}
 
+      - name: Fetch JS Bundle from the Nx cache
+        if: ${{ fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).android_js_exists == 'true' }}
+        env:
+          NX_CACHE_KEY_PREFIX: ${{ fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).android_js_prefix }}
+          REGION: ${{ secrets.AWS_CACHE_REGION }}
+          CACHE_BUCKET: ${{ env.cache-bucket }}
+          HASH: ${{ fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).js_bundle_hash_android }}
+        run: bash tools/scripts/fetch-nx-cached-file.sh "$HASH" apps/ledger-live-mobile/main.jsbundle
+
       - name: Prepare APK
         run: |
           mkdir -p /tmp/apk/assets
-          mkdir /home/runner/.android/
+          mkdir -p /home/runner/.android/
           mv ${{ env.ANDROID_JSBUNDLE_PATH }} /tmp/apk/assets/index.android.bundle
           mv ${{ env.ANDROID_APK_PATH }} /tmp/apk/tmp.apk
           (cd /tmp/apk/; zip -r tmp.apk assets/index.android.bundle)
-          /usr/local/lib/android/sdk/build-tools/34.0.0/zipalign -p 4 /tmp/apk/tmp.apk ${{ env.ANDROID_APK_PATH }}
-          /usr/local/lib/android/sdk/build-tools/34.0.0/apksigner sign --ks ${{ secrets.ANDROID_KEYSTORE_PATH }} --ks-pass ${{ secrets.ANDROID_KEYSTORE_PASSWORD }} --ks-key-alias staging --key-pass ${{ secrets.ANDROID_KEYSTORE_PASSWORD }} ${{ env.ANDROID_APK_PATH }}
+          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -p 4 /tmp/apk/tmp.apk ${{ env.ANDROID_APK_PATH }}
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign --ks ${{ secrets.ANDROID_KEYSTORE_PATH }} --ks-pass ${{ secrets.ANDROID_KEYSTORE_PASSWORD }} --ks-key-alias staging --key-pass ${{ secrets.ANDROID_KEYSTORE_PASSWORD }} ${{ env.ANDROID_APK_PATH }}
 
       - name: JFrog npm auth
         uses: LedgerHQ/ledger-live/tools/actions/composites/jfrog-npm-auth@develop
@@ -895,25 +950,17 @@ jobs:
           registry: ${{ vars.ARTIFACTORY_URL }}
 
       - name: Install dependencies
-        run: |
-          pnpm i --filter="live-mobile..." --filter="@ledgerhq/dummy-*-app..." --filter="ledger-live" --filter="ledger-live-mobile-e2e-tests" --filter="live-cli*..." --no-frozen-lockfile --unsafe-perm --ignore-scripts
-
-      - name: Detox Post Install
-        run: node node_modules/detox/scripts/postinstall.js
-        working-directory: apps/ledger-live-mobile
-
-      - name: Download android emulator
         timeout-minutes: 10
-        uses: LedgerHQ/ledger-live/tools/actions/composites/cache/download@develop
-        id: detox-avd
+        run: pnpm i --filter="ledger-live-mobile-e2e-tests..." --frozen-lockfile --unsafe-perm --ignore-scripts
+
+      - name: Prepare the AVD
+        timeout-minutes: 10
+        uses: LedgerHQ/ledger-live/tools/actions/composites/prepare-android-avd@develop
         with:
-          key: ${{ needs.determine-builds.outputs.avd_cache_key }}
-          accessKey: "${{ secrets.R2_ACCESS_KEY_ID }}"
-          secretKey: "${{ secrets.R2_SECRET_ACCESS_KEY }}"
-          bucket: ledger-live-cache
-          endpoint: ${{ secrets.R2_ENDPOINT }}
-          region: auto
-          destination: /
+          cache_key: ${{ fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).avd_cache_key }}
+          r2_access_key: ${{ secrets.R2_ACCESS_KEY_ID }}
+          r2_secret_key: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          r2_endpoint: ${{ secrets.R2_ENDPOINT }}
 
       - name: Duplicate AVDs for parallel testing
         uses: LedgerHQ/ledger-live/tools/actions/composites/duplicate-avd@develop
@@ -922,44 +969,51 @@ jobs:
           target_suffixes: "_2,_3"
           avd_api: ${{ env.AVD_API }}
 
+      - name: Report the AVD read-ahead
+        continue-on-error: true
+        run: cat "${RUNNER_TEMP}/avd-read-ahead.log" 2>/dev/null || echo "No preinstalled AVD to read ahead."
+
       - name: Cleanup any running Android emulators (pre-boot)
         run: tools/scripts/cleanup-android-emulators.sh || true
 
       - name: Boot Android Emulators in Background
+        env:
+          EMULATOR_CORE_DUMPS: ${{ inputs.emulator_diagnostics && '1' || '' }}
         run: |
           LOG_FILE="${{ env.MOBILE_ARTIFACTS_ROOT }}/emulator-boot.log"
           mkdir -p ${{ env.MOBILE_ARTIFACTS_ROOT }}
-          export AVD_NAME="${{ env.AVD_NAME }}"
-          export AVD_OPTIONS="${{ env.AVD_OPTIONS }}"
+          # AVD_NAME and AVD_OPTIONS come from the "Load AVD configuration" step.
           nohup bash tools/scripts/boot-android-emulators-ci.sh > "$LOG_FILE" 2>&1 &
           echo "ℹ️ Android emulators boot started in background."
         shell: bash
 
-      - name: Setup Speculos image and Coin Apps
-        id: setup-speculos
-        uses: LedgerHQ/ledger-live/tools/actions/composites/setup-speculos_image@develop
-        timeout-minutes: 20
-        with:
-          coinapps_path: ${{ env.COINAPPS }}
-          bot_id: ${{ secrets.GH_BOT_CLIENT_ID }}
-          bot_key: ${{ secrets.GH_BOT_PRIVATE_KEY }}
-
-      - name: Build e2e dependencies (CLI + libs)
-        uses: LedgerHQ/ledger-live/tools/actions/composites/nx-step@develop
-        with:
-          command: pnpm exec nx run ledger-live-mobile-e2e-tests:build-e2e-deps
-          disable_cache: false
+      # QAA-1497: an emulator can vanish mid-run, after which every later spec fails with
+      # a misleading assertion error. Record the moment it happens plus the host-side
+      # evidence our artifacts cannot otherwise show.
+      - name: Watch Android emulator liveness (background)
+        run: |
+          export ARTIFACTS_DIR="${{ env.MOBILE_ARTIFACTS_ROOT }}"
+          export WATCH_STOP_FILE="${{ env.MOBILE_ARTIFACTS_ROOT }}/.watchdog-stop"
+          # Detecting the loss is always on: it is one adb call per poll and it stops a
+          # dead device masquerading as four unrelated assertion timeouts. The host
+          # forensics behind it are opt-in, because their questions are answered.
+          export WATCH_DIAGNOSTICS="${{ inputs.emulator_diagnostics && '1' || '' }}"
+          rm -f "$WATCH_STOP_FILE"
+          nohup bash tools/scripts/watch-android-emulators-ci.sh \
+            >> "${{ env.MOBILE_ARTIFACTS_ROOT }}/emulator-watchdog.log" 2>&1 &
+          echo "ℹ️ Emulator liveness watchdog started."
+        shell: bash
 
       - name: Set DISABLE_TRANSACTION_BROADCAST
         uses: LedgerHQ/ledger-live/tools/actions/composites/setup-e2e-env@develop
         with:
-          enable_broadcast: ${{ inputs.enable_broadcast }}
+          enable_broadcast: ${{ env.ANDROID_BROADCAST_ENABLED }}
           build_type: ${{ inputs.production_firebase == true && 'js' || 'testing' }}
 
       - name: Get Android device info
         run: |
-          DEVICE_NAME=$(echo '${{ env.AVD_PROFILE }}' | sed 's/_/ /g; s/\b\w/\U&/g')
-          echo "DEVICE_INFO=${DEVICE_NAME} (Android ${{ env.AVD_API }})" >> $GITHUB_ENV
+          DEVICE_NAME=$(echo "${AVD_PROFILE}" | sed 's/_/ /g; s/\b\w/\U&/g')
+          echo "DEVICE_INFO=${DEVICE_NAME} (Android ${AVD_API})" >> $GITHUB_ENV
 
       - name: Compute userdata cache key date
         if: ${{ env.USERDATA_CACHE_ENABLED == 'true' }}
@@ -973,9 +1027,10 @@ jobs:
         uses: tespkg/actions-cache/restore@570a8ae32f67c95bcaca3f8cc88702cd318291e9 # v1.10.0
         with:
           path: e2e/userdata/generated
-          key: develop/e2e-userdata-mobile-${{ steps.userdata-meta.outputs.date }}
+          key: develop/e2e-userdata-${{ steps.userdata-meta.outputs.date }}
+          # Also matches the legacy per-app keys (e2e-userdata-desktop-/-mobile-) until they expire.
           restore-keys: |
-            develop/e2e-userdata-mobile-
+            develop/e2e-userdata-
           accessKey: ${{ env.AWS_ACCESS_KEY_ID }}
           secretKey: ${{ env.AWS_SECRET_ACCESS_KEY }}
           sessionToken: ${{ env.AWS_SESSION_TOKEN }}
@@ -983,23 +1038,167 @@ jobs:
           region: ${{ secrets.AWS_CACHE_REGION }}
           use-fallback: false
 
+      - name: Check the exclusive lock store (R2)
+        id: exclusive-lock
+        uses: LedgerHQ/ledger-live/tools/actions/composites/check-exclusive-lock@develop
+        with:
+          r2_endpoint: ${{ secrets.R2_ENDPOINT }}
+          r2_access_key: ${{ secrets.R2_ACCESS_KEY_ID }}
+          r2_secret_key: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+
+      - name: Check Android emulators are ready
+        timeout-minutes: 2
+        uses: LedgerHQ/ledger-live/tools/actions/composites/check-android-emulators@develop
+
       - name: Run Android Detox shard ${{ matrix.shard }}/${{ matrix.total }}
         id: run-android
-        timeout-minutes: ${{ fromJSON(needs.determine-builds.outputs.android_timeout) }}
+        timeout-minutes: ${{ fromJSON(fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).android_timeout) }}
         env:
           DETOX_INSTALL_TIMEOUT: 120000
           SEED: ${{ secrets.SEED_QAA_B2C }}
           INPUT_E2E: "true"
           PRODUCTION: ${{ inputs.production_firebase }}
-          INPUTS_TEST_FILTER: ${{ needs.determine-builds.outputs.test_filter }}
+          INPUTS_TEST_FILTER: ${{ fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).test_filter }}
           SWAP_API_BASE: ${{ env.SWAP_API_BASE }}
           SHARD_INDEX: ${{ matrix.shard }}
           ADB: /usr/local/lib/android/sdk/platform-tools/adb # Needed for scrcpy
           DEVICE_INFO: ${{ env.DEVICE_INFO }}
-          SPECULOS_IMAGE_TAG: ${{ env.SPECULOS_IMAGE_TAG_ANDROID }}
+          SPECULOS_FIRMWARE_VERSION: ${{ inputs.ci_smoke && env.SMOKE_SPECULOS_FIRMWARE_VERSION || '' }}
+          SPECULINHO_URL: ${{ secrets.SPECULINHO_URL }}
+          REMOTE_SPECULOS: "true"
           E2E_FEATURE_FLAGS_JSON: ${{ env.E2E_FEATURE_FLAGS_JSON }}
           E2E_MOBILE_FEATURE_FLAGS: ${{ env.ANDROID_FEATURE_FLAGS }}
-        run: pnpm run mobile e2e:ci -p android -t --e2e $([[ "$PRODUCTION" == "true" ]] && printf %s '--production') $SHARD_TEST_FILES --outputFile=artifacts/${{ env.E2E_TEST_RESULTS_PREFIX_ANDROID }}-${{ matrix.shard }}.json
+          E2E_EXCLUSIVE_LOCK_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          E2E_EXCLUSIVE_LOCK_BUCKET: ${{ secrets.R2_ENDPOINT && 'ledger-live-cache' || '' }}
+          E2E_EXCLUSIVE_LOCK_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          E2E_EXCLUSIVE_LOCK_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          E2E_EXCLUSIVE_LOCK_MODE: ${{ steps.exclusive-lock.outputs.mode }}
+          E2E_EXCLUSIVE_LOCK_PRIORITY: ${{ contains(fromJSON('["release","hotfix"]'), inputs.ref || github.ref_name) && 'high' || 'normal' }}
+        run: |
+          GITHUB_STEP_SUMMARY=/dev/null pnpm exec nx run ledger-live-mobile-e2e-tests:test:ci -- -p android $([[ "$PRODUCTION" == "true" ]] && printf %s '--production') $SHARD_TEST_FILES --outputFile=artifacts/${{ env.E2E_TEST_RESULTS_PREFIX_ANDROID }}-${{ matrix.shard }}.json
+
+      - name: Stop emulator watchdog
+        if: always()
+        continue-on-error: true
+        shell: bash
+        run: |
+          # Everything after this point is teardown; a serial going away now is expected.
+          touch "${{ env.MOBILE_ARTIFACTS_ROOT }}/.watchdog-stop"
+
+      - name: Report emulator wedges and deaths
+        if: always()
+        continue-on-error: true
+        shell: bash
+        run: |
+          WEDGES="${{ env.MOBILE_ARTIFACTS_ROOT }}/emulator-wedges.log"
+          if [ -s "$WEDGES" ]; then
+            {
+              echo "### ⚠️ An emulator wedged during this shard"
+              echo "Frozen RSS + idle process state: the device was lost before any test noticed."
+              echo '```'
+              cat "$WEDGES"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+          DEATHS="${{ env.MOBILE_ARTIFACTS_ROOT }}/emulator-deaths.log"
+          WATCHLOG="${{ env.MOBILE_ARTIFACTS_ROOT }}/emulator-watchdog.log"
+          CORES="${{ env.MOBILE_ARTIFACTS_ROOT }}/crash-backtraces/coredumpctl-list.txt"
+          if [ -s "$DEATHS" ]; then
+            LOST="$(awk '{print $2}' "$DEATHS" | sort -u | tr '\n' ' ')"
+            # Same default as the boot/watch scripts, which is what actually ran.
+            TOTAL="$(wc -w <<<"${EMULATOR_SERIALS:-emulator-5554 emulator-5556 emulator-5558}" | tr -d ' ')"
+            {
+              echo "### ❌ Emulator died during this shard"
+              echo "**Lost:** \`${LOST}\`  |  **Devices affected:** $(awk '{print $2}' "$DEATHS" | sort -u | wc -l | tr -d ' ') of ${TOTAL}"
+              echo
+              echo '```'
+              cat "$DEATHS"
+              echo '```'
+              # The watchdog only writes here after a loss survives several polls with no
+              # stop file, so this is a real mid-run death and not the shard's teardown.
+              if [ -s "$CORES" ] && grep -qi SIGSEGV "$CORES"; then
+                echo "**Coredumps:** SIGSEGV recorded - qemu crashed (QAA-1509)."
+              elif [ -s "$CORES" ]; then
+                echo "**Coredumps:** none recorded, so the device was lost without a qemu crash."
+              else
+                echo "_Re-run with \`emulator_diagnostics: true\` for coredumps and host forensics._"
+              fi
+              echo
+              echo "Test failures after this point are not meaningful - see QAA-1497."
+              if [ -s "$WATCHLOG" ]; then
+                echo
+                echo "<details><summary>Watchdog log (last 20 lines)</summary>"
+                echo
+                echo '```'
+                tail -20 "$WATCHLOG"
+                echo '```'
+                echo
+                echo "</details>"
+              fi
+            } >> "$GITHUB_STEP_SUMMARY"
+            while read -r line; do
+              echo "::error title=Emulator died (QAA-1497)::$line"
+            done < "$DEATHS"
+          else
+            echo "✅ No emulator disappeared during this shard."
+          fi
+
+      # Backtraces for the qemu SIGSEGVs; must run after the tests because the ~1 GB
+      # dump is still being written when the device drops off adb.
+      # See: https://ledgerhq.atlassian.net/browse/QAA-1497
+      - name: Extract emulator crash backtraces
+        if: always() && inputs.emulator_diagnostics
+        continue-on-error: true
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          OUT="${{ env.MOBILE_ARTIFACTS_ROOT }}/crash-backtraces"
+          mkdir -p "$OUT"
+          command -v coredumpctl >/dev/null || { echo "coredumpctl unavailable"; exit 0; }
+
+          coredumpctl list --no-pager >"${OUT}/coredumpctl-list.txt" 2>&1 || true
+          # The TIME column spans four fields ("Wed 2026-08-19 15:01:53 UTC"), so the PID
+          # is not $2. Anchor on the signal name instead of a fixed column, and take only
+          # the rows whose core is still present - a "missing" one has nothing to read.
+          PIDS="$(awk '/qemu-system/ && /present/ {
+                         for (i = 1; i <= NF; i++) if ($i ~ /^SIG/) { print $(i-3); break }
+                       }' "${OUT}/coredumpctl-list.txt" | tail -4)"
+          if [ -z "$PIDS" ]; then
+            echo "No qemu core dumps with a present COREFILE; falling back to newest by name."
+            coredumpctl info qemu-system-x86_64-headless >"${OUT}/core-newest-info.txt" 2>&1 || true
+            sed -n '1,80p' "${OUT}/core-newest-info.txt" 2>/dev/null || true
+            exit 0
+          fi
+          echo "qemu cores to inspect: $PIDS"
+
+          for pid in $PIDS; do
+            echo "::group::backtrace for qemu pid ${pid}"
+            # `info` already prints a stack trace when symbols resolve, and is far
+            # cheaper than loading a 1 GB core into gdb.
+            coredumpctl info "$pid" >"${OUT}/core-${pid}-info.txt" 2>&1 || true
+            # coredumpctl's own trace resolves to "n/a (n/a + 0x0)": the emulator ships
+            # stripped .so files with no build-id, so it cannot even map the fault
+            # address to a module. gdb loads the core against the real objects and will
+            # at least name the library and offset, which is what identifies the path.
+            if command -v gdb >/dev/null; then
+              timeout 300 coredumpctl debug "$pid" \
+                --debugger=gdb \
+                --debugger-arguments="-batch -ex 'bt' -ex 'info sharedlibrary' -ex quit" \
+                >"${OUT}/core-${pid}-gdb.txt" 2>&1 || true
+              sed -n '1,40p' "${OUT}/core-${pid}-gdb.txt" 2>/dev/null || true
+            fi
+            sed -n '1,80p' "${OUT}/core-${pid}-info.txt" 2>/dev/null || true
+            echo "::endgroup::"
+          done
+
+          {
+            echo "### 💥 qemu crash backtraces"
+            echo "Signal and faulting frame per core, if symbols resolved:"
+            echo '```'
+            grep -hE 'Signal:|Command Line:|^ *#[0-9]' "${OUT}"/core-*-info.txt 2>/dev/null | head -40
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Stop resource usage sampler
         if: always()
@@ -1010,9 +1209,24 @@ jobs:
           csv_path: ${{ steps.start-sampler.outputs.csv_path }}
           artifact_name: usage-metrics-android-${{ matrix.shard }}
 
+      - name: Add workflow inputs to Allure environment
+        if: (!cancelled() || steps.run-android.outcome == 'cancelled') && matrix.shard == 1
+        continue-on-error: true
+        uses: LedgerHQ/ledger-live/tools/actions/composites/add-allure-run-context@develop
+        with:
+          path: ${{ env.MOBILE_ARTIFACTS_ROOT }}
+          context: |
+            ref=${{ inputs.ref || github.ref_name }}
+            broadcast=${{ env.ANDROID_BROADCAST_ENABLED }}
+            exclusive_lock=${{ steps.exclusive-lock.outputs.mode || 'remote' }}
+            firebase_env=${{ inputs.production_firebase && 'production' || 'testing' }}
+            team=${{ inputs.team || 'all' }}
+            test_filter=${{ inputs.test_filter }}
+            smoke_tests=${{ inputs.smoke_tests || false }}
+
       - name: Upload Android artifacts
         if: (!cancelled() || steps.run-android.outcome == 'cancelled')
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: "test-artifacts"
         with:
           name: android-test-artifacts-${{ matrix.shard }}
@@ -1020,36 +1234,42 @@ jobs:
           retention-days: 7
 
       - name: Setup Android Shard timing artifacts
-        if: (!cancelled() || steps.run-android.outcome == 'cancelled')
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: (!cancelled() || steps.run-android.outcome == 'cancelled') && steps.run-android.outcome != 'skipped'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: ${{ env.MOBILE_ARTIFACTS_ROOT }}/${{ env.E2E_TEST_RESULTS_PREFIX_ANDROID }}-${{ matrix.shard }}.json
           name: ${{ env.E2E_TEST_RESULTS_PREFIX_ANDROID }}-${{ matrix.shard }}
           retention-days: 7
 
+      # A failed lock check skips the tests: report it as a failure, not as a missing shard.
       - name: Set job output based on detox result
         id: set-output
         if: ${{ !cancelled() }}
         run: |
-          echo "status_${{ matrix.shard }}=${{ steps.run-android.outcome }}" >> $GITHUB_OUTPUT
+          echo "status_${{ matrix.shard }}=${{ steps.exclusive-lock.outcome == 'failure' && 'failure' || steps.run-android.outcome }}" >> $GITHUB_OUTPUT
 
   allure-report-ios:
     name: Allure Report iOS
-    runs-on: [ledger-live-medium]
+    runs-on: [ledger-wallet-1cpu-aws-public-cached]
     if: ${{ !cancelled() && needs.detox-tests-ios.outputs.artifact && inputs.tests_type != 'Android Only' }}
+    continue-on-error: ${{ inputs.ci_smoke == true }}
     needs: [determine-builds, detox-tests-ios]
     outputs:
       report-url: ${{ steps.upload.outputs.report-url }}
       summary_message: ${{ steps.summary.outputs.summary_message }}
       finalStatus: ${{ steps.aggregate.outputs.finalStatus }}
       missingShards: ${{ steps.aggregate.outputs.missingShards }}
+      qaa-report-url: ${{ steps.qaa-allure-upload.outputs.report_url }}
     steps:
       - name: Download Allure Report
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: ios-test-artifacts
           pattern: ios-test-artifacts*
           merge-multiple: true
+      - name: Keep the raw results for qaa-allure
+        if: ${{ !inputs.ci_smoke }}
+        run: cp -R ios-test-artifacts ios-test-artifacts-qaa
       - name: Get summary
         id: summary
         if: ${{ !cancelled() }}
@@ -1065,20 +1285,29 @@ jobs:
           login: ${{ vars.ALLURE_USERNAME }}
           password: ${{ secrets.ALLURE_LEDGER_LIVE_PASSWORD }}
           path: ios-test-artifacts
-          report_path_suffix: ${{ github.event_name != 'schedule' && 'manual' || '' }}
-          summary_message: ${{ steps.summary.outputs.summary_message }}
-      - name: Write failed tests summary
-        if: ${{ !cancelled() }}
-        uses: LedgerHQ/ledger-live/tools/actions/composites/get-failed-tests-summary@develop
+          report_path_suffix: ${{ inputs.ci_smoke && 'PR-checks' || (env.NIGHTLY_RUN != 'true' && 'manual' || '') }}
+          step_summary: false
+      - name: Upload to qaa-allure (Experimental)
+        id: qaa-allure-upload
+        if: ${{ !cancelled() && !inputs.ci_smoke }}
+        continue-on-error: true
+        timeout-minutes: 15
+        uses: LedgerHQ/ledger-live/tools/actions/composites/upload-allure-report-qaa@develop
         with:
-          results-path: ios-test-artifacts
-          runner: detox
+          api_key: ${{ secrets.QAA_ALLURE_API_KEY }}
+          path: ios-test-artifacts-qaa
+          name: "mobile-e2e-ios-${{ fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).ios_device }}-${{ env.NIGHTLY_RUN == 'true' && 'nightly' || (inputs.smoke_tests && 'smoke' || 'manual') }}"
+          tags: ${{ format('["mobile","ios",{0},{1}]', toJSON(fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).ios_device), toJSON(env.NIGHTLY_RUN == 'true' && 'nightly' || (inputs.smoke_tests && 'smoke' || 'manual'))) }}
+          branch: ${{ inputs.ref || github.ref_name }}
+          # One trend history across the rotating devices, as before the device was in the name.
+          history_key: "mobile-e2e-ios-${{ env.NIGHTLY_RUN == 'true' && 'nightly' || (inputs.smoke_tests && 'smoke' || 'manual') }}"
+          step_summary: false
       - name: Aggregate test results
         if: ${{ !cancelled() }}
         id: aggregate
         uses: LedgerHQ/ledger-live/tools/actions/composites/aggregate-shard-results@develop
         with:
-          total_shards: ${{ fromJSON(needs.determine-builds.outputs.matrix_ios)[0].total }}
+          total_shards: ${{ fromJSON(fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).matrix_ios)[0].total }}
           status_1: ${{ needs.detox-tests-ios.outputs.status_1 }}
           status_2: ${{ needs.detox-tests-ios.outputs.status_2 }}
           status_3: ${{ needs.detox-tests-ios.outputs.status_3 }}
@@ -1091,8 +1320,28 @@ jobs:
           status_10: ${{ needs.detox-tests-ios.outputs.status_10 }}
           status_11: ${{ needs.detox-tests-ios.outputs.status_11 }}
           status_12: ${{ needs.detox-tests-ios.outputs.status_12 }}
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        if: ${{ !cancelled() && (github.event_name == 'schedule' || inputs.generate_ai_artifacts == true) }}
+      - name: Write the totals and report links
+        if: ${{ !cancelled() }}
+        env:
+          SUMMARY_MESSAGE: ${{ steps.summary.outputs.summary_message }}
+          MISSING_SHARDS: ${{ steps.aggregate.outputs.missingShards }}
+          QAA_REPORT_URL: ${{ steps.qaa-allure-upload.outputs.report_url }}
+          LEGACY_REPORT_URL: ${{ steps.upload.outputs.report-url }}
+        run: |
+          {
+            if [ -n "$SUMMARY_MESSAGE" ]; then printf '%s\n\n' "$SUMMARY_MESSAGE"; fi
+            if [ -n "$MISSING_SHARDS" ]; then printf '⚠️ Missing results for shard(s): %s.\n\n' "$MISSING_SHARDS"; fi
+            if [ -n "$QAA_REPORT_URL" ]; then printf '[🆕 New QAA Allure report](%s)\n\n' "$QAA_REPORT_URL"; fi
+            if [ -n "$LEGACY_REPORT_URL" ]; then printf '[Legacy Allure](%s)\n' "$LEGACY_REPORT_URL"; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Write failed tests summary
+        if: ${{ !cancelled() }}
+        uses: LedgerHQ/ledger-live/tools/actions/composites/get-failed-tests-summary@develop
+        with:
+          results-path: ios-test-artifacts
+          runner: detox
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ !cancelled() && (env.NIGHTLY_RUN == 'true' || inputs.generate_ai_artifacts == true) }}
         with:
           ref: ${{ inputs.ref || github.sha }}
           repository: LedgerHQ/ledger-live
@@ -1100,14 +1349,14 @@ jobs:
           sparse-checkout: e2e/mobile/scripts
           path: repo
       - name: Build iOS AI artifact
-        if: ${{ !cancelled() && (github.event_name == 'schedule' || inputs.generate_ai_artifacts == true) }}
+        if: ${{ !cancelled() && (env.NIGHTLY_RUN == 'true' || inputs.generate_ai_artifacts == true) }}
         env:
           ARTIFACTS: ios-test-artifacts
           OUT: ios-ai
         run: bash repo/e2e/mobile/scripts/build-ai-artifact.sh
       - name: Upload iOS AI artifact
-        if: ${{ !cancelled() && (github.event_name == 'schedule' || inputs.generate_ai_artifacts == true) }}
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: ${{ !cancelled() && (env.NIGHTLY_RUN == 'true' || inputs.generate_ai_artifacts == true) }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ios-ai-analysis
           path: ios-ai
@@ -1115,21 +1364,33 @@ jobs:
 
   allure-report-android:
     name: Allure Report Android
-    runs-on: [ledger-live-medium]
+    runs-on: [ledger-wallet-1cpu-aws-public-cached]
     if: ${{ !cancelled() && needs.detox-tests-android.outputs.artifact && inputs.tests_type != 'iOS Only' }}
+    continue-on-error: ${{ inputs.ci_smoke == true }}
     outputs:
       report-url: ${{ steps.upload.outputs.report-url }}
       summary_message: ${{ steps.summary.outputs.summary_message }}
       finalStatus: ${{ steps.aggregate.outputs.finalStatus }}
       missingShards: ${{ steps.aggregate.outputs.missingShards }}
+      qaa-report-url: ${{ steps.qaa-allure-upload.outputs.report_url }}
     needs: [determine-builds, detox-tests-android]
     steps:
       - name: Download Allure Report
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: android-test-artifacts
           pattern: android-test-artifacts*
           merge-multiple: true
+      - name: Keep the raw results for qaa-allure
+        if: ${{ !inputs.ci_smoke }}
+        run: cp -R android-test-artifacts android-test-artifacts-qaa
+      - name: Download usage metrics CSVs (per shard)
+        if: ${{ !inputs.ci_smoke }}
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: report-attachments
+          pattern: usage-metrics-android-*
       - name: Get summary
         id: summary
         if: ${{ !cancelled() }}
@@ -1145,20 +1406,30 @@ jobs:
           login: ${{ vars.ALLURE_USERNAME }}
           password: ${{ secrets.ALLURE_LEDGER_LIVE_PASSWORD }}
           path: android-test-artifacts
-          report_path_suffix: ${{ github.event_name != 'schedule' && 'manual' || '' }}
-          summary_message: ${{ steps.summary.outputs.summary_message }}
-      - name: Write failed tests summary
-        if: ${{ !cancelled() }}
-        uses: LedgerHQ/ledger-live/tools/actions/composites/get-failed-tests-summary@develop
+          report_path_suffix: ${{ inputs.ci_smoke && 'PR-checks' || (env.NIGHTLY_RUN != 'true' && 'manual' || '') }}
+          step_summary: false
+      - name: Upload to qaa-allure (Experimental)
+        id: qaa-allure-upload
+        if: ${{ !cancelled() && !inputs.ci_smoke }}
+        continue-on-error: true
+        timeout-minutes: 15
+        uses: LedgerHQ/ledger-live/tools/actions/composites/upload-allure-report-qaa@develop
         with:
-          results-path: android-test-artifacts
-          runner: detox
+          api_key: ${{ secrets.QAA_ALLURE_API_KEY }}
+          path: android-test-artifacts-qaa
+          name: "mobile-e2e-android-${{ fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).android_device }}-${{ env.NIGHTLY_RUN == 'true' && 'nightly' || (inputs.smoke_tests && 'smoke' || 'manual') }}"
+          tags: ${{ format('["mobile","android",{0},{1}]', toJSON(fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).android_device), toJSON(env.NIGHTLY_RUN == 'true' && 'nightly' || (inputs.smoke_tests && 'smoke' || 'manual'))) }}
+          branch: ${{ inputs.ref || github.ref_name }}
+          # One trend history across the rotating devices, as before the device was in the name.
+          history_key: "mobile-e2e-android-${{ env.NIGHTLY_RUN == 'true' && 'nightly' || (inputs.smoke_tests && 'smoke' || 'manual') }}"
+          report_attachments: report-attachments
+          step_summary: false
       - name: Aggregate test results
         if: ${{ !cancelled() }}
         id: aggregate
         uses: LedgerHQ/ledger-live/tools/actions/composites/aggregate-shard-results@develop
         with:
-          total_shards: ${{ fromJSON(needs.determine-builds.outputs.matrix_android)[0].total }}
+          total_shards: ${{ fromJSON(fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).matrix_android)[0].total }}
           status_1: ${{ needs.detox-tests-android.outputs.status_1 }}
           status_2: ${{ needs.detox-tests-android.outputs.status_2 }}
           status_3: ${{ needs.detox-tests-android.outputs.status_3 }}
@@ -1171,8 +1442,28 @@ jobs:
           status_10: ${{ needs.detox-tests-android.outputs.status_10 }}
           status_11: ${{ needs.detox-tests-android.outputs.status_11 }}
           status_12: ${{ needs.detox-tests-android.outputs.status_12 }}
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        if: ${{ !cancelled() && (github.event_name == 'schedule' || inputs.generate_ai_artifacts == true) }}
+      - name: Write the totals and report links
+        if: ${{ !cancelled() }}
+        env:
+          SUMMARY_MESSAGE: ${{ steps.summary.outputs.summary_message }}
+          MISSING_SHARDS: ${{ steps.aggregate.outputs.missingShards }}
+          QAA_REPORT_URL: ${{ steps.qaa-allure-upload.outputs.report_url }}
+          LEGACY_REPORT_URL: ${{ steps.upload.outputs.report-url }}
+        run: |
+          {
+            if [ -n "$SUMMARY_MESSAGE" ]; then printf '%s\n\n' "$SUMMARY_MESSAGE"; fi
+            if [ -n "$MISSING_SHARDS" ]; then printf '⚠️ Missing results for shard(s): %s.\n\n' "$MISSING_SHARDS"; fi
+            if [ -n "$QAA_REPORT_URL" ]; then printf '[🆕 New QAA Allure report](%s)\n\n' "$QAA_REPORT_URL"; fi
+            if [ -n "$LEGACY_REPORT_URL" ]; then printf '[Legacy Allure](%s)\n' "$LEGACY_REPORT_URL"; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Write failed tests summary
+        if: ${{ !cancelled() }}
+        uses: LedgerHQ/ledger-live/tools/actions/composites/get-failed-tests-summary@develop
+        with:
+          results-path: android-test-artifacts
+          runner: detox
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ !cancelled() && (env.NIGHTLY_RUN == 'true' || inputs.generate_ai_artifacts == true) }}
         with:
           ref: ${{ inputs.ref || github.sha }}
           repository: LedgerHQ/ledger-live
@@ -1180,296 +1471,70 @@ jobs:
           sparse-checkout: e2e/mobile/scripts
           path: repo
       - name: Build Android AI artifact
-        if: ${{ !cancelled() && (github.event_name == 'schedule' || inputs.generate_ai_artifacts == true) }}
+        if: ${{ !cancelled() && (env.NIGHTLY_RUN == 'true' || inputs.generate_ai_artifacts == true) }}
         env:
           ARTIFACTS: android-test-artifacts
           OUT: android-ai
         run: bash repo/e2e/mobile/scripts/build-ai-artifact.sh
       - name: Upload Android AI artifact
-        if: ${{ !cancelled() && (github.event_name == 'schedule' || inputs.generate_ai_artifacts == true) }}
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: ${{ !cancelled() && (env.NIGHTLY_RUN == 'true' || inputs.generate_ai_artifacts == true) }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-ai-analysis
           path: android-ai
           retention-days: 7
 
-  qaa-allure-upload-ios:
-    name: "QAA Allure Upload - iOS (Experimental)"
-    runs-on: [ledger-live-medium]
-    if: ${{ !cancelled() && needs.detox-tests-ios.outputs.artifact && inputs.tests_type != 'Android Only' }}
-    continue-on-error: true
-    needs: [detox-tests-ios]
-    timeout-minutes: 15
-    steps:
-      - name: Download Allure Results
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          path: ios-test-artifacts
-          pattern: ios-test-artifacts*
-          merge-multiple: true
-      - name: Upload to qaa-allure (sandbox)
-        uses: LedgerHQ/ledger-live/tools/actions/composites/upload-allure-report-qaa@develop
-        with:
-          api_key: ${{ secrets.QAA_ALLURE_API_KEY }}
-          path: ios-test-artifacts
-          name: "mobile-e2e-ios-${{ github.event_name == 'schedule' && 'nightly' || (inputs.smoke_tests && 'smoke' || 'manual') }}"
-          tags: ${{ format('["mobile","ios",{0}]', toJSON(github.event_name == 'schedule' && 'nightly' || (inputs.smoke_tests && 'smoke' || 'manual'))) }}
-          branch: ${{ inputs.ref || github.ref_name }}
-
-  qaa-allure-upload-android:
-    name: "QAA Allure Upload - Android (Experimental)"
-    runs-on: [ledger-live-medium]
-    if: ${{ !cancelled() && needs.detox-tests-android.outputs.artifact && inputs.tests_type != 'iOS Only' }}
-    continue-on-error: true
-    needs: [detox-tests-android]
-    timeout-minutes: 15
-    steps:
-      - name: Download Allure Results
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          path: android-test-artifacts
-          pattern: android-test-artifacts*
-          merge-multiple: true
-      - name: Download usage metrics CSVs (per shard)
-        continue-on-error: true
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          path: report-attachments
-          pattern: usage-metrics-android-*
-      - name: Upload to qaa-allure (sandbox)
-        uses: LedgerHQ/ledger-live/tools/actions/composites/upload-allure-report-qaa@develop
-        with:
-          api_key: ${{ secrets.QAA_ALLURE_API_KEY }}
-          path: android-test-artifacts
-          name: "mobile-e2e-android-${{ github.event_name == 'schedule' && 'nightly' || (inputs.smoke_tests && 'smoke' || 'manual') }}"
-          tags: ${{ format('["mobile","android",{0}]', toJSON(github.event_name == 'schedule' && 'nightly' || (inputs.smoke_tests && 'smoke' || 'manual'))) }}
-          branch: ${{ inputs.ref || github.ref_name }}
-          report_attachments: report-attachments
-
-  upload-to-xray:
-    name: "Test Mobile E2E > XRAY Report"
-    runs-on: [ledger-live-medium]
-    strategy:
-      matrix:
-        platform:
-          - android
-          - ios
-        exclude:
-          - platform: ${{ github.event.inputs.tests_type == 'Android Only' && 'ios' }}
-
-      fail-fast: false
-    env:
-      XRAY_CLIENT_ID: ${{ secrets.XRAY_CLIENT_ID }}
-      XRAY_CLIENT_SECRET: ${{ secrets.XRAY_CLIENT_SECRET }}
-      XRAY_API_URL: https://xray.cloud.getxray.app/api/v2
-      JIRA_URL: https://ledgerhq.atlassian.net/browse
-      TEST_EXECUTION: ${{ matrix.platform == 'android' && inputs.test_execution_android || inputs.test_execution_ios }}
-    needs: [detox-tests-android, detox-tests-ios]
-    if: ${{ !cancelled() && inputs.export_to_xray }}
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          ref: ${{ inputs.ref || github.sha }}
-          repository: LedgerHQ/ledger-live
-
-      - name: Download Allure Results
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          path: "artifacts-${{ matrix.platform }}"
-          pattern: ${{ matrix.platform }}-test-artifacts-*
-          merge-multiple: true
-
-      - name: Format Xray results
-        run: e2e/mobile/xray.formater.sh artifacts-${{ matrix.platform }} ${{ matrix.platform }} ${{ env.TEST_EXECUTION}}
-
-      - name: Upload aggregated xray results
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
-        with:
-          retention-days: 1
-          name: xray-reports-${{ matrix.platform }}
-          path: "artifacts-${{ matrix.platform }}/xray_report.json"
-
-      - name: Authenticate to Xray
-        id: authenticate
-        run: |
-          response=$(curl -H "Content-Type: application/json" -X POST \
-                    --data '{"client_id": "${{ env.XRAY_CLIENT_ID }}", "client_secret": "${{ env.XRAY_CLIENT_SECRET }}"}' \
-                    ${{ env.XRAY_API_URL }}/authenticate)
-          echo "Xray Authentication Response: $response"
-          echo "xray_token=$response" >> $GITHUB_OUTPUT
-      - name: Publish report on Xray
-        id: publish-xray
-        run: |
-          response=$(curl -H "Content-Type: application/json" \
-                    -H "Authorization: Bearer ${{ steps.authenticate.outputs.xray_token }}" \
-                    -X POST \
-                    --data @artifacts-${{ matrix.platform }}/xray_report.json \
-                    ${{ env.XRAY_API_URL }}/import/execution)
-          echo "Xray Report Response: $response"
-          key=$(echo $response | jq -r '.key')
-          echo "xray_key=$key" >> $GITHUB_OUTPUT
-      - name: Write Xray report link in summary
-        shell: bash
-        env:
-          XRAY_URL: ${{ env.JIRA_URL }}/${{ steps.publish-xray.outputs.xray_key }}
-        run: echo "[Open report](${XRAY_URL})" >> "$GITHUB_STEP_SUMMARY"
-
   report-on-slack:
     name: "Test Mobile E2E > Slack Report"
     runs-on: ubuntu-22.04
     needs: [determine-builds, allure-report-android, allure-report-ios]
-    if: ${{ !cancelled() && (needs.allure-report-ios.outputs.finalStatus || needs.allure-report-android.outputs.finalStatus) }}
+    if: ${{ !cancelled() && !inputs.ci_smoke && (needs.allure-report-ios.outputs.finalStatus || needs.allure-report-android.outputs.finalStatus) }}
     env:
-      IOS_STATUS: ${{ needs.allure-report-ios.outputs.finalStatus }}
-      IOS_REPORT_URL: ${{ needs.allure-report-ios.outputs.report-url }}
-      IOS_MISSING_SHARDS: ${{ needs.allure-report-ios.outputs.missingShards }}
-      ANDROID_STATUS: ${{ needs.allure-report-android.outputs.finalStatus }}
-      ANDROID_REPORT_URL: ${{ needs.allure-report-android.outputs.report-url }}
-      ANDROID_MISSING_SHARDS: ${{ needs.allure-report-android.outputs.missingShards }}
-      TESTS_TYPE: ${{ inputs.tests_type }}
+      SLACK_TOKEN: ${{ secrets.SLACK_BOT_USER_OAUTH_ACCESS_TOKEN }}
+      REF: ${{ inputs.ref || github.ref_name }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      HEADER_DEVICES: >-
+        ${{ inputs.tests_type == 'Android Only'
+          && format('Android:{0}', fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).android_device)
+          || (inputs.tests_type == 'iOS Only'
+            && format('iOS:{0}', fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).ios_device)
+            || format('iOS:{0} / Android:{1}', fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).ios_device, fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).android_device)) }}
+      # A platform's label is blanked out when tests_type excludes it; the e2e-slack-report
+      # composite then drops that row entirely (and its status stops driving the color).
+      IOS_LABEL: ${{ inputs.tests_type != 'Android Only' && 'iOS' || '' }}
+      ANDROID_LABEL: ${{ inputs.tests_type != 'iOS Only' && 'Android' || '' }}
     steps:
-      - name: format message
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        id: message
-        env:
-          REF_NAME: ${{ inputs.ref || github.ref_name }}
-          IOS_DEVICE: ${{ needs.determine-builds.outputs.ios_device }}
-          ANDROID_DEVICE: ${{ needs.determine-builds.outputs.android_device }}
-          SMOKE_TESTS_SUFFIX: ${{ inputs.smoke_tests && ' (Smoke Tests)' || '' }}
-          IOS_SUMMARY: ${{ needs.allure-report-ios.outputs.summary_message || 'No test results' }}
-          ANDROID_SUMMARY: ${{ needs.allure-report-android.outputs.summary_message || 'No test results' }}
-          SERVER_URL: ${{ github.server_url }}
-          REPOSITORY: ${{ github.repository }}
-          RUN_ID: ${{ github.run_id }}
+      - name: Report e2e results to Slack
+        if: ${{ env.SLACK_TOKEN != '' }}
+        uses: LedgerHQ/ledger-live/tools/actions/composites/e2e-slack-report@develop
         with:
-          script: |
-            const fs = require("fs");
-            const text = "Ledger Live Mobile E2E tests finished";
-            const header = [
-              {
-                "type": "header",
-                "text": {
-                  "type": "plain_text",
-                  "text": `:ledger-logo: Ledger Live Mobile E2E tests results on ${process.env.REF_NAME} - iOS:${process.env.IOS_DEVICE} / Android:${process.env.ANDROID_DEVICE}${process.env.SMOKE_TESTS_SUFFIX}`,
-                  "emoji": true
-                }
-              },
-              {
-                "type": "divider"
-              }
-            ];
-
-            const iOSResult = [
-              {
-                "type": "section",
-                "text": {
-                  "type": "mrkdwn",
-                  "text": `🍏 iOS · FF '${process.env.IOS_FEATURE_FLAGS}' · ${process.env.IOS_DEVICE} : ${process.env.IOS_SUMMARY}`
-                }
-              }
-            ];
-
-            const androidResult = [
-              {
-                "type": "section",
-                "text": {
-                  "type": "mrkdwn",
-                  "text": `🤖 Android · FF '${process.env.ANDROID_FEATURE_FLAGS}' · ${process.env.ANDROID_DEVICE} : ${process.env.ANDROID_SUMMARY}`
-                }
-              }
-            ];
-
-            const iOSInfo = [
-              {
-                "type": "mrkdwn",
-                "text": process.env.IOS_REPORT_URL ? `*Allure Report iOS*\n<${process.env.IOS_REPORT_URL}|Allure Report iOS>` : '*Allure Report iOS*\nNo Allure Report'
-              }
-            ];
-
-            const androidInfo = [
-              {
-                "type": "mrkdwn",
-                "text": process.env.ANDROID_REPORT_URL ? `*Allure Report Android*\n<${process.env.ANDROID_REPORT_URL}|Allure Report Android>` : '*Allure Report Android*\nNo Allure Report'
-              }
-            ];
-
-            const infoFields = []
-              .concat(process.env.TESTS_TYPE === 'Android Only' ? [] : iOSInfo)
-              .concat(process.env.TESTS_TYPE === 'iOS Only' ? [] : androidInfo)
-              .concat([
-              {
-                "type": "mrkdwn",
-                "text": `*Workflow*\n<${process.env.SERVER_URL}/${process.env.REPOSITORY}/actions/runs/${process.env.RUN_ID}|Workflow run>`
-              }
-            ]);
-
-            const infoBlock = [
-              {
-                "type": "divider"
-              },
-              {
-                "type": "section",
-                "fields": infoFields
-              }
-            ];
-
-            // Warning block for failed shards
-            const warningBlocks = [];
-            if (process.env.IOS_MISSING_SHARDS) {
-              warningBlocks.push({
-                "type": "section",
-                "text": {
-                  "type": "mrkdwn",
-                  "text": `⚠️ *Warning*: iOS - Missing results for shard(s): ${process.env.IOS_MISSING_SHARDS}.`
-                }
-              });
-            }
-            if (process.env.ANDROID_MISSING_SHARDS) {
-              warningBlocks.push({
-                "type": "section",
-                "text": {
-                  "type": "mrkdwn",
-                  "text": `⚠️ *Warning*: Android - Missing results for shard(s): ${process.env.ANDROID_MISSING_SHARDS}.`
-                }
-              });
-            }
-
-            const blocks = []
-              .concat(header)
-              .concat(process.env.TESTS_TYPE === 'Android Only' ? [] : iOSResult)
-              .concat(process.env.TESTS_TYPE === 'iOS Only' ? [] : androidResult)
-              .concat(warningBlocks.length > 0 ? warningBlocks : [])
-              .concat(infoBlock);
-
-            const result = {
-                text: " ",
-                attachments: [
-                  {
-                    color: process.env.ANDROID_STATUS !== 'success' || (process.env.IOS_STATUS !== 'success' && process.env.ANDROID_ONLY == 'false')
-                      ? "#FF333C"
-                      : "#33FF39",
-                    fallback: text,
-                    blocks,
-                  },
-                ],
-              };
-
-            fs.writeFileSync(`./payload-slack-content.json`, JSON.stringify({ ...result, channel: "CTMQ0S5SB" }, null, 2));
-            fs.writeFileSync(`./payload-slack-content-alt.json`, JSON.stringify({ ...result, channel: "C05FKJ7DFAP" }, null, 2));
-      - name: post to a Slack channel
-        id: slack
-        uses: slackapi/slack-github-action@dcb1066f776dd043e64d0e8ba94ca15cc7e1875d # v4.0.0
-        with:
-          method: chat.postMessage
-          token: ${{ secrets.SLACK_BOT_USER_OAUTH_ACCESS_TOKEN }}
-          payload-file-path: "./payload-slack-content.json"
-      - name: post to a Slack channel
-        if: ${{ inputs.slack_notif || github.event_name == 'schedule' }}
-        uses: slackapi/slack-github-action@dcb1066f776dd043e64d0e8ba94ca15cc7e1875d # v4.0.0
-        with:
-          method: chat.postMessage
-          token: ${{ secrets.SLACK_BOT_USER_OAUTH_ACCESS_TOKEN }}
-          payload-file-path: "./payload-slack-content-alt.json"
+          token: ${{ env.SLACK_TOKEN }}
+          channel: CTMQ0S5SB
+          # Second channel only on scheduled runs / opt-in.
+          secondary_channel: ${{ (inputs.slack_notif || env.NIGHTLY_RUN == 'true') && 'C05FKJ7DFAP' || '' }}
+          product: "Ledger Live Mobile E2E"
+          ref: ${{ env.REF }}
+          smoke_tests: ${{ inputs.smoke_tests }}
+          header_devices: ${{ env.HEADER_DEVICES }}
+          run_url: ${{ env.RUN_URL }}
+          row1_emoji: "🍏"
+          row1_label: ${{ env.IOS_LABEL }}
+          row1_flags: ${{ env.IOS_FEATURE_FLAGS }}
+          row1_device: ${{ fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).ios_device }}
+          row1_summary: ${{ needs.allure-report-ios.outputs.summary_message }}
+          row1_report_url: ${{ needs.allure-report-ios.outputs.report-url }}
+          row1_status: ${{ needs.allure-report-ios.outputs.finalStatus }}
+          row1_missing_shards: ${{ needs.allure-report-ios.outputs.missingShards }}
+          row1_qaa_url: ${{ needs.allure-report-ios.outputs.qaa-report-url }}
+          row2_emoji: "🤖"
+          row2_label: ${{ env.ANDROID_LABEL }}
+          row2_flags: ${{ env.ANDROID_FEATURE_FLAGS }}
+          row2_device: ${{ fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).android_device }}
+          row2_summary: ${{ needs.allure-report-android.outputs.summary_message }}
+          row2_report_url: ${{ needs.allure-report-android.outputs.report-url }}
+          row2_status: ${{ needs.allure-report-android.outputs.finalStatus }}
+          row2_missing_shards: ${{ needs.allure-report-android.outputs.missingShards }}
+          row2_qaa_url: ${{ needs.allure-report-android.outputs.qaa-report-url }}
 
   merge-ios-timings:
     name: Merge iOS Timing Files
@@ -1478,7 +1543,7 @@ jobs:
       contents: read
     needs: [determine-builds, detox-tests-ios]
     runs-on: ubuntu-24.04
-    if: ${{ !cancelled() && (needs.detox-tests-ios.result == 'success' || needs.detox-tests-ios.result == 'failure') }}
+    if: ${{ !cancelled() && !inputs.ci_smoke && (needs.detox-tests-ios.result == 'success' || needs.detox-tests-ios.result == 'failure') }}
     steps:
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@e6de054238d6b7531b4efff3b6587d9aade6a06c # v6
@@ -1489,7 +1554,7 @@ jobs:
       - uses: LedgerHQ/ledger-live/tools/actions/composites/merge-e2e-detox-timings@develop
         with:
           artifacts_dir: ${{ env.MOBILE_ARTIFACTS_ROOT }}
-          key: ${{ needs.determine-builds.outputs.ios_timing_cache_key }}
+          key: ${{ fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).ios_timing_cache_key }}
           aws_access_key_id: ${{ env.AWS_ACCESS_KEY_ID }}
           aws_secret_access_key: ${{ env.AWS_SECRET_ACCESS_KEY }}
           aws_session_token: ${{ env.AWS_SESSION_TOKEN }}
@@ -1510,7 +1575,7 @@ jobs:
       contents: read
     needs: [determine-builds, detox-tests-android]
     runs-on: ubuntu-24.04
-    if: ${{ !cancelled() && (needs.detox-tests-android.result == 'success' || needs.detox-tests-android.result == 'failure') }}
+    if: ${{ !cancelled() && !inputs.ci_smoke && (needs.detox-tests-android.result == 'success' || needs.detox-tests-android.result == 'failure') }}
     steps:
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@e6de054238d6b7531b4efff3b6587d9aade6a06c # v6
@@ -1521,7 +1586,7 @@ jobs:
       - uses: LedgerHQ/ledger-live/tools/actions/composites/merge-e2e-detox-timings@develop
         with:
           artifacts_dir: ${{ env.MOBILE_ARTIFACTS_ROOT }}
-          key: ${{ needs.determine-builds.outputs.android_timing_cache_key }}
+          key: ${{ fromJSON(inputs.build_plan || needs.determine-builds.outputs.plan).android_timing_cache_key }}
           aws_access_key_id: ${{ env.AWS_ACCESS_KEY_ID }}
           aws_secret_access_key: ${{ env.AWS_SECRET_ACCESS_KEY }}
           aws_session_token: ${{ env.AWS_SESSION_TOKEN }}

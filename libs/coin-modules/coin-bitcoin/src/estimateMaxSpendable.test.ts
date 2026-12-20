@@ -1,5 +1,5 @@
 // libs/coin-modules/coin-bitcoin/src/estimateMaxSpendable.test.ts
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 
 // ---------- Mocks (paths must match imports inside estimateMaxSpendable.ts) ----------
 const estimateAccountMaxSpendable = jest.fn().mockResolvedValue(new BigNumber(123456));
@@ -46,8 +46,8 @@ const setExplorer = (exp: any) => {
   currentExplorer = exp;
 };
 
-function makeAccount(currencyId = "bitcoin") {
-  return { id: "acc_1", currency: { id: currencyId } } as any;
+function makeAccount(currencyId = "bitcoin", pendingOperations: any[] = []) {
+  return { id: "acc_1", currency: { id: currencyId }, pendingOperations } as any;
 }
 
 function makeTx(feePerByte?: BigNumber.Value, overrides: Partial<Transaction> = {}) {
@@ -76,9 +76,9 @@ test("passes manual 1 sat/vB through unchanged", async () => {
   const account = makeAccount();
   const tx = makeTx(1);
 
-  await estimateMaxSpendable({ account, parentAccount: undefined, transaction: tx });
+  await estimateMaxSpendable(jest.fn(), { account, parentAccount: undefined, transaction: tx });
 
-  const feeArg = estimateAccountMaxSpendable.mock.calls[0][1]; // number
+  const feeArg = estimateAccountMaxSpendable.mock.calls[0][2]; // number
   expect(feeArg).toBe(1);
 });
 
@@ -86,9 +86,9 @@ test("passes user fee already above floor through unchanged (user=3)", async () 
   const account = makeAccount();
   const tx = makeTx(3);
 
-  await estimateMaxSpendable({ account, parentAccount: undefined, transaction: tx });
+  await estimateMaxSpendable(jest.fn(), { account, parentAccount: undefined, transaction: tx });
 
-  const feeArg = estimateAccountMaxSpendable.mock.calls[0][1];
+  const feeArg = estimateAccountMaxSpendable.mock.calls[0][2];
   expect(feeArg).toBe(3);
 });
 
@@ -96,9 +96,9 @@ test("passes fractional fee through unchanged (user=1.2)", async () => {
   const account = makeAccount();
   const tx = makeTx(1.2);
 
-  await estimateMaxSpendable({ account, parentAccount: undefined, transaction: tx });
+  await estimateMaxSpendable(jest.fn(), { account, parentAccount: undefined, transaction: tx });
 
-  const feeArg = estimateAccountMaxSpendable.mock.calls[0][1];
+  const feeArg = estimateAccountMaxSpendable.mock.calls[0][2];
   expect(feeArg).toBe(1.2);
 });
 
@@ -107,9 +107,9 @@ test("ignores higher relay floor when not clamping (relay≈2, user=1 → still 
   const account = makeAccount();
   const tx = makeTx(1);
 
-  await estimateMaxSpendable({ account, parentAccount: undefined, transaction: tx });
+  await estimateMaxSpendable(jest.fn(), { account, parentAccount: undefined, transaction: tx });
 
-  const feeArg = estimateAccountMaxSpendable.mock.calls[0][1];
+  const feeArg = estimateAccountMaxSpendable.mock.calls[0][2];
   expect(feeArg).toBe(1);
 });
 
@@ -118,9 +118,9 @@ test("no clamp on explorer error (user=1 → 1)", async () => {
   const account = makeAccount();
   const tx = makeTx(1);
 
-  await estimateMaxSpendable({ account, parentAccount: undefined, transaction: tx });
+  await estimateMaxSpendable(jest.fn(), { account, parentAccount: undefined, transaction: tx });
 
-  const feeArg = estimateAccountMaxSpendable.mock.calls[0][1];
+  const feeArg = estimateAccountMaxSpendable.mock.calls[0][2];
   expect(feeArg).toBe(1);
 });
 
@@ -129,10 +129,10 @@ test("uses defaultFeePerByte from getAccountNetworkInfo when tx.feePerByte is mi
   const account = makeAccount();
   const tx = makeTx(undefined);
 
-  await estimateMaxSpendable({ account, parentAccount: undefined, transaction: tx });
+  await estimateMaxSpendable(jest.fn(), { account, parentAccount: undefined, transaction: tx });
 
   expect(getAccountNetworkInfo).toHaveBeenCalled();
-  const feeArg = estimateAccountMaxSpendable.mock.calls[0][1];
+  const feeArg = estimateAccountMaxSpendable.mock.calls[0][2];
   expect(feeArg).toBe(1);
 });
 
@@ -141,7 +141,28 @@ test("returns 0 when wallet estimator returns negative", async () => {
   const account = makeAccount();
   const tx = makeTx(2);
 
-  const res = await estimateMaxSpendable({ account, parentAccount: undefined, transaction: tx });
+  const res = await estimateMaxSpendable(jest.fn(), {
+    account,
+    parentAccount: undefined,
+    transaction: tx,
+  });
 
   expect(res.isEqualTo(0)).toBe(true);
+});
+
+test("excludes the UTXOs spent by pending operations, on top of the transaction's", async () => {
+  const account = makeAccount("litecoin", [
+    { hash: "pending1", extra: { inputRefs: [{ hash: "utxoA", outputIndex: 1, address: "a" }] } },
+  ]);
+  const tx = makeTx(2, {
+    utxoStrategy: { strategy: 2, excludeUTXOs: [{ hash: "userExcluded", outputIndex: 0 }] },
+  });
+
+  await estimateMaxSpendable(jest.fn(), { account, parentAccount: undefined, transaction: tx });
+
+  const excludeArg = estimateAccountMaxSpendable.mock.calls[0][3];
+  expect(excludeArg).toEqual([
+    { hash: "userExcluded", outputIndex: 0 },
+    { hash: "utxoA", outputIndex: 1 },
+  ]);
 });

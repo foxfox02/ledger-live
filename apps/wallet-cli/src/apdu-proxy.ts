@@ -1,7 +1,6 @@
 #!/usr/bin/env bun
 // HTTP + WebSocket APDU proxy reusing the wallet-cli DMK stack: a drop-in for the
 // legacy `run:cli proxy`, without the node-hid native build.
-import "./embed-usb-native";
 import os from "node:os";
 import {
   ensureWalletCliDmkTransport,
@@ -59,8 +58,8 @@ function main(): void {
   const serialize = createExchangeQueue();
   let wsIndex = 0;
 
-  // Registers the shared SIGINT/SIGTERM USB teardown hooks.
-  registerWalletCliDmkTransport();
+  // Registers the shared SIGINT/SIGTERM USB teardown hooks. The proxy relays USB only.
+  registerWalletCliDmkTransport({ usbOnly: true });
 
   const log = (message: string) => writeStderr(`${colors.dim("[proxy]")} ${message}\n`);
   const vlog = (message: string) => {

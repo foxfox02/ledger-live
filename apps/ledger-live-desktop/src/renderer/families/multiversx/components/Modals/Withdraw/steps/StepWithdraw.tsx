@@ -2,8 +2,8 @@ import React, { Fragment, useCallback } from "react";
 import { denominate } from "@ledgerhq/live-common/families/multiversx/helpers";
 import { useAccountBridge } from "@ledgerhq/live-common/bridge/useAccountBridge";
 import { Trans } from "react-i18next";
-import { BigNumber } from "bignumber.js";
-import TrackPage from "~/renderer/analytics/TrackPage";
+import BigNumber from "bignumber.js";
+import { TrackScreen } from "@shared/analytics-react";
 import Box from "~/renderer/components/Box";
 import Button from "~/renderer/components/Button";
 import Text from "~/renderer/components/Text";
@@ -45,7 +45,7 @@ const StepWithdraw = (props: StepProps) => {
   );
   return (
     <Box flow={1}>
-      <TrackPage
+      <TrackScreen
         category="ClaimRewards Flow"
         name="Step 1"
         flow="stake"

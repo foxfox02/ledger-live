@@ -1,13 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it, mock } from "bun:test";
+import { LiveConfig } from "@ledgerhq/live-config/LiveConfig";
+import { walletCliConfig } from "../../config";
 import type { AccountDescriptor } from "../models";
 import type { CommandOutput } from "../../output";
 import type { WalletAdapter } from "../index";
 import type { DefiProduct } from "./api.types";
-import { activateEarnApiMock, deactivateEarnApiMock } from "./__test-helpers__/earn-api-mock";
-import {
-  activateSignBroadcastMock,
-  deactivateSignBroadcastMock,
-} from "./__test-helpers__/sign-and-broadcast-mock";
+import { earnApiMock } from "./__test-helpers__/earn-api-mock";
+import { signBroadcastMock } from "./__test-helpers__/sign-and-broadcast-mock";
 
 const PRODUCT: DefiProduct = {
   id: "usdc-vault",
@@ -26,7 +25,10 @@ const signAndBroadcastIntent = mock(async (_params: unknown) => ({ txHash: "0xde
 // Scope these earn-api + sign-and-broadcast fakes to this file's tests only (see the mock helpers for
 // the why — Bun's mock.module is process-global, so we gate the overrides behind an active flag).
 beforeAll(() => {
-  activateEarnApiMock({
+  // depositEvm's chain guard reads chainId via getCurrencyConfiguration (LiveConfig); seed the real
+  // wallet-cli config so it resolves deterministically when this file runs in isolation.
+  LiveConfig.setConfig(walletCliConfig);
+  earnApiMock.activate({
     getDefiProducts: async () => [PRODUCT],
     // 204 no-action: the allowance is already sufficient, so only the deposit leg signs.
     postDefiApprove: async () => ({ status: 204, kind: "no-action" }),
@@ -48,7 +50,7 @@ beforeAll(() => {
     },
     getEthTxStatus: async () => ({ data: { status: "success" } }),
   });
-  activateSignBroadcastMock({
+  signBroadcastMock.activate({
     signAndBroadcastIntent,
     prepareIntentDryRun: async () => ({}),
   });
@@ -59,8 +61,8 @@ const { depositEvm } = await import("./eth-vault-pipeline");
 afterAll(() => {
   // Release this file's fakes so they don't bleed into sibling test files when the whole directory runs
   // in one bun process.
-  deactivateEarnApiMock();
-  deactivateSignBroadcastMock();
+  earnApiMock.deactivate();
+  signBroadcastMock.deactivate();
 });
 
 const descriptor = {
@@ -82,7 +84,7 @@ describe("depositEvm device app", () => {
   it("keeps the Ethereum app but passes the Kiln app dependency to clear-sign vault calldata", async () => {
     const result = await depositEvm({
       descriptor,
-      network: "ethereum:main",
+      network: "ethereum",
       productId: PRODUCT.id,
       amount: "100 USDC",
       dryRun: false,

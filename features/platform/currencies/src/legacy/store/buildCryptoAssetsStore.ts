@@ -78,9 +78,16 @@ export function buildCryptoAssetsStore({
     },
 
     async getTokensSyncHash(currencyId) {
-      const { data, error } = await dispatch(api.endpoints.getTokensSyncHash.initiate(currencyId));
+      // The account sync hash is the network's token list hash. The CAL commit is still queried:
+      // the token cache is validated against it (persisted hashes, eviction on restore), since a
+      // token's metadata can change while the token list does not. Its failure does not fail the
+      // sync, as nothing here reads its value.
+      const [{ data, error }] = await Promise.all([
+        dispatch(api.endpoints.getTokenListHash.initiate(currencyId)),
+        dispatch(api.endpoints.getTokensSyncHash.initiate(currencyId)),
+      ]);
       if (error) throw remapRtkQueryError(error);
-      // A successful query always yields the commit hash; guard the type envelope
+      // A successful query always yields the token list hash; guard the type envelope
       // (string | undefined) instead of an unsafe cast so undefined can't escape.
       if (data === undefined) throw new NetworkDown();
       return data;
@@ -95,14 +102,26 @@ export function buildCryptoAssetsStore({
 export function remapRtkQueryError(error: FetchBaseQueryError | SerializedError): Error {
   if ("status" in error) {
     const { status } = error;
-    if (typeof status === "number") {
-      if (status >= 400 && status < 500) return new LedgerAPI4xx();
-      if (status >= 500 && status < 600) return new LedgerAPI5xx();
-      return new NetworkDown();
+    const httpStatus = httpStatusOf(error);
+    if (httpStatus !== undefined && httpStatus >= 400 && httpStatus < 500) {
+      return new LedgerAPI4xx(httpStatus);
     }
-    if (status === "FETCH_ERROR") return new NetworkDown();
-    // PARSING_ERROR / TIMEOUT_ERROR / CUSTOM_ERROR — surface the message.
-    return new Error("error" in error ? error.error : String(status));
+    if (httpStatus !== undefined && httpStatus >= 500 && httpStatus < 600) {
+      return new LedgerAPI5xx(httpStatus);
+    }
+    if (typeof status === "number" || status === "FETCH_ERROR") return new NetworkDown();
+    // PARSING_ERROR of a 2xx / TIMEOUT_ERROR / CUSTOM_ERROR — surface the message.
+    return new Error("error" in error ? toErrorMessage(error.error, status) : String(status));
   }
   return new Error(error.message ?? "Unknown crypto-assets store error");
+}
+
+// An error page that is not JSON arrives as PARSING_ERROR; its HTTP status is on `originalStatus`.
+function httpStatusOf(error: FetchBaseQueryError): number | undefined {
+  if (typeof error.status === "number") return error.status;
+  return error.status === "PARSING_ERROR" ? error.originalStatus : undefined;
+}
+
+function toErrorMessage(rawError: unknown, status: string): string {
+  return typeof rawError === "string" ? rawError : `Unknown ${status.toLowerCase()} error`;
 }

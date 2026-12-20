@@ -1,130 +1,93 @@
-import { z } from "zod";
-import { getCryptoCurrencyById } from "@domain/entity-currency-crypto";
+import {
+  CryptoCurrencyIdSchema,
+  getCryptoCurrencyById,
+  type CryptoCurrencyId,
+} from "@domain/entity-currency-crypto";
+import {
+  UnknownNetworkError,
+  currencyIdFromNetwork as currencyIdFromKnownNetwork,
+  networkFromCurrencyId,
+  toNetworkId,
+  type NetworkId,
+} from "@domain/entity-network";
+import {
+  isWalletCliSupportedCurrency,
+  listWalletCliSupportedCurrencyIds,
+} from "../supported-currencies";
+import type { AccountDescriptorV0 } from "./v0";
+import { networkFromLegacy } from "./v1";
 
-/**
- * A Network identifies a blockchain by name and environment.
- *
- * Examples:
- *   { name: "bitcoin",  env: "main"    }
- *   { name: "ethereum", env: "main"    }
- *   { name: "ethereum", env: "goerli"  }
- *   { name: "solana",   env: "devnet"  }
- *
- * `env` is "main" for mainnets. For testnets and devnets it is the suffix
- * from the live-common currencyId (e.g. "testnet", "devnet", "goerli", "sepolia").
- * The user-facing alias "mainnet" is normalised to "main" by parseNetworkArg().
- */
-export const NetworkSchema = z.object({
-  name: z.string().min(1),
-  env: z.string().min(1),
-});
+export {
+  NetworkIdSchema,
+  UnknownNetworkError,
+  networkFromCurrencyId,
+  toNetworkId,
+  type NetworkId,
+} from "@domain/entity-network";
 
-export type Network = z.infer<typeof NetworkSchema>;
-
-// ---------------------------------------------------------------------------
-// User-facing alias normalisation
-// ---------------------------------------------------------------------------
-
-/** Normalises user-facing env aliases to the canonical form. */
-const ENV_ALIASES: Record<string, string> = {
-  mainnet: "main",
-};
-
-function normalizeEnv(raw: string): string {
-  return ENV_ALIASES[raw.toLowerCase()] ?? raw.toLowerCase();
+/** The network of a V0 descriptor; throws UnknownNetworkError for an empty or unknown currency id. */
+export function networkOfV0(descriptor: Pick<AccountDescriptorV0, "currencyId">): NetworkId {
+  const parsed = CryptoCurrencyIdSchema.safeParse(descriptor.currencyId);
+  if (!parsed.success) {
+    throw new UnknownNetworkError(`Unknown network "${descriptor.currencyId}"`);
+  }
+  return networkFromCurrencyId(parsed.data);
 }
 
 /**
- * Parse a CLI network argument.
+ * Parse a CLI network argument into a network id.
  *
  * Accepted forms:
- *   "ethereum"          → { name: "ethereum", env: "main" }   (no env = mainnet)
- *   "ethereum:mainnet"  → { name: "ethereum", env: "main" }
- *   "ethereum:main"     → { name: "ethereum", env: "main" }
- *   "bitcoin:testnet"   → { name: "bitcoin",  env: "testnet" }
- *   "solana:devnet"     → { name: "solana",   env: "devnet"  }
- *   "ethereum:goerli"   → { name: "ethereum", env: "goerli" }
+ *   "ethereum"          → "ethereum"
+ *   "bitcoin_testnet"   → "bitcoin_testnet"
+ *   "Ethereum_Sepolia"  → "ethereum_sepolia"
+ * and the deprecated version 1 `<name>:<env>` form:
+ *   "ethereum:mainnet"  → "ethereum"
+ *   "bitcoin:testnet"   → "bitcoin_testnet"
  */
-export function parseNetworkArg(input: string): Network {
-  const colonIdx = input.indexOf(":");
-  if (colonIdx === -1) {
-    return { name: input.toLowerCase(), env: "main" };
-  }
-  return {
-    name: input.slice(0, colonIdx).toLowerCase(),
-    env: normalizeEnv(input.slice(colonIdx + 1)),
-  };
+export function parseNetworkArg(input: string): NetworkId {
+  return toNetworkId(normalizeNetworkArg(input));
 }
 
-/** Serialize a Network to its canonical string form, e.g. "ethereum:main". */
-export function serializeNetwork(network: Network): string {
-  return `${network.name}:${network.env}`;
+/** {@link parseNetworkArg} without the network id check: only a malformed `<name>:<env>` form throws. */
+export function normalizeNetworkArg(input: string): string {
+  const [name, env, ...extra] = input.toLowerCase().split(":");
+  if (env === undefined) return name;
+  if (!env || extra.length > 0) throw new UnknownNetworkError(`Unknown network "${input}"`);
+  return networkFromLegacy(name, env === "mainnet" ? "main" : env);
 }
 
-/**
- * Shorthand for serializeNetwork(networkFromCurrencyId(currencyId)).
- * Converts a live-common currencyId directly to a canonical network string.
- * e.g. "bitcoin_testnet" → "bitcoin:testnet", "ethereum" → "ethereum:main"
- */
-export function networkStringFromCurrencyId(currencyId: string): string {
-  return serializeNetwork(networkFromCurrencyId(currencyId));
+/** The mainnet a testnet network belongs to (`solana_devnet` → `solana`), else the network itself. */
+export function mainnetOf(network: NetworkId): NetworkId {
+  const mainnet = getCryptoCurrencyById(currencyIdFromKnownNetwork(network)).isTestnetFor;
+  return mainnet === undefined ? network : toNetworkId(mainnet);
 }
 
 // ---------------------------------------------------------------------------
-// Network ↔ live-common currencyId mapping
+// Network → live-common currencyId mapping, restricted to wallet-cli support
 // ---------------------------------------------------------------------------
 
-export class UnknownNetworkError extends Error {
+export class UnsupportedNetworkError extends Error {
   constructor(message: string) {
     super(message);
-    this.name = "UnknownNetworkError";
+    this.name = "UnsupportedNetworkError";
   }
-}
-
-/**
- * Convert a live-common currencyId to a Network.
- *
- * Uses CryptoCurrency.isTestnetFor to detect non-mainnet variants:
- *   "bitcoin"          → { name: "bitcoin",  env: "main" }
- *   "bitcoin_testnet"  → { name: "bitcoin",  env: "testnet" }  (isTestnetFor = "bitcoin")
- *   "solana_devnet"    → { name: "solana",   env: "devnet" }   (isTestnetFor = "solana")
- *   "ethereum_goerli"  → { name: "ethereum", env: "goerli" }   (isTestnetFor = "ethereum")
- *
- * Throws UnknownNetworkError if the currencyId is not found in the currency registry.
- */
-export function networkFromCurrencyId(currencyId: string): Network {
-  let currency;
-  try {
-    currency = getCryptoCurrencyById(currencyId);
-  } catch {
-    throw new UnknownNetworkError(
-      `Unknown currencyId "${currencyId}": not found in currency registry`,
-    );
-  }
-  if (currency.isTestnetFor) {
-    // e.g. bitcoin_testnet → { name: "bitcoin", env: "testnet" }
-    const env = currencyId.slice(currency.isTestnetFor.length + 1);
-    return { name: currency.isTestnetFor, env };
-  }
-  return { name: currencyId, env: "main" };
 }
 
 /**
  * Convert a Network to the corresponding live-common currencyId.
  *
- * Mapping rule:
- *   env === "main" → currencyId = network.name        (e.g. "ethereum")
- *   otherwise      → currencyId = name_env            (e.g. "bitcoin_testnet", "solana_devnet")
- *
  * Throws UnknownNetworkError if the resulting currencyId is not known.
+ * Throws UnsupportedNetworkError if it is known but not supported by wallet-cli (e.g. "base").
+ *
+ * @deprecated Prefer the asset id / parentCurrencyId, or account data. Keep only for legacy
+ * reconciliation — see `@domain/entity-network`.
  */
-export function currencyIdFromNetwork(network: Network): string {
-  const currencyId = network.env === "main" ? network.name : `${network.name}_${network.env}`;
-  try {
-    getCryptoCurrencyById(currencyId);
-  } catch {
-    throw new UnknownNetworkError(
-      `No currency found for network "${network.name}:${network.env}" (tried currencyId "${currencyId}")`,
+export function currencyIdFromNetwork(network: NetworkId): CryptoCurrencyId {
+  const currencyId = currencyIdFromKnownNetwork(network);
+  if (!isWalletCliSupportedCurrency(getCryptoCurrencyById(currencyId))) {
+    throw new UnsupportedNetworkError(
+      `Network "${network}" is not supported by wallet-cli. Supported networks: ${listWalletCliSupportedCurrencyIds().join(", ")} (and their testnets).`,
     );
   }
   return currencyId;

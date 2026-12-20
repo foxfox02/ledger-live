@@ -1,56 +1,17 @@
+import { DdRum } from "@datadog/mobile-react-native";
 import {
-  validateLargeMoverCurrencyIds,
+  validateEarnMenuModal,
   validateLargeMoverLedgerIds,
   validateMarketAssetPath,
   validateMarketListCategory,
 } from "../validation";
 
-describe("validateLargeMoverCurrencyIds", () => {
-  it("should return null when currencyIds is null", () => {
-    const result = validateLargeMoverCurrencyIds(null);
-    expect(result).toBeNull();
-  });
+jest.mock("@datadog/mobile-react-native", () => ({
+  DdRum: { addError: jest.fn() },
+  ErrorSource: { SOURCE: "SOURCE" },
+}));
 
-  it("should return null when currencyIds is undefined", () => {
-    const result = validateLargeMoverCurrencyIds(null);
-    expect(result).toBeNull();
-  });
-
-  it("should return null when currencyIds is an empty string", () => {
-    const result = validateLargeMoverCurrencyIds("");
-    expect(result).toBeNull();
-  });
-
-  it("should return null when currencyIds is only whitespace", () => {
-    const result = validateLargeMoverCurrencyIds("   ");
-    expect(result).toBeNull();
-  });
-
-  it("should uppercase single currencyId", () => {
-    const result = validateLargeMoverCurrencyIds("btc");
-    expect(result).toBe("BTC");
-  });
-
-  it("should uppercase multiple currencyIds separated by commas", () => {
-    const result = validateLargeMoverCurrencyIds("btc,eth,xrp");
-    expect(result).toBe("BTC,ETH,XRP");
-  });
-
-  it("should uppercase and trim currencyIds with whitespace", () => {
-    const result = validateLargeMoverCurrencyIds("  btc,eth  ");
-    expect(result).toBe("BTC,ETH");
-  });
-
-  it("should handle already uppercase currencyIds", () => {
-    const result = validateLargeMoverCurrencyIds("BTC,ETH");
-    expect(result).toBe("BTC,ETH");
-  });
-
-  it("should handle mixed case currencyIds", () => {
-    const result = validateLargeMoverCurrencyIds("BtC,eTh,XrP");
-    expect(result).toBe("BTC,ETH,XRP");
-  });
-});
+jest.mock("../../../datadog", () => ({ isDatadogEnabled: true }));
 
 describe("validateLargeMoverLedgerIds", () => {
   it("should return null when ledgerIds is null", () => {
@@ -131,5 +92,79 @@ describe("validateMarketListCategory", () => {
     expect(validateMarketListCategory(" Stocks ")).toBe("stocks");
     expect(validateMarketListCategory("STARRED")).toBe("starred");
     expect(validateMarketListCategory("all")).toBe("all");
+  });
+});
+
+function sentContexts(): string {
+  return JSON.stringify(jest.mocked(DdRum.addError).mock.calls.map(call => call[3]));
+}
+
+describe("deeplink security events", () => {
+  const address = "0x71C7656EC7ab88b098defB751B7401B5f6d8976F";
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it("sends the length of malformed JSON, not its text", () => {
+    const malformed = `{"address":"${address}"`;
+    expect(validateEarnMenuModal("Title", malformed)).toBeNull();
+
+    expect(DdRum.addError).toHaveBeenCalledWith(
+      "Deeplink security event: invalid_json",
+      "SOURCE",
+      "",
+      expect.objectContaining({
+        deeplink_security: expect.objectContaining({
+          reason: "parse_error",
+          json_length: malformed.length,
+          error_name: "SyntaxError",
+        }),
+      }),
+    );
+    expect(sentContexts()).not.toContain(address);
+  });
+
+  it("sends the length of JSON that fails validation, not its text", () => {
+    expect(validateEarnMenuModal("Title", JSON.stringify({ address }))).toBeNull();
+
+    expect(DdRum.addError).toHaveBeenCalledWith(
+      "Deeplink security event: invalid_json",
+      "SOURCE",
+      "",
+      expect.objectContaining({
+        deeplink_security: expect.objectContaining({ reason: "validation_failed" }),
+      }),
+    );
+    expect(sentContexts()).not.toContain(address);
+  });
+
+  it("sends only the host of a rejected link", () => {
+    const options = JSON.stringify([
+      {
+        label: "Claim",
+        metadata: {
+          button: "claim",
+          live_app: "earn",
+          flow: "stake",
+          link: `https://evil.example/claim?address=${address}`,
+        },
+      },
+    ]);
+
+    expect(validateEarnMenuModal("Title", options)).toBeNull();
+
+    expect(DdRum.addError).toHaveBeenCalledWith(
+      "Deeplink security event: validation_failed",
+      "SOURCE",
+      "",
+      expect.objectContaining({
+        deeplink_security: expect.objectContaining({
+          reason: "invalid_metadata_link",
+          link_host: "evil.example",
+        }),
+      }),
+    );
+    expect(sentContexts()).not.toContain(address);
   });
 });

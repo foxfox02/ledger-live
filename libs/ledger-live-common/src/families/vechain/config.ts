@@ -1,18 +1,4 @@
-import { CurrencyLiveConfigDefinition } from "../../config";
+import { vechainDefaults } from "@ledgerhq/coin-vechain/config";
+import { currencyDefaultsToLiveConfig } from "../../config";
 
-const vechainConfig: CurrencyLiveConfigDefinition = {
-  config_currency_vechain: {
-    type: "object",
-    default: {
-      status: {
-        type: "active",
-        features: [{ id: "blockchain_txs", status: "active" }],
-      },
-      infra: {
-        API_VECHAIN_THOREST: "https://vechain.coin.ledger.com",
-      },
-    },
-  },
-};
-
-export { vechainConfig };
+export const vechainConfig = currencyDefaultsToLiveConfig(vechainDefaults);

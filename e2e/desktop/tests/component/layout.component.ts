@@ -1,6 +1,18 @@
 import { expect } from "@playwright/test";
 import { step } from "tests/misc/reporters/step";
 import { Component } from "tests/page/abstractClasses";
+import { TIMEOUT } from "@ledgerhq/live-e2e-shared/timeouts";
+
+// For currencies whose backend is slow to answer: mina's rosetta node takes 35s or so on
+// /search/transactions, well past the default expect timeout.
+const SLOW_SYNC_TIMEOUT = TIMEOUT.xxxlarge;
+
+/**
+ * `slowSync` buys the budget above, which covers one slow account. A spec seeding several pays it
+ * once per account, and states its own `timeout` rather than stretching the shared one for every
+ * currency that will ever set `slowSync`.
+ */
+export type SyncWaitOptions = { slowSync?: boolean; timeout?: number };
 
 export class Layout extends Component {
   readonly renderError = this.page.getByTestId("render-error");
@@ -23,37 +35,17 @@ export class Layout extends Component {
   readonly topbarSynchronizeButton = this.topbarActionButton("synchronize").or(
     this.page.getByTestId("topbar-synchronize-button"),
   );
-  readonly topbarNotificationButton = this.topbarActionButton("notifications").or(
-    this.page.getByTestId("topbar-notification-button"),
-  );
-  readonly topbarSettingsButton = this.topbarActionButton("settings").or(
-    this.page.getByTestId("topbar-settings-button"),
-  );
-  readonly topbarMyLedgerButton = this.topbarActionButton("my-ledger");
-
-  @step("Go to Portfolio")
-  async goToPortfolio() {
-    await this.drawerPortfolioButton.click();
-  }
-
-  @step("Navigate to Market")
-  async goToMarket() {
-    await this.drawerMarketButton.click();
-  }
-
-  @step("Open send modal")
-  async openSendModalFromSideBar() {
-    await this.drawerSendButton.click();
-  }
-
-  @step("Go to Settings")
-  async goToSettings() {
-    await this.topbarSettingsButton.click();
-  }
 
   @step("synchronize accounts")
   async syncAccounts() {
     await this.topbarSynchronizeButton.click();
+  }
+
+  @step("Synchronize accounts and wait for the sync to finish")
+  async syncAccountsAndWaitForSync() {
+    await this.syncAccounts();
+    await expect(this.topbarSynchronizeButton).toHaveAttribute("disabled");
+    await this.waitForSyncButtonToBeEnabled();
   }
 
   @step("Synchronize accounts if available")
@@ -63,13 +55,23 @@ export class Layout extends Component {
     }
   }
 
-  @step("Wait for accounts sync to be finished")
-  async waitForAccountsSyncToBeDone() {
-    await expect(this.topbarSynchronizeButton).not.toHaveText("Synchronizing");
+  /** The topbar only offers a sync action once the wallet holds an account. */
+  @step("Expect no account sync to be offered")
+  async expectSyncButtonHidden() {
+    await this.softExpect(async soft => {
+      await soft(this.topbarSynchronizeButton).toBeHidden();
+    });
+  }
+
+  @step("Expect no render error")
+  async expectNoRenderError() {
+    await expect(this.renderError).toBeHidden();
   }
 
   @step("Wait for accounts sync to be finished")
-  async waitForSyncButtonToBeEnabled() {
-    await expect(this.topbarSynchronizeButton).not.toHaveAttribute("disabled");
+  async waitForSyncButtonToBeEnabled(options?: SyncWaitOptions) {
+    await expect(this.topbarSynchronizeButton).not.toHaveAttribute("disabled", {
+      timeout: options?.timeout ?? (options?.slowSync ? SLOW_SYNC_TIMEOUT : undefined),
+    });
   }
 }

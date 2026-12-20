@@ -30,7 +30,6 @@ const mockCurrency: CryptoCurrency = {
   coinType: 0,
   scheme: "bitcoin",
   blockAvgTime: 600,
-  ethereumLikeInfo: undefined,
   explorerViews: [],
   keywords: ["btc", "bitcoin"],
 } as unknown as CryptoCurrency;
@@ -52,7 +51,6 @@ const mockAccount: Account = {
   balance: BigInt(100000000),
   spendableBalance: BigInt(100000000),
   name: "Bitcoin Account",
-  starred: false,
   used: true,
   seedIdentifier: "seed-1",
   freshAddress: "bc1q...",
@@ -76,7 +74,6 @@ const mockTokenAccount: TokenAccount = {
   operations: [],
   pendingOperations: [],
   operationsCount: 5,
-  starred: false,
   creationDate: new Date(),
 } as unknown as TokenAccount;
 
@@ -93,7 +90,6 @@ const mockParentAccount: Account = {
   balance: BigInt(1000000000000000000),
   spendableBalance: BigInt(1000000000000000000),
   name: "Ethereum Account",
-  starred: false,
   used: true,
   seedIdentifier: "seed-1",
   freshAddress: "0x...",

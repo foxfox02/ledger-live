@@ -1,6 +1,6 @@
 import invariant from "invariant";
 import React from "react";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { getMainAccount } from "@ledgerhq/live-common/account/index";
 import useBridgeTransaction from "@ledgerhq/live-common/bridge/useBridgeTransaction";
 import { useAccountBridge } from "@ledgerhq/live-common/bridge/useAccountBridge";
@@ -30,12 +30,8 @@ function UndelegationAmount({ navigation, route }: Props) {
       account,
       transaction: bridge.updateTransaction(t, {
         mode: "undelegate",
-        validators: [
-          {
-            address: validator ? validator.validatorAddress : "",
-            amount: BigNumber(0),
-          },
-        ],
+        valAddress: validator ? validator.validatorAddress : "",
+        amount: BigNumber(0),
         recipient: mainAccount.freshAddress,
       }),
     };

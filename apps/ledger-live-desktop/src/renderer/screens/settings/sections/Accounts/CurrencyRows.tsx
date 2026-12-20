@@ -4,7 +4,7 @@ import { useDispatch, useSelector } from "LLD/hooks/redux";
 
 import { CryptoCurrency } from "@domain/entity-currency-crypto";
 import { Unit } from "@domain/entity-currency-unit";
-import Track from "~/renderer/analytics/Track";
+import { Track } from "@shared/analytics-react";
 import { setCurrencySettings } from "~/renderer/actions/settings";
 import {
   currencySettingsDefaults,
@@ -28,7 +28,7 @@ function CurrencyRows({ currency }: Props) {
   const dispatch = useDispatch();
 
   const currencySettings = useSelector((state: State) =>
-    currencySettingsLocaleSelector(state.settings, currency),
+    currencySettingsLocaleSelector(state.settingsAssetManagement, currency),
   );
 
   const handleChangeConfirmationsNb = (nb: number) => updateCurrencySettings("confirmationsNb", nb);

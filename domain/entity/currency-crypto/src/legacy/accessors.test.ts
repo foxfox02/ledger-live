@@ -1,4 +1,5 @@
-import { CRYPTO_CURRENCIES_REGISTRY, CRYPTO_CURRENCY_ALIASES } from "../registry";
+import { CRYPTO_CURRENCIES_REGISTRY } from "../registry";
+import { CRYPTO_CURRENCY_ALIASES } from "../registry.internals";
 import {
   findCryptoCurrencyById,
   getCryptoCurrencyById,
@@ -99,6 +100,12 @@ describe("listCryptoCurrencies", () => {
   it("ethereum_sepolia is absent by default but present with withDevCrypto", () => {
     expect(listCryptoCurrencies().some(c => c.id === "ethereum_sepolia")).toBe(false);
     expect(listCryptoCurrencies(true).some(c => c.id === "ethereum_sepolia")).toBe(true);
+  });
+
+  it("alpen_testnet is absent by default, present with withDevCrypto, and does not take over the BTC ticker", () => {
+    expect(listCryptoCurrencies().some(c => c.id === "alpen_testnet")).toBe(false);
+    expect(listCryptoCurrencies(true)).toContain(CRYPTO_CURRENCIES_REGISTRY.alpen_testnet);
+    expect(findCryptoCurrencyByTicker("BTC")).toBe(CRYPTO_CURRENCIES_REGISTRY.bitcoin);
   });
 
   it("returns the same registry object references (not copies)", () => {

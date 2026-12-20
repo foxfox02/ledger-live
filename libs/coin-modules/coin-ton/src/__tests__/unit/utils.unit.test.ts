@@ -1,11 +1,9 @@
-import { Address, toNano } from "@ton/core";
-import { setCoinConfig } from "../../config";
-import {
-  TOKEN_TRANSFER_FORWARD_AMOUNT,
-  TOKEN_TRANSFER_MAX_FEE,
-  TOKEN_TRANSFER_QUERY_ID,
-} from "../../constants";
-import { TonPayloadFormat, TonPayloadJettonTransfer } from "../../types";
+import { Address } from "@ton/core";
+import { KNOWN_JETTONS } from "@ton-community/ton-ledger";
+import { TOKEN_TRANSFER_FORWARD_AMOUNT, TOKEN_TRANSFER_QUERY_ID } from "../../constants";
+import { mockTonConfig as config } from "../../test/context";
+import { DEFAULT_JETTON_TRANSFER_MAX_FEE } from "../../tuning";
+import { TonPayloadFormat, TonPayloadJettonTransfer, TonSubAccount } from "../../types";
 import {
   addressesAreEqual,
   buildTonTransaction,
@@ -13,7 +11,7 @@ import {
   getTransferExpirationTime,
   isAddressValid,
 } from "../../utils";
-import mockServer, { API_TON_ENDPOINT } from "../fixtures/api.fixtures";
+import mockServer from "../fixtures/api.fixtures";
 import {
   account,
   transaction as baseTransaction,
@@ -118,15 +116,6 @@ describe("Get TON paths", () => {
 
 describe("Build TON transaction", () => {
   beforeAll(() => {
-    setCoinConfig(() => ({
-      status: {
-        type: "active",
-      },
-      infra: {
-        API_TON_ENDPOINT: API_TON_ENDPOINT,
-        KNOWN_JETTONS: [],
-      },
-    }));
     mockServer.listen();
   });
 
@@ -145,7 +134,7 @@ describe("Build TON transaction", () => {
   const seqno = 22;
 
   test("Build TON transaction with an specific amount", () => {
-    const tonTransaction = buildTonTransaction(baseTransaction, seqno, account);
+    const tonTransaction = buildTonTransaction(config, baseTransaction, seqno, account);
 
     // Convert the Address to string to compare
     expect({ ...tonTransaction, to: tonTransaction.to.toString() }).toEqual({
@@ -158,13 +147,31 @@ describe("Build TON transaction", () => {
     });
   });
 
+  test("Build TON transaction when the comment text is missing", () => {
+    const transaction = {
+      ...baseTransaction,
+      comment: { isEncrypted: false, text: undefined as unknown as string },
+    };
+
+    const tonTransaction = buildTonTransaction(config, transaction, seqno, account);
+
+    expect({ ...tonTransaction, to: tonTransaction.to.toString() }).toEqual({
+      to: Address.parse(transaction.recipient).toString(),
+      seqno,
+      amount: BigInt(transaction.amount.toString()),
+      bounce: false,
+      timeout: getTransferExpirationTime(),
+      sendMode: 3,
+    });
+  });
+
   test("Build TON transaction when useAllAmount is true and there is a comment", () => {
     const transaction = {
       ...baseTransaction,
       comment: { text: "valid comment", isEncrypted: false },
       useAllAmount: true,
     };
-    const tonTransaction = buildTonTransaction(transaction, seqno, account);
+    const tonTransaction = buildTonTransaction(config, transaction, seqno, account);
 
     // Convert the Address to string to compare
     expect({ ...tonTransaction, to: tonTransaction.to.toString() }).toEqual({
@@ -179,7 +186,7 @@ describe("Build TON transaction", () => {
   });
 
   test("Build jetton transaction with an specific amount", () => {
-    const jettonTransfer = buildTonTransaction(jettonTransaction, seqno, account);
+    const jettonTransfer = buildTonTransaction(config, jettonTransaction, seqno, account);
 
     // Convert the Addresses to string to compare
     expect({
@@ -189,7 +196,7 @@ describe("Build TON transaction", () => {
     }).toStrictEqual({
       to: Address.parse(account.subAccounts?.[0].jettonWallet ?? "").toString(),
       seqno,
-      amount: toNano(TOKEN_TRANSFER_MAX_FEE),
+      amount: BigInt(DEFAULT_JETTON_TRANSFER_MAX_FEE),
       bounce: true,
       timeout: getTransferExpirationTime(),
       sendMode: 3,
@@ -217,6 +224,46 @@ describe("Build TON transaction", () => {
       forwardAmount: TOKEN_TRANSFER_FORWARD_AMOUNT.toString(),
       forwardPayload: null,
       knownJetton: null,
+    });
+  });
+
+  test("Attach the configured TON to a jetton transfer", () => {
+    const jettonTransfer = buildTonTransaction(
+      { ...config, fees: { jettonTransferMaxFee: 50_000_000 } },
+      jettonTransaction,
+      seqno,
+      account,
+    );
+
+    expect(jettonTransfer.amount).toBe(50_000_000n);
+  });
+
+  test("Send a known jetton's index in the device table", () => {
+    const index = 1;
+    const [subAccount] = account.subAccounts as TonSubAccount[];
+    const knownJettonAccount = {
+      ...account,
+      subAccounts: [
+        {
+          ...subAccount,
+          token: {
+            ...subAccount.token,
+            contractAddress: KNOWN_JETTONS[index].masterAddress.toString(),
+          },
+        },
+      ],
+    };
+
+    const jettonTransfer = buildTonTransaction(
+      config,
+      jettonTransaction,
+      seqno,
+      knownJettonAccount,
+    );
+
+    expect((jettonTransfer.payload as TonPayloadJettonTransfer).knownJetton).toEqual({
+      jettonId: index,
+      workchain: 0,
     });
   });
 });

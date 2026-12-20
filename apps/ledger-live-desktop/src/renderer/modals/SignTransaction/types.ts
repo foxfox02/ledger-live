@@ -1,5 +1,5 @@
 import { TFunction } from "i18next";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { Account, AccountLike, SignedOperation } from "@ledgerhq/types-live";
 import { Transaction, TransactionStatus } from "@ledgerhq/live-common/generated/types";
 import { Device } from "@ledgerhq/live-common/hw/actions/types";
@@ -33,7 +33,6 @@ export type StepProps = {
   updateTransaction: (updater: (_: Transaction) => Transaction) => void;
   manifestId?: string;
   manifestName?: string;
-  isACRE?: boolean;
   location?: HOOKS_TRACKING_LOCATIONS;
 };
 export type St = Step<StepId, StepProps>;

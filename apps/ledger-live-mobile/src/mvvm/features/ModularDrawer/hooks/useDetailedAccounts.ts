@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from "react";
 import { useSelector } from "~/context/hooks";
 import { CryptoOrTokenCurrency } from "@domain/entity-currency";
-import { useCountervaluesState } from "@ledgerhq/live-countervalues-react";
+import { useCountervaluesCache } from "@features/platform-market-countervalues";
 import orderBy from "lodash/orderBy";
 import { accountsSelector } from "~/reducers/accounts";
 import { counterValueCurrencySelector, discreetModeSelector } from "~/reducers/settings";
@@ -18,6 +18,7 @@ import BigNumber from "bignumber.js";
 import { formatAddress } from "@ledgerhq/live-common/utils/addressUtils";
 import { ExtendedRawDetailedAccount } from "@ledgerhq/live-common/modularDrawer/types/detailedAccount";
 import { useDetailedAccountsCore } from "@ledgerhq/live-common/modularDrawer/hooks/useDetailedAccountsCore";
+import { isTransferDisabled } from "LLM/utils/familyAccountSlots";
 
 // Mobile-specific detailed account type that includes formatted strings for UI
 export type RawDetailedAccount = Omit<ExtendedRawDetailedAccount, "fiatValue" | "balance"> & {
@@ -32,7 +33,7 @@ export const useDetailedAccounts = (
   onAccountSelected: ((account: AccountLike, parentAccount?: AccountLike) => void) | undefined,
 ) => {
   const { trackModularDrawerEvent } = useModularDrawerAnalytics();
-  const counterValuesState = useCountervaluesState();
+  const counterValuesState = useCountervaluesCache();
   const counterValueCurrency = useSelector(counterValueCurrencySelector);
   const nestedAccounts = useSelector(accountsSelector);
   const discreet = useSelector(discreetModeSelector);
@@ -41,8 +42,16 @@ export const useDetailedAccounts = (
 
   const accounts = useMemo(() => {
     const accountTuples = getAccountTuplesForCurrency(asset, nestedAccounts);
-    return orderBy(accountTuples, [(tuple: AccountTuple) => tuple.account.balance], ["desc"]);
-  }, [asset, nestedAccounts]);
+    const transferableTuples =
+      flow === "send"
+        ? accountTuples.filter(({ account, subAccount }) =>
+            subAccount
+              ? !isTransferDisabled(subAccount, account)
+              : !isTransferDisabled(account, null),
+          )
+        : accountTuples;
+    return orderBy(transferableTuples, [(tuple: AccountTuple) => tuple.account.balance], ["desc"]);
+  }, [asset, nestedAccounts, flow]);
 
   const overridedAccountName = useBatchMaybeAccountName(accounts.map(({ account }) => account));
 

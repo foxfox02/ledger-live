@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
+import { getBorrowWebviewInputs } from "@features/platform-borrow";
 import { FEATURE_FLAGS_DEFAULTS } from "@shared/feature-flags";
 import {
   useRemoteLiveAppContext,
@@ -7,34 +8,13 @@ import {
 } from "@ledgerhq/live-common/platform/providers/RemoteLiveAppProvider/index";
 import { useLocalLiveAppManifest } from "@ledgerhq/live-common/wallet-api/LocalLiveAppProvider/index";
 import { useSelector } from "LLD/hooks/redux";
+import { useLiveAppWebviewInputs } from "LLD/hooks/useLiveAppWebviewInputs";
 import { initialWebviewState } from "~/renderer/components/Web3AppWebview/helpers";
 import { WebviewAPI, WebviewState } from "~/renderer/components/Web3AppWebview/types";
-import { useDiscreetMode } from "~/renderer/components/Discreet";
-import useTheme from "~/renderer/hooks/useTheme";
-import {
-  counterValueCurrencySelector,
-  developerModeSelector,
-  enablePlatformDevToolsSelector,
-  languageSelector,
-  localeSelector,
-} from "~/renderer/reducers/settings";
-import { getParsedSystemDeviceLocale } from "~/helpers/systemLocale";
+import { enablePlatformDevToolsSelector } from "~/renderer/reducers/settings";
 import { useBorrowLiveConfig } from "LLD/features/Borrow/hooks/useBorrowLiveConfig";
 import type { BorrowSwapNavigationParams } from "@ledgerhq/live-common/wallet-api/Borrow/types";
-
-type BorrowLocationState = { returnTo?: string };
-
-export type BorrowWebviewInputs = {
-  devMode: string;
-  theme: string;
-  lang: string;
-  locale: string;
-  countryLocale: string;
-  currencyTicker: string;
-  OS: string;
-  platform: "LLD";
-  discreetMode: string;
-};
+import { nextBorrowAppSession } from "./borrowAppSession";
 
 const DEFAULT_MANIFEST_ID =
   process.env.DEFAULT_BORROW_MANIFEST_ID ||
@@ -51,30 +31,19 @@ export function useBorrowAppViewModel() {
 
   const { updateManifests } = useRemoteLiveAppContext();
 
-  const { theme } = useTheme();
   const webviewAPIRef = useRef<WebviewAPI>(null);
   const [webviewState, setWebviewState] = useState<WebviewState>(initialWebviewState);
-  const fiatCurrency = useSelector(counterValueCurrencySelector);
-  const lang = useSelector(languageSelector);
-  const locale = useSelector(localeSelector);
-  const devMode = useSelector(developerModeSelector);
-  const discreetMode = useDiscreetMode();
-  const countryLocale = getParsedSystemDeviceLocale().region;
+  const hostInputs = useLiveAppWebviewInputs();
   const enablePlatformDevTools = useSelector(enablePlatformDevToolsSelector);
 
   const navigate = useNavigate();
   const location = useLocation();
-  const locationState = location.state as BorrowLocationState | null;
-  // Persist initial returnTo in a ref so it survives in-webview navigations that push
-  // new React Router locations and overwrite location.state.
-  const returnToRef = useRef<string | null>(null);
-  useEffect(() => {
-    const value = locationState?.returnTo;
-    if (returnToRef.current === null && value != null && value !== "") {
-      returnToRef.current = value;
-    }
-  }, [locationState?.returnTo]);
-  const returnTo = returnToRef.current ?? locationState?.returnTo ?? "/";
+
+  const [session, setSession] = useState(() => nextBorrowAppSession(undefined, location.state));
+  const currentSession = nextBorrowAppSession(session, location.state);
+  if (currentSession !== session) setSession(currentSession);
+  const { entry, openId: webviewKey, returnTo } = currentSession;
+  const inputs = useMemo(() => getBorrowWebviewInputs(entry, hostInputs), [entry, hostInputs]);
 
   const onBack = useCallback(() => {
     navigate(returnTo, { replace: true });
@@ -117,25 +86,11 @@ export function useBorrowAppViewModel() {
     setWebviewState(state);
   };
 
-  const inputs = useMemo<BorrowWebviewInputs>(
-    () => ({
-      devMode: devMode.toString(),
-      theme,
-      lang,
-      locale,
-      countryLocale,
-      currencyTicker: fiatCurrency.ticker,
-      OS: "web",
-      platform: "LLD",
-      discreetMode: discreetMode ? "true" : "false",
-    }),
-    [countryLocale, devMode, discreetMode, fiatCurrency.ticker, lang, locale, theme],
-  );
-
   return {
     manifest,
     refreshManifests: updateManifests,
     inputs,
+    webviewKey,
     enablePlatformDevTools,
     webviewAPIRef,
     webviewState,

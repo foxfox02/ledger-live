@@ -13,6 +13,8 @@ import {
   TEST_TOKEN_ASSET_NAME,
   TEST_TOKEN_POLICY_ID,
   makeAccount,
+  MOCK_ENDPOINTS,
+  TUNING,
 } from "../fixtures";
 import { getBridges } from "../helpers";
 import { fundToken, initMSW, resetLedger } from "../indexer";
@@ -40,7 +42,16 @@ export const scenarioCardanoToken: Scenario<GenericTransaction, Account> = {
     LiveConfig.setConfig({
       config_currency_cardano: {
         type: "object",
-        default: { status: { type: "active" }, maxFeesWarning: 0, maxFeesError: 0 },
+        default: {
+          status: { type: "active" },
+          name: "Cardano",
+          unit: { name: "ada", code: "ADA", magnitude: 6 },
+          maxFeesWarning: 0,
+          maxFeesError: 0,
+          ...TUNING,
+          testnet: false,
+          ...MOCK_ENDPOINTS,
+        },
       },
     });
     closeMSW = initMSW();
@@ -63,8 +74,12 @@ export const scenarioCardanoToken: Scenario<GenericTransaction, Account> = {
     // Self-register the token here — the global wallet-framework-test-setup resets the crypto-assets
     // store in setupFilesAfterEnv (after env.setup), so a global registration would be wiped.
     setCryptoAssetsStore({
-      findTokenByAddressInCurrency: async (addr, currencyId) =>
-        currencyId === "cardano" && addr === TEST_TOKEN.contractAddress ? TEST_TOKEN : undefined,
+      findTokenByAddressInCurrency: async (addr, currencyId, tokenIdentifier) =>
+        currencyId === "cardano" &&
+        addr === TEST_TOKEN.contractAddress &&
+        tokenIdentifier === TEST_TOKEN.tokenIdentifier
+          ? TEST_TOKEN
+          : undefined,
       findTokenById: async id => (id === TEST_TOKEN.id ? TEST_TOKEN : undefined),
       getTokensSyncHash: async () => "",
     });

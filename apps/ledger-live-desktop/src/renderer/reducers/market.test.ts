@@ -5,12 +5,8 @@ const initialState: MarketState = {
   marketParams: {
     range: "24h",
     limit: 50,
-    starred: [],
     order: Order.MarketCapDesc,
     search: "",
-    liveCompatible: false,
-    page: 1,
-    counterCurrency: "USD",
   },
   currentPage: 1,
   hideTransactionsOnChart: false,
@@ -21,7 +17,7 @@ describe("market reducer", () => {
   it("resets sort to default when switching category", () => {
     const withVolumeOnAll = marketReducer(initialState, {
       type: "MARKET_SET_VALUES",
-      payload: { order: Order.VolumeDesc, page: 1 },
+      payload: { order: Order.VolumeDesc },
     });
 
     expect(withVolumeOnAll.marketParams.order).toBe(Order.VolumeDesc);
@@ -33,7 +29,6 @@ describe("market reducer", () => {
 
     expect(onStocks.category).toBe("stocks");
     expect(onStocks.marketParams.order).toBe(Order.MarketCapDesc);
-    expect(onStocks.marketParams.page).toBe(1);
     expect(onStocks.currentPage).toBe(1);
 
     const backToAll = marketReducer(onStocks, {
@@ -44,20 +39,29 @@ describe("market reducer", () => {
     expect(backToAll.marketParams.order).toBe(Order.MarketCapDesc);
   });
 
-  it("resets currentPage when page is set back to 1", () => {
-    const paginatedState: MarketState = {
-      ...initialState,
-      currentPage: 3,
-      marketParams: { ...initialState.marketParams, page: 3 },
-    };
+  it("resets currentPage when the list identity changes", () => {
+    const scrolledState: MarketState = { ...initialState, currentPage: 3 };
 
-    const nextState = marketReducer(paginatedState, {
+    const nextState = marketReducer(scrolledState, {
       type: "MARKET_SET_VALUES",
-      payload: { order: Order.VolumeDesc, page: 1 },
+      payload: { order: Order.VolumeDesc },
     });
 
     expect(nextState.currentPage).toBe(1);
-    expect(nextState.marketParams.page).toBe(1);
+  });
+
+  it("does not restore a persisted counter currency", () => {
+    const nextState = marketReducer(initialState, {
+      type: "MARKET_IMPORT_STATE",
+      payload: {
+        ...initialState,
+        marketParams: { ...initialState.marketParams, counterCurrency: "EUR" },
+      },
+    });
+
+    expect(nextState.marketParams.counterCurrency).toBeUndefined();
+    expect(nextState.marketParams.range).toBe("24h");
+    expect(nextState.marketParams.order).toBe(Order.MarketCapDesc);
   });
 
   it("does nothing when selecting the same category", () => {
@@ -93,7 +97,7 @@ describe("market reducer", () => {
 
     const withSort = marketReducer(partialState, {
       type: "MARKET_SET_VALUES",
-      payload: { order: Order.VolumeDesc, page: 1 },
+      payload: { order: Order.VolumeDesc },
     });
 
     expect(withSort.marketParams.order).toBe(Order.VolumeDesc);

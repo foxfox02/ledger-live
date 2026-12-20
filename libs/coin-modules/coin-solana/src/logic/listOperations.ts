@@ -4,13 +4,22 @@ import type {
   Operation,
   Page,
 } from "@ledgerhq/coin-module-framework/api/index";
-import { TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID } from "@solana/spl-token";
+import {
+  getAssociatedTokenAddressSync,
+  TOKEN_PROGRAM_ID,
+  TOKEN_2022_PROGRAM_ID,
+} from "@solana/spl-token";
+import { PublicKey } from "@solana/web3.js";
+import chunk from "lodash/chunk";
 import type {
   ConfirmedSignatureInfo,
   ParsedTransactionWithMeta,
   SignaturesForAddressOptions,
   TokenBalance,
 } from "@solana/web3.js";
+import { getTokenAccountProgramId } from "../helpers/token";
+import type { SolanaCoinConfig } from "../config";
+import { DEFAULT_NODE_BATCH_SIZE, DEFAULT_NODE_MAX_TX_QUERY } from "../constants";
 import type { ChainAPI } from "../network";
 import { PARSED_PROGRAMS } from "../network/chain/program/constants";
 import type { SolanaTokenProgram } from "../types";
@@ -22,6 +31,7 @@ const PROGRAM_ID_TO_NAME: Record<string, SolanaTokenProgram> = {
 
 export async function listOperations(
   api: ChainAPI,
+  config: SolanaCoinConfig,
   address: string,
   { minHeight, cursor, order, limit }: ListOperationsOptions,
 ): Promise<Page<Operation>> {
@@ -29,48 +39,246 @@ export async function listOperations(
     throw new Error("ascending order is not supported");
   }
 
-  const rpcLimit = limit ?? 100;
-  const opts: SignaturesForAddressOptions = { limit: rpcLimit };
-
-  if (cursor) {
-    opts.before = cursor;
+  const rpcLimit = limit ?? config.node?.maxTxQuery ?? DEFAULT_NODE_MAX_TX_QUERY;
+  const batchSize = config.node?.batchSize ?? DEFAULT_NODE_BATCH_SIZE;
+  const decoded = decodeCursor(cursor, address);
+  let before = decoded.cursors;
+  let activeSources: string[];
+  // Highest slot the walk may return. The token account list comes from a lookup shared with
+  // `getBalance` and can predate this call: a token account created after its slot is not walked.
+  // The sync resumes above the newest operation it stores, so a newer operation stored now would
+  // skip that account's transfers for good. Capped, they are left to the next sync, which reads
+  // the list again. Carried in the cursor so every page of the walk keeps the same cap.
+  let maxSlot: number | undefined;
+  if (cursor && !decoded.legacy) {
+    activeSources = Object.keys(before);
+    maxSlot = decoded.maxSlot;
+  } else {
+    ({ sources: activeSources, maxSlot } = await signatureSources(
+      api,
+      address,
+      config.token2022Enabled,
+    ));
   }
-
-  const signatures = await api.getSignaturesForAddress(address, opts);
-
-  if (signatures.length === 0) {
-    return { items: [], next: undefined };
-  }
-
-  const sigStrings = signatures.map(s => s.signature);
-  const parsed = await api.getParsedTransactions(sigStrings);
 
   const items: Operation[] = [];
-  for (let i = 0; i < signatures.length; i++) {
-    const sig = signatures[i];
-    const tx = parsed[i];
-    if (!tx?.meta || sig.blockTime === null || sig.blockTime === undefined) continue;
 
-    if (minHeight > 0 && sig.slot < minHeight) continue;
+  // `paginateOperations` stops on an empty page even when a cursor comes with it.
+  for (;;) {
+    const batched = await api.getSignaturesForAddressBatch(
+      activeSources.map(source => ({
+        address: source,
+        opts: {
+          limit: rpcLimit,
+          ...(before[source] ? { before: before[source] } : {}),
+        } satisfies SignaturesForAddressOptions,
+      })),
+    );
+    const perSource = activeSources.map((source, index) => ({
+      source,
+      signatures: batched[index] ?? [],
+    }));
 
-    const txMeta = buildTxMeta(sig, tx);
+    const seen = new Set<string>();
+    const sourced: Array<{ source: string; signature: ConfirmedSignatureInfo }> = [];
+    for (const { source, signatures: sourceSignatures } of perSource) {
+      for (const signature of sourceSignatures) {
+        if (seen.has(signature.signature)) continue;
+        seen.add(signature.signature);
+        sourced.push({ source, signature });
+      }
+    }
 
-    const nativeOps = parseNativeOperations(address, tx, txMeta);
-    const tokenOps = parseTokenOperations(address, tx, txMeta);
+    if (sourced.length === 0) {
+      return { items, next: undefined };
+    }
 
-    items.push(...nativeOps, ...tokenOps);
+    sourced.sort((a, b) => b.signature.slot - a.signature.slot);
+
+    const page = sourced.slice(0, rpcLimit);
+    // Before fetching: a signature already below `minHeight` would be downloaded only to be dropped,
+    // and one above `maxSlot` is left to the next sync.
+    const signatures = page
+      .map(entry => entry.signature)
+      .filter(
+        signature =>
+          !(minHeight > 0 && signature.slot < minHeight) &&
+          !(maxSlot !== undefined && signature.slot > maxSlot),
+      );
+
+    const cut = new Set(
+      sourced.slice(rpcLimit).map(entry => `${entry.source}|${entry.signature.signature}`),
+    );
+
+    const nextCursors: Record<string, string> = {};
+    for (const { source, signatures: sourceSignatures } of perSource) {
+      let covered = 0;
+      while (
+        covered < sourceSignatures.length &&
+        !cut.has(`${source}|${sourceSignatures[covered].signature}`)
+      ) {
+        covered++;
+      }
+      // Presence, not truthiness: a source carried forward with no cursor yet holds `""`, and must
+      // stay in the walk rather than be read as never having been asked.
+      if (
+        !(source in before) &&
+        covered === sourceSignatures.length &&
+        sourceSignatures.length < rpcLimit
+      ) {
+        continue;
+      }
+
+      const last = sourceSignatures[covered - 1];
+      if (!last) {
+        nextCursors[source] = before[source] ?? "";
+      } else if (!(minHeight > 0 && last.slot < minHeight)) {
+        nextCursors[source] = last.signature;
+      }
+    }
+
+    const txBySignature = new Map<string, ParsedTransactionWithMeta>();
+    for (const batch of chunk(
+      signatures.map(s => s.signature),
+      batchSize,
+    )) {
+      for (const [signature, tx] of indexTransactionsBySignature(
+        await api.getParsedTransactions(batch),
+      )) {
+        txBySignature.set(signature, tx);
+      }
+    }
+
+    for (const sig of signatures) {
+      const tx = txBySignature.get(sig.signature);
+      if (!tx?.meta || sig.blockTime === null || sig.blockTime === undefined) continue;
+
+      const txMeta = buildTxMeta(sig, tx);
+
+      const nativeOps = parseNativeOperations(address, tx, txMeta);
+      const tokenOps = parseTokenOperations(address, tx, txMeta);
+
+      if (nativeOps.length === 0 && tokenOps.length === 0) {
+        items.push(makeNoBalanceChangeOperation(address, txMeta));
+        continue;
+      }
+
+      items.push(...nativeOps, ...tokenOps);
+    }
+
+    const unchanged =
+      Object.keys(nextCursors).length === Object.keys(before).length &&
+      Object.entries(nextCursors).every(([source, sig]) => before[source] === sig);
+    if (items.length > 0 || Object.keys(nextCursors).length === 0 || unchanged) {
+      return { items, next: encodeCursor(nextCursors, maxSlot) };
+    }
+
+    before = nextCursors;
+    activeSources = Object.keys(nextCursors);
   }
+}
 
-  const lastSig = signatures[signatures.length - 1];
-  const hasMore = signatures.length === rpcLimit;
-  const reachedMinHeightBoundary = minHeight > 0 && lastSig.slot < minHeight;
-  const next =
-    items.length > 0 && hasMore && !reachedMinHeightBoundary ? lastSig.signature : undefined;
+/**
+ * Canonical associated accounts only: `getBalance` reports no others. `maxSlot` is the slot the
+ * token account list is known complete at, the lower one when two programs are read; `undefined`
+ * when a lookup reports no slot.
+ */
+async function signatureSources(
+  api: ChainAPI,
+  address: string,
+  token2022Enabled: boolean,
+): Promise<{ sources: string[]; maxSlot: number | undefined }> {
+  const owner = new PublicKey(address);
+  const lookups = await Promise.all([
+    api.getParsedTokenAccountsByOwner(address),
+    ...(token2022Enabled ? [api.getParsedToken2022AccountsByOwner(address)] : []),
+  ]);
+  const [splTokenAccounts, token2022Accounts = []] = lookups.map(res => res.value);
+  const slots = lookups.map(res => res.context?.slot);
+  const maxSlot = slots.every(slot => typeof slot === "number")
+    ? Math.min(...(slots as number[]))
+    : undefined;
 
-  return { items, next };
+  const associated = [
+    ...splTokenAccounts.map(account => ({ account, program: PARSED_PROGRAMS.SPL_TOKEN })),
+    ...token2022Accounts.map(account => ({ account, program: PARSED_PROGRAMS.SPL_TOKEN_2022 })),
+  ].flatMap(({ account, program }) => {
+    const mint = account.account.data.parsed.info.mint as string;
+    const expected = getAssociatedTokenAddressSync(
+      new PublicKey(mint),
+      owner,
+      undefined,
+      getTokenAccountProgramId(program),
+    );
+    return expected.equals(account.pubkey) ? [account.pubkey.toBase58()] : [];
+  });
+
+  return { sources: [address, ...associated], maxSlot };
+}
+
+/** Versioned cursor shape (`v: 2`), carrying `maxSlot`. A plain source map holds only strings, so `v` tells them apart. */
+type VersionedCursor = { v: 2; sources: Record<string, string>; maxSlot: number };
+
+function isVersionedCursor(value: object): value is VersionedCursor {
+  const candidate = value as Partial<VersionedCursor>;
+  return (
+    candidate.v === 2 &&
+    typeof candidate.maxSlot === "number" &&
+    !!candidate.sources &&
+    typeof candidate.sources === "object" &&
+    !Array.isArray(candidate.sources)
+  );
+}
+
+/**
+ * Reads the three cursor shapes, oldest first: a bare owner signature (`legacy`, minted before
+ * token streams existed), a plain map of source to signature (no `maxSlot`), and a
+ * {@link VersionedCursor}.
+ */
+function decodeCursor(
+  cursor: string | undefined,
+  address: string,
+): { cursors: Record<string, string>; legacy: boolean; maxSlot?: number } {
+  if (!cursor) return { cursors: {}, legacy: false };
+  try {
+    const parsed: unknown = JSON.parse(Buffer.from(cursor, "base64").toString("utf8"));
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      if (isVersionedCursor(parsed)) {
+        return { cursors: parsed.sources, legacy: false, maxSlot: parsed.maxSlot };
+      }
+      return { cursors: parsed as Record<string, string>, legacy: false };
+    }
+  } catch {}
+  return { cursors: { [address]: cursor }, legacy: true };
+}
+
+/** Without a cap, the plain source map, as before {@link VersionedCursor} existed. */
+function encodeCursor(
+  cursors: Record<string, string>,
+  maxSlot: number | undefined,
+): string | undefined {
+  if (Object.keys(cursors).length === 0) return undefined;
+  const payload: Record<string, string> | VersionedCursor =
+    maxSlot === undefined ? cursors : { v: 2, sources: cursors, maxSlot };
+  return Buffer.from(JSON.stringify(payload)).toString("base64");
+}
+
+/** JSON-RPC batch responses are not order-guaranteed, so pairing by array position is unsafe. */
+function indexTransactionsBySignature(
+  parsed: (ParsedTransactionWithMeta | null)[],
+): Map<string, ParsedTransactionWithMeta> {
+  const bySignature = new Map<string, ParsedTransactionWithMeta>();
+  for (const tx of parsed) {
+    if (!tx) continue;
+    for (const signature of tx.transaction.signatures) {
+      bySignature.set(signature, tx);
+    }
+  }
+  return bySignature;
 }
 
 type TxMeta = {
+  memo?: string;
   hash: string;
   slot: number;
   blockTime: number;
@@ -84,8 +292,14 @@ type TxMeta = {
  * normalising types (e.g. fee → bigint) so downstream helpers don't depend on RPC shapes.
  * Callers guarantee that `sig.blockTime` and `tx.meta` are non-null before calling.
  */
+/** The RPC prefixes a memo with its byte length (`[5] hello`), counted in bytes, not UTF-16 units. */
+export function dropMemoLengthPrefixIfAny(memo: string): string {
+  return memo.replace(/^\[\d+\]\s/, "");
+}
+
 function buildTxMeta(sig: ConfirmedSignatureInfo, tx: ParsedTransactionWithMeta): TxMeta {
   return {
+    ...(sig.memo ? { memo: dropMemoLengthPrefixIfAny(sig.memo) } : {}),
     hash: sig.signature,
     slot: sig.slot,
     blockTime: sig.blockTime!,
@@ -119,7 +333,9 @@ function makeOperation(params: MakeOperationParams): Operation {
     recipients,
     value,
     asset,
-    ...(details ? { details } : {}),
+    ...(details || meta.memo
+      ? { details: { ...details, ...(meta.memo ? { memo: meta.memo } : {}) } }
+      : {}),
     tx: {
       hash: meta.hash,
       block: {
@@ -128,11 +344,37 @@ function makeOperation(params: MakeOperationParams): Operation {
         time: new Date(meta.blockTime * 1000),
       },
       fees: meta.fee,
+      feesAsset: { type: "native" },
       ...(feesPayer ? { feesPayer } : {}),
       date: new Date(meta.blockTime * 1000),
       failed: meta.failed,
     },
   };
+}
+
+/**
+ * A `NONE` operation of value 0 for a fetched transaction that changes nothing the address holds.
+ *
+ * Such a transaction reaches the walk through one of the address's token accounts without the
+ * address itself in its account keys: a failed transfer, or a transfer of 0 tokens (a common
+ * address-poisoning pattern). Without a row, the caller has nothing to record that it was read: a
+ * caller that resumes from its newest stored operation (the generic coin framework does) downloads
+ * it again on every sync, and the backlog grows until the owner makes a real transaction.
+ *
+ * `NONE` matches what `classifyNativeTransfer` already returns for a transaction that involves the
+ * address without changing its balance. Wallets hide `NONE` rows and count them as 0.
+ */
+function makeNoBalanceChangeOperation(address: string, meta: TxMeta): Operation {
+  return makeOperation({
+    address,
+    opType: "NONE",
+    value: 0n,
+    senders: [],
+    recipients: [],
+    asset: { type: "native" },
+    meta,
+    operationIndex: 0,
+  });
 }
 
 /**
@@ -173,10 +415,26 @@ function parseNativeOperations(
   }
 
   const isFeePayer = accountIndex === 0;
+
+  const accountOpType = detectAccountOperation(tx, isFeePayer);
+  if (accountOpType) {
+    return [
+      makeOperation({
+        address,
+        opType: accountOpType,
+        value: balanceDelta < 0n ? -balanceDelta : balanceDelta,
+        senders: [],
+        recipients: [],
+        asset: { type: "native" },
+        meta,
+        operationIndex: 0,
+      }),
+    ];
+  }
+
   const { opType, value } = classifyNativeTransfer(balanceDelta, isFeePayer, meta.fee);
 
-  const counterparty = findNativeCounterparty(message.accountKeys, accountIndex, txMeta);
-  const { senders, recipients } = buildParties(opType, address, counterparty);
+  const { senders, recipients } = nativeParties(tx, opType, address, meta.fee);
 
   return [
     makeOperation({
@@ -192,11 +450,43 @@ function parseNativeOperations(
   ];
 }
 
+function detectAccountOperation(
+  tx: ParsedTransactionWithMeta,
+  isFeePayer: boolean,
+): string | undefined {
+  const ixs = getParsedInstructions(tx);
+  if (ixs.length !== 1) return undefined;
+
+  const [ix] = ixs;
+  switch (ix.program) {
+    case PARSED_PROGRAMS.SPL_ASSOCIATED_TOKEN_ACCOUNT: {
+      // The program emits `create`, and newer versions `createIdempotent`.
+      const creates = ix.type === "create" || ix.type === "createIdempotent";
+      if (!creates) return undefined;
+      return isFeePayer ? "OPT_OUT" : "OPT_IN";
+    }
+    case PARSED_PROGRAMS.SPL_TOKEN:
+    case PARSED_PROGRAMS.SPL_TOKEN_2022:
+      switch (ix.type) {
+        case "closeAccount":
+          return "OPT_OUT";
+        case "freezeAccount":
+          return "FREEZE";
+        case "thawAccount":
+          return "UNFREEZE";
+      }
+      return undefined;
+    default:
+      return undefined;
+  }
+}
+
 /**
  * Classifies the native transfer direction from a lamport balance delta.
  *
  *   - Fee payer: fee is added back before classification.
- *     delta < 0 → OUT, delta > 0 → IN, delta == 0 → FEES (only fees were paid).
+ *     delta < 0 → OUT, delta > 0 → IN, delta == 0 → FEES (only fees were paid, value 0
+ *     because the generic-coin-framework adapter adds the fee to native FEES values).
  *   - Other accounts: raw delta determines the type (IN / OUT / NONE).
  */
 function classifyNativeTransfer(
@@ -208,7 +498,7 @@ function classifyNativeTransfer(
     const deltaWithoutFee = balanceDelta + txFee;
     if (deltaWithoutFee < 0n) return { opType: "OUT", value: -deltaWithoutFee };
     if (deltaWithoutFee > 0n) return { opType: "IN", value: deltaWithoutFee };
-    return { opType: "FEES", value: txFee };
+    return { opType: "FEES", value: 0n };
   }
 
   if (balanceDelta > 0n) return { opType: "IN", value: balanceDelta };
@@ -216,35 +506,67 @@ function classifyNativeTransfer(
   return { opType: "NONE", value: 0n };
 }
 
-/**
- * Heuristic counterparty: first account whose lamport balance changed.
- * May be inaccurate for complex multi-account transactions.
- */
-function findNativeCounterparty(
-  accountKeys: ParsedTransactionWithMeta["transaction"]["message"]["accountKeys"],
-  accountIndex: number,
-  txMeta: NonNullable<ParsedTransactionWithMeta["meta"]>,
-): string | undefined {
-  const { preBalances, postBalances } = txMeta;
-  const idx = accountKeys.findIndex(
-    (_k, i) => i !== accountIndex && BigInt(postBalances[i]) - BigInt(preBalances[i]) !== 0n,
-  );
-  return idx >= 0 ? accountKeys[idx].pubkey.toBase58() : undefined;
-}
+type Parties = { senders: string[]; recipients: string[] };
 
-function buildParties(
+function nativeParties(
+  tx: ParsedTransactionWithMeta,
   opType: string,
   address: string,
-  counterparty: string | undefined,
-): { senders: string[]; recipients: string[] } {
-  const otherParty = counterparty ? [counterparty] : [];
+  txFee: bigint,
+): Parties {
+  const txMeta = tx.meta!;
 
-  const isSender = opType === "OUT" || opType === "FEES";
-  const senders = isSender ? [address] : otherParty;
+  if (opType === "FEES") return tokenParties(tx);
 
-  const recipients = opType === "IN" ? [address] : otherParty;
+  if (opType === "OPT_IN") {
+    const incoming = (txMeta.postTokenBalances ?? []).filter(b => b.owner === address);
+    return {
+      senders: incoming.map(b => b.mint),
+      recipients: incoming.map(
+        b => tx.transaction.message.accountKeys[b.accountIndex]?.pubkey.toBase58() ?? address,
+      ),
+    };
+  }
 
-  return { senders, recipients };
+  if (opType !== "IN" && opType !== "OUT") return { senders: [], recipients: [] };
+
+  const { preBalances, postBalances } = txMeta;
+  return tx.transaction.message.accountKeys.reduce<Parties>(
+    (acc, account, i) => {
+      const delta = BigInt(postBalances[i]) - BigInt(preBalances[i]);
+      if (delta < 0n) {
+        if (i !== 0 || -delta !== txFee) acc.senders.push(account.pubkey.toBase58());
+      } else if (delta > 0n) {
+        acc.recipients.push(account.pubkey.toBase58());
+      }
+      return acc;
+    },
+    { senders: [], recipients: [] },
+  );
+}
+
+/** With a `mint`, a multi-mint transaction keeps each operation's parties to its own asset. */
+function tokenParties(tx: ParsedTransactionWithMeta, mint?: string): Parties {
+  const txMeta = tx.meta!;
+  const { preTokenBalances, postTokenBalances } = txMeta;
+
+  return tx.transaction.message.accountKeys.reduce<Parties>(
+    (acc, account, i) => {
+      const pre = preTokenBalances?.find(b => b.accountIndex === i);
+      const post = postTokenBalances?.find(b => b.accountIndex === i);
+      if (!pre && !post) return acc;
+      if (mint !== undefined && (post?.mint ?? pre?.mint) !== mint) return acc;
+
+      const delta =
+        BigInt(post?.uiTokenAmount.amount ?? 0) - BigInt(pre?.uiTokenAmount.amount ?? 0);
+      // A closed or fully spent token account is absent from `post`, but `pre` still names its owner.
+      const party = post?.owner ?? pre?.owner ?? account.pubkey.toBase58();
+      if (delta < 0n) acc.senders.push(party);
+      else if (delta > 0n) acc.recipients.push(party);
+      return acc;
+    },
+    { senders: [], recipients: [] },
+  );
 }
 
 type ParsedIx = { program: string; type: string; info: Record<string, unknown> | undefined };
@@ -253,6 +575,7 @@ function getParsedInstructions(tx: ParsedTransactionWithMeta): ParsedIx[] {
   const results: ParsedIx[] = [];
   for (const ix of tx.transaction.message.instructions) {
     if (!("parsed" in ix)) continue;
+    if ((ix as { program?: string }).program === PARSED_PROGRAMS.SPL_MEMO) continue;
     const raw = ix as { program?: string; parsed?: unknown };
     if (typeof raw.parsed !== "object" || raw.parsed === null) continue;
     const parsed = raw.parsed as { type?: string; info?: Record<string, unknown> };
@@ -352,9 +675,9 @@ function makeDelegateResult(
  * Zero-delta tokens are silently skipped.
  * operationIndex starts at 1 (0 is reserved for the native operation).
  *
- * Token operations are marked `internal: true` in their details so that the
- * generic-coin-framework bridge (`getAccountShape`) excludes them from the parent
- * account's operations list — they only surface as sub-account operations.
+ * Token operations carry no `internal` flag (same convention as coin-evm token
+ * events): they surface as sub-account operations only, and never as native
+ * internal operations of the parent account.
  */
 function parseTokenOperations(
   address: string,
@@ -374,17 +697,18 @@ function parseTokenOperations(
   );
   const ops: Operation[] = [];
   let operationIndex = 1;
+  const burned = isBurnTransaction(tx);
+  const frozenOpType = detectTokenAccountState(tx);
 
   for (const [, change] of tokenChanges) {
-    if (change.delta === 0n) continue;
+    if (change.delta === 0n && !frozenOpType) continue;
     const op = buildTokenOperation(
       address,
       change,
-      preTokenBalances,
-      postTokenBalances,
-      accountKeys,
       meta,
       operationIndex,
+      tokenParties(tx, change.mint),
+      frozenOpType ?? (burned ? "BURN" : undefined),
     );
     ops.push(op);
     operationIndex++;
@@ -396,11 +720,10 @@ function parseTokenOperations(
 function buildTokenOperation(
   address: string,
   change: TokenChange,
-  preTokenBalances: TokenBalance[],
-  postTokenBalances: TokenBalance[],
-  accountKeys: string[],
   meta: TxMeta,
   operationIndex: number,
+  parties: Parties,
+  opTypeOverride?: string,
 ): Operation {
   const { mint, delta, tokenType, owner } = change;
   // Emit the operation against the wallet owner (not the queried address): when
@@ -408,17 +731,10 @@ function buildTokenOperation(
   // assetOwner must still resolve to the wallet, matching a wallet-address query.
   const asset: AssetInfo = { type: tokenType, assetReference: mint, assetOwner: owner };
 
-  const opType = delta > 0n ? "IN" : "OUT";
+  const opType = opTypeOverride ?? (delta > 0n ? "IN" : "OUT");
   const value = delta > 0n ? delta : -delta;
 
-  const counterparty = findTokenCounterparty(
-    owner,
-    mint,
-    preTokenBalances,
-    postTokenBalances,
-    accountKeys,
-  );
-  const { senders, recipients } = buildParties(opType, owner, counterparty);
+  const { senders, recipients } = parties;
 
   return makeOperation({
     address,
@@ -434,7 +750,6 @@ function buildTokenOperation(
       assetAmount: value.toString(),
       assetSenders: senders,
       assetRecipients: recipients,
-      internal: true,
     },
   });
 }
@@ -485,67 +800,52 @@ function computeTokenBalanceDeltas(
   postTokenBalances: TokenBalance[],
   accountKeys: string[],
 ): Map<string, TokenChange> {
+  // Summed per mint: moving tokens between two of the wallet's own accounts nets to zero.
+  const totals = new Map<string, { change: TokenChange; pre: bigint; post: bigint }>();
+
+  const accumulate = (balance: TokenBalance, side: "pre" | "post") => {
+    if (!tokenBalanceMatchesAddress(balance, address, accountKeys)) return;
+
+    const tokenType = resolveTokenType(balance.programId);
+    const key = `${balance.mint}-${tokenType}`;
+    const entry = totals.get(key) ?? {
+      change: { mint: balance.mint, delta: 0n, tokenType, owner: address },
+      pre: 0n,
+      post: 0n,
+    };
+    entry[side] += BigInt(balance.uiTokenAmount.amount);
+    if (balance.owner) entry.change.owner = balance.owner;
+    totals.set(key, entry);
+  };
+
+  for (const pre of preTokenBalances) accumulate(pre, "pre");
+  for (const post of postTokenBalances) accumulate(post, "post");
+
   const changes = new Map<string, TokenChange>();
-
-  const preBalancesByMint = new Map<string, bigint>();
-  for (const pre of preTokenBalances) {
-    if (!tokenBalanceMatchesAddress(pre, address, accountKeys)) continue;
-    if (!preBalancesByMint.has(pre.mint)) {
-      preBalancesByMint.set(pre.mint, BigInt(pre.uiTokenAmount.amount));
-    }
-  }
-
-  for (const post of postTokenBalances) {
-    if (!tokenBalanceMatchesAddress(post, address, accountKeys)) continue;
-    const tokenType = resolveTokenType(post.programId);
-    const key = `${post.mint}-${tokenType}`;
-    const postAmount = BigInt(post.uiTokenAmount.amount);
-    const preAmount = preBalancesByMint.get(post.mint) ?? 0n;
-    changes.set(key, {
-      mint: post.mint,
-      delta: postAmount - preAmount,
-      tokenType,
-      owner: post.owner ?? address,
-    });
-  }
-
-  for (const pre of preTokenBalances) {
-    if (!tokenBalanceMatchesAddress(pre, address, accountKeys)) continue;
-    const tokenType = resolveTokenType(pre.programId);
-    const key = `${pre.mint}-${tokenType}`;
-    if (!changes.has(key)) {
-      changes.set(key, {
-        mint: pre.mint,
-        delta: -BigInt(pre.uiTokenAmount.amount),
-        tokenType,
-        owner: pre.owner ?? address,
-      });
-    }
+  for (const [key, { change, pre, post }] of totals) {
+    changes.set(key, { ...change, delta: post - pre });
   }
 
   return changes;
 }
 
-/**
- * Best-effort counterparty detection for token transfers.
- *
- * Searches both post and pre token balance arrays for another wallet owner
- * of the same mint. Post is checked first because the recipient may not exist
- * in pre when their ATA is created in the same transaction.
- *
- * Falls back to the first different account key when neither array has an
- * owner-populated entry for a counterparty.
- */
-function findTokenCounterparty(
-  ownerAddress: string,
-  mint: string,
-  preTokenBalances: TokenBalance[],
-  postTokenBalances: TokenBalance[],
-  accountKeys: string[],
-): string | undefined {
-  for (const balances of [postTokenBalances, preTokenBalances]) {
-    const entry = balances.find(b => b.owner && b.owner !== ownerAddress && b.mint === mint);
-    if (entry?.owner) return entry.owner;
+function detectTokenAccountState(tx: ParsedTransactionWithMeta): string | undefined {
+  const ixs = getParsedInstructions(tx);
+  if (ixs.length !== 1) return undefined;
+  const [ix] = ixs;
+  if (ix.program !== PARSED_PROGRAMS.SPL_TOKEN && ix.program !== PARSED_PROGRAMS.SPL_TOKEN_2022) {
+    return undefined;
   }
-  return accountKeys.find(k => k !== ownerAddress);
+  if (ix.type === "freezeAccount") return "FREEZE";
+  return ix.type === "thawAccount" ? "UNFREEZE" : undefined;
+}
+
+function isBurnTransaction(tx: ParsedTransactionWithMeta): boolean {
+  const ixs = getParsedInstructions(tx);
+  if (ixs.length !== 1) return false;
+  const [ix] = ixs;
+  return (
+    (ix.program === PARSED_PROGRAMS.SPL_TOKEN || ix.program === PARSED_PROGRAMS.SPL_TOKEN_2022) &&
+    (ix.type === "burn" || ix.type === "burnChecked")
+  );
 }

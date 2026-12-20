@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import styled from "styled-components";
 import { Account } from "@ledgerhq/types-live";
 import Box from "~/renderer/components/Box";
@@ -131,7 +131,7 @@ const AmountButton = styled.button.attrs(() => ({
   active: boolean;
 }>`
   background-color: ${p => getBackgroundColor(p)};
-  color: ${p => getTextColor(p)}!important;
+  color: ${p => getTextColor(p)} !important;
   border: none;
   border-radius: 4px;
   padding: 0px ${p => p.theme.space[2]}px;

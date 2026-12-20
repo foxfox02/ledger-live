@@ -7,8 +7,11 @@ import {
   BlockhashWithExpiryBlockHeight,
   PublicKey,
   RecentPrioritizationFees,
+  SystemProgram,
+  TransactionMessage,
   VersionedTransaction,
 } from "@solana/web3.js";
+import { SolanaTokenAccountHoldsAnotherToken } from "../../errors";
 import { transaction } from "../../__tests__/fixtures/helpers.fixture";
 import type { ChainAPI } from "../../network";
 import {
@@ -18,14 +21,37 @@ import {
   buildStakeDelegateInstructions,
   buildStakeUndelegateInstructions,
   buildStakeWithdrawInstructions,
-  getMaybeMintAccount,
-  getMaybeTokenMintProgram,
+  getMaybeTokenMint,
   getMaybeTokenAccount,
   findAssociatedTokenAccountPubkey,
 } from "../../network/chain/web3";
 import type { SolanaTokenProgram, Transaction } from "../../types";
 import { DUMMY_SIGNATURE } from "../../utils";
 import { buildVersionedTransaction, craftTransaction } from "../craftTransaction";
+import BigNumber from "bignumber.js";
+import { getStakeAccounts, type StakeAccount } from "../../network/chain/stake-activation/rpc";
+import { TEST_CONFIG } from "../../test/coinConfig";
+import { DEFAULT_COMPUTE_UNIT_MARGIN } from "../../constants";
+
+function stakeAccountFixture({
+  address,
+  lamports,
+  rentExemptReserve,
+  activation = { state: "inactive", active: 0, activating: 0 },
+}: {
+  address: string;
+  lamports: number;
+  rentExemptReserve: number;
+  activation?: { state: string; active: number; activating: number };
+}): StakeAccount {
+  return {
+    account: {
+      onChainAcc: { pubkey: new PublicKey(address), account: { lamports } },
+      info: { meta: { rentExemptReserve: new BigNumber(rentExemptReserve) } },
+    },
+    activation,
+  } as unknown as StakeAccount;
+}
 
 jest.mock("../../network/chain/web3", () => ({
   ...jest.requireActual("../../network/chain/web3"),
@@ -40,7 +66,7 @@ jest.mock("../../network/chain/web3", () => ({
     .mockResolvedValue("StakeAccAddr1111111111111111111111111111111"),
   getStakeAccountMinimumBalanceForRentExemption: jest.fn().mockResolvedValue(2_282_880),
   getMaybeMintAccount: jest.fn(),
-  getMaybeTokenMintProgram: jest.fn(),
+  getMaybeTokenMint: jest.fn(),
   getMaybeTokenAccount: jest.fn(),
   findAssociatedTokenAccountPubkey: jest.fn(),
 }));
@@ -49,16 +75,23 @@ jest.mock("../../stakeAccountSeed", () => ({
   createStakeAccountSeed: jest.fn().mockReturnValue("test-seed-123"),
 }));
 
+jest.mock("../../network/chain/stake-activation/rpc", () => ({
+  getStakeAccounts: jest.fn().mockResolvedValue([]),
+}));
+
 const mockedBuildTransferInstructions = jest.mocked(buildTransferInstructions);
 const mockedBuildTokenTransferInstructions = jest.mocked(buildTokenTransferInstructions);
 const mockedBuildStakeCreateAccountInstructions = jest.mocked(buildStakeCreateAccountInstructions);
 const mockedBuildStakeDelegateInstructions = jest.mocked(buildStakeDelegateInstructions);
 const mockedBuildStakeUndelegateInstructions = jest.mocked(buildStakeUndelegateInstructions);
 const mockedBuildStakeWithdrawInstructions = jest.mocked(buildStakeWithdrawInstructions);
-const mockedGetMaybeMintAccount = getMaybeMintAccount as jest.MockedFunction<
-  DeepPartialReturn<typeof getMaybeMintAccount>
+const mockedGetMaybeTokenMint = getMaybeTokenMint as unknown as jest.MockedFunction<
+  DeepPartialReturn<(address: string, api: ChainAPI) => ReturnType<typeof getMaybeTokenMint>>
 >;
-const mockedGetMaybeTokenMintProgram = jest.mocked(getMaybeTokenMintProgram);
+
+function mintOf(info: Record<string, unknown>, program = "spl-token") {
+  return { info, onChainAcc: { data: { program } } } as never;
+}
 const mockedGetMaybeTokenAccount = getMaybeTokenAccount as jest.MockedFunction<
   DeepPartialReturn<typeof getMaybeTokenAccount>
 >;
@@ -71,6 +104,139 @@ const TEST_BLOCKHASH = "EEbZs6DmDyDjucyYbo3LwVJU7pQYuVopYcYTSEZXskW3";
 // ---------------------------------------------------------------------------
 // craftTransaction
 // ---------------------------------------------------------------------------
+
+const PREBUILT_TX =
+  "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAEDNzWs4isgmR+LEHY8ZcgBBLMnC4ckD1iuhSa2/Y+69I91oyGFaAZ/9w4srgx9KoqiHtPM6Vur7h4D6XVoSgrEhAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAALt5JNk+MAN8BXYrlkxMEL1C/sM3+ZFYwZw4eofBOKp4BAgIAAQwCAAAAgJaYAAAAAAA=";
+const PREBUILT_FEE_PAYER = "4iWtrn54zi89sHQv6xHyYwDsrPJvqcSKRJGBLrbErCsx";
+
+describe("craftTransaction — partner-built transaction", () => {
+  const mockGetLatestBlockhash = jest.fn() as jest.MockedFunction<ChainAPI["getLatestBlockhash"]>;
+  const mockGetFeeForMessage = jest.fn() as jest.MockedFunction<ChainAPI["getFeeForMessage"]>;
+  const api = {
+    getLatestBlockhash: mockGetLatestBlockhash,
+    getFeeForMessage: mockGetFeeForMessage,
+  } as unknown as ChainAPI;
+
+  const intent = {
+    intentType: "transaction",
+    type: "send",
+    sender: PREBUILT_FEE_PAYER,
+    recipient: "",
+    amount: 0n,
+    asset: { type: "native" },
+    data: { type: "buffer", value: Buffer.from(PREBUILT_TX, "base64") },
+  } as unknown as TransactionIntent;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockGetLatestBlockhash.mockResolvedValue({
+      blockhash: TEST_BLOCKHASH,
+      lastValidBlockHeight: 280064048,
+    });
+    mockGetFeeForMessage.mockResolvedValue(5000);
+  });
+
+  it("signs the partner's bytes rather than crafting from the intent", async () => {
+    const result = await craftTransaction(api, TEST_CONFIG, intent);
+
+    const deserialized = VersionedTransaction.deserialize(
+      Buffer.from(result.transaction, "base64"),
+    );
+    expect(deserialized.message.staticAccountKeys[0].toBase58()).toBe(PREBUILT_FEE_PAYER);
+    expect(result.details?.estimatedFee).toBe("5000");
+    expect(buildTransferInstructions).not.toHaveBeenCalled();
+  });
+
+  it("refreshes the blockhash while the transaction is still unsigned", async () => {
+    const result = await craftTransaction(api, TEST_CONFIG, intent);
+
+    const deserialized = VersionedTransaction.deserialize(
+      Buffer.from(result.transaction, "base64"),
+    );
+    expect(deserialized.message.recentBlockhash).toBe(TEST_BLOCKHASH);
+    expect(result.details?.recentBlockhash).toBe(TEST_BLOCKHASH);
+    expect(result.details?.lastValidBlockHeight).toBe(280064048);
+  });
+
+  it("keeps the blockhash of a transaction already signed, with no unrelated expiry", async () => {
+    const signed = VersionedTransaction.deserialize(Buffer.from(PREBUILT_TX, "base64"));
+    signed.signatures[0] = Buffer.alloc(64, 7);
+
+    const result = await craftTransaction(api, TEST_CONFIG, {
+      ...intent,
+      data: { type: "buffer", value: Buffer.from(signed.serialize()) },
+    } as unknown as TransactionIntent);
+
+    expect(result.details?.recentBlockhash).toBe(signed.message.recentBlockhash);
+    expect(result.details).not.toHaveProperty("lastValidBlockHeight");
+    expect(mockGetLatestBlockhash).not.toHaveBeenCalled();
+  });
+
+  it("honours custom fees without asking the chain", async () => {
+    const result = await craftTransaction(api, TEST_CONFIG, intent, { value: 12345n });
+
+    expect(result.details?.estimatedFee).toBe("12345");
+    expect(mockGetFeeForMessage).not.toHaveBeenCalled();
+  });
+
+  // The partner pays the fees (index 0) and TEST_ADDRESS signs second, as in a gasless swap;
+  // TEST_RECIPIENT is in the transaction without signing it.
+  const partnerBlockhash = "BNrsuybC7PXC2KLaUB9XK9LLqcP3odbiUX13PmumJMas";
+  const coSignedIntent = (sender: string) => {
+    const coSigned = new VersionedTransaction(
+      new TransactionMessage({
+        payerKey: new PublicKey(PREBUILT_FEE_PAYER),
+        recentBlockhash: partnerBlockhash,
+        instructions: [
+          SystemProgram.transfer({
+            fromPubkey: new PublicKey(TEST_ADDRESS),
+            toPubkey: new PublicKey(TEST_RECIPIENT),
+            lamports: 1,
+          }),
+        ],
+      }).compileToV0Message(),
+    );
+    return {
+      ...intent,
+      sender,
+      data: { type: "buffer", value: Buffer.from(coSigned.serialize()) },
+    } as unknown as TransactionIntent;
+  };
+
+  it("accepts a transaction the sender co-signs while a partner pays the fees", async () => {
+    const result = await craftTransaction(api, TEST_CONFIG, coSignedIntent(TEST_ADDRESS));
+
+    const crafted = VersionedTransaction.deserialize(Buffer.from(result.transaction, "base64"));
+    expect(crafted.message.staticAccountKeys[0].toBase58()).toBe(PREBUILT_FEE_PAYER);
+    // The partner signs after the sender, so its bytes, blockhash included, are left untouched.
+    expect(crafted.message.recentBlockhash).toBe(partnerBlockhash);
+    // The kept blockhash's expiry is unknown, so no unrelated one is reported.
+    expect(result.details?.recentBlockhash).toBe(partnerBlockhash);
+    expect(result.details).not.toHaveProperty("lastValidBlockHeight");
+    expect(mockGetLatestBlockhash).not.toHaveBeenCalled();
+  });
+
+  it("refuses a sender that appears in the transaction without signing it", async () => {
+    await expect(
+      craftTransaction(api, TEST_CONFIG, coSignedIntent(TEST_RECIPIENT)),
+    ).rejects.toThrow("Sender is not a signer of the transaction");
+  });
+
+  it("refuses a transaction the sender does not sign", async () => {
+    await expect(
+      craftTransaction(api, TEST_CONFIG, { ...intent, sender: TEST_ADDRESS } as TransactionIntent),
+    ).rejects.toThrow("Sender is not a signer of the transaction");
+  });
+
+  it("refuses bytes it cannot deserialize", async () => {
+    await expect(
+      craftTransaction(api, TEST_CONFIG, {
+        ...intent,
+        data: { type: "buffer", value: Buffer.from("bm90LWEtdHJhbnNhY3Rpb24=", "base64") },
+      } as unknown as TransactionIntent),
+    ).rejects.toThrow("Invalid or unsupported raw transaction");
+  });
+});
 
 describe("craftTransaction", () => {
   const mockGetLatestBlockhash = jest.fn() as jest.MockedFunction<ChainAPI["getLatestBlockhash"]>;
@@ -92,7 +258,7 @@ describe("craftTransaction", () => {
     });
     mockGetFeeForMessage.mockResolvedValue(5000);
 
-    const result = await craftTransaction(api, {
+    const result = await craftTransaction(api, TEST_CONFIG, {
       intentType: "transaction",
       type: "send",
       sender: TEST_ADDRESS,
@@ -119,6 +285,7 @@ describe("craftTransaction", () => {
 
     const result = await craftTransaction(
       api,
+      TEST_CONFIG,
       {
         intentType: "transaction",
         type: "send",
@@ -136,7 +303,7 @@ describe("craftTransaction", () => {
 
   it("should throw for invalid sender address", async () => {
     await expect(
-      craftTransaction(api, {
+      craftTransaction(api, TEST_CONFIG, {
         intentType: "transaction",
         type: "send",
         sender: "invalid!!!",
@@ -149,7 +316,7 @@ describe("craftTransaction", () => {
 
   it("should throw for invalid recipient address", async () => {
     await expect(
-      craftTransaction(api, {
+      craftTransaction(api, TEST_CONFIG, {
         intentType: "transaction",
         type: "send",
         sender: TEST_ADDRESS,
@@ -162,7 +329,7 @@ describe("craftTransaction", () => {
 
   it("should throw for amount exceeding MAX_SAFE_INTEGER", async () => {
     await expect(
-      craftTransaction(api, {
+      craftTransaction(api, TEST_CONFIG, {
         intentType: "transaction",
         type: "send",
         sender: TEST_ADDRESS,
@@ -175,7 +342,7 @@ describe("craftTransaction", () => {
 
   it("should throw for unsupported intent types", async () => {
     await expect(
-      craftTransaction(api, {
+      craftTransaction(api, TEST_CONFIG, {
         intentType: "unknown",
         type: "unknown",
         sender: TEST_ADDRESS,
@@ -193,7 +360,7 @@ describe("craftTransaction", () => {
     });
     mockGetFeeForMessage.mockResolvedValue(null);
 
-    const result = await craftTransaction(api, {
+    const result = await craftTransaction(api, TEST_CONFIG, {
       intentType: "transaction",
       type: "send",
       sender: TEST_ADDRESS,
@@ -212,7 +379,7 @@ describe("craftTransaction", () => {
     });
     mockGetFeeForMessage.mockResolvedValue(5000);
 
-    await craftTransaction(api, {
+    await craftTransaction(api, TEST_CONFIG, {
       intentType: "transaction",
       type: "send",
       sender: TEST_ADDRESS,
@@ -225,6 +392,7 @@ describe("craftTransaction", () => {
     expect(mockedBuildTransferInstructions).toHaveBeenCalledWith(
       api,
       expect.objectContaining({ memo: "test memo" }),
+      DEFAULT_COMPUTE_UNIT_MARGIN,
     );
   });
 
@@ -267,17 +435,21 @@ describe("craftTransaction", () => {
           ]
         : undefined;
 
-      mockedGetMaybeMintAccount.mockResolvedValue({
-        decimals: mintDecimals,
-        supply: "1000000000",
-        isInitialized: true,
-        mintAuthority: null,
-        freezeAuthority: null,
-        extensions,
-      });
-      mockedGetMaybeTokenMintProgram.mockResolvedValue(tokenProgram);
-      mockedGetMaybeTokenAccount.mockResolvedValue(
-        recipientAtaExists ? { mint: CWIF_MINT } : undefined,
+      mockedGetMaybeTokenMint.mockResolvedValue(
+        mintOf(
+          {
+            decimals: mintDecimals,
+            supply: "1000000000",
+            isInitialized: true,
+            mintAuthority: null,
+            freezeAuthority: null,
+            extensions,
+          },
+          tokenProgram,
+        ),
+      );
+      mockedGetMaybeTokenAccount.mockImplementation(async address =>
+        address === TEST_RECIPIENT || !recipientAtaExists ? undefined : { mint: CWIF_MINT },
       );
       mockedFindAssociatedTokenAccountPubkey.mockResolvedValue(SENDER_ATA);
       mockedBuildTokenTransferInstructions.mockResolvedValue([]);
@@ -307,7 +479,7 @@ describe("craftTransaction", () => {
         currentEpoch: 100,
       });
 
-      await craftTransaction(mockApi, {
+      await craftTransaction(mockApi, TEST_CONFIG, {
         intentType: "transaction",
         type: "send",
         sender: TEST_ADDRESS,
@@ -326,6 +498,7 @@ describe("craftTransaction", () => {
             }),
           }),
         }),
+        DEFAULT_COMPUTE_UNIT_MARGIN,
       );
     });
 
@@ -335,7 +508,7 @@ describe("craftTransaction", () => {
         transferFeeConfig: undefined,
       });
 
-      await craftTransaction(mockApi, {
+      await craftTransaction(mockApi, TEST_CONFIG, {
         intentType: "transaction",
         type: "send",
         sender: TEST_ADDRESS,
@@ -349,6 +522,7 @@ describe("craftTransaction", () => {
         expect.not.objectContaining({
           extensions: expect.anything(),
         }),
+        DEFAULT_COMPUTE_UNIT_MARGIN,
       );
     });
 
@@ -361,7 +535,7 @@ describe("craftTransaction", () => {
         currentEpoch: 100,
       });
 
-      await craftTransaction(mockApi, {
+      await craftTransaction(mockApi, TEST_CONFIG, {
         intentType: "transaction",
         type: "send",
         sender: TEST_ADDRESS,
@@ -380,6 +554,7 @@ describe("craftTransaction", () => {
             }),
           }),
         }),
+        DEFAULT_COMPUTE_UNIT_MARGIN,
       );
     });
 
@@ -392,7 +567,7 @@ describe("craftTransaction", () => {
         currentEpoch: 100,
       });
 
-      await craftTransaction(mockApi, {
+      await craftTransaction(mockApi, TEST_CONFIG, {
         intentType: "transaction",
         type: "send",
         sender: TEST_ADDRESS,
@@ -413,6 +588,7 @@ describe("craftTransaction", () => {
             }),
           }),
         }),
+        DEFAULT_COMPUTE_UNIT_MARGIN,
       );
     });
 
@@ -425,7 +601,7 @@ describe("craftTransaction", () => {
         currentEpoch: 100,
       });
 
-      await craftTransaction(mockApi, {
+      await craftTransaction(mockApi, TEST_CONFIG, {
         intentType: "transaction",
         type: "send",
         sender: TEST_ADDRESS,
@@ -447,6 +623,7 @@ describe("craftTransaction", () => {
             }),
           }),
         }),
+        DEFAULT_COMPUTE_UNIT_MARGIN,
       );
     });
 
@@ -455,7 +632,7 @@ describe("craftTransaction", () => {
         recipientAtaExists: false,
       });
 
-      await craftTransaction(mockApi, {
+      await craftTransaction(mockApi, TEST_CONFIG, {
         intentType: "transaction",
         type: "send",
         sender: TEST_ADDRESS,
@@ -471,6 +648,7 @@ describe("craftTransaction", () => {
             shouldCreateAsAssociatedTokenAccount: true,
           }),
         }),
+        DEFAULT_COMPUTE_UNIT_MARGIN,
       );
     });
   });
@@ -540,6 +718,7 @@ describe("buildVersionedTransaction", () => {
         ADDRESS,
         rawTransaction,
         createMockChainApi(BLOCKHASH, LAST_VALID_BLOCK_HEIGHT),
+        TEST_CONFIG,
       );
 
     expect(solanaTransaction).toEqual(expectedSolanaTransaction);
@@ -567,6 +746,7 @@ describe("buildVersionedTransaction", () => {
         ADDRESS,
         nonRawTransaction,
         createMockChainApi(BLOCKHASH, LAST_VALID_BLOCK_HEIGHT),
+        TEST_CONFIG,
       );
 
     expect(recentBlockhash).toEqual(
@@ -597,6 +777,7 @@ describe("buildVersionedTransaction", () => {
         ADDRESS,
         rawTransaction,
         createMockChainApi(BLOCKHASH, LAST_VALID_BLOCK_HEIGHT),
+        TEST_CONFIG,
       );
 
     expect(solanaTransaction.message.recentBlockhash).toBe(BLOCKHASH);
@@ -628,6 +809,7 @@ describe("buildVersionedTransaction", () => {
         ADDRESS,
         rawTransaction,
         createMockChainApi(BLOCKHASH, LAST_VALID_BLOCK_HEIGHT),
+        TEST_CONFIG,
       );
 
     expect(solanaTransaction.message.recentBlockhash).toBe(OLD_BLOCKHASH);
@@ -659,6 +841,7 @@ describe("buildVersionedTransaction", () => {
         ADDRESS,
         rawTransaction,
         createMockChainApi(BLOCKHASH, LAST_VALID_BLOCK_HEIGHT),
+        TEST_CONFIG,
       );
 
     expect(solanaTransaction.message.recentBlockhash).toBe(OLD_BLOCKHASH);
@@ -690,6 +873,7 @@ describe("buildVersionedTransaction", () => {
         ADDRESS,
         rawTransaction,
         createMockChainApi(BLOCKHASH, LAST_VALID_BLOCK_HEIGHT),
+        TEST_CONFIG,
       );
 
     expect(solanaTransaction.message.recentBlockhash).toBe(BLOCKHASH);
@@ -720,6 +904,7 @@ describe("buildVersionedTransaction", () => {
       ADDRESS,
       rawTransaction,
       createMockChainApi(BLOCKHASH, LAST_VALID_BLOCK_HEIGHT),
+      TEST_CONFIG,
     );
 
     expect(solanaTransaction.message.recentBlockhash).toBe(OLD_BLOCKHASH);
@@ -750,7 +935,7 @@ describe("buildInstructions edge cases", () => {
     } as unknown as Transaction;
 
     await expect(
-      buildVersionedTransaction(ADDRESS, tx, createMockChainApi(BLOCKHASH, 1)),
+      buildVersionedTransaction(ADDRESS, tx, createMockChainApi(BLOCKHASH, 1), TEST_CONFIG),
     ).rejects.toThrow("missing command descriptor");
   });
 
@@ -772,7 +957,7 @@ describe("buildInstructions edge cases", () => {
     } as unknown as Transaction;
 
     await expect(
-      buildVersionedTransaction(ADDRESS, tx, createMockChainApi(BLOCKHASH, 1)),
+      buildVersionedTransaction(ADDRESS, tx, createMockChainApi(BLOCKHASH, 1), TEST_CONFIG),
     ).rejects.toThrow("can not build invalid command");
   });
 
@@ -794,7 +979,7 @@ describe("buildInstructions edge cases", () => {
     } as unknown as Transaction;
 
     await expect(
-      buildVersionedTransaction(ADDRESS, tx, createMockChainApi(BLOCKHASH, 1)),
+      buildVersionedTransaction(ADDRESS, tx, createMockChainApi(BLOCKHASH, 1), TEST_CONFIG),
     ).rejects.toThrow("Raw transactions should not be built with this function");
   });
 
@@ -819,7 +1004,12 @@ describe("buildInstructions edge cases", () => {
       model: { kind: "transfer", uiState: {} },
     } as unknown as Transaction;
 
-    const [solTx] = await buildVersionedTransaction(ADDRESS, tx, createMockChainApi(BLOCKHASH, 1));
+    const [solTx] = await buildVersionedTransaction(
+      ADDRESS,
+      tx,
+      createMockChainApi(BLOCKHASH, 1),
+      TEST_CONFIG,
+    );
 
     expect(solTx).toEqual(expectedSolanaTransaction);
     expect(solTx.message.recentBlockhash).toBe(BLOCKHASH);
@@ -829,6 +1019,18 @@ describe("buildInstructions edge cases", () => {
 // ---------------------------------------------------------------------------
 // craftTransaction – staking intents
 // ---------------------------------------------------------------------------
+
+function stakeCreationIntent(amount: bigint, useAllAmount?: boolean): StakingTransactionIntent {
+  return {
+    intentType: "staking",
+    type: "stake.createAccount",
+    sender: TEST_ADDRESS,
+    recipient: TEST_RECIPIENT,
+    amount,
+    useAllAmount,
+    asset: { type: "native" },
+  } as StakingTransactionIntent;
+}
 
 describe("craftTransaction – staking", () => {
   const mockGetLatestBlockhash = jest.fn().mockResolvedValue({
@@ -848,7 +1050,7 @@ describe("craftTransaction – staking", () => {
 
   describe("stake.createAccount", () => {
     it("should craft a valid transaction and pass the delegation command", async () => {
-      const result = await craftTransaction(api, {
+      const result = await craftTransaction(api, TEST_CONFIG, {
         intentType: "staking",
         type: "stake.createAccount",
         sender: TEST_ADDRESS,
@@ -867,11 +1069,12 @@ describe("craftTransaction – staking", () => {
           amount: 5_000_000_000,
           delegate: expect.objectContaining({ voteAccAddress: TEST_RECIPIENT }),
         }),
+        DEFAULT_COMPUTE_UNIT_MARGIN,
       );
     });
 
     it("should subtract rent exemption from amount when useAllAmount is true", async () => {
-      await craftTransaction(api, {
+      await craftTransaction(api, TEST_CONFIG, {
         intentType: "staking",
         type: "stake.createAccount",
         sender: TEST_ADDRESS,
@@ -886,12 +1089,14 @@ describe("craftTransaction – staking", () => {
         expect.objectContaining({
           amount: 10_000_000_000 - 2_282_880,
         }),
+        DEFAULT_COMPUTE_UNIT_MARGIN,
       );
     });
 
     it("should use custom fees when provided", async () => {
       const result = await craftTransaction(
         api,
+        TEST_CONFIG,
         {
           intentType: "staking",
           type: "stake.createAccount",
@@ -906,19 +1111,63 @@ describe("craftTransaction – staking", () => {
       expect(result.details?.estimatedFee).toBe("42000");
       expect(mockGetFeeForMessage).not.toHaveBeenCalled();
     });
+
+    describe("the deposit of the stake account, the amount plus the rent", () => {
+      const RENT = 2_282_880n;
+      const LARGEST_SAFE_AMOUNT = BigInt(Number.MAX_SAFE_INTEGER) - RENT;
+
+      it("should craft the largest deposit that a number holds exactly", async () => {
+        await craftTransaction(api, TEST_CONFIG, stakeCreationIntent(LARGEST_SAFE_AMOUNT));
+
+        expect(mockedBuildStakeCreateAccountInstructions).toHaveBeenCalledWith(
+          api,
+          expect.objectContaining({ amount: Number(LARGEST_SAFE_AMOUNT) }),
+          DEFAULT_COMPUTE_UNIT_MARGIN,
+        );
+      });
+
+      it("should craft the whole balance when it is the largest number that holds exactly", async () => {
+        await craftTransaction(
+          api,
+          TEST_CONFIG,
+          stakeCreationIntent(BigInt(Number.MAX_SAFE_INTEGER), true),
+        );
+
+        expect(mockedBuildStakeCreateAccountInstructions).toHaveBeenCalledWith(
+          api,
+          expect.objectContaining({ amount: Number.MAX_SAFE_INTEGER - Number(RENT) }),
+          DEFAULT_COMPUTE_UNIT_MARGIN,
+        );
+      });
+
+      it.each([
+        ["an amount", stakeCreationIntent(LARGEST_SAFE_AMOUNT + 1n)],
+        ["the whole balance", stakeCreationIntent(BigInt(Number.MAX_SAFE_INTEGER) + 1n, true)],
+      ])("should throw rather than round the deposit of %s", async (_name, intent) => {
+        await expect(craftTransaction(api, TEST_CONFIG, intent)).rejects.toThrow(
+          "Amount exceeds safe integer range",
+        );
+        expect(mockedBuildStakeCreateAccountInstructions).not.toHaveBeenCalled();
+      });
+    });
   });
 
   describe("stake.delegate", () => {
-    it("should craft a delegate command using valAddress and recipient", async () => {
-      await craftTransaction(api, {
+    it("should craft a delegate command from the memo and the validator", async () => {
+      await craftTransaction(api, TEST_CONFIG, {
         intentType: "staking",
         type: "stake.delegate",
         sender: TEST_ADDRESS,
-        recipient: "StakeAccXYZ111111111111111111111111111111111",
+        recipient: TEST_RECIPIENT,
         valAddress: TEST_RECIPIENT,
+        memo: {
+          type: "string",
+          kind: "STAKE_ACCOUNT",
+          value: "StakeAccXYZ111111111111111111111111111111111",
+        },
         amount: 0n,
         asset: { type: "native" },
-      } as StakingTransactionIntent);
+      } as unknown as StakingTransactionIntent);
 
       expect(mockedBuildStakeDelegateInstructions).toHaveBeenCalledWith(
         api,
@@ -928,27 +1177,29 @@ describe("craftTransaction – staking", () => {
           stakeAccAddr: "StakeAccXYZ111111111111111111111111111111111",
           voteAccAddr: TEST_RECIPIENT,
         }),
+        DEFAULT_COMPUTE_UNIT_MARGIN,
       );
     });
 
-    it("should throw when no stake account address is provided via recipient", async () => {
+    it("should throw when the intent carries no stake account memo", async () => {
       await expect(
-        craftTransaction(api, {
+        craftTransaction(api, TEST_CONFIG, {
           intentType: "staking",
           type: "stake.delegate",
           sender: TEST_ADDRESS,
-          recipient: "",
+          recipient: TEST_RECIPIENT,
           valAddress: TEST_RECIPIENT,
+          memo: { type: "none" },
           amount: 0n,
           asset: { type: "native" },
-        } as StakingTransactionIntent),
-      ).rejects.toThrow("stake.delegate requires a stake account address (via recipient)");
+        } as unknown as StakingTransactionIntent),
+      ).rejects.toThrow("stake.delegate requires a stake account address (via the memo)");
     });
   });
 
   describe("stake.undelegate", () => {
     it("should craft an undelegate command", async () => {
-      await craftTransaction(api, {
+      await craftTransaction(api, TEST_CONFIG, {
         intentType: "staking",
         type: "stake.undelegate",
         sender: TEST_ADDRESS,
@@ -964,30 +1215,101 @@ describe("craftTransaction – staking", () => {
           authorizedAccAddr: TEST_ADDRESS,
           stakeAccAddr: "StakeAccAddr1111111111111111111111111111111",
         }),
+        DEFAULT_COMPUTE_UNIT_MARGIN,
       );
     });
   });
 
   describe("stake.withdraw", () => {
-    it("should craft a withdraw command with correct amount and addresses", async () => {
-      await craftTransaction(api, {
+    it("refuses to withdraw from a stake account that has nothing withdrawable", async () => {
+      jest.mocked(getStakeAccounts).mockResolvedValueOnce([
+        stakeAccountFixture({
+          address: "StakeAccAddr1111111111111111111111111111111",
+          lamports: 2_282_880 + 1_000_000_000,
+          rentExemptReserve: 2_282_880,
+          activation: { state: "active", active: 1_000_000_000, activating: 0 },
+        }),
+      ]);
+
+      await expect(
+        craftTransaction(api, TEST_CONFIG, {
+          intentType: "transaction",
+          type: "stake.withdraw",
+          sender: TEST_ADDRESS,
+          recipient: "StakeAccAddr1111111111111111111111111111111",
+          amount: 1_000n,
+          asset: { type: "native" },
+        } as StakingTransactionIntent),
+      ).rejects.toThrow("nothing to withdraw");
+
+      expect(mockedBuildStakeWithdrawInstructions).not.toHaveBeenCalled();
+    });
+
+    it("refuses to withdraw from a stake account the sender no longer holds", async () => {
+      jest.mocked(getStakeAccounts).mockResolvedValueOnce([]);
+
+      await expect(
+        craftTransaction(api, TEST_CONFIG, {
+          intentType: "transaction",
+          type: "stake.withdraw",
+          sender: TEST_ADDRESS,
+          recipient: "StakeAccAddr1111111111111111111111111111111",
+          amount: 3_000_000_000n,
+          asset: { type: "native" },
+        } as StakingTransactionIntent),
+      ).rejects.toThrow("No stake account");
+
+      expect(mockedBuildStakeWithdrawInstructions).not.toHaveBeenCalled();
+    });
+
+    it("empties an inactive stake account whose lamports grew since the last sync", async () => {
+      jest.mocked(getStakeAccounts).mockResolvedValueOnce([
+        stakeAccountFixture({
+          address: "StakeAccAddr1111111111111111111111111111111",
+          lamports: 24_552_851,
+          rentExemptReserve: 2_282_880,
+        }),
+      ]);
+
+      await craftTransaction(api, TEST_CONFIG, {
         intentType: "transaction",
         type: "stake.withdraw",
         sender: TEST_ADDRESS,
         recipient: "StakeAccAddr1111111111111111111111111111111",
-        amount: 3_000_000_000n,
+        amount: 24_548_344n,
         asset: { type: "native" },
       } as StakingTransactionIntent);
 
       expect(mockedBuildStakeWithdrawInstructions).toHaveBeenCalledWith(
         api,
-        expect.objectContaining({
-          kind: "stake.withdraw",
-          authorizedAccAddr: TEST_ADDRESS,
-          stakeAccAddr: "StakeAccAddr1111111111111111111111111111111",
-          toAccAddr: TEST_ADDRESS,
-          amount: 3_000_000_000,
+        expect.objectContaining({ amount: 24_552_851 }),
+        DEFAULT_COMPUTE_UNIT_MARGIN,
+      );
+    });
+
+    it("withdraws only the excess of an active stake account", async () => {
+      jest.mocked(getStakeAccounts).mockResolvedValueOnce([
+        stakeAccountFixture({
+          address: "StakeAccAddr1111111111111111111111111111111",
+          lamports: 24_552_851,
+          rentExemptReserve: 2_282_880,
+          activation: { state: "active", active: 20_000_000, activating: 0 },
         }),
+      ]);
+
+      await craftTransaction(api, TEST_CONFIG, {
+        intentType: "transaction",
+        type: "stake.withdraw",
+        sender: TEST_ADDRESS,
+        recipient: "StakeAccAddr1111111111111111111111111111111",
+        amount: 24_552_851n,
+        asset: { type: "native" },
+      } as StakingTransactionIntent);
+
+      expect(mockedBuildStakeWithdrawInstructions).toHaveBeenCalledWith(
+        api,
+        expect.objectContaining({ amount: 24_552_851 - 2_282_880 - 20_000_000 }),
+        DEFAULT_COMPUTE_UNIT_MARGIN,
       );
     });
   });
@@ -1013,12 +1335,11 @@ describe("craftTransaction – token edge cases", () => {
 
   afterEach(() => jest.clearAllMocks());
 
-  it("should throw when getMaybeMintAccount returns an Error", async () => {
-    mockedGetMaybeMintAccount.mockResolvedValue(new Error("network failure"));
-    mockedGetMaybeTokenMintProgram.mockResolvedValue("spl-token");
+  it("should throw when the mint account cannot be fetched", async () => {
+    mockedGetMaybeTokenMint.mockResolvedValue(new Error("network failure"));
 
     await expect(
-      craftTransaction(api, {
+      craftTransaction(api, TEST_CONFIG, {
         intentType: "transaction",
         type: "send",
         sender: TEST_ADDRESS,
@@ -1029,12 +1350,11 @@ describe("craftTransaction – token edge cases", () => {
     ).rejects.toThrow("Cannot resolve mint account");
   });
 
-  it("should throw when getMaybeMintAccount returns undefined", async () => {
-    mockedGetMaybeMintAccount.mockResolvedValue(undefined);
-    mockedGetMaybeTokenMintProgram.mockResolvedValue("spl-token");
+  it("should throw when the mint account does not exist", async () => {
+    mockedGetMaybeTokenMint.mockResolvedValue(undefined);
 
     await expect(
-      craftTransaction(api, {
+      craftTransaction(api, TEST_CONFIG, {
         intentType: "transaction",
         type: "send",
         sender: TEST_ADDRESS,
@@ -1045,18 +1365,96 @@ describe("craftTransaction – token edge cases", () => {
     ).rejects.toThrow("Cannot resolve mint account");
   });
 
-  it("should fallback to spl-token when getMaybeTokenMintProgram returns an Error", async () => {
-    mockedGetMaybeMintAccount.mockResolvedValue({
-      decimals: 6,
-      supply: "1000",
-      isInitialized: true,
+  it("should send to a token account given as the recipient, without deriving one", async () => {
+    const RECIPIENT_ATA = "4Nd1mBQtrMJVYVfKf2PJy9NZUZdTAsp7D4xWLs4gDB4T";
+    mockedGetMaybeTokenMint.mockResolvedValue(
+      mintOf({ decimals: 6, supply: "1000", isInitialized: true }),
+    );
+    mockedGetMaybeTokenAccount.mockResolvedValue({
+      mint: new PublicKey("SomeMint11111111111111111111111111111111111"),
+      owner: new PublicKey(TEST_RECIPIENT),
     });
-    mockedGetMaybeTokenMintProgram.mockResolvedValue(new Error("not found"));
-    mockedGetMaybeTokenAccount.mockResolvedValue({ mint: "x" });
+    mockedFindAssociatedTokenAccountPubkey.mockResolvedValue(new PublicKey(TEST_ADDRESS));
+    mockedBuildTokenTransferInstructions.mockResolvedValue([]);
+
+    await craftTransaction(api, TEST_CONFIG, {
+      intentType: "transaction",
+      type: "send",
+      sender: TEST_ADDRESS,
+      recipient: RECIPIENT_ATA,
+      amount: 1000n,
+      asset: { type: "spl-token", assetReference: "SomeMint11111111111111111111111111111111111" },
+    });
+
+    expect(buildTokenTransferInstructions).toHaveBeenCalledWith(
+      api,
+      expect.objectContaining({
+        recipientDescriptor: {
+          walletAddress: TEST_RECIPIENT,
+          tokenAccAddress: RECIPIENT_ATA,
+          shouldCreateAsAssociatedTokenAccount: false,
+          userInputType: "ata",
+        },
+      }),
+      DEFAULT_COMPUTE_UNIT_MARGIN,
+    );
+  });
+
+  it("refuses a recipient token account that holds another token", async () => {
+    mockedGetMaybeTokenMint.mockResolvedValue(
+      mintOf({ decimals: 6, supply: "1000", isInitialized: true }),
+    );
+    mockedGetMaybeTokenAccount.mockResolvedValue({
+      mint: new PublicKey("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"),
+      owner: new PublicKey(TEST_RECIPIENT),
+    });
+    mockedBuildTokenTransferInstructions.mockResolvedValue([]);
+
+    await expect(
+      craftTransaction(api, TEST_CONFIG, {
+        intentType: "transaction",
+        type: "send",
+        sender: TEST_ADDRESS,
+        recipient: "4Nd1mBQtrMJVYVfKf2PJy9NZUZdTAsp7D4xWLs4gDB4T",
+        amount: 1000n,
+        asset: { type: "spl-token", assetReference: "SomeMint11111111111111111111111111111111111" },
+      }),
+    ).rejects.toBeInstanceOf(SolanaTokenAccountHoldsAnotherToken);
+  });
+
+  it("surfaces a recipient account whose data cannot be parsed", async () => {
+    mockedGetMaybeTokenMint.mockResolvedValue(
+      mintOf({ decimals: 6, supply: "1000", isInitialized: true }),
+    );
+    const recipient = "4Nd1mBQtrMJVYVfKf2PJy9NZUZdTAsp7D4xWLs4gDB4T";
+    // Only the recipient's own account is unparseable; its derived ATA simply does not exist, so
+    // without the guard the crafting would silently target that derived address instead.
+    mockedGetMaybeTokenAccount.mockImplementation(async (address: string) =>
+      address === recipient ? new Error("unparseable token account") : undefined,
+    );
+    mockedBuildTokenTransferInstructions.mockResolvedValue([]);
+
+    await expect(
+      craftTransaction(api, TEST_CONFIG, {
+        intentType: "transaction",
+        type: "send",
+        sender: TEST_ADDRESS,
+        recipient,
+        amount: 1000n,
+        asset: { type: "spl-token", assetReference: "SomeMint11111111111111111111111111111111111" },
+      }),
+    ).rejects.toThrow("unparseable token account");
+  });
+
+  it("falls back to spl-token when the mint account is not owned by Token-2022", async () => {
+    mockedGetMaybeTokenMint.mockResolvedValue(
+      mintOf({ decimals: 6, supply: "1000", isInitialized: true }, "some-other-program"),
+    );
+    mockedGetMaybeTokenAccount.mockResolvedValue(undefined);
     mockedFindAssociatedTokenAccountPubkey.mockResolvedValue(new PublicKey(TEST_RECIPIENT));
     mockedBuildTokenTransferInstructions.mockResolvedValue([]);
 
-    await craftTransaction(api, {
+    await craftTransaction(api, TEST_CONFIG, {
       intentType: "transaction",
       type: "send",
       sender: TEST_ADDRESS,
@@ -1068,6 +1466,7 @@ describe("craftTransaction – token edge cases", () => {
     expect(buildTokenTransferInstructions).toHaveBeenCalledWith(
       api,
       expect.objectContaining({ tokenProgram: "spl-token" }),
+      DEFAULT_COMPUTE_UNIT_MARGIN,
     );
   });
 });

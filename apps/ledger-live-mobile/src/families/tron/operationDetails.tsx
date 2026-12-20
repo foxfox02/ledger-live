@@ -1,12 +1,13 @@
 import React, { useCallback } from "react";
 import { StyleSheet, Linking } from "react-native";
 import { Trans, useTranslation } from "~/context/Locale";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { formatCurrencyUnit } from "@ledgerhq/live-common/currencies/index";
-import { getDefaultExplorerView, getAddressExplorer } from "@ledgerhq/live-common/explorers";
+import { getDefaultExplorerView, getAddressExplorer } from "@domain/entity-currency-crypto";
 import {
   formatVotes,
   useTronSuperRepresentatives,
+  useVoteNames,
 } from "@ledgerhq/live-common/families/tron/react";
 import type { TronOperation, Vote } from "@ledgerhq/live-common/families/tron/types";
 import type { Account, Operation } from "@ledgerhq/types-live";
@@ -112,7 +113,9 @@ function OperationDetailsVotes({ votes, account }: OperationsDetailsVotesProps) 
   const { t } = useTranslation();
   const sp = useTronSuperRepresentatives();
   const { locale } = useSettings();
-  const formattedVotes = formatVotes(votes, sp);
+  // A just-submitted vote reaches the operation without a name; a synced one is returned untouched.
+  const namedVotes = useVoteNames(votes);
+  const formattedVotes = formatVotes(namedVotes, sp);
   const redirectAddressCreator = useCallback(
     (address: string) => () => {
       const url = getAddressExplorer(getDefaultExplorerView(account.currency), address);

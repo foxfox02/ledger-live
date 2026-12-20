@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/consistent-type-assertions */
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { act, renderHook } from "@testing-library/react-native";
 import { createMockAccount } from "../../screens/Recipient/hooks/__tests__/accounts";
 import { getCryptoCurrencyById } from "@domain/entity-currency-crypto";
@@ -19,7 +19,8 @@ jest.mock("~/context/Locale", () => ({
   useTranslation: () => ({ t: mockT }),
   useLocale: () => ({ locale: "en" }),
 }));
-jest.mock("@ledgerhq/live-countervalues-react", () => ({
+jest.mock("@features/platform-market-countervalues", () => ({
+  ...jest.requireActual("@features/platform-market-countervalues"),
   useCalculateCountervalueCallback: jest.fn(() => jest.fn()),
 }));
 jest.mock("@ledgerhq/live-common/flows/send/hooks/useNetworkFeesCore");
@@ -76,6 +77,8 @@ function buildParams(overrides?: {
     hasCustomFees: false,
     hasCoinControl: false,
     hasDefaultStrategy: false,
+    hasBalanceTypeStep: false,
+    hasFiatAmountInput: true,
     ...overrides?.uiConfig,
   };
   const transactionActions: SendFlowTransactionActions = {
@@ -83,6 +86,7 @@ function buildParams(overrides?: {
     setTransaction: jest.fn(),
     setRecipient: jest.fn(),
     setAccount: jest.fn(),
+    updateAccount: jest.fn(),
   };
 
   return {
@@ -177,42 +181,38 @@ describe("useNetworkFees", () => {
     expect(result.current.networkFeesInfo).toBeNull();
   });
 
-  it("exposes the TRON fee explanation derived from the status breakdown", () => {
-    const tron = getCryptoCurrencyById("tron");
-    const sufficient = renderHook(() =>
+  it("explains TRON fees as sufficient when the estimated fee is zero", () => {
+    const { result } = renderHook(() =>
       useNetworkFees(
         buildParams({
-          account: { currency: tron },
-          transaction: { family: "tron" },
-          status: {
-            energyRequired: new BigNumber(0),
-            energyAvailable: new BigNumber(0),
-            bandwidthRequired: new BigNumber(270),
-            bandwidthAvailable: new BigNumber(1500),
+          account: { currency: getCryptoCurrencyById("tron") },
+          transaction: {
+            family: "tron",
+            feeParameters: { energyRequired: "0", bandwidthRequired: "270" },
           },
+          status: { estimatedFees: new BigNumber(0) },
         }),
       ),
     );
-    expect(sufficient.result.current.networkFeesInfo?.translationKey).toBe("tronFees.sufficient");
 
-    const insufficient = renderHook(() =>
+    expect(result.current.networkFeesInfo?.translationKey).toBe("tronFees.sufficient");
+  });
+
+  it("explains TRON fees as insufficient when the estimated fee is non-zero", () => {
+    const { result } = renderHook(() =>
       useNetworkFees(
         buildParams({
-          account: { currency: tron },
-          transaction: { family: "tron" },
-          status: {
-            estimatedFees: new BigNumber(13_740_900),
-            energyRequired: new BigNumber(65000),
-            energyAvailable: new BigNumber(0),
-            bandwidthRequired: new BigNumber(270),
-            bandwidthAvailable: new BigNumber(1500),
+          account: { currency: getCryptoCurrencyById("tron") },
+          transaction: {
+            family: "tron",
+            feeParameters: { energyRequired: "65000", bandwidthRequired: "270" },
           },
+          status: { estimatedFees: new BigNumber(13_740_900) },
         }),
       ),
     );
-    expect(insufficient.result.current.networkFeesInfo?.translationKey).toBe(
-      "tronFees.insufficient",
-    );
+
+    expect(result.current.networkFeesInfo?.translationKey).toBe("tronFees.insufficient");
   });
 
   it("maps fee strategy options with translated labels and combined sublabels", () => {

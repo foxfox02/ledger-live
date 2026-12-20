@@ -11,7 +11,7 @@ import { useTranslation } from "~/context/Locale";
 import { initialWebviewState } from "~/components/Web3AppWebview/helpers";
 import { WebviewAPI, WebviewState } from "~/components/Web3AppWebview/types";
 import { DefaultAccountSwapParamList } from "../../types";
-import { useNetInfo } from "@react-native-community/netinfo";
+import { useNetworkState } from "@shared/network-status";
 
 // set the default manifest ID for the production swap live app
 // in case the FF is failing to load the manifest ID
@@ -54,8 +54,8 @@ const isDefaultAccountSwapParamsList = (
 export function useSwapLiveAppState(params: unknown) {
   const { t } = useTranslation();
   const ptxSwapLiveAppMobile = useFeature("ptxSwapLiveAppMobile");
-  const { isConnected } = useNetInfo();
-  const [webviewState, setWebviewState] = useState<WebviewState>(initialWebviewState);
+  const { isConnected } = useNetworkState();
+  const [webviewState, setWebviewStateInternal] = useState<WebviewState>(initialWebviewState);
   const isWebviewError = webviewState?.url.includes("/unknown-error");
 
   const webviewRef = useRef<WebviewAPI>(null);
@@ -63,7 +63,49 @@ export function useSwapLiveAppState(params: unknown) {
   // Incrementing this key remounts SwapWebviewContent, resetting the webview to
   // its initial URL regardless of where it has navigated internally.
   const [webviewResetKey, setWebviewResetKey] = useState(0);
-  const resetWebview = useCallback(() => setWebviewResetKey(k => k + 1), []);
+
+  // Swap params reach the live app through its URL, so new params on the same webview
+  // load a new page on top of the old one and pile up back/forward history. A new swap
+  // entry (new route params) remounts the webview instead, on a fresh history.
+  const [lastParams, setLastParams] = useState(params);
+  if (params !== lastParams) {
+    setLastParams(params);
+    setWebviewResetKey(k => k + 1);
+  }
+
+  // Latest webview URL, mirrored in a ref so ensureWebviewReset can read it without
+  // being re-created on every navigation inside the live app.
+  const webviewUrlRef = useRef(initialWebviewState.url);
+  // URL the live app was on when a reset was last requested, until that reset is
+  // confirmed to have taken effect.
+  const pendingResetFromUrlRef = useRef<string | null>(null);
+
+  const setWebviewState = useCallback((nextState: WebviewState) => {
+    webviewUrlRef.current = nextState.url;
+    setWebviewStateInternal(nextState);
+  }, []);
+
+  const resetWebview = useCallback(() => {
+    pendingResetFromUrlRef.current = webviewUrlRef.current;
+    setWebviewResetKey(k => k + 1);
+  }, []);
+
+  /**
+   * Both reset call sites navigate away in the same tick, so the remount is committed
+   * while the Swap tab is already covered by another screen — and a webview remounted
+   * off-screen does not reliably come back on its initial URL. Re-assert the reset when
+   * the tab is focused again, but only if the live app is still on the page we wanted
+   * gone, so the common case costs no extra reload.
+   */
+  const ensureWebviewReset = useCallback(() => {
+    const resetFromUrl = pendingResetFromUrlRef.current;
+    if (resetFromUrl === null) return;
+
+    pendingResetFromUrlRef.current = null;
+    if (webviewUrlRef.current !== resetFromUrl) return;
+
+    setWebviewResetKey(k => k + 1);
+  }, []);
 
   const swapLiveAppManifestID = ptxSwapLiveAppMobile?.params?.manifest_id ?? DEFAULT_MANIFEST_ID;
 
@@ -112,5 +154,6 @@ export function useSwapLiveAppState(params: unknown) {
     defaultParams,
     webviewResetKey,
     resetWebview,
+    ensureWebviewReset,
   };
 }

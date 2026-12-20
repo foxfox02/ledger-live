@@ -3,12 +3,16 @@ import { makeScanAccounts } from "@ledgerhq/ledger-wallet-framework/bridge/jsHel
 import { getCryptoCurrencyById } from "@ledgerhq/ledger-wallet-framework/currencies";
 import { getCryptoAssetsStore } from "@ledgerhq/ledger-wallet-framework/cryptoAssetsStore";
 import { setCryptoAssetsStore } from "@ledgerhq/ledger-wallet-framework/cryptoAssetsStore";
-import type { TokenCurrency } from "@ledgerhq/ledger-wallet-framework/types";
+import {
+  CryptoCurrencyIdSchema,
+  TokenCurrencyIdSchema,
+  type TokenCurrency,
+} from "@ledgerhq/ledger-wallet-framework/types";
 import BigNumber from "bignumber.js";
 import { setupServer } from "msw/node";
 import { firstValueFrom } from "rxjs";
 import { getAccountShape } from "./synchronisation";
-import { Operation } from "@ledgerhq/types-live";
+import { Account, Operation } from "@ledgerhq/types-live";
 
 const mockGetAccount = jest.fn();
 const mockGetOperations = jest.fn();
@@ -19,7 +23,7 @@ jest.mock("../network", () => {
   return {
     getAccount: () => mockGetAccount(),
     getLastBlockHeight: () => mockGetLastBlockHeight(),
-    getOperations: () => mockGetOperations(),
+    getOperations: (...args: unknown[]) => mockGetOperations(...args),
     getTokenOperations: () => mockGetTokenOperations(),
   };
 });
@@ -34,9 +38,9 @@ describe("scanAccounts", () => {
   beforeAll(() => {
     const vthoToken: TokenCurrency = {
       type: "TokenCurrency",
-      id: "vechain/vip180/vtho",
+      id: TokenCurrencyIdSchema.parse("vechain/vip180/vtho"),
       contractAddress: "0x0000000000000000000000000000456E65726779",
-      parentCurrencyId: "vechain",
+      parentCurrencyId: CryptoCurrencyIdSchema.parse("vechain"),
       tokenType: "vip180",
       name: "VeThor",
       ticker: "VTHO",
@@ -101,6 +105,7 @@ describe("scanAccounts", () => {
       account: {
         id: "js:2:vechain:0x5066118c66793ED86bd379b50b20E32B0FC1aBf5:vechain",
         balance: new BigNumber("0"),
+        balances: [{ value: new BigNumber("0") }],
         balanceHistoryCache: {
           HOUR: {
             latestDate: expect.any(Number),
@@ -140,6 +145,7 @@ describe("scanAccounts", () => {
             token: vthoToken,
             balance: new BigNumber("0"),
             spendableBalance: new BigNumber("0"),
+            balances: [{ value: new BigNumber("0") }],
             creationDate: expect.any(Date),
             operationsCount: 0,
             operations: [],
@@ -241,5 +247,55 @@ describe("scanAccounts", () => {
 
     // Then
     expect(account.used).toBe(true);
+  });
+
+  it("requests the operations after the newest stored one and merges them with the stored ones", async () => {
+    const address = "0x5066118c66793ED86bd379b50b20E32B0FC1aBf5";
+    const makeOperation = (id: string, blockHeight: number, date: string): Operation =>
+      ({
+        id,
+        hash: id,
+        type: "IN",
+        value: new BigNumber(1),
+        fee: new BigNumber(0),
+        blockHeight,
+        date: new Date(date),
+        senders: [],
+        recipients: [],
+        accountId: "js:2:vechain:0x5066118c66793ED86bd379b50b20E32B0FC1aBf5:vechain",
+        extra: {},
+      }) as unknown as Operation;
+    const newest = makeOperation("newest", 200, "2024-02-01");
+    const oldest = makeOperation("oldest", 100, "2024-01-01");
+    const fetched = makeOperation("fetched", 300, "2024-03-01");
+    mockGetAccount.mockResolvedValueOnce({ balance: "0", energy: "0" });
+    mockGetLastBlockHeight.mockResolvedValueOnce(400);
+    mockGetOperations.mockResolvedValueOnce([fetched]);
+    mockGetTokenOperations.mockResolvedValueOnce([]);
+
+    const shape = await getAccountShape(
+      {
+        currency,
+        derivationMode: "vechain",
+        address,
+        index: 0,
+        initialAccount: { operations: [newest, oldest] } as unknown as Account,
+      } as Parameters<typeof getAccountShape>[0],
+      syncConfig as Parameters<typeof getAccountShape>[1],
+    );
+
+    expect(mockGetOperations).toHaveBeenCalledWith(
+      expect.anything(),
+      "js:2:vechain:0x5066118c66793ED86bd379b50b20E32B0FC1aBf5:vechain",
+      address,
+      201,
+      400,
+    );
+    expect(shape.operations?.map(operation => operation.id)).toEqual([
+      "fetched",
+      "newest",
+      "oldest",
+    ]);
+    expect(shape.operationsCount).toEqual(3);
   });
 });

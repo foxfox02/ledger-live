@@ -1,4 +1,3 @@
-import { getCryptoAssetsStore } from "@ledgerhq/ledger-wallet-framework/cryptoAssetsStore";
 import { AccountLike } from "@ledgerhq/types-live";
 import {
   ACCOUNT_SIZE,
@@ -20,11 +19,6 @@ import {
   TransferFeeCalculated,
 } from "../types";
 
-export async function tokenIsListedOnLedger(currencyId: string, mint: string): Promise<boolean> {
-  const token = await getCryptoAssetsStore().findTokenByAddressInCurrency(mint, currencyId);
-  return token?.type === "TokenCurrency";
-}
-
 export function isTokenAccountFrozen(account: AccountLike): boolean {
   return account.type === "TokenAccount" && (account as SolanaTokenAccount)?.state === "frozen";
 }
@@ -35,6 +29,12 @@ export function getTokenExtensions(account: AccountLike) {
 
 export function hasProblematicExtension(extensions: SolanaTokenAccountExtensions) {
   return ["transferFee", "transferHook"].some(extension => extension in extensions);
+}
+
+export function tokenProgramOfMint(mint: ParsedOnChainMintWithInfo): SolanaTokenProgram {
+  return mint.onChainAcc.data.program === PARSED_PROGRAMS.SPL_TOKEN_2022
+    ? PARSED_PROGRAMS.SPL_TOKEN_2022
+    : PARSED_PROGRAMS.SPL_TOKEN;
 }
 
 export function getTokenAccountProgramId(program: SolanaTokenProgram): PublicKey {
@@ -118,4 +118,53 @@ export function calculateToken2022TransferFees({
       .decimalPlaces(0, BigNumber.ROUND_UP)
       .toNumber(),
   };
+}
+
+export function computeTransferFeeFromTotal(
+  totalAmount: BigNumber.Value,
+  config: Pick<TransferFeeConfigExt["state"], "newerTransferFee" | "olderTransferFee">,
+  currentEpoch: number,
+): TransferFeeCalculated {
+  const { newerTransferFee, olderTransferFee } = config;
+  const feeConfig = currentEpoch >= newerTransferFee.epoch ? newerTransferFee : olderTransferFee;
+  const { maximumFee, transferFeeBasisPoints } = feeConfig;
+  const feePercent = bpsToPercent(transferFeeBasisPoints);
+
+  const totalBn = BigNumber(totalAmount);
+  const maxFeeBn = BigNumber(maximumFee);
+  let transferFeeBn = totalBn
+    .times(transferFeeBasisPoints)
+    .div(10000)
+    .decimalPlaces(0, BigNumber.ROUND_CEIL);
+  if (transferFeeBn.gt(maxFeeBn)) {
+    transferFeeBn = maxFeeBn;
+  }
+
+  return {
+    feePercent,
+    maxTransferFee: maximumFee,
+    transferFee: transferFeeBn.toNumber(),
+    feeBps: transferFeeBasisPoints,
+    transferAmountIncludingFee: totalBn.toNumber(),
+    transferAmountExcludingFee: totalBn.minus(transferFeeBn).toNumber(),
+  };
+}
+
+/** A send-all amount is the total leaving the account; any other is what the recipient gets. */
+export function transferFeeForIntent(
+  amount: bigint,
+  useAllAmount: boolean | undefined,
+  transferFeeConfigState: Pick<
+    TransferFeeConfigExt["state"],
+    "newerTransferFee" | "olderTransferFee"
+  >,
+  currentEpoch: number,
+): TransferFeeCalculated {
+  return useAllAmount
+    ? computeTransferFeeFromTotal(amount.toString(), transferFeeConfigState, currentEpoch)
+    : calculateToken2022TransferFees({
+        transferAmount: Number(amount),
+        transferFeeConfigState,
+        currentEpoch,
+      });
 }

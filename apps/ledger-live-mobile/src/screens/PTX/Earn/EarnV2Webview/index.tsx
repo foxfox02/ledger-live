@@ -1,22 +1,28 @@
+import { TrackScreen } from "@shared/analytics-react";
 import { isMinEarnUiVersion } from "@ledgerhq/live-common/domain/isMinEarnUiVersion";
 import { useFeature, useWalletFeaturesConfig } from "@features/platform-feature-flags";
 import { useRemoteLiveAppContext } from "@ledgerhq/live-common/platform/providers/RemoteLiveAppProvider/index";
 import { LiveAppManifest } from "@ledgerhq/live-common/platform/types";
 import { Flex } from "@ledgerhq/native-ui";
 import React, { ComponentProps, Fragment, useRef, useCallback, useState } from "react";
-import { Animated, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
+import { useSharedValue } from "react-native-reanimated";
 import type WebView from "react-native-webview";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { TrackScreen } from "~/analytics";
 import GenericErrorView from "~/components/GenericErrorView";
 import { useNavigationBarHeights } from "LLM/hooks/useNavigationBarHeights";
 import { EarnWebview } from "../EarnWebview";
-import { LiveAppBackground } from "LLM/components/LiveAppBackground";
+import { Wallet40Background } from "LLM/components/Wallet40Background";
+import { useTabBarDensityScrollHandler } from "LLM/components/MainTabBar/useTabBarDensityScrollHandler";
 import { useTheme as useLumenTheme } from "@ledgerhq/lumen-ui-rnative/styles";
 import { computeEarnUiVersion } from "@ledgerhq/live-common/domain/computeEarnUiVersion";
 import type { WebviewState } from "~/components/Web3AppWebview/types";
 import { useEarnIntentFlowPresentation } from "../useEarnIntentFlowPresentation";
 import { shouldDisplayEarnBackgroundCanvas } from "~/components/RootNavigator/getEarnScreenOptions";
+
+const BACKGROUND_FADE_DISTANCE = 150;
+
+type WebViewScrollHandler = NonNullable<ComponentProps<typeof WebView>["onScroll"]>;
 
 type Props = {
   manifest?: LiveAppManifest;
@@ -60,13 +66,14 @@ export const EarnV2Webview = ({
 
   const isPtxUiMinV2 = isMinEarnUiVersion(computedUiVersion, "v2");
 
-  const scrollY = useRef(new Animated.Value(0)).current;
-  const handleScroll = useCallback<NonNullable<ComponentProps<typeof WebView>["onScroll"]>>(
+  const scrollY = useSharedValue(0);
+  const updateBackgroundScroll = useCallback<WebViewScrollHandler>(
     event => {
-      scrollY.setValue(event.nativeEvent.contentOffset.y);
+      scrollY.value = event.nativeEvent.contentOffset.y;
     },
     [scrollY],
   );
+  const updateTabBarDensity = useTabBarDensityScrollHandler();
 
   const [webviewUrl, setWebviewUrl] = useState<string | undefined>(undefined);
   const webviewUrlRef = useRef<string | undefined>(undefined);
@@ -85,6 +92,15 @@ export const EarnV2Webview = ({
 
   const inIntentFlow = !!hideMainNavigator && intentFlowState !== false;
   const showsBackground = isPtxUiMinV2 && !inIntentFlow;
+
+  const drivesTabBarDensity = !hideMainNavigator && updateTabBarDensity !== undefined;
+  const handleScroll = useCallback<WebViewScrollHandler>(
+    event => {
+      if (showsBackground) updateBackgroundScroll(event);
+      if (drivesTabBarDensity) updateTabBarDensity?.(event);
+    },
+    [showsBackground, drivesTabBarDensity, updateBackgroundScroll, updateTabBarDensity],
+  );
 
   const displayBackgroundCanvas =
     shouldDisplayBackgroundCanvas ??
@@ -107,7 +123,9 @@ export const EarnV2Webview = ({
       testID="earn-screen"
       style={[styles.container, displayBackgroundCanvas && { backgroundColor: canvasColor }]}
     >
-      {showsBackground && <LiveAppBackground type="earn" scrollY={scrollY} />}
+      {showsBackground && (
+        <Wallet40Background type="earn" scrollY={scrollY} fadeDistance={BACKGROUND_FADE_DISTANCE} />
+      )}
       <View style={styles.contentContainer} pointerEvents="box-none">
         {manifest ? (
           <Fragment>
@@ -116,7 +134,7 @@ export const EarnV2Webview = ({
               manifest={manifest}
               inputs={webviewInputs}
               isLwm40Enabled={isLwm40Enabled}
-              onScroll={showsBackground ? handleScroll : undefined}
+              onScroll={showsBackground || drivesTabBarDensity ? handleScroll : undefined}
               onWebviewStateChange={handleWebviewStateChange}
             />
           </Fragment>

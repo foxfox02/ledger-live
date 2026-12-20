@@ -17,9 +17,12 @@ A workspace directory of coin-specific end-to-end test packages for Ledger Live.
 | Package | Blockchain |
 |---|---|
 | `@ledgerhq/coin-tester-bitcoin` | Bitcoin |
+| `@ledgerhq/coin-tester-casper` | Casper |
 | `@ledgerhq/coin-tester-cardano` | Cardano |
 | `@ledgerhq/coin-tester-cosmos` | Cosmos |
 | `@ledgerhq/coin-tester-evm` | EVM chains (Ethereum, etc.) |
+| `@ledgerhq/coin-tester-filecoin` | Filecoin |
+| `@ledgerhq/coin-tester-internet_computer` | Internet Computer |
 | `@ledgerhq/coin-tester-polkadot` | Polkadot |
 | `@ledgerhq/coin-tester-solana` | Solana |
 | `@ledgerhq/coin-tester-stellar` | Stellar |

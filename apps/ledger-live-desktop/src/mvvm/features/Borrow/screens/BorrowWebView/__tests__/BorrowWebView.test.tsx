@@ -1,9 +1,10 @@
 import React from "react";
 import type { LiveAppManifest } from "@ledgerhq/live-common/platform/types";
-import { render, screen } from "tests/testSetup";
+import { render, screen, withFlagOverrides } from "tests/testSetup";
+import { startBorrowLifecycleMonitoring } from "@ledgerhq/transaction-observability";
 import { useDeeplinkCustomHandlers } from "~/renderer/components/WebPlatformPlayer/CustomHandlers";
 import { BorrowWebView } from "../BorrowWebView";
-import type { BorrowWebviewInputs } from "../../BorrowApp/useBorrowAppViewModel";
+import type { LiveAppWebviewInputs } from "LLD/hooks/useLiveAppWebviewInputs";
 
 jest.mock("~/renderer/components/WebPlatformPlayer/TopBar", () => ({
   TopBar: () => <div data-testid="borrow-top-bar" />,
@@ -23,6 +24,11 @@ jest.mock("~/renderer/components/Web3AppWebview", () => ({
   },
 }));
 
+jest.mock("@ledgerhq/transaction-observability", () => ({
+  ...jest.requireActual("@ledgerhq/transaction-observability"),
+  startBorrowLifecycleMonitoring: jest.fn(),
+}));
+
 jest.mock("~/renderer/components/WebPlatformPlayer/CustomHandlers", () => ({
   useDeeplinkCustomHandlers: jest.fn().mockReturnValue({}),
 }));
@@ -38,7 +44,7 @@ const inputs = {
   OS: "web",
   platform: "LLD",
   discreetMode: "false",
-} as BorrowWebviewInputs;
+} as LiveAppWebviewInputs;
 
 const defaultProps = {
   manifest,
@@ -69,5 +75,27 @@ describe("BorrowWebView", () => {
 
     expect(screen.queryByTestId("borrow-top-bar")).not.toBeInTheDocument();
     expect(screen.getByTestId("borrow-web3app-webview")).toBeVisible();
+  });
+
+  it("reports the previous session as abandoned when a new session remounts the webview", () => {
+    const closeFirstSession = jest.fn();
+    jest.mocked(startBorrowLifecycleMonitoring).mockReturnValueOnce(closeFirstSession);
+    const initialState = withFlagOverrides({ borrowTxLifecycleMonitoring: { enabled: true } });
+
+    const { rerender } = render(
+      <BorrowWebView key="first-open" {...defaultProps} enablePlatformDevTools={false} />,
+      { initialState },
+    );
+    rerender(<BorrowWebView key="first-open" {...defaultProps} enablePlatformDevTools={false} />);
+    expect(closeFirstSession).not.toHaveBeenCalled();
+
+    rerender(<BorrowWebView key="second-open" {...defaultProps} enablePlatformDevTools={false} />);
+
+    expect(closeFirstSession).toHaveBeenCalledTimes(1);
+    expect(jest.mocked(startBorrowLifecycleMonitoring)).toHaveBeenLastCalledWith(
+      "desktop",
+      "borrow",
+      true,
+    );
   });
 });

@@ -1,15 +1,14 @@
-import { XrpCoinConfig } from "@ledgerhq/coin-xrp/config";
-import { CurrencyLiveConfigDefinition } from "../../config";
+import { xrpDefaults } from "@ledgerhq/coin-xrp/config";
+import type { XrpCoinConfig, XrpTokenStandard } from "@ledgerhq/coin-xrp/config";
+import { currencyDefaultsToLiveConfig, getCurrencyConfiguration } from "../../config";
 
-export const xrpConfig: CurrencyLiveConfigDefinition = {
-  config_currency_ripple: {
-    type: "object",
-    default: {
-      status: {
-        type: "active",
-        features: [{ id: "blockchain_txs", status: "active" }],
-      },
-      node: "https://xrp.coin.ledger.com",
-    } as XrpCoinConfig,
-  },
-};
+const TOKEN_STANDARDS: XrpTokenStandard[] = ["iou", "mpt"];
+
+export const xrpConfig = currencyDefaultsToLiveConfig(xrpDefaults);
+
+/** Known standards only, without duplicates, sorted: Firebase merges arrays by position */
+export function getXrpEnabledTokenStandards(currencyId: string): XrpTokenStandard[] {
+  const { enabledTokenStandards = [] } = getCurrencyConfiguration<XrpCoinConfig>(currencyId);
+
+  return TOKEN_STANDARDS.filter(standard => enabledTokenStandards.includes(standard));
+}

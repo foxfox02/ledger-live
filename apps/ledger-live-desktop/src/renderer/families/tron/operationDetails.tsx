@@ -1,11 +1,11 @@
 /* eslint-disable consistent-return */
 import React, { useCallback } from "react";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { Operation } from "@ledgerhq/types-live";
 import { Currency } from "@domain/entity-currency";
 import { Unit } from "@domain/entity-currency-unit";
 import { TronAccount, TronOperation, Vote } from "@ledgerhq/live-common/families/tron/types";
-import { getDefaultExplorerView, getAddressExplorer } from "@ledgerhq/live-common/explorers";
+import { getDefaultExplorerView, getAddressExplorer } from "@domain/entity-currency-crypto";
 import { openURL } from "~/renderer/linking";
 import {
   OpDetailsTitle,
@@ -18,6 +18,7 @@ import { Trans } from "react-i18next";
 import Box from "~/renderer/components/Box/Box";
 import {
   useTronSuperRepresentatives,
+  useVoteNames,
   formatVotes,
 } from "@ledgerhq/live-common/families/tron/react";
 import Text from "~/renderer/components/Text";
@@ -53,11 +54,13 @@ export const OperationDetailsVotes = ({
   isTransactionField,
 }: OperationsDetailsVotesProps) => {
   const sp = useTronSuperRepresentatives();
-  const formattedVotes = formatVotes(votes, sp);
+  // A just-submitted vote reaches the operation without a name; a synced one is returned untouched.
+  const namedVotes = useVoteNames(votes);
+  const formattedVotes = formatVotes(namedVotes, sp);
   const redirectAddress = useCallback(
     (address: string) => {
       const url = getAddressExplorer(getDefaultExplorerView(account.currency), address);
-      if (url) openURL(url);
+      if (url) openURL(url, "OpenURL", {}, { sensitive: true });
     },
     [account],
   );
@@ -117,7 +120,7 @@ const OperationDetailsExtra = ({
 
   const unfreezeAmount = operation.extra?.unfreezeAmount
     ? (operation.extra.unfreezeAmount as BigNumber)
-    : new BigNumber(10);
+    : new BigNumber(0);
 
   const unDelegatedAmount = operation.extra?.unDelegatedAmount
     ? (operation.extra.unDelegatedAmount as BigNumber)
@@ -128,7 +131,7 @@ const OperationDetailsExtra = ({
   const redirectAddress = useCallback(
     (address: string) => {
       const url = getAddressExplorer(getDefaultExplorerView(account.currency), address);
-      if (url) openURL(url);
+      if (url) openURL(url, "OpenURL", {}, { sensitive: true });
     },
     [account],
   );

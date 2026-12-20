@@ -39,10 +39,7 @@ export function LedgerRecoverRow({
       data-testid="backup-hub-recover-row"
     >
       <ListItemLeading>
-        <Spot
-          appearance="icon"
-          icon={showNotificationDot ? ShieldCheckNotificationIcon : ShieldCheck}
-        />
+        <Spot icon={showNotificationDot ? ShieldCheckNotificationIcon : ShieldCheck} />
         <ListItemContent>
           <ListItemTitle>{title}</ListItemTitle>
           <ListItemDescription
@@ -54,7 +51,16 @@ export function LedgerRecoverRow({
       </ListItemLeading>
       <ListItemTrailing>
         {showCta ? (
-          <Button appearance="base" size="sm" onClick={onClick}>
+          <Button
+            appearance="base"
+            size="sm"
+            onClick={event => {
+              // Discover Button.onClick bubbles to ListItem.onClick.
+              // Both call onRecoverClick / openRecover and push Recover twice.
+              event.stopPropagation();
+              onClick();
+            }}
+          >
             {ctaLabel}
           </Button>
         ) : (

@@ -1,15 +1,4 @@
-import { HypercoreCoinConfig } from "@ledgerhq/coin-hypercore/config";
-import { CurrencyLiveConfigDefinition } from "../../config";
+import { hypercoreDefaults } from "@ledgerhq/coin-hypercore/config";
+import { currencyDefaultsToLiveConfig } from "../../config";
 
-export const hypercoreConfig: CurrencyLiveConfigDefinition = {
-  config_currency_hypercore: {
-    type: "object",
-    default: {
-      status: {
-        type: "active",
-        features: [{ id: "blockchain_txs", status: "active" }],
-      },
-      node: "https://perps.live.ledger.com/proxy/perps",
-    } as HypercoreCoinConfig,
-  },
-};
+export const hypercoreConfig = currencyDefaultsToLiveConfig(hypercoreDefaults);

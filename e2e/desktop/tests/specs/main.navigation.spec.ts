@@ -1,29 +1,34 @@
 import { test } from "tests/fixtures/common";
+import { Account } from "@ledgerhq/live-e2e-shared/enum/Account";
+import { emptyAccountOnEachApp } from "tests/utils/cliFixtureUtils";
 import { Team } from "@ledgerhq/live-e2e-shared/enum/Team";
-import { addTmsLink } from "tests/utils/allureUtils";
-import { getDescription } from "tests/utils/customJsonReporter";
 import { DEVICE_TAGS } from "tests/utils/tagsUtils";
 
 test.describe("Main navigation", () => {
   test.use({
     teamOwner: Team.WALLET_XP,
-    userdata: "1AccountSOL0Balance",
+    cliCommandsOnApp: emptyAccountOnEachApp([Account.SOL_EMPTY]),
   });
 
   test(
-    "main sidebar entries redirect to the expected sections",
+    "Top and main navigation entries open the expected sections",
     {
       tag: [...DEVICE_TAGS],
       annotation: {
         type: "TMS",
-        description: "B2CQA-4384",
+        description: "B2CQA-4386, B2CQA-4384, B2CQA-1837",
       },
     },
     async ({ app }) => {
-      await addTmsLink(getDescription(test.info().annotations, "TMS").split(", "));
+      await app.mainNavigation.openNotificationCenter();
+      await app.mainNavigation.clickActivityIndicator();
+      await app.mainNavigation.openMyLedger();
+      await app.mainNavigation.openSettings();
 
       await app.mainNavigation.openTargetFromMainNavigation("home");
       await app.mainNavigation.validateTargetFromMainNavigation("home");
+      await app.mainNavigation.openDeeplink("ledgerwallet://discover");
+      await app.mainNavigation.validateTargetFromMainNavigation("discover");
       await app.mainNavigation.openTargetFromMainNavigation("accounts");
       await app.mainNavigation.validateTargetFromMainNavigation("accounts");
       await app.mainNavigation.openTargetFromMainNavigation("swap");
@@ -35,25 +40,6 @@ test.describe("Main navigation", () => {
       await app.mainNavigation.openTargetFromMainNavigation("refer a friend");
       await app.mainNavigation.validateTargetFromMainNavigation("refer a friend");
       await app.mainNavigation.openTargetFromMainNavigation("card");
-    },
-  );
-
-  test(
-    "top navigation actions open the expected sections",
-    {
-      tag: [...DEVICE_TAGS],
-      annotation: {
-        type: "TMS",
-        description: "B2CQA-4386",
-      },
-    },
-    async ({ app }) => {
-      await addTmsLink(getDescription(test.info().annotations, "TMS").split(", "));
-
-      await app.mainNavigation.openNotificationCenter();
-      await app.mainNavigation.clickActivityIndicator();
-      await app.mainNavigation.openMyLedger();
-      await app.mainNavigation.openSettings();
     },
   );
 });

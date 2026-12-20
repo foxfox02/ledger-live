@@ -1,11 +1,11 @@
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import React, { useCallback, useState, useMemo } from "react";
 import { View, StyleSheet, Linking } from "react-native";
 import { useNavigation, useTheme } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useTranslation } from "~/context/Locale";
 import { getAccountCurrency, getMainAccount } from "@ledgerhq/live-common/account/index";
-import { getDefaultExplorerView, getAddressExplorer } from "@ledgerhq/live-common/explorers";
+import { getDefaultExplorerView, getAddressExplorer } from "@domain/entity-currency-crypto";
 import { useNearMappedStakingPositions } from "@ledgerhq/live-common/families/near/react";
 import type {
   NearMappedStakingPosition,
@@ -269,7 +269,6 @@ function StakingPositions({ account }: Props) {
 
 export default function NearStakingPositions(props: Props) {
   const { account } = props as { account: NearAccount };
-  if (!account.nearResources) return null;
   return <StakingPositions account={account} />;
 }
 

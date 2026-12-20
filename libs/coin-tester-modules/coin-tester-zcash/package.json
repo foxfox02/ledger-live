@@ -1,0 +1,79 @@
+{
+  "name": "@ledgerhq/coin-tester-zcash",
+  "version": "0.7.1",
+  "private": true,
+  "sideEffects": false,
+  "description": "Ledger Zcash Coin Tester",
+  "main": "src/scenarii.test.ts",
+  "keywords": [
+    "Ledger",
+    "LedgerWallet",
+    "zcash",
+    "Zcash",
+    "Testing"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/LedgerHQ/ledger-live.git"
+  },
+  "bugs": {
+    "url": "https://github.com/LedgerHQ/ledger-live/issues"
+  },
+  "homepage": "https://github.com/LedgerHQ/ledger-live/tree/develop/libs/coin-tester-modules/coin-tester-zcash",
+  "exports": {
+    "./scenarii/zcash": "./src/scenarii/zcash.ts",
+    "./package.json": "./package.json"
+  },
+  "license": "Apache-2.0",
+  "scripts": {
+    "lint": "oxlint src",
+    "lint:fix": "oxfmt src && oxlint src --fix --quiet",
+    "format": "oxfmt src",
+    "format:check": "oxfmt src --check",
+    "typecheck": "tsc --noEmit --customConditions node",
+    "test": "jest --selectProjects unit",
+    "coverage": "jest --coverage --selectProjects unit",
+    "start": "pnpm jest --runTestsByPath src/*.test.ts --runInBand"
+  },
+  "dependencies": {
+    "@ledgerhq/coin-tester": "workspace:^",
+    "@ledgerhq/coin-zcash": "workspace:^",
+    "@ledgerhq/ledger-wallet-framework": "workspace:^",
+    "@ledgerhq/live-common": "workspace:^",
+    "@ledgerhq/live-config": "catalog:",
+    "@ledgerhq/live-signer-zcash": "workspace:^",
+    "@ledgerhq/types-live": "workspace:^",
+    "@ledgerhq/wallet-btc": "workspace:^",
+    "@ledgerhq/zcash-utils": "catalog:",
+    "@noble/curves": "catalog:",
+    "@noble/hashes": "catalog:",
+    "bignumber.js": "^9.1.2",
+    "bip39": "catalog:",
+    "bs58": "catalog:",
+    "chalk": "catalog:",
+    "docker-compose": "^1.1.0",
+    "msw": "catalog:"
+  },
+  "devDependencies": {
+    "@ledgerhq/wallet-framework-test-setup": "workspace:^",
+    "@swc/core": "catalog:",
+    "@swc/jest": "catalog:",
+    "@types/jest": "catalog:",
+    "@types/node": "catalog:",
+    "@typescript/native": "catalog:",
+    "axios": "catalog:",
+    "bs58check": "catalog:",
+    "jest": "catalog:",
+    "oxfmt": "catalog:",
+    "oxlint": "catalog:",
+    "rimraf": "catalog:",
+    "typescript": "catalog:"
+  },
+  "nx": {
+    "targets": {
+      "build": {
+        "executor": "nx:noop"
+      }
+    }
+  }
+}

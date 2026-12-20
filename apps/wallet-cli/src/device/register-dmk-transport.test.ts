@@ -2,39 +2,36 @@ import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
 import {
   DeviceModelId as DmkDeviceModelId,
   DeviceStatus,
+  NoAccessibleDeviceError,
+  OpeningConnectionError,
   type DeviceManagementKit,
 } from "@ledgerhq/device-management-kit";
 import {
   disconnect as disconnectTransport,
   open as openTransport,
 } from "@ledgerhq/live-common/hw/index";
+import type { SpeculosTarget } from "@ledgerhq/live-dmk-shared/transport/speculosTarget";
 import { DeviceModelId as LedgerDeviceModelId } from "@ledgerhq/types-devices";
-import { of } from "rxjs";
-
-let createDeviceManagementKitImpl: () => Promise<{
-  dmk: DeviceManagementKit;
-  destroyTransport: () => Promise<void>;
-}>;
-
-type Deferred<T = void> = {
-  promise: Promise<T>;
-  resolve: (value: T | PromiseLike<T>) => void;
-  reject: (reason?: unknown) => void;
-};
-
-mock.module("./dmk", () => ({
-  createDeviceManagementKit: () => createDeviceManagementKitImpl(),
-}));
-
-const {
+import { type Observable, of, throwError } from "rxjs";
+import {
   WALLET_CLI_DMK_DEVICE_ID,
+  _setTestDmk,
   _setTestDmkTransport,
   disposeWalletCliDmkTransportFully,
   ensureWalletCliDmkTransport,
   getWalletCliDeviceModelId,
   registerWalletCliDmkTransport,
   resetWalletCliDmkSession,
-} = await import("./register-dmk-transport");
+} from "./register-dmk-transport";
+import { getActiveSpeculosTarget } from "./speculos-target";
+import { DeviceConnectionFailedError, DeviceDiscoveryFailedError } from "./usb-session-open-error";
+import { resetTestSeams } from "../shared/test-seam";
+
+type Deferred<T = void> = {
+  promise: Promise<T>;
+  resolve: (value: T | PromiseLike<T>) => void;
+  reject: (reason?: unknown) => void;
+};
 
 function deferred<T = void>(): Deferred<T> {
   let resolve!: Deferred<T>["resolve"];
@@ -50,6 +47,15 @@ async function waitOneTick(): Promise<void> {
   await new Promise(resolve => setTimeout(resolve, 0));
 }
 
+async function withSpeculosPort(port: string, run: () => Promise<void>): Promise<void> {
+  process.env.SPECULOS_API_PORT = port;
+  try {
+    await run();
+  } finally {
+    delete process.env.SPECULOS_API_PORT;
+  }
+}
+
 function makeDmk({
   availableDevices = [{ id: "ledger-usb-1" }],
   close = () => {},
@@ -57,6 +63,7 @@ function makeDmk({
   destroyTransport = async () => {},
   disconnect = async () => {},
   getSessionState = () => ({}),
+  listenToAvailableDevices = () => of(availableDevices),
 }: {
   availableDevices?: { id: string }[];
   close?: () => void;
@@ -64,10 +71,11 @@ function makeDmk({
   destroyTransport?: () => Promise<void>;
   disconnect?: (input: unknown) => Promise<void>;
   getSessionState?: () => unknown;
+  listenToAvailableDevices?: () => Observable<{ id: string }[]>;
 } = {}) {
   let nextSessionIndex = 0;
   const dmk = {
-    listenToAvailableDevices: () => of(availableDevices),
+    listenToAvailableDevices,
     connect:
       connect ??
       (async () => {
@@ -106,17 +114,30 @@ function makeTestTransport(sessionState?: unknown) {
 beforeEach(async () => {
   _setTestDmkTransport(null);
   await disposeWalletCliDmkTransportFully();
+  // A test that installs no fake must fail here rather than load node-usb through `./dmk`.
+  _setTestDmk(async () => {
+    throw new Error("no fake DMK kit for this test");
+  });
 });
 
 afterEach(async () => {
   await disposeWalletCliDmkTransportFully();
-  _setTestDmkTransport(null);
+  resetTestSeams();
 });
 
 describe("ensureWalletCliDmkTransport", () => {
+  it("refuses a new kit factory while a kit is cached, so the cached one is never left open", async () => {
+    _setTestDmk(async () => makeDmk().kit);
+    await ensureWalletCliDmkTransport();
+
+    expect(() => _setTestDmk(null)).toThrow("Dispose the cached DMK kit");
+    await disposeWalletCliDmkTransportFully();
+    expect(() => _setTestDmk(null)).not.toThrow();
+  });
+
   it("reuses the same transport until the caller resets the session", async () => {
     const fake = makeDmk();
-    createDeviceManagementKitImpl = async () => fake.kit;
+    _setTestDmk(async () => fake.kit);
 
     const first = await ensureWalletCliDmkTransport();
     const second = await ensureWalletCliDmkTransport();
@@ -144,7 +165,7 @@ describe("ensureWalletCliDmkTransport", () => {
       }
       return second.kit;
     });
-    createDeviceManagementKitImpl = createDeviceManagementKit;
+    _setTestDmk(createDeviceManagementKit);
 
     await expect(ensureWalletCliDmkTransport()).rejects.toThrow(
       "No Ledger device found. Unlock the device and try again.",
@@ -166,7 +187,7 @@ describe("ensureWalletCliDmkTransport", () => {
       }
       return second.kit;
     });
-    createDeviceManagementKitImpl = createDeviceManagementKit;
+    _setTestDmk(createDeviceManagementKit);
 
     await expect(ensureWalletCliDmkTransport()).rejects.toThrow("failed to create DMK");
     await expect(ensureWalletCliDmkTransport()).resolves.toMatchObject({
@@ -192,7 +213,7 @@ describe("ensureWalletCliDmkTransport", () => {
       }
       return second.kit;
     });
-    createDeviceManagementKitImpl = createDeviceManagementKit;
+    _setTestDmk(createDeviceManagementKit);
 
     await expect(ensureWalletCliDmkTransport()).rejects.toThrow("USB connect failed");
     expect(destroyFirstTransport).toHaveBeenCalledTimes(1);
@@ -204,11 +225,62 @@ describe("ensureWalletCliDmkTransport", () => {
     expect(createDeviceManagementKit).toHaveBeenCalledTimes(2);
   });
 
+  it.each([
+    [
+      "an HTTP error",
+      new Error("Unable to connect. Is the computer able to access the url?"),
+      "Unable to connect. Is the computer able to access the url?",
+    ],
+    [
+      "a DMK error",
+      new OpeningConnectionError(new Error("socket hang up")),
+      "ConnectionOpeningError: socket hang up",
+    ],
+  ])(
+    "names the Speculos URL and the cause when connecting fails with %s",
+    async (_label, connectError, detail) => {
+      const fake = makeDmk({
+        connect: async () => {
+          throw connectError;
+        },
+      });
+      _setTestDmk(async () => fake.kit);
+
+      await withSpeculosPort("40000", async () => {
+        await expect(ensureWalletCliDmkTransport()).rejects.toMatchObject({
+          name: "WalletCliDeviceError",
+          state: { code: "disconnected", speculosUrl: "http://127.0.0.1:40000", detail },
+          cause: connectError,
+        });
+      });
+    },
+  );
+
+  it("times out a Speculos connect that never answers", async () => {
+    const fake = makeDmk({ connect: () => new Promise<string>(() => {}) });
+    _setTestDmk(async () => fake.kit);
+
+    // rxjs `timeout()` schedules through setInterval.
+    const realSetInterval = globalThis.setInterval;
+    globalThis.setInterval = ((handler: TimerHandler, _timeout?: number, ...args: unknown[]) =>
+      realSetInterval(handler, 0, ...args)) as typeof globalThis.setInterval;
+    try {
+      await withSpeculosPort("40000", async () => {
+        await expect(ensureWalletCliDmkTransport()).rejects.toMatchObject({
+          name: "WalletCliDeviceError",
+          state: { code: "timeout", speculosUrl: "http://127.0.0.1:40000" },
+        });
+      });
+    } finally {
+      globalThis.setInterval = realSetInterval;
+    }
+  });
+
   it("asks the user to retry when the initial session is busy", async () => {
     let sessionState: unknown = { deviceStatus: DeviceStatus.BUSY };
     const disconnect = mock(async () => {});
     const fake = makeDmk({ disconnect, getSessionState: () => sessionState });
-    createDeviceManagementKitImpl = async () => fake.kit;
+    _setTestDmk(async () => fake.kit);
 
     await expect(ensureWalletCliDmkTransport()).rejects.toThrow(
       "The Ledger device did not respond to the initial ping",
@@ -231,7 +303,7 @@ describe("ensureWalletCliDmkTransport", () => {
     });
     const fake = makeDmk({ connect });
     const createDeviceManagementKit = mock(async () => fake.kit);
-    createDeviceManagementKitImpl = createDeviceManagementKit;
+    _setTestDmk(createDeviceManagementKit);
 
     const firstPromise = ensureWalletCliDmkTransport();
     const secondPromise = ensureWalletCliDmkTransport();
@@ -245,6 +317,35 @@ describe("ensureWalletCliDmkTransport", () => {
   });
 });
 
+describe("failed USB session open (LIVE-31394)", () => {
+  it("keeps the error that ended discovery as the cause", async () => {
+    const transportError = new NoAccessibleDeviceError(new Error("LIBUSB_ERROR_ACCESS"));
+    const fake = makeDmk({ listenToAvailableDevices: () => throwError(() => transportError) });
+    _setTestDmk(async () => fake.kit);
+
+    const error = await ensureWalletCliDmkTransport().catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(DeviceDiscoveryFailedError);
+    expect((error as DeviceDiscoveryFailedError).cause).toBe(transportError);
+  });
+
+  it("keeps the connect error as the cause, and the device stack's message", async () => {
+    const connectError = new OpeningConnectionError(new Error("LIBUSB_ERROR_ACCESS"));
+    const fake = makeDmk({
+      connect: async () => {
+        throw connectError;
+      },
+    });
+    _setTestDmk(async () => fake.kit);
+
+    const error = await ensureWalletCliDmkTransport().catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(DeviceConnectionFailedError);
+    expect((error as DeviceConnectionFailedError).message).toBe("LIBUSB_ERROR_ACCESS");
+    expect((error as DeviceConnectionFailedError).cause).toBe(connectError);
+  });
+});
+
 describe("teardown", () => {
   it("fully awaits destroyTransport when resetting an active DMK session", async () => {
     const finishDestroy = deferred();
@@ -252,7 +353,7 @@ describe("teardown", () => {
       await finishDestroy.promise;
     });
     const fake = makeDmk({ destroyTransport });
-    createDeviceManagementKitImpl = async () => fake.kit;
+    _setTestDmk(async () => fake.kit);
     await ensureWalletCliDmkTransport();
 
     const realSetTimeout = globalThis.setTimeout;
@@ -279,7 +380,7 @@ describe("teardown", () => {
       await new Promise(() => {});
     });
     const fake = makeDmk({ destroyTransport });
-    createDeviceManagementKitImpl = async () => fake.kit;
+    _setTestDmk(async () => fake.kit);
     await ensureWalletCliDmkTransport();
 
     const realSetTimeout = globalThis.setTimeout;
@@ -356,5 +457,29 @@ describe("registerWalletCliDmkTransport", () => {
     );
     await expect(disconnectTransport(WALLET_CLI_DMK_DEVICE_ID)).resolves.toBeUndefined();
     await expect(getWalletCliDeviceModelId()).resolves.toBeUndefined();
+  });
+
+  it("builds a USB-only kit for usbOnly callers and an env-driven one otherwise", async () => {
+    const createDeviceManagementKit = mock(async (_speculos: SpeculosTarget | null) => {
+      return makeDmk().kit;
+    });
+    _setTestDmk(createDeviceManagementKit);
+
+    await withSpeculosPort("40000", async () => {
+      try {
+        registerWalletCliDmkTransport({ usbOnly: true });
+        expect(getActiveSpeculosTarget()).toBeNull();
+        await ensureWalletCliDmkTransport();
+        await disposeWalletCliDmkTransportFully();
+        registerWalletCliDmkTransport();
+        await ensureWalletCliDmkTransport();
+
+        const speculos = { url: "http://127.0.0.1:40000", deviceModelId: DmkDeviceModelId.NANO_SP };
+        expect(getActiveSpeculosTarget()).toEqual(speculos);
+        expect(createDeviceManagementKit.mock.calls).toEqual([[null], [speculos]]);
+      } finally {
+        registerWalletCliDmkTransport();
+      }
+    });
   });
 });

@@ -1,31 +1,33 @@
 # features/flow/
 
-> Part of the [DDD monorepo architecture](../../docs/ddd-monorepo-architecture.md).
+> Part of the [monorepo architecture](../../docs/monorepo-architecture.md).
 
 User-facing feature packages shared across desktop and mobile apps. Each subdirectory is an independent pnpm workspace package providing the UI building blocks that each app assembles into its own screens.
 
 ## Scope
 
-`@features/flow-<name>` (e.g. `@features/flow-market-banner`, `@features/flow-wallet`)
+`@features/flow-<name>` (e.g. `@features/flow-contacts`, `@features/flow-pay-card`)
 
 ## Responsibility
 
 - Provide **UI components** with business context, using `.web.tsx` / `.native.tsx` extensions for platform-specific variants
 - Own **feature-local state** (local Redux slices, thunks) when the feature requires it
-- Expose **feature-local routing** when the feature contains multiple steps or sub-views
-- Must NOT contain app-specific screen composition — that belongs in `apps/`
+- Own **local routing** between its own screens; the app owns navigation to and from the flow
+- Must NOT contain app-specific screen composition: that belongs in `apps/`
 
 ## Conventions
 
+- **MVVM is the flow convention**: each screen is a `useXViewModel.ts` plus `XView.web.tsx` / `XView.native.tsx`, and the View renders its props only (no store, navigation or query hook). The rules are in the [mvvm-architecture skill](../../.agents/skills/mvvm-architecture/SKILL.md)
 - One flow package per user-facing feature
 - Package name: `@features/flow-<name>`
-- Directory name: `features/flow/<name>/`
+- Directory name: `features/flow/<name>/`. The `features/flow/flow-contacts-*` folders, which the flow-package skill cites, repeat the prefix: a [known deviation](../../.agents/skills/structure-flow/references/layers.md#naming), not to copy
 - `package.json` must have `"private": true`
 - May depend on sibling flows (`type:feature-flow`), `type:feature-platform`, `scope:domain`, and `scope:shared`
 - A flow may orchestrate sub-flows: depending on another `@features/flow-*` package is allowed, so a parent flow can compose smaller ones
 - Nx tag inferred automatically: `type:feature-flow`
 - Platform-specific files use `.web.tsx` / `.native.tsx` suffixes; shared logic uses `.ts` / `.tsx`
-- Barrel export via `src/index.ts`
+- A component exported from a universal entry takes one props contract on both platforms; one that cannot goes behind a `./web` or `./native` entry: see the [universal components ADR](../../docs/adr/universal-components.md)
+- Barrel exports via `src/index.ts` (web) and `src/index.native.ts` (native), each holding its own `export *` list of the platform-agnostic API, never a shared module next to the entry
 
 ## Testing
 
@@ -38,7 +40,7 @@ Test shared UI, hooks, and feature-flag logic in the `@features/flow-*` package 
 
 ### In app integration tests
 
-Mobile Jest maps `@features/flow-contacts` to a logic-only stub (`src/jest.native.ts`). App `__integrations__` tests spread `jest.requireActual("@features/flow-contacts")` and overlay lightweight UI stubs for Lumen RN components.
+App `__integrations__` tests render flow components through the package export map and mock only app-owned external wiring when required.
 
 Mobile Jest is also configured to:
 
@@ -50,14 +52,4 @@ Integration tests should cover app-owned wiring only: navigation, feature-flag g
 
 ## File Structure
 
-Each package follows this layout inside `src/`:
-
-```
-components/          # UI components with business context (.web.tsx / .native.tsx)
-hooks/               # Feature-local hooks (optional)
-router/              # Local routing when the feature has multiple views (optional)
-steps/               # Individual steps in a multi-step flow (optional)
-state/               # Feature-local Redux slice or thunks (optional)
-utils/               # Feature-local helpers (optional)
-index.ts             # Barrel exports (required)
-```
+The package layout of a flow is in the [flow-package skill](../../.agents/skills/flow-package/SKILL.md).

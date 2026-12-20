@@ -4,7 +4,10 @@
  * with some changes to make it work with our custom flow
  */
 
-import { Transaction as EvmTransaction, TransactionStatus } from "@ledgerhq/coin-evm/types/index";
+import {
+  Transaction as EvmTransaction,
+  TransactionStatus,
+} from "@ledgerhq/live-common/families/evm/types";
 import { isCurrencySupported } from "@ledgerhq/live-common/currencies/index";
 import { getAccountCurrency, getMainAccount } from "@ledgerhq/live-common/account/index";
 import useBridgeTransaction from "@ledgerhq/live-common/bridge/useBridgeTransaction";
@@ -55,7 +58,10 @@ function EditTransactionSummaryContent({ navigation, route, transactionToUpdate 
     parentAccount,
   }));
 
+  const mainAccount = getMainAccount(account, parentAccount);
+
   const status = bridge.getEditTransactionStatus({
+    mainAccount,
     transaction: transaction as EvmTransaction,
     transactionToUpdate,
     status: txStatus as TransactionStatus,
@@ -76,7 +82,6 @@ function EditTransactionSummaryContent({ navigation, route, transactionToUpdate 
     },
   );
 
-  const mainAccount = getMainAccount(account, parentAccount);
   const currencyOrToken = getAccountCurrency(account);
 
   const hasNonEmptySubAccounts =

@@ -1,28 +1,20 @@
-const path = require("path");
-const iosArch = "arm64";
-// NOTE: Pass CI=1 if you want to build locally when you don't have a mac M1. This works better if you do export CI=1 for the whole session.
-const androidArch = process.env.CI ? "x86_64" : "arm64-v8a";
 const gpuMode = process.env.CI ? "swiftshader_indirect" : "host";
-const SCHEME = "ledgerlivemobile";
+const {
+  iosBinaryPath,
+  androidBinaryPath,
+  androidTestBinaryPath,
+} = require("./scripts/e2e-binaries.cjs");
 
-const rootDir = path.resolve(__dirname, "../..");
-const iosDir = path.join(rootDir, "apps/ledger-live-mobile/ios");
-const iosBuildDir = path.join(iosDir, "build");
-const androidDir = path.join(rootDir, "apps/ledger-live-mobile/android");
-const ENV_FILE_MOCK = path.join(rootDir, "apps", "ledger-live-mobile", ".env.mock");
-const ENV_FILE_MOCK_PRERELEASE = path.join(
-  rootDir,
-  "apps",
-  "ledger-live-mobile",
-  ".env.mock.prerelease",
-);
+const DEFAULT_RETRIES = 0;
+// Detox requires a finite number, so anything unparseable falls back to the default. 0 is valid.
+const parseRetries = value => {
+  const raw = (value ?? "").trim();
+  const parsed = Number(raw);
+  return raw && Number.isInteger(parsed) && parsed >= 0 ? parsed : DEFAULT_RETRIES;
+};
 
-const getIosBinary = config =>
-  path.join(iosBuildDir, `Build/Products/${config}-iphonesimulator/${SCHEME}.app`);
-const getAndroidBinary = type =>
-  path.join(androidDir, `app/build/outputs/apk/${type}/app-${androidArch}-${type}.apk`);
-const getAndroidTestBinary = type =>
-  path.join(androidDir, `app/build/outputs/apk/androidTest/${type}/app-${type}-androidTest.apk`);
+// DetoxSync deadlocks when polled for status mid-action: https://github.com/wix/Detox/issues/4966
+const iosSession = { debugSynchronization: 0 };
 
 /** @type {Detox.DetoxConfig} */
 module.exports = {
@@ -36,67 +28,64 @@ module.exports = {
       teardownTimeout: 120000,
     },
     noRetryArgs: ["json", "outputFile"],
-    retries: 0,
+    // Local default. CI passes --retries on the CLI, which takes precedence.
+    retries: parseRetries(process.env.E2E_RETRIES),
     forwardEnv: true, // Used to forward DETOX_CONFIGURATION to Jest workers
   },
   logger: {
     level: process.env.DEBUG_DETOX ? "trace" : "info",
   },
+  session: {
+    // Only governs how long Detox waits before printing "The app is busy with: <resources>", which
+    // is the most useful clue when a wait never resolves. 10s is what was in force while this key
+    // sat under `behavior`, where Detox does not read it.
+    debugSynchronization: 10000,
+  },
+  artifacts: {
+    rootDir: "artifacts",
+    plugins: {
+      log: "failing",
+      screenshot: "failing",
+      video: "none",
+      instruments: "none",
+      // jest.environment.ts already captures a hierarchy on failure; the preset captured one per test.
+      uiHierarchy: "disabled",
+    },
+  },
   behavior: {
     // NOTE: https://github.com/wix/Detox/blob/master/docs/APIRef.Configuration.md#behavior-configuration
     init: {
-      reinstallApp: true,
+      reinstallApp: false,
       exposeGlobals: false,
     },
     launchApp: "auto",
     cleanup: {
       shutdownDevice: false,
     },
-    session: {
-      debugSynchronization: 60000,
-    },
-    extends: "detox-allure2-adapter/preset-detox",
   },
   apps: {
-    "ios.debug": {
-      type: "ios.app",
-      build: `export ENVFILE=${ENV_FILE_MOCK} && xcodebuild ARCHS=${iosArch} ONLY_ACTIVE_ARCH=YES -workspace ios/ledgerlivemobile.xcworkspace -scheme ledgerlivemobile -configuration Debug -sdk iphonesimulator -derivedDataPath ios/build`,
-      binaryPath: getIosBinary("Debug"),
-    },
-    "ios.staging": {
-      type: "ios.app",
-      build: `export ENVFILE=${ENV_FILE_MOCK} && xcodebuild ARCHS=${iosArch} ONLY_ACTIVE_ARCH=YES -workspace ios/ledgerlivemobile.xcworkspace -scheme ledgerlivemobile -configuration Staging -sdk iphonesimulator -derivedDataPath ios/build`,
-      binaryPath: getIosBinary("Staging"),
-    },
-    "ios.release": {
-      type: "ios.app",
-      build: `export ENVFILE=${ENV_FILE_MOCK} && xcodebuild ARCHS=${iosArch} ONLY_ACTIVE_ARCH=YES -workspace ios/ledgerlivemobile.xcworkspace -scheme ledgerlivemobile -configuration Release -sdk iphonesimulator -derivedDataPath ios/build`,
-      binaryPath: getIosBinary("Release"),
-    },
-    "ios.prerelease": {
-      type: "ios.app",
-      build: `export ENVFILE=${ENV_FILE_MOCK_PRERELEASE} && xcodebuild ARCHS=${iosArch} ONLY_ACTIVE_ARCH=YES -workspace ios/ledgerlivemobile.xcworkspace -scheme ledgerlivemobile -configuration Release -sdk iphonesimulator -derivedDataPath ios/build`,
-      binaryPath: getIosBinary("Release"),
-    },
+    "ios.debug": { type: "ios.app", binaryPath: iosBinaryPath("Debug") },
+    "ios.staging": { type: "ios.app", binaryPath: iosBinaryPath("Staging") },
+    "ios.release": { type: "ios.app", binaryPath: iosBinaryPath("Release") },
+    "ios.prerelease": { type: "ios.app", binaryPath: iosBinaryPath("Release") },
     "android.debug": {
       type: "android.apk",
-      build: `cd android && ENVFILE=${ENV_FILE_MOCK} SENTRY_DISABLE_AUTO_UPLOAD=true ./gradlew app:assembleDebug app:assembleAndroidTest -DtestBuildType=debug -PreactNativeArchitectures=${androidArch} && cd ..`,
-      binaryPath: getAndroidBinary("debug"),
-      testBinaryPath: getAndroidTestBinary("debug"),
+      binaryPath: androidBinaryPath("debug"),
+      testBinaryPath: androidTestBinaryPath("debug"),
     },
     "android.release": {
       type: "android.apk",
-      build: `cd android && ENVFILE=${ENV_FILE_MOCK} SENTRY_DISABLE_AUTO_UPLOAD=true ./gradlew app:assembleDetox app:assembleAndroidTest -DtestBuildType=detox -PreactNativeArchitectures=${androidArch} && cd ..`,
-      binaryPath: getAndroidBinary("detox"),
-      testBinaryPath: getAndroidTestBinary("detox"),
+      binaryPath: androidBinaryPath("detox"),
+      testBinaryPath: androidTestBinaryPath("detox"),
     },
     "android.prerelease": {
       type: "android.apk",
-      build: `cd android && ENVFILE=${ENV_FILE_MOCK_PRERELEASE} SENTRY_DISABLE_AUTO_UPLOAD=true ./gradlew app:assembleDetoxPreRelease app:assembleAndroidTest -DtestBuildType=detoxPreRelease -PreactNativeArchitectures=${androidArch} && cd ..`,
-      binaryPath: getAndroidBinary("detoxPreRelease"),
-      testBinaryPath: getAndroidTestBinary("detoxPreRelease"),
+      binaryPath: androidBinaryPath("detoxPreRelease"),
+      testBinaryPath: androidTestBinaryPath("detoxPreRelease"),
     },
   },
+  // jest.environment.ts resolves `${configuration.device}${JEST_WORKER_ID}` for every extra Jest
+  // worker and throws if the alias is absent; they must cover jest.config.js maxWorkers (3 on CI).
   devices: {
     simulator: {
       type: "ios.simulator",
@@ -145,19 +134,23 @@ module.exports = {
     "ios.sim.debug": {
       device: "simulator",
       app: "ios.debug",
+      session: iosSession,
       // artifacts: { https://github.com/wix/Detox/blob/master/docs/APIRef.Configuration.md#artifacts-configuration },
     },
     "ios.sim.staging": {
       device: "simulator",
       app: "ios.staging",
+      session: iosSession,
     },
     "ios.sim.release": {
       device: "simulator",
       app: "ios.release",
+      session: iosSession,
     },
     "ios.sim.prerelease": {
       device: "simulator",
       app: "ios.prerelease",
+      session: iosSession,
     },
     "android.emu.debug": {
       device: "emulator",

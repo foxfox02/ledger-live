@@ -1,9 +1,11 @@
 import { concat, defer, from, of, type Observable } from "rxjs";
 import { catchError, switchMap } from "rxjs/operators";
-import { craftTransaction } from "@ledgerhq/coin-evm/logic/craftTransaction";
+import { craftTransaction } from "@ledgerhq/coin-evm/logic";
+import type { EvmConfigInfo } from "@ledgerhq/coin-evm/config";
 import type { CryptoCurrency } from "@domain/entity-currency-crypto";
-import type { DeviceConnectionResult, Job } from "@ledgerhq/device-intent";
+import type { DeviceConnectionResult, Job } from "@features/platform-device-intent";
 import { getCryptoCurrencyById } from "@domain/entity-currency-crypto";
+import { buildContext } from "../../../../bridge/generic-coin-framework/api/context";
 import { runSignTransactionEvm } from "../shared/signTransactionEvm";
 import type { QuoteApprovalTransaction } from "../../quotes/types";
 import type { SignApprovalEvmIntentInput, SignApprovalEvmJobState } from "./types";
@@ -23,7 +25,7 @@ async function buildUnsignedApprovalTxHex(
   const calldataHex = approvalTransaction.calldata.replace(/^0x/, "");
   const data = calldataHex.length > 0 ? Buffer.from(calldataHex, "hex") : Buffer.alloc(0);
 
-  const { transaction } = await craftTransaction(currency, {
+  const { transaction } = await craftTransaction(buildContext<EvmConfigInfo>(currency.id), {
     // The intent shape comes from `@ledgerhq/coin-module-framework`; use
     // the craftTransaction parameter type rather than adding a direct dep.
     transactionIntent: {

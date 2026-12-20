@@ -1,37 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useDispatch } from "react-redux";
+import { useDispatch, useSelector } from "react-redux";
 import { useFeature } from "@features/platform-feature-flags";
+import { LARGE_SCREEN_UPSELL_IMAGES } from "../../assets";
 import {
+  lastSeenUpsellModalSelector,
   markDismissed,
   recordUpsellModalDisplay,
   resetUpsellModalRetries,
-} from "@domain/entity-large-screen-upsell-modal";
-import { LARGE_SCREEN_UPSELL_IMAGES } from "../../assets";
-import {
-  useLargeScreenUpsellDecision,
-  type UseLargeScreenUpsellDecisionInput,
-} from "../../hooks/useLargeScreenUpsellDecision";
-import {
-  buildLargeScreenUpsellContent,
-  type BuildLargeScreenUpsellContentInput,
-  type LargeScreenUpsellVariant,
-} from "../../utils/upsellContent";
+  rollbackUpsellModalDisplay,
+} from "../../state/slice";
+import { useLargeScreenUpsellDecision } from "../../hooks/useLargeScreenUpsellDecision";
+import { buildLargeScreenUpsellContent } from "../../utils/upsellContent";
+import type { LargeScreenUpsellDismissMethod } from "./analyticsPorts";
 import type {
-  LargeScreenUpsellDismissMethod,
-  LargeScreenUpsellModalAnalyticsPorts,
-} from "./analyticsPorts";
-import type { LargeScreenUpsellModalViewModel } from "./types";
+  LargeScreenUpsellModalViewModel,
+  UseLargeScreenUpsellModalViewModelInput,
+} from "./types";
 
 const LARGE_SCREEN_UPSELL_MODAL_ID = "large-screen-upsell-modal";
-
-export type UseLargeScreenUpsellModalViewModelInput = UseLargeScreenUpsellDecisionInput & {
-  medium: "mobile" | "desktop";
-  theme: "light" | "dark";
-  variant: LargeScreenUpsellVariant;
-  t: BuildLargeScreenUpsellContentInput["t"];
-  openUrl: (url: string) => void;
-  analytics?: LargeScreenUpsellModalAnalyticsPorts;
-};
 
 export function useLargeScreenUpsellModalViewModel({
   seenNanoModelIds,
@@ -44,8 +30,10 @@ export function useLargeScreenUpsellModalViewModel({
   t,
   openUrl,
   analytics,
+  isAllowedToDisplay = true,
 }: UseLargeScreenUpsellModalViewModelInput): LargeScreenUpsellModalViewModel {
   const dispatch = useDispatch();
+  const lastSeenAt = useSelector(lastSeenUpsellModalSelector);
   const feature = useFeature("largeScreenUpsell");
   const decision = useLargeScreenUpsellDecision({
     seenNanoModelIds,
@@ -57,6 +45,7 @@ export function useLargeScreenUpsellModalViewModel({
   const [isOpen, setIsOpen] = useState(false);
   const hasOpenedRef = useRef(false);
   const hasHandledCurrentModalInteractionRef = useRef(false);
+  const lastSeenAtBeforeOpenRef = useRef<number | null>(null);
 
   const params = feature?.params;
   const content = useMemo(() => {
@@ -81,16 +70,30 @@ export function useLargeScreenUpsellModalViewModel({
   const viewedDeviceModelId = decision.shouldShow ? decision.deviceModelId : undefined;
 
   useEffect(() => {
+    if (!isAllowedToDisplay) {
+      if (!hasOpenedRef.current || hasHandledCurrentModalInteractionRef.current) {
+        return;
+      }
+
+      // Competing modal preempted a visible upsell — do not consume an impression.
+      hasOpenedRef.current = false;
+      hasHandledCurrentModalInteractionRef.current = false;
+      setIsOpen(false);
+      dispatch(rollbackUpsellModalDisplay({ previousLastSeenAt: lastSeenAtBeforeOpenRef.current }));
+      return;
+    }
+
     if (viewedDeviceModelId === undefined || !hasContent || hasOpenedRef.current) {
       return;
     }
 
     hasOpenedRef.current = true;
     hasHandledCurrentModalInteractionRef.current = false;
+    lastSeenAtBeforeOpenRef.current = lastSeenAt;
     analytics?.onModalViewed({ deviceModelId: viewedDeviceModelId });
     setIsOpen(true);
     dispatch(recordUpsellModalDisplay());
-  }, [viewedDeviceModelId, dispatch, hasContent, analytics]);
+  }, [isAllowedToDisplay, viewedDeviceModelId, dispatch, hasContent, analytics, lastSeenAt]);
 
   const onDismiss = useCallback(
     (method: LargeScreenUpsellDismissMethod) => {

@@ -1,0 +1,188 @@
+name: "[Scope] - Test - Called"
+
+on:
+  workflow_call:
+    inputs:
+      scope:
+        description: 'Space-separated scopes to test in one job. Each must match both the directory name and the scope:<name> Nx tag (e.g. features or "features shared").'
+        type: string
+        required: true
+      coverage-name:
+        description: "Suffix of the coverage artifact name. Defaults to the scope, so it is required when several scopes are given."
+        type: string
+        required: false
+        default: ""
+      extra-targets:
+        description: "Comma-separated Nx targets to run before coverage (e.g. check-export-rules)."
+        type: string
+        required: false
+        default: ""
+      timeout-minutes:
+        description: "Job timeout."
+        type: number
+        required: false
+        default: 10
+      ref:
+        description: "Ref to check out. Defaults to github.sha, or to the default branch when `repository` is set."
+        type: string
+        required: false
+      repository:
+        description: "Repository to check out, as owner/name. Defaults to the calling repository. Set it when calling this workflow from another repository."
+        type: string
+        required: false
+        default: ""
+      fetch-depth:
+        description: "Number of commits to fetch on checkout; 0 fetches all history."
+        type: number
+        required: false
+        default: 1
+      runs-on:
+        description: "Runner label for the job."
+        type: string
+        required: false
+        default: "ledger-wallet-4cpu-aws-public-cached"
+      skip-coverage:
+        description: "Skip coverage and run codechecks only. Set at the merge gate, where no product code executes."
+        type: boolean
+        required: false
+        default: false
+      skip-nx-cache:
+        description: "Run every task instead of replaying the Nx cache, to measure what the job costs"
+        type: boolean
+        required: false
+        default: false
+
+    outputs:
+      coverage_generated:
+        value: ${{ jobs.test-scope.outputs.coverage_generated }}
+
+    secrets:
+      AWS_ACCOUNT_ID_PROD:
+        required: false
+      AWS_CACHE_OIDC_ROLE_ARN_BRANCH:
+        required: false
+      AWS_CACHE_OIDC_ROLE_ARN_DEVELOP:
+        required: false
+      AWS_CACHE_REGION:
+        required: false
+      AWS_CACHE_ROLE_NAME:
+        required: false
+      NX_KEY:
+        required: false
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  test-scope:
+    name: "Coverage & Codecheck"
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    env:
+      NODE_OPTIONS: "--max-old-space-size=7168"
+      FORCE_COLOR: 3
+      CI_OS: ubuntu-22.04
+    outputs:
+      coverage_generated: ${{ contains(steps.generate_coverage.outcome, 'success') }}
+
+    runs-on: ${{ inputs.runs-on }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.repository || github.repository }}
+          ref: ${{ inputs.ref || (inputs.repository == '' && github.sha || '') }}
+          fetch-depth: ${{ inputs.fetch-depth }}
+
+      - name: Resolve the scopes
+        id: scopes
+        env:
+          SCOPES: ${{ inputs.scope }}
+        run: |
+          projects=()
+          for scope in $SCOPES; do projects+=("tag:scope:$scope"); done
+          echo "projects=$(IFS=,; echo "${projects[*]}")" >> "$GITHUB_OUTPUT"
+        shell: bash
+
+      - name: Setup the caches
+        uses: LedgerHQ/ledger-live/tools/actions/composites/setup-caches@develop
+        id: setup-caches
+        with:
+          use-mise: true
+          gh-token: ${{ secrets.GITHUB_TOKEN }}
+          skip-nx-cache: ${{ inputs.skip-nx-cache && 'true' || 'false' }}
+          cache-develop-role-arn: ${{ secrets.AWS_CACHE_OIDC_ROLE_ARN_DEVELOP }}
+          cache-branch-role-arn: ${{ secrets.AWS_CACHE_OIDC_ROLE_ARN_BRANCH }}
+          nx-key: ${{ secrets.NX_KEY }}
+          accountId: ${{ secrets.AWS_ACCOUNT_ID_PROD }}
+          roleName: ${{ secrets.AWS_CACHE_ROLE_NAME }}
+          region: ${{ secrets.AWS_CACHE_REGION }}
+
+      - name: JFrog npm auth
+        uses: LedgerHQ/ledger-live/tools/actions/composites/jfrog-npm-auth@develop
+        with:
+          registry: ${{ vars.ARTIFACTORY_URL }}
+
+      - name: Install dependencies
+        env:
+          SCOPES: ${{ inputs.scope }}
+        run: |
+          filters=()
+          for scope in $SCOPES; do filters+=("--filter={./$scope/**}..."); done
+          pnpm i --frozen-lockfile "${filters[@]}"
+        shell: bash
+
+      - name: Run extra targets
+        if: ${{ inputs.extra-targets != '' }}
+        env:
+          EXTRA_TARGETS: ${{ inputs.extra-targets }}
+          PROJECTS: ${{ steps.scopes.outputs.projects }}
+        run: pnpm exec nx run-many -t "$EXTRA_TARGETS" --projects="$PROJECTS"
+        shell: bash
+
+      - name: Run coverage
+        if: ${{ !inputs.skip-coverage }}
+        env:
+          PROJECTS: ${{ steps.scopes.outputs.projects }}
+        run: |
+          mkdir -p ${{ github.workspace }}/coverage
+          touch ${{ github.workspace }}/coverage/lcov.info
+          touch ${{ github.workspace }}/coverage/sonar-executionTests-report.xml
+
+          pnpm exec nx run-many -t coverage --projects="$PROJECTS" --parallel=3 -- --maxWorkers=2
+        shell: bash
+
+      - name: Process coverage files
+        if: ${{ !inputs.skip-coverage }}
+        id: process-coverage
+        env:
+          SCOPES: ${{ inputs.scope }}
+        run: |
+          read -ra scope_dirs <<< "$SCOPES"
+          for package_json in $(find "${scope_dirs[@]}" -name "package.json" -not -path "*/node_modules/*"); do
+            pkg=$(dirname "$package_json")
+            echo "Processing package at path: $pkg"
+            if [ -f "$package_json" ] && jq -e '.scripts.coverage' "$package_json" > /dev/null 2>&1; then
+              if [ -f "$pkg/coverage/lcov.info" ] && [ -f "$pkg/coverage/sonar-executionTests-report.xml" ]; then
+                echo "Appending coverage files for $pkg"
+                cat "$pkg/coverage/lcov.info" >> ${{ github.workspace }}/coverage/lcov.info
+                cat "$pkg/coverage/sonar-executionTests-report.xml" >> ${{ github.workspace }}/coverage/sonar-executionTests-report.xml
+              fi
+            else
+              echo "No coverage script found for $pkg, skipping."
+            fi
+          done
+        shell: bash
+
+      - name: Codechecks
+        if: ${{ !cancelled() }}
+        uses: LedgerHQ/ledger-live/tools/actions/composites/nx-codechecks@develop
+        with:
+          projects: ${{ steps.scopes.outputs.projects }}
+          parallel: "3"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && !inputs.skip-coverage }}
+        id: generate_coverage
+        with:
+          name: coverage-${{ inputs.coverage-name || inputs.scope }}
+          path: ${{ github.workspace }}/coverage

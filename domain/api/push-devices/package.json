@@ -1,6 +1,6 @@
 {
   "name": "@domain/api-push-devices",
-  "version": "0.1.0",
+  "version": "0.3.3",
   "private": true,
   "description": "Domain API client for Push Devices Service: RTK Query mutation and Redux sync middleware",
   "main": "src/index.ts",
@@ -11,16 +11,18 @@
   },
   "sideEffects": false,
   "scripts": {
+    "lint": "oxlint ./src",
+    "format": "oxfmt src",
+    "format:check": "oxfmt src --check",
     "typecheck": "tsc --noEmit",
     "test": "jest",
     "test:watch": "jest --watch",
-    "coverage": "jest --coverage",
-    "unimported": "pnpm knip --directory ../../.. -W domain/api/push-devices"
+    "coverage": "jest --coverage"
   },
   "dependencies": {
+    "@shared/api-services": "workspace:*",
     "@domain/entity-client-identity": "workspace:*",
-    "@reduxjs/toolkit": "catalog:",
-    "zod": "catalog:"
+    "@reduxjs/toolkit": "catalog:"
   },
   "peerDependencies": {
     "react": ">=19.0.0",
@@ -28,11 +30,15 @@
   },
   "devDependencies": {
     "@jest/globals": "catalog:",
+    "@ledgerhq/test-quarantine": "workspace:*",
     "@swc/core": "catalog:",
     "@swc/jest": "catalog:",
     "@types/jest": "catalog:",
     "@types/node": "catalog:",
+    "@typescript/native": "catalog:",
     "jest": "catalog:",
+    "oxfmt": "catalog:",
+    "oxlint": "catalog:",
     "react": "catalog:",
     "react-redux": "catalog:",
     "typescript": "catalog:"

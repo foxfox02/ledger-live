@@ -1,17 +1,24 @@
 import { setEnv } from "@shared/env";
 import { BuySell } from "@ledgerhq/live-e2e-shared/models/BuySell";
-import { ApplicationOptions } from "page";
+import { ApplicationOptions } from "@e2e/page/index";
 import { BuySellProvider } from "@ledgerhq/live-e2e-shared/enum/Provider";
 import { getParentAccountName } from "@ledgerhq/live-e2e-shared/enum/Account";
 import { Team } from "@ledgerhq/live-e2e-shared/enum/Team";
-import { setTeamOwner } from "../../helpers/allure/allure-helper";
-import { getMinimumSellAmount } from "@ledgerhq/live-e2e-shared/buySell";
+import { setTeamOwner } from "@e2e/helpers/allure/allure-helper";
+import type { TestMetaOptions } from "@e2e/models/testOptions";
 
 setEnv("DISABLE_TRANSACTION_BROADCAST", true);
 
+type BuySellTestOptions = TestMetaOptions & { buySell: BuySell; paymentMethod: string };
+
+type SellFlowTestOptions = TestMetaOptions & {
+  buySell: Omit<BuySell, "amount">;
+  provider: BuySellProvider;
+  paymentMethod: string;
+};
+
 export async function beforeAllFunction(options: ApplicationOptions) {
   await app.init({
-    userdata: options.userdata,
     speculosApp: options.speculosApp,
     cliCommands: options.cliCommands,
     featureFlags: options.featureFlags,
@@ -20,16 +27,11 @@ export async function beforeAllFunction(options: ApplicationOptions) {
   await app.mainNavigation.waitForWallet40Ready();
 }
 
-export async function runNavigateToBuyFromPortfolioPageTest(
-  buySell: BuySell,
-  paymentMethod: string,
-  tmsLinks: string[],
-  tags: string[],
-) {
-  describe("Navigate to Buy / Sell flow from portfolio page - LLM", () => {
+export function runNavigateToBuyFromPortfolioPageTest(options: BuySellTestOptions) {
+  const { buySell, paymentMethod, tmsLinks, tags } = options;
+  describe("Buy and sell", () => {
     beforeAll(async () => {
       await beforeAllFunction({
-        userdata: "skip-onboarding",
         speculosApp: buySell.crypto.currency.speculosApp,
         cliCommands: [liveDataCommand(buySell.crypto)],
       });
@@ -38,23 +40,18 @@ export async function runNavigateToBuyFromPortfolioPageTest(
     setTeamOwner(Team.BUY_AND_SELL);
     tmsLinks.forEach(tmsLink => $TmsLink(tmsLink));
     tags.forEach(tag => $Tag(tag));
-    test(`Buy / Sell [${buySell.crypto.currency.name}] asset from portfolio page`, async () => {
+    test(`[${buySell.crypto.currency.testLabel}] - Buy from portfolio page`, async () => {
       await app.portfolio.pressQuickActionBuyButton();
-      await app.buySell.handleBuyFlow(buySell, paymentMethod);
+      await app.buySell.handleBuyFlow({ buySell, paymentMethod });
     });
   });
 }
 
-export async function runNavigateToBuyFromAccountPageTest(
-  buySell: BuySell,
-  paymentMethod: string,
-  tmsLinks: string[],
-  tags: string[],
-) {
-  describe("Navigate to Buy / Sell flow from account page - LLM", () => {
+export function runNavigateToBuyFromAccountPageTest(options: BuySellTestOptions) {
+  const { buySell, paymentMethod, tmsLinks, tags } = options;
+  describe("Buy and sell", () => {
     beforeAll(async () => {
       await beforeAllFunction({
-        userdata: "skip-onboarding",
         speculosApp: buySell.crypto.currency.speculosApp,
         cliCommands: [liveDataCommand(buySell.crypto)],
       });
@@ -63,28 +60,23 @@ export async function runNavigateToBuyFromAccountPageTest(
     setTeamOwner(Team.BUY_AND_SELL);
     tmsLinks.forEach(tmsLink => $TmsLink(tmsLink));
     tags.forEach(tag => $Tag(tag));
-    test(`Navigate to Buy / Sell [${buySell.crypto.currency.name}] asset from account page`, async () => {
+    test(`[${buySell.crypto.currency.testLabel}] - Buy entry point from account page`, async () => {
       await app.accounts.openViaDeeplink();
       await app.common.goToAccountByName(getParentAccountName(buySell.crypto));
       if (buySell.crypto.tokenType) {
         await app.account.navigateToTokenInAccount(buySell.crypto);
       }
       await app.account.tapBuy();
-      await app.buySell.handleBuyFlow(buySell, paymentMethod);
+      await app.buySell.handleBuyFlow({ buySell, paymentMethod });
     });
   });
 }
 
-export async function runNavigateToBuyFromMarketPageTest(
-  buySell: BuySell,
-  paymentMethod: string,
-  tmsLinks: string[],
-  tags: string[],
-) {
-  describe("Navigate to Buy / Sell flow from market page - LLM", () => {
+export function runNavigateToBuyFromMarketPageTest(options: BuySellTestOptions) {
+  const { buySell, paymentMethod, tmsLinks, tags } = options;
+  describe("Buy and sell", () => {
     beforeAll(async () => {
       await beforeAllFunction({
-        userdata: "skip-onboarding",
         speculosApp: buySell.crypto.currency.speculosApp,
         cliCommands: [liveDataCommand(buySell.crypto)],
       });
@@ -93,58 +85,55 @@ export async function runNavigateToBuyFromMarketPageTest(
     setTeamOwner(Team.BUY_AND_SELL);
     tmsLinks.forEach(tmsLink => $TmsLink(tmsLink));
     tags.forEach(tag => $Tag(tag));
-    test(`Navigate to Buy / Sell [${buySell.crypto.currency.name}] asset from market page`, async () => {
+    test(`[${buySell.crypto.currency.testLabel}] - Buy entry point from market page`, async () => {
       await app.portfolio.tapMarketBannerTitle();
       await app.market.searchAsset(buySell.crypto.currency.ticker);
-      await app.market.expectMarketRowTitle(buySell.crypto.currency);
+      await app.market.expectMarketRowVisible(buySell.crypto.currency);
       await app.market.openAssetPage(buySell.crypto.currency);
       await app.market.tapOnMarketQuickActionButton("buy");
-      await app.buySell.handleBuyFlow(buySell, paymentMethod);
-    });
-  });
-}
-
-export async function runNavigateToBuyFromAssetPageTest(
-  buySell: BuySell,
-  paymentMethod: string,
-  tmsLinks: string[],
-  tags: string[],
-) {
-  describe("Navigate to Buy / Sell flow from asset page - LLM", () => {
-    beforeAll(async () => {
-      await beforeAllFunction({
-        userdata: "skip-onboarding",
-        speculosApp: buySell.crypto.currency.speculosApp,
-        cliCommands: [liveDataCommand(buySell.crypto)],
-      });
-    });
-
-    setTeamOwner(Team.BUY_AND_SELL);
-    tmsLinks.forEach(tmsLink => $TmsLink(tmsLink));
-    tags.forEach(tag => $Tag(tag));
-    test(`Navigate to Buy / Sell [${buySell.crypto.currency.name}] asset from asset page`, async () => {
-      await app.portfolio.goToSpecificAsset(buySell.crypto.currency.name);
-      await app.assetAccountsPage.waitForAccountPageToLoad(
-        buySell.crypto.currency.name,
-        buySell.crypto.currency.id,
+      await app.modularDrawer.selectNetworkIfAsked(
+        app.modularDrawer.getNetworkNameForAccount(buySell.crypto),
       );
+      await app.modularDrawer.selectFirstAccountIfAsked();
+      await app.buySell.handleBuyFlow({ buySell, paymentMethod });
+    });
+  });
+}
+
+export function runNavigateToBuyFromAssetPageTest(options: BuySellTestOptions) {
+  const { buySell, paymentMethod, tmsLinks, tags } = options;
+  describe("Buy and sell", () => {
+    beforeAll(async () => {
+      await beforeAllFunction({
+        speculosApp: buySell.crypto.currency.speculosApp,
+        cliCommands: [liveDataCommand(buySell.crypto)],
+      });
+    });
+
+    setTeamOwner(Team.BUY_AND_SELL);
+    tmsLinks.forEach(tmsLink => $TmsLink(tmsLink));
+    tags.forEach(tag => $Tag(tag));
+    test(`[${buySell.crypto.currency.testLabel}] - Buy entry point from asset page`, async () => {
+      await app.portfolio.goToSpecificAsset(buySell.crypto.currency.name);
+      await app.assetAccountsPage.waitForAccountPageToLoad({
+        assetName: buySell.crypto.currency.name,
+        currencyId: buySell.crypto.currency.id,
+      });
       await app.assetAccountsPage.tapOnAssetQuickActionButton("buy");
-      await app.buySell.handleBuyFlow(buySell, paymentMethod);
+      await app.modularDrawer.selectNetworkIfAsked(
+        app.modularDrawer.getNetworkNameForAccount(buySell.crypto),
+      );
+      await app.modularDrawer.selectFirstAccountIfAsked();
+      await app.buySell.handleBuyFlow({ buySell, paymentMethod });
     });
   });
 }
 
-export async function runSellFlowTest(
-  buySell: Omit<BuySell, "amount">,
-  provider: BuySellProvider,
-  paymentMethod: string,
-  tmsLinks: string[],
-  tags: string[],
-) {
-  describe(`Sell flow - ${buySell.crypto.currency.name} - LLM`, () => {
+export function runSellFlowTest(options: SellFlowTestOptions) {
+  const { buySell, provider, paymentMethod, tmsLinks, tags } = options;
+  describe("Buy and sell", () => {
     beforeAll(async () => {
       await beforeAllFunction({
-        userdata: "skip-onboarding",
         speculosApp: buySell.crypto.currency.speculosApp,
         cliCommands: [liveDataCommand(buySell.crypto)],
       });
@@ -153,24 +142,18 @@ export async function runSellFlowTest(
     setTeamOwner(Team.BUY_AND_SELL);
     tmsLinks.forEach(tmsLink => $TmsLink(tmsLink));
     tags.forEach(tag => $Tag(tag));
-    test(`Sell [${buySell.crypto.currency.name}] flow via deeplink`, async () => {
-      const amount = await getMinimumSellAmount(buySell.crypto.currency.id);
+    test(`[${buySell.crypto.currency.testLabel}] - Sell`, async () => {
       await app.buySell.openViaDeeplink(buySell.operation);
-      await app.buySell.handleSellFlow({ ...buySell, amount }, paymentMethod, provider);
+      await app.buySell.handleSellFlow({ buySell, paymentMethod, provider });
     });
   });
 }
 
-export async function runQueryParametersTest(
-  buySell: BuySell,
-  paymentMethod: string,
-  tmsLinks: string[],
-  tags: string[],
-) {
-  describe("Buy / Sell flow - query parameters - LLM", () => {
+export function runQueryParametersTest(options: BuySellTestOptions) {
+  const { buySell, paymentMethod, tmsLinks, tags } = options;
+  describe("Buy and sell", () => {
     beforeAll(async () => {
       await beforeAllFunction({
-        userdata: "skip-onboarding",
         speculosApp: buySell.crypto.currency.speculosApp,
         cliCommands: [liveDataCommand(buySell.crypto)],
       });
@@ -179,9 +162,9 @@ export async function runQueryParametersTest(
     setTeamOwner(Team.BUY_AND_SELL);
     tmsLinks.forEach(tmsLink => $TmsLink(tmsLink));
     tags.forEach(tag => $Tag(tag));
-    test(`Buy / Sell [${buySell.crypto.currency.name}] asset - query parameters`, async () => {
+    test(`[${buySell.crypto.currency.testLabel}] - Buy and sell query parameters`, async () => {
       await app.buySell.openViaDeeplink(buySell.operation);
-      await app.buySell.handleBuyFlow(buySell, paymentMethod, true);
+      await app.buySell.handleBuyFlow({ buySell, paymentMethod, skipQuickAmountVerify: true });
     });
   });
 }

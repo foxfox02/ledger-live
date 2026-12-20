@@ -1,9 +1,9 @@
-import { runSwapWithoutAccountTest } from "./swap.other";
+import { runSwapWithoutAccountTest } from "@e2e/specs/swap/otherTestCases/swap.other";
 
 const noAccountFromAndToTestConfig = {
   account1: Account.ETH_1,
   account2: Account.BSC_1,
-  testTitle: "from Account not present to Account not present",
+  testTitle: "Swap from account not present to account not present",
   tmsLinks: ["B2CQA-3355"],
   tags: [
     "@NanoSP",
@@ -18,11 +18,11 @@ const noAccountFromAndToTestConfig = {
   ],
 };
 
-runSwapWithoutAccountTest(
-  noAccountFromAndToTestConfig.account1,
-  noAccountFromAndToTestConfig.account2,
-  noAccountFromAndToTestConfig.testTitle,
-  noAccountFromAndToTestConfig.tmsLinks,
-  "noAccountFromAndTo",
-  noAccountFromAndToTestConfig.tags,
-);
+runSwapWithoutAccountTest({
+  asset1: noAccountFromAndToTestConfig.account1,
+  asset2: noAccountFromAndToTestConfig.account2,
+  testTitle: noAccountFromAndToTestConfig.testTitle,
+  tmsLinks: noAccountFromAndToTestConfig.tmsLinks,
+  event: "noAccountFromAndTo",
+  tags: noAccountFromAndToTestConfig.tags,
+});

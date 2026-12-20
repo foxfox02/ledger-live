@@ -1,10 +1,30 @@
 import { TransportStatusError } from "@ledgerhq/hw-transport/errors";
 import { ErrorStatus } from "@ledgerhq/hw-app-exchange/ReturnCode";
+import BigNumber from "bignumber.js";
 import { CompleteExchangeError } from "../error";
 import {
+  enrichEvmNotEnoughGasError,
+  enrichNotEnoughBalanceError,
   enrichSwapDeserializationError,
+  getBufferedDexGasLimit,
   shouldForceZeroAmountForDexSwap,
+  shouldSendArcAsAliasTransfer,
 } from "./completeExchange";
+
+describe("getBufferedDexGasLimit", () => {
+  it.each([
+    ["caps HyperEVM at 2.9M", "hyperevm", 3_000_000, "2900000"],
+    ["keeps a buffered HyperEVM value below the cap", "hyperevm", 2_000_000, "2600000"],
+    ["does not cap other EVM currencies", "ethereum", 3_000_000, "3900000"],
+  ])("%s", (_case, fromCurrencyId, gasLimit, expected) => {
+    expect(
+      getBufferedDexGasLimit({
+        gasLimit: new BigNumber(gasLimit),
+        fromCurrencyId,
+      }).toFixed(),
+    ).toBe(expected);
+  });
+});
 
 describe("shouldForceZeroAmountForDexSwap", () => {
   const base = {
@@ -23,6 +43,26 @@ describe("shouldForceZeroAmountForDexSwap", () => {
     ["non-Arc native coin without sub-account", {}, false],
   ])("%s", (_case, params, expected) => {
     expect(shouldForceZeroAmountForDexSwap({ ...base, ...params })).toBe(expected);
+  });
+});
+
+describe("shouldSendArcAsAliasTransfer", () => {
+  const base = {
+    isDex: false,
+    family: "evm",
+    hasSubAccountId: false,
+    fromCurrencyId: "arc",
+  };
+
+  it.each([
+    ["non-DEX swap from arc", {}, true],
+    ["non-DEX swap from an arc token sub-account", { hasSubAccountId: true }, false],
+    ["non-DEX swap from arc_testnet", { fromCurrencyId: "arc_testnet" }, true],
+    ["DEX swap from arc", { isDex: true }, false],
+    ["family is not evm", { family: "bitcoin" }, false],
+    ["non-Arc currency", { fromCurrencyId: "ethereum" }, false],
+  ])("%s", (_case, params, expected) => {
+    expect(shouldSendArcAsAliasTransfer({ ...base, ...params })).toEqual(expected);
   });
 });
 
@@ -77,5 +117,123 @@ describe("enrichSwapDeserializationError", () => {
         new Error("boom"),
       ),
     ).toBeUndefined();
+  });
+});
+
+describe("enrichEvmNotEnoughGasError", () => {
+  const context = {
+    family: "evm",
+    nativeBalance: new BigNumber("1500000000000000000"),
+    nativeCurrency: "POL",
+    totalFees: new BigNumber("210000000000000"),
+    gasLimit: new BigNumber("21000"),
+    gasPrice: new BigNumber("10000000000"),
+  };
+
+  it("attaches native balance, fees, and legacy gas fields for an EVM NotEnoughGas error", () => {
+    const error = new Error("NotEnoughGas");
+    error.name = "NotEnoughGas";
+
+    const result = enrichEvmNotEnoughGasError(error, context);
+
+    expect(result).toBe(error);
+    expect(result).toMatchObject({
+      nativeBalance: "1500000000000000000",
+      nativeCurrency: "POL",
+      totalFees: "210000000000000",
+      gasLimit: "21000",
+      gasPrice: "10000000000",
+    });
+    expect(result).not.toHaveProperty("maxFeePerGas");
+  });
+
+  it("attaches EIP-1559 fee fields when gasPrice is absent", () => {
+    const error = new Error("NotEnoughGas");
+    error.name = "NotEnoughGas";
+
+    const result = enrichEvmNotEnoughGasError(error, {
+      ...context,
+      gasPrice: undefined,
+      maxFeePerGas: new BigNumber("20000000000"),
+      maxPriorityFeePerGas: new BigNumber("1000000000"),
+    });
+
+    expect(result).toMatchObject({
+      gasLimit: "21000",
+      maxFeePerGas: "20000000000",
+      maxPriorityFeePerGas: "1000000000",
+    });
+    expect(result).not.toHaveProperty("gasPrice");
+  });
+
+  it("leaves a non-EVM NotEnoughGas error unchanged", () => {
+    const error = new Error("NotEnoughGas");
+    error.name = "NotEnoughGas";
+
+    const result = enrichEvmNotEnoughGasError(error, { ...context, family: "solana" });
+
+    expect(result).toBe(error);
+    expect(result).not.toHaveProperty("nativeBalance");
+    expect(result).not.toHaveProperty("totalFees");
+  });
+
+  it("leaves another EVM error unchanged", () => {
+    const error = new Error("AmountRequired");
+    error.name = "AmountRequired";
+
+    const result = enrichEvmNotEnoughGasError(error, context);
+
+    expect(result).toBe(error);
+    expect(result).not.toHaveProperty("nativeBalance");
+    expect(result).not.toHaveProperty("gasLimit");
+  });
+});
+
+describe("enrichNotEnoughBalanceError", () => {
+  const context = {
+    balance: new BigNumber("67249598693"),
+    spendableBalance: new BigNumber("67249000000"),
+    pendingOperationsCount: 2,
+    unit: {
+      name: "USD Coin",
+      code: "USDC",
+      magnitude: 6,
+    },
+  };
+
+  it("attaches balance, spendable balance, and pending operation count", () => {
+    const error = new Error("NotEnoughBalance");
+    error.name = "NotEnoughBalance";
+
+    const result = enrichNotEnoughBalanceError(error, context);
+
+    expect(result).toBe(error);
+    expect(result).toMatchObject({
+      balance: "67249.598693",
+      spendableBalance: "67249",
+      pendingOperationsCount: "2",
+    });
+    expect(result).not.toHaveProperty("nativeBalance");
+  });
+
+  it("keeps a pending operation count of zero", () => {
+    const error = new Error("NotEnoughBalance");
+    error.name = "NotEnoughBalance";
+
+    const result = enrichNotEnoughBalanceError(error, { ...context, pendingOperationsCount: 0 });
+
+    expect(result).toMatchObject({ pendingOperationsCount: "0" });
+  });
+
+  it("leaves another error unchanged", () => {
+    const error = new Error("NotEnoughGas");
+    error.name = "NotEnoughGas";
+
+    const result = enrichNotEnoughBalanceError(error, context);
+
+    expect(result).toBe(error);
+    expect(result).not.toHaveProperty("balance");
+    expect(result).not.toHaveProperty("spendableBalance");
+    expect(result).not.toHaveProperty("pendingOperationsCount");
   });
 });

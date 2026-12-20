@@ -7,7 +7,8 @@
         "^default",
         {
           "env": "CI_OS"
-        }
+        },
+        { "externalDependencies": [] }
       ]
     },
     "lint:ci": {
@@ -16,7 +17,8 @@
         "^default",
         {
           "env": "CI_OS"
-        }
+        },
+        { "externalDependencies": [] }
       ]
     },
     "lint:i18n": {
@@ -28,22 +30,12 @@
         }
       ]
     },
-    "e2e:ci": {
-      "dependsOn": [
-        "^build",
-        "@ledgerhq/dummy-live-app:build",
-        "@ledgerhq/dummy-wallet-app:build",
-        "@ledgerhq/dummy-ptx-app:build"
-      ],
+    "e2e:build": {
+      "dependsOn": ["^build", "build"],
       "cache": true,
       "outputs": [
-        "{projectRoot}/artifacts/**",
-        "{workspaceRoot}/e2e/mobile/artifacts/**",
-        "{projectRoot}/main.jsbundle",
-        "{projectRoot}/main.jsbundle.minified",
-        "{projectRoot}/build/**",
-        "{projectRoot}/ios/build/**",
-        "{projectRoot}/android/app/build/**"
+        "{projectRoot}/ios/build/Build/Products/**",
+        "{projectRoot}/android/app/build/outputs/apk/**"
       ],
       "inputs": [
         "default",
@@ -54,6 +46,108 @@
           "env": "RUNNER_OS"
         }
       ]
+    },
+    "e2e:bundle": {
+      "executor": "nx:run-commands",
+      "dependsOn": ["^build"],
+      "cache": true,
+      "outputs": ["{projectRoot}/main.jsbundle"],
+      "inputs": [
+        "default",
+        "!{projectRoot}/ios/**",
+        "!{projectRoot}/android/**",
+        "!{projectRoot}/fastlane/**",
+        "!{projectRoot}/docs/**",
+        "!{projectRoot}/**/*.md",
+        "!{projectRoot}/**/__tests__/**",
+        "!{projectRoot}/**/__integrations__/**",
+        "!{projectRoot}/**/*.test.{ts,tsx,js}",
+        "^default",
+        "sharedEnv",
+        {
+          "env": "ENVFILE"
+        },
+        {
+          "env": "NODE_ENV"
+        }
+      ],
+      "options": {
+        "cwd": "{projectRoot}",
+        "env": {
+          "DETOX": "1"
+        }
+      },
+      "configurations": {
+        "ios": {
+          "command": "pnpm bundle:ios --dev false --minify false"
+        },
+        "android": {
+          "command": "pnpm bundle:android --dev false --minify false"
+        }
+      }
+    },
+    "e2e-v2:build:android": {
+      "executor": "nx:run-commands",
+      "dependsOn": ["^build", "build"],
+      "cache": true,
+      "outputs": ["{projectRoot}/android/app/build/outputs/apk/e2e/**"],
+      "inputs": ["default", "^default", "mobileEnv", "sharedEnv", { "env": "RUNNER_OS" }, { "env": "E2E_ANDROID_ABI" }],
+      "options": { "cwd": "{projectRoot}", "command": "pnpm android:e2e" }
+    },
+    "e2e-v2:build:android:prerelease": {
+      "executor": "nx:run-commands",
+      "dependsOn": ["^build", "build"],
+      "cache": true,
+      "outputs": ["{projectRoot}/android/app/build/outputs/apk/e2ePreRelease/**"],
+      "inputs": ["default", "^default", "mobileEnv", "sharedEnv", { "env": "RUNNER_OS" }, { "env": "E2E_ANDROID_ABI" }],
+      "options": { "cwd": "{projectRoot}", "command": "pnpm android:e2e:prerelease" }
+    },
+    "e2e-v2:build:ios": {
+      "executor": "nx:run-commands",
+      "dependsOn": ["^build", "build"],
+      "cache": true,
+      "outputs": ["{projectRoot}/ios/build/e2e/Build/Products/**"],
+      "inputs": ["default", "^default", "mobileEnv", "sharedEnv", { "env": "RUNNER_OS" }],
+      "options": { "cwd": "{projectRoot}", "command": "pnpm ios:e2e" }
+    },
+    "e2e-v2:build:ios:prerelease": {
+      "executor": "nx:run-commands",
+      "dependsOn": ["^build", "build"],
+      "cache": true,
+      "outputs": ["{projectRoot}/ios/build/e2e-prerelease/Build/Products/**"],
+      "inputs": ["default", "^default", "mobileEnv", "sharedEnv", { "env": "RUNNER_OS" }],
+      "options": { "cwd": "{projectRoot}", "command": "pnpm ios:e2e:prerelease" }
+    },
+    "rsdoctor": {
+      "executor": "nx:run-commands",
+      "dependsOn": ["^build"],
+      "cache": true,
+      "outputs": ["{workspaceRoot}/rsdoctor/mobile/**"],
+      "inputs": [
+        "default",
+        "!{projectRoot}/ios/**",
+        "!{projectRoot}/android/**",
+        "!{projectRoot}/fastlane/**",
+        "!{projectRoot}/docs/**",
+        "!{projectRoot}/**/*.md",
+        "!{projectRoot}/**/__tests__/**",
+        "!{projectRoot}/**/__integrations__/**",
+        "!{projectRoot}/**/*.test.{ts,tsx,js}",
+        "^default",
+        "sharedEnv",
+        { "env": "ENVFILE" },
+        { "env": "DETOX" },
+        { "env": "MSW_ENABLED" },
+        { "env": "CI" }
+      ],
+      "options": {
+        "cwd": "{projectRoot}",
+        "command": "pnpm exec react-native bundle --platform ios --entry-file index.js --dev false --bundle-output main.jsbundle",
+        "env": {
+          "NODE_OPTIONS": "--max-old-space-size=8192",
+          "RSDOCTOR": "1"
+        }
+      }
     },
     "build": {
       "executor": "nx:noop"

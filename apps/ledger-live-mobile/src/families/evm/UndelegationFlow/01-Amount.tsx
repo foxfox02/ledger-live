@@ -4,12 +4,12 @@ import { useAccountBridge } from "@ledgerhq/live-common/bridge/useAccountBridge"
 import { formatCurrencyUnit } from "@ledgerhq/live-common/currencies/index";
 import type { Transaction } from "@ledgerhq/live-common/generated/types";
 import {
+  getStakingContractAddress,
   getUnbondingPeriodDays,
   hasUnbondingPeriod,
 } from "@ledgerhq/live-common/families/evm/staking/logic";
 import { isStakingAccount } from "@ledgerhq/live-common/families/evm/staking/types";
-import { getStakingContractAddress } from "@ledgerhq/coin-evm/staking/index";
-import type { TransactionStatus } from "@ledgerhq/coin-evm/types/index";
+import type { TransactionStatus } from "@ledgerhq/live-common/families/evm/types";
 import { Alert, Text } from "@ledgerhq/native-ui";
 import BigNumber from "bignumber.js";
 import invariant from "invariant";

@@ -1,9 +1,19 @@
 import React from "react";
 import type { SwapTransactionStatusViewModel } from "../hooks/useSwapTransactionStatusViewModel";
+import type { SwapTransactionStatusOrigin } from "@ledgerhq/live-common/exchange/swapTransactionStatus/index";
 import { TransactionHeader } from "./TransactionHeader";
 import { StatusSection } from "./Status/StatusSection";
+import { EarnBanner } from "./EarnBanner/EarnBanner";
 import { DetailsSection } from "./Details/DetailsSection";
 import { FooterSection } from "./Footer/FooterSection";
+import type { FooterReturnAction } from "./Footer/FooterSection";
+
+type SwapTransactionStatusViewProps = Readonly<
+  SwapTransactionStatusViewModel & {
+    origin?: SwapTransactionStatusOrigin;
+    returnAction?: FooterReturnAction;
+  }
+>;
 
 export function SwapTransactionStatusView({
   sendCurrency,
@@ -23,7 +33,10 @@ export function SwapTransactionStatusView({
   explorerUrl,
   isStatusSectionLoading,
   isFooterLoading,
-}: Readonly<SwapTransactionStatusViewModel>) {
+  title,
+  origin,
+  returnAction,
+}: SwapTransactionStatusViewProps) {
   return (
     <>
       <TransactionHeader
@@ -31,6 +44,8 @@ export function SwapTransactionStatusView({
         receiveCurrency={receiveCurrency}
         createdAt={createdAt}
         locale={locale}
+        origin={origin}
+        title={title}
       />
 
       <StatusSection
@@ -43,6 +58,12 @@ export function SwapTransactionStatusView({
         isLoading={isStatusSectionLoading}
       />
 
+      <EarnBanner
+        sendCurrency={sendCurrency}
+        receiveCurrency={receiveCurrency}
+        provider={provider}
+      />
+
       <DetailsSection
         feesAmount={feesAmount}
         receiveAccountName={receiveAccountName}
@@ -52,7 +73,11 @@ export function SwapTransactionStatusView({
         swapId={swapId}
       />
 
-      <FooterSection explorerUrl={explorerUrl} isLoading={isFooterLoading} />
+      <FooterSection
+        explorerUrl={explorerUrl}
+        isLoading={isFooterLoading}
+        returnAction={returnAction}
+      />
     </>
   );
 }

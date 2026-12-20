@@ -12,31 +12,39 @@ jest.mock("@ledgerhq/lumen-ui-rnative", () => {
     ...actual,
     BottomSheetView: ({ children }: { children: React.ReactNode }) => <RN.View>{children}</RN.View>,
     BottomSheetHeader: () => <RN.View testID="bottom-sheet-header" />,
-    Spot: ({ appearance }: { appearance: string }) => <RN.View testID={`spot-${appearance}`} />,
+    Spot: ({ appearance, icon }: { appearance: string; icon?: { displayName?: string } }) => (
+      <RN.View testID={`spot-${appearance}`} accessibilityLabel={icon?.displayName} />
+    ),
   };
 });
 
-jest.mock("LLM/components/QueuedDrawer/QueuedBottomSheet", () => {
+jest.mock("@shared/ui-queued-bottom-sheet", () => {
+  const actual = jest.requireActual("@shared/ui-queued-bottom-sheet");
   const React = require("react");
   const { View, Text, Pressable } = require("react-native");
-  return function MockQueuedBottomSheet({
-    children,
-    onClose,
-    isRequestingToBeOpened,
-  }: {
-    children: React.ReactNode;
-    onClose: () => void;
-    isRequestingToBeOpened: boolean;
-  }) {
-    return (
-      <View testID="queued-drawer-bottom-sheet">
-        <Text testID="is-requesting-to-be-opened">{isRequestingToBeOpened ? "true" : "false"}</Text>
-        {children}
-        <Pressable testID="close-bottom-sheet" onPress={onClose}>
-          <Text>Close</Text>
-        </Pressable>
-      </View>
-    );
+  return {
+    ...actual,
+    QueuedBottomSheet: function MockQueuedBottomSheet({
+      children,
+      onClose,
+      isRequestingToBeOpened,
+    }: {
+      children: React.ReactNode;
+      onClose: () => void;
+      isRequestingToBeOpened: boolean;
+    }) {
+      return (
+        <View testID="queued-drawer-bottom-sheet">
+          <Text testID="is-requesting-to-be-opened">
+            {isRequestingToBeOpened ? "true" : "false"}
+          </Text>
+          {children}
+          <Pressable testID="close-bottom-sheet" onPress={onClose}>
+            <Text>Close</Text>
+          </Pressable>
+        </View>
+      );
+    },
   };
 });
 
@@ -107,17 +115,17 @@ describe("ActionConfirmationDialog", () => {
     expect(screen.getByTestId("spot-warning")).toBeTruthy();
   });
 
-  it("renders spot with info appearance when icon is not set", () => {
+  it("renders spot with muted appearance when icon is not set", () => {
     renderDialog({
       title: "Info",
       description: "Some info",
       ctaLabel: "OK",
     });
 
-    expect(screen.getByTestId("spot-info")).toBeTruthy();
+    expect(screen.getByTestId("spot-muted")).toBeTruthy();
   });
 
-  it("renders spot with check appearance for success icon", () => {
+  it("renders spot with success appearance for success icon", () => {
     renderDialog({
       title: "Success",
       description: "Done",
@@ -125,7 +133,18 @@ describe("ActionConfirmationDialog", () => {
       icon: "success",
     });
 
-    expect(screen.getByTestId("spot-check")).toBeTruthy();
+    expect(screen.getByTestId("spot-success")).toBeTruthy();
+  });
+
+  it("renders the Download symbol when the icon is withdraw", () => {
+    renderDialog({
+      title: "Withdraw USD Coin",
+      description: "Your position will be closed",
+      ctaLabel: "Withdraw in full",
+      icon: "withdraw",
+    });
+
+    expect(screen.getByLabelText("Download")).toBeTruthy();
   });
 
   it("calls resolveActionDialog(false) when close is pressed", async () => {

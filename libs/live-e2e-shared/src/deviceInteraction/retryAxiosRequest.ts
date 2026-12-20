@@ -9,6 +9,12 @@ const RETRYABLE_NODE_CODES = new Set([
   "EPIPE",
 ]);
 
+type RetryAxiosOptions = {
+  maxRetries?: number;
+  baseDelay?: number;
+  retryableStatusCodes?: number[];
+};
+
 /**
  * Retries any Axios-based async call on transient failures: retryable HTTP statuses,
  * no-response network errors, common Node socket codes, or "socket hang up"
@@ -16,10 +22,9 @@ const RETRYABLE_NODE_CODES = new Set([
  */
 export async function retryAxiosRequest<T>(
   requestFn: () => Promise<T>,
-  maxRetries: number = 5,
-  baseDelay: number = 1000,
-  retryableStatusCodes: number[] = [500, 502, 503, 504],
+  options: RetryAxiosOptions = {},
 ): Promise<T> {
+  const { maxRetries = 5, baseDelay = 1000, retryableStatusCodes = [500, 502, 503, 504] } = options;
   let lastError: AxiosError | Error;
 
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
@@ -30,14 +35,18 @@ export async function retryAxiosRequest<T>(
 
       const ax = axios.isAxiosError(error) ? error : null;
 
-      const isRetryableStatus = !!ax?.response && retryableStatusCodes.includes(ax.response.status);
+      const err = error as { status?: number; name?: string; code?: string } | null;
+      const status = ax?.response?.status ?? err?.status;
+      const code = ax?.code ?? err?.code;
+      const message = error instanceof Error ? error.message : String(error);
 
-      const isNetworkError = !!ax && !ax.response;
+      const isRetryableStatus = typeof status === "number" && retryableStatusCodes.includes(status);
 
-      const socketHangUp =
-        !!ax && typeof ax.message === "string" && ax.message.includes("socket hang up");
+      const isNetworkError = (!!ax && !ax.response) || err?.name === "NetworkDown";
 
-      const isRetryableCode = !!ax?.code && RETRYABLE_NODE_CODES.has(ax.code);
+      const socketHangUp = message.includes("socket hang up");
+
+      const isRetryableCode = !!code && RETRYABLE_NODE_CODES.has(code);
 
       if (
         (isRetryableStatus || isNetworkError || socketHangUp || isRetryableCode) &&
@@ -47,8 +56,8 @@ export async function retryAxiosRequest<T>(
         console.warn(
           `Axios request failed (attempt ${attempt + 1}/${maxRetries + 1}), retrying in ${delay}ms...`,
           {
-            status: ax?.response?.status ?? "network error",
-            message: ax?.message ?? (error as Error).message,
+            status: status ?? err?.name ?? "network error",
+            message,
           },
         );
         await new Promise(resolve => setTimeout(resolve, delay));

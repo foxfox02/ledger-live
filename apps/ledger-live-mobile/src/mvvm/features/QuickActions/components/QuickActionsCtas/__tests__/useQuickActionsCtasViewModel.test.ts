@@ -1,27 +1,14 @@
 import { renderHook } from "@tests/test-renderer";
-import { genAccount } from "@ledgerhq/ledger-wallet-framework/mocks/account";
-import { getCryptoCurrencyById } from "@domain/entity-currency-crypto";
-import type { Account } from "@ledgerhq/types-live";
 import type { State } from "~/reducers/types";
+import { NavigatorName, ScreenName } from "~/const";
 import { useQuickActionsCtasViewModel } from "../useQuickActionsCtasViewModel";
 import { QUICK_ACTIONS_TEST_IDS } from "../../../testIds";
 
-jest.mock("@ledgerhq/live-common/bridge/useAccountBridge", () => {
-  const { defaultIsAccountEmpty } = jest.requireActual(
-    "@ledgerhq/live-common/bridge/defaultBridgeExtensions",
-  );
-  return {
-    useAccountBridge: jest.fn(),
-    useAccountBridgeOrNull: jest.fn(),
-    useAccountBridgeMany: jest.fn((accounts: Account[]) =>
-      accounts.map(() => ({ isAccountEmpty: defaultIsAccountEmpty })),
-    ),
-  };
-});
+const mockNavigate = jest.fn();
 
 jest.mock("@react-navigation/native", () => ({
   ...jest.requireActual("@react-navigation/native"),
-  useNavigation: () => ({ navigate: jest.fn() }),
+  useNavigation: () => ({ navigate: mockNavigate }),
   useRoute: () => ({ name: "Portfolio", key: "portfolio-key", params: {} }),
 }));
 
@@ -43,60 +30,42 @@ jest.mock("LLM/features/Swap", () => ({
   useOpenSwap: () => ({ handleOpenSwap: jest.fn() }),
 }));
 
-jest.mock("LLM/features/Receive", () => ({
-  useOpenReceiveDrawer: () => ({ handleOpenReceiveDrawer: jest.fn() }),
-}));
-
-const bitcoin = getCryptoCurrencyById("bitcoin");
-const BTC_FUNDED = genAccount("qa-ctas-btc-funded", {
-  currency: bitcoin,
-  operationsSize: 3,
-});
-const BTC_EMPTY = genAccount("qa-ctas-btc-empty", {
-  currency: bitcoin,
-  operationsSize: 0,
-});
-
-const withReadOnly = (state: State): State => ({
-  ...state,
-  settings: { ...state.settings, readOnlyModeEnabled: true },
-});
-
-const withFundedAccount = (state: State): State => ({
-  ...state,
-  accounts: { active: [BTC_FUNDED] },
-  settings: { ...state.settings, readOnlyModeEnabled: false },
-});
-
-const withEmptyAccount = (state: State): State => ({
-  ...state,
-  accounts: { active: [BTC_EMPTY] },
-  settings: { ...state.settings, readOnlyModeEnabled: false },
-});
+const withReadOnly =
+  (readOnlyModeEnabled: boolean) =>
+  (state: State): State => ({
+    ...state,
+    settings: { ...state.settings, readOnlyModeEnabled },
+  });
 
 describe("useQuickActionsCtasViewModel", () => {
   it("returns the no_signer CTAs (connect + buy_ledger) when readOnlyModeEnabled", () => {
     const { result } = renderHook(() => useQuickActionsCtasViewModel(), {
-      overrideInitialState: withReadOnly,
+      overrideInitialState: withReadOnly(true),
     });
 
     const ids = result.current.quickActions.map(a => a.id);
     expect(ids).toEqual(["connect", "buy_ledger"]);
-    expect(result.current.isVariant).toBe(false);
   });
 
-  it("returns the standard CTAs (transfer + swap + buy) when accounts have funds", () => {
+  it("opens Get Started with the portfolio source when Connect is pressed", () => {
     const { result } = renderHook(() => useQuickActionsCtasViewModel(), {
-      overrideInitialState: withFundedAccount,
+      overrideInitialState: withReadOnly(true),
     });
 
-    const ids = result.current.quickActions.map(a => a.id);
-    expect(ids).toEqual(["transfer", "swap", "buy"]);
+    result.current.quickActions.find(a => a.id === "connect")?.onPress();
+
+    expect(mockNavigate).toHaveBeenCalledWith(NavigatorName.BaseOnboarding, {
+      screen: NavigatorName.Onboarding,
+      params: {
+        screen: ScreenName.OnboardingPostWelcomeSelection,
+        params: { userHasDevice: true, source: "portfolio" },
+      },
+    });
   });
 
-  it("returns the standard CTAs even when accounts are empty (userState=no_funds)", () => {
+  it("returns the standard CTAs (transfer + swap + buy) when not in read-only mode", () => {
     const { result } = renderHook(() => useQuickActionsCtasViewModel(), {
-      overrideInitialState: withEmptyAccount,
+      overrideInitialState: withReadOnly(false),
     });
 
     const ids = result.current.quickActions.map(a => a.id);
@@ -105,7 +74,7 @@ describe("useQuickActionsCtasViewModel", () => {
 
   it("exposes testIDs that match QUICK_ACTIONS_TEST_IDS for the standard CTAs", () => {
     const { result } = renderHook(() => useQuickActionsCtasViewModel(), {
-      overrideInitialState: withFundedAccount,
+      overrideInitialState: withReadOnly(false),
     });
 
     const testIds = result.current.quickActions.map(a => a.testID);
@@ -120,7 +89,7 @@ describe("useQuickActionsCtasViewModel", () => {
     const { result } = renderHook(
       () => useQuickActionsCtasViewModel({ sourceScreenName: "AssetDetail" }),
       {
-        overrideInitialState: withFundedAccount,
+        overrideInitialState: withReadOnly(false),
       },
     );
 

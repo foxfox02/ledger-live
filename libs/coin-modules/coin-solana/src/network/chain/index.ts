@@ -1,5 +1,4 @@
 import { NetworkError } from "../../errors";
-import { getEnv } from "@ledgerhq/live-env";
 import {
   TOKEN_2022_PROGRAM_ID,
   TOKEN_PROGRAM_ID,
@@ -7,6 +6,9 @@ import {
   getMinimumBalanceForRentExemptAccount,
 } from "@solana/spl-token";
 import {
+  TransactionExpiredBlockheightExceededError,
+  TransactionExpiredTimeoutError,
+  ConfirmedSignatureInfo,
   Connection,
   FetchMiddleware,
   VersionedMessage,
@@ -25,17 +27,30 @@ import {
   SimulateTransactionConfig,
   RpcResponseAndContext,
   SimulatedTransactionResponse,
+  SignatureResult,
+  TransactionConfirmationStatus,
 } from "@solana/web3.js";
 import ky from "ky";
 import { getTokenAccountProgramId } from "../../helpers/token";
+import { paginatedProgramAccounts } from "./rpc/program-accounts";
+import { clearSharedTokenAccounts, sharedTokenAccounts } from "./sharedTokenAccounts";
 import { Awaited } from "../../logic";
 import { SolanaTokenProgram } from "../../types";
+import {
+  DEFAULT_BROADCAST_TIMEOUT_MS,
+  DEFAULT_NODE_RETRIES,
+  DEFAULT_NODE_RETRY_DELAY_MS,
+} from "../../constants";
 
 export const LATEST_BLOCKHASH_MOCK = "EEbZs6DmDyDjucyYbo3LwVJU7pQYuVopYcYTSEZXskW3";
 export const LAST_VALID_BLOCK_HEIGHT_MOCK = 280064048;
 
 export type Config = {
   readonly endpoint: string;
+  readonly confirmationTimeoutMs?: number | undefined;
+  readonly retries?: number | undefined;
+  readonly retryDelayMs?: number | undefined;
+  readonly minPriorityFee?: number;
 };
 
 export type ChainAPI = Readonly<{
@@ -45,9 +60,9 @@ export type ChainAPI = Readonly<{
     commitmentOrConfig?: Commitment | GetLatestBlockhashConfig,
   ) => Promise<BlockhashWithExpiryBlockHeight>;
 
-  getFeeForMessage: (message: VersionedMessage) => Promise<number | null>;
+  isBlockhashValid: (blockhash: string, commitment: Commitment) => Promise<boolean>;
 
-  getBalanceAndContext: (address: string) => ReturnType<Connection["getBalanceAndContext"]>;
+  getFeeForMessage: (message: VersionedMessage) => Promise<number | null>;
 
   getParsedTokenAccountsByOwner: (
     address: string,
@@ -56,10 +71,6 @@ export type ChainAPI = Readonly<{
   getParsedToken2022AccountsByOwner: (
     address: string,
   ) => ReturnType<Connection["getParsedTokenAccountsByOwner"]>;
-
-  getStakeAccountsByStakeAuth: (
-    authAddr: string,
-  ) => ReturnType<Connection["getParsedProgramAccounts"]>;
 
   getStakeAccountsByWithdrawAuth: (
     authAddr: string,
@@ -73,6 +84,10 @@ export type ChainAPI = Readonly<{
     address: string,
     opts?: SignaturesForAddressOptions,
   ) => ReturnType<Connection["getSignaturesForAddress"]>;
+
+  getSignaturesForAddressBatch: (
+    requests: Array<{ address: string; opts?: SignaturesForAddressOptions }>,
+  ) => Promise<ConfirmedSignatureInfo[][]>;
 
   getParsedTransactions: (signatures: string[]) => ReturnType<Connection["getParsedTransactions"]>;
 
@@ -123,25 +138,65 @@ export type ChainAPI = Readonly<{
 
 // Naive mode, allow us to filter in sentry all this error coming from Sol RPC node
 const remapErrors = (e: unknown) => {
-  if (e instanceof NetworkError) {
+  // An expired confirmation is an outcome, not a transport failure: flattening it would hide it
+  // from `broadcast`, which turns it into `SolanaTxConfirmationTimeout`.
+  if (
+    e instanceof NetworkError ||
+    e instanceof TransactionExpiredTimeoutError ||
+    e instanceof TransactionExpiredBlockheightExceededError
+  ) {
     throw e;
   }
 
-  throw new NetworkError(
-    e instanceof Error ? e.message : "Unknown Solana error",
-    {},
-    e instanceof Error ? { cause: e } : undefined,
-  );
+  throw new NetworkError(e instanceof Error ? e.message : "Unknown Solana error");
 };
 
-const remapErrorsWithRetry = <P extends Promise<T>, T>(callback: () => P, times = 3) => {
+// Same bar as the regular confirmation path: a "processed" transaction can still be dropped by a fork.
+const LANDED_CONFIRMATION_STATUSES: ReadonlySet<TransactionConfirmationStatus> = new Set([
+  "confirmed",
+  "finalized",
+]);
+
+const hasLandedSuccessfully = async (connection: Connection, signature: string) => {
+  try {
+    const { value } = await connection.getSignatureStatus(signature, {
+      searchTransactionHistory: true,
+    });
+    return (
+      value !== null &&
+      value.err === null &&
+      value.confirmationStatus !== undefined &&
+      LANDED_CONFIRMATION_STATUSES.has(value.confirmationStatus)
+    );
+  } catch {
+    return false;
+  }
+};
+
+type RetryPolicy = { retries: number; retryDelayMs: number };
+
+// The proxy answers a rate limit with a JSON-RPC error over HTTP 200, so ky's status-based retry
+// never sees it.
+const RETRYABLE_MESSAGES = [
+  "Failed to query long-term storage; please try again",
+  "Upstream returned 429",
+];
+
+const remapErrorsWithRetry = <P extends Promise<T>, T>(
+  callback: () => P,
+  policy: RetryPolicy,
+  attempt = 0,
+) => {
   return (e: unknown): T | Promise<T> => {
     if (
-      times > 0 &&
+      attempt < policy.retries &&
       e instanceof Error &&
-      e.message.includes("Failed to query long-term storage; please try again")
+      RETRYABLE_MESSAGES.some(m => e.message.includes(m))
     ) {
-      return callback().catch(remapErrorsWithRetry(callback, times - 1));
+      const wait = policy.retryDelayMs * 2 ** attempt;
+      return new Promise<void>(resolve => setTimeout(resolve, wait)).then(() =>
+        callback().catch(remapErrorsWithRetry(callback, policy, attempt + 1)),
+      );
     }
     return remapErrors(e);
   };
@@ -179,8 +234,33 @@ export function getChainAPI(
     ...(fetchMiddleware ? { fetchMiddleware } : {}),
     fetch: kyNoTimeout as typeof fetch, // Type cast for jest test having an issue with the type
     commitment: "confirmed",
-    confirmTransactionInitialTimeout: getEnv("SOLANA_TX_CONFIRMATION_TIMEOUT") || 0,
+    confirmTransactionInitialTimeout: config.confirmationTimeoutMs ?? DEFAULT_BROADCAST_TIMEOUT_MS,
   });
+
+  const retryPolicy: RetryPolicy = {
+    retries: config.retries ?? DEFAULT_NODE_RETRIES,
+    retryDelayMs: config.retryDelayMs ?? DEFAULT_NODE_RETRY_DELAY_MS,
+  };
+
+  const programAccounts = paginatedProgramAccounts(
+    connection,
+    config.endpoint,
+    kyNoTimeout,
+    logger,
+  );
+
+  // Shared across `ChainAPI` instances: one sync reads the same token accounts from `getBalance`,
+  // the token account shapes and `listOperations`, each with its own instance.
+  const getTokenAccountsByOwner = (
+    address: string,
+    programId: PublicKey,
+  ): ReturnType<Connection["getParsedTokenAccountsByOwner"]> => {
+    const callback = () =>
+      connection.getParsedTokenAccountsByOwner(new PublicKey(address), { programId });
+    return sharedTokenAccounts(config.endpoint, programId.toBase58(), address, () =>
+      callback().catch(remapErrorsWithRetry(callback, retryPolicy)),
+    );
+  };
 
   return {
     getBalance: (address: string) =>
@@ -189,45 +269,27 @@ export function getChainAPI(
     getLatestBlockhash: (commitmentOrConfig?: Commitment | GetLatestBlockhashConfig) =>
       connection.getLatestBlockhash(commitmentOrConfig).catch(remapErrors),
 
+    isBlockhashValid: (blockhash: string, commitment: Commitment) =>
+      connection
+        .isBlockhashValid(blockhash, { commitment })
+        .then(r => r.value)
+        .catch(remapErrors),
+
     getFeeForMessage: (msg: VersionedMessage) =>
       connection
         .getFeeForMessage(msg)
         .then(r => r.value)
         .catch(remapErrors),
 
-    getBalanceAndContext: (address: string) =>
-      connection.getBalanceAndContext(new PublicKey(address)).catch(remapErrors),
-
     getParsedTokenAccountsByOwner: (address: string) =>
-      connection
-        .getParsedTokenAccountsByOwner(new PublicKey(address), {
-          programId: TOKEN_PROGRAM_ID,
-        })
-        .catch(remapErrors),
+      getTokenAccountsByOwner(address, TOKEN_PROGRAM_ID),
 
     getParsedToken2022AccountsByOwner: (address: string) =>
-      connection
-        .getParsedTokenAccountsByOwner(new PublicKey(address), {
-          programId: TOKEN_2022_PROGRAM_ID,
-        })
-        .catch(remapErrors),
+      getTokenAccountsByOwner(address, TOKEN_2022_PROGRAM_ID),
 
-    getStakeAccountsByStakeAuth: (authAddr: string) =>
-      connection
-        .getParsedProgramAccounts(StakeProgram.programId, {
-          filters: [
-            {
-              memcmp: {
-                offset: 12,
-                bytes: authAddr,
-              },
-            },
-          ],
-        })
-        .catch(remapErrors),
-    getStakeAccountsByWithdrawAuth: (authAddr: string) =>
-      connection
-        .getParsedProgramAccounts(StakeProgram.programId, {
+    getStakeAccountsByWithdrawAuth: (authAddr: string) => {
+      const callback = () =>
+        programAccounts.getParsedProgramAccounts(StakeProgram.programId, {
           filters: [
             {
               memcmp: {
@@ -236,8 +298,9 @@ export function getChainAPI(
               },
             },
           ],
-        })
-        .catch(remapErrors),
+        });
+      return callback().catch(remapErrorsWithRetry(callback, retryPolicy));
+    },
 
     getInflationReward: (addresses: string[]) =>
       connection.getInflationReward(addresses.map(addr => new PublicKey(addr))).catch(remapErrors),
@@ -256,13 +319,59 @@ export function getChainAPI(
           throw err;
         });
       };
-      return callback().catch(remapErrorsWithRetry(callback));
+      return callback().catch(remapErrorsWithRetry(callback, retryPolicy));
+    },
+
+    getSignaturesForAddressBatch: (
+      requests: Array<{ address: string; opts?: SignaturesForAddressOptions }>,
+    ) => {
+      if (requests.length === 0) return Promise.resolve([]);
+
+      const callback = async (): Promise<ConfirmedSignatureInfo[][]> => {
+        const body = requests.map(({ address, opts }, index) => ({
+          jsonrpc: "2.0",
+          id: String(index),
+          method: "getSignaturesForAddress",
+          params: [address, { ...opts, commitment: "confirmed" }],
+        }));
+        logger?.(config.endpoint, { method: "POST", body: JSON.stringify(body) });
+
+        const response: unknown = await kyNoTimeout.post(config.endpoint, { json: body }).json();
+        // Anything but an array is a batch-level failure, not a set of empty histories.
+        if (!Array.isArray(response)) {
+          throw new Error(
+            `getSignaturesForAddress batch failed: ${JSON.stringify(response).slice(0, 200)}`,
+          );
+        }
+
+        const byIndex: ConfirmedSignatureInfo[][] = requests.map(() => []);
+        for (const entry of response) {
+          if (!entry || typeof entry !== "object") continue;
+          const { id, result, error } = entry as {
+            id?: string;
+            result?: ConfirmedSignatureInfo[];
+            error?: unknown;
+          };
+          const index = Number(id);
+          if (!Number.isInteger(index) || index < 0 || index >= requests.length) continue;
+          if (error) {
+            const code = (error as { code?: number }).code;
+            if (code === JSON_RPC_SERVER_ERROR_FILTER_TRANSACTION_NOT_FOUND) continue;
+            throw new Error(
+              `getSignaturesForAddress failed for ${requests[index].address}: ${JSON.stringify(error).slice(0, 200)}`,
+            );
+          }
+          if (Array.isArray(result)) byIndex[index] = result;
+        }
+        return byIndex;
+      };
+      return callback().catch(remapErrorsWithRetry(callback, retryPolicy));
     },
 
     getParsedTransactions: (signatures: string[]) =>
       connection
         .getParsedTransactions(signatures, {
-          maxSupportedTransactionVersion: 0,
+          maxSupportedTransactionVersion: 1,
         })
         .catch(remapErrors),
 
@@ -282,7 +391,7 @@ export function getChainAPI(
       connection.simulateTransaction(transaction, config).catch(remapErrors),
 
     sendRawTransaction: (buffer: Buffer, recentBlockhash?: BlockhashWithExpiryBlockHeight) => {
-      return (async () => {
+      const sent = (async () => {
         const commitment = "confirmed";
 
         let signature: string;
@@ -292,8 +401,13 @@ export function getChainAPI(
           });
         } catch (error: unknown) {
           if (error instanceof SendTransactionError) {
-            const logs = await error.getLogs(connection);
-            throw new NetworkError(error.message, { logs }, { cause: error });
+            // web3.js types `signature` as private; it is '' for preflight rejections.
+            const { signature } = error as unknown as { signature?: string };
+            if (signature) {
+              const logs = await error.getLogs(connection);
+              throw new NetworkError(error.message, { logs });
+            }
+            throw new NetworkError(error.message, { logs: error.logs });
           }
 
           throw error;
@@ -302,14 +416,27 @@ export function getChainAPI(
         if (!recentBlockhash) {
           recentBlockhash = await connection.getLatestBlockhash(commitment);
         }
-        const { value: status } = await connection.confirmTransaction(
-          {
-            blockhash: recentBlockhash.blockhash,
-            lastValidBlockHeight: recentBlockhash.lastValidBlockHeight,
-            signature,
-          },
-          commitment,
-        );
+        let status: SignatureResult;
+        try {
+          ({ value: status } = await connection.confirmTransaction(
+            {
+              blockhash: recentBlockhash.blockhash,
+              lastValidBlockHeight: recentBlockhash.lastValidBlockHeight,
+              signature,
+            },
+            commitment,
+          ));
+        } catch (error: unknown) {
+          // confirmTransaction races a WebSocket subscription against a block-height poller: when
+          // the subscription never fires, the poller throws even if the transaction landed.
+          if (
+            error instanceof TransactionExpiredBlockheightExceededError &&
+            (await hasLandedSuccessfully(connection, signature))
+          ) {
+            return signature;
+          }
+          throw error;
+        }
         if (status.err) {
           if (signature) {
             throw new SendTransactionError({
@@ -322,6 +449,9 @@ export function getChainAPI(
         }
         return signature;
       })().catch(remapErrors);
+      // Whatever the outcome, the transaction may have opened or closed a token account.
+      void sent.then(clearSharedTokenAccounts, clearSharedTokenAccounts);
+      return sent;
     },
 
     findAssocTokenAccAddress: (owner: string, mint: string, program: SolanaTokenProgram) => {
@@ -364,6 +494,9 @@ export function getChainAPI(
         // so we can be sure the transaction will succeed
         // and get the real compute units used
         ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }),
+        // The signed transaction always carries a price instruction, which consumes compute units
+        // too. A zero price measures it without charging a priority fee on the 1.4M limit above.
+        ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 0 }),
         ...instructions,
       ];
       const testTransaction = new VersionedTransaction(

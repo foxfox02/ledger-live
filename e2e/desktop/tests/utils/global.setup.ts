@@ -2,15 +2,17 @@ import "@shared/env";
 import { parseExtraFeatureFlags } from "@ledgerhq/live-e2e-shared/featureFlagsJsonUtils";
 import { FullConfig } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { responseLogfilePath } from "./networkResponseLogger";
+import { responseLogfilePath } from "tests/utils/networkResponseLogger";
 import { mkdirSync, promises as fs, unlink, writeFileSync } from "fs";
+import os from "node:os";
 import {
   createNanoAppJsonFile,
   getDeviceFirmwareVersion,
+  getNanoAppProvider,
   getSpeculosModel,
 } from "@ledgerhq/live-e2e-shared/speculosAppVersion";
 import path from "path";
-import { NANO_APP_CATALOG_PATH } from "./fileUtils";
+import { NANO_APP_CATALOG_PATH } from "tests/utils/fileUtils";
 
 const environmentFilePath = "allure-results/environment.properties";
 
@@ -38,8 +40,10 @@ export default async function globalSetup(_config: FullConfig) {
   writeFileSync(
     environmentFilePath,
     [
+      `OS=${os.type()} ${os.release()} (${process.platform}-${process.arch})`,
       `SPECULOS_DEVICE=${SPECULOS_DEVICE}`,
       `SPECULOS_FIRMWARE_VERSION=${SPECULOS_FIRMWARE_VERSION}`,
+      `SPECULOS_APP_PROVIDER=${getNanoAppProvider()}`,
       `E2E_DESKTOP_FEATURE_FLAGS=${process.env.E2E_DESKTOP_FEATURE_FLAGS}`,
       `E2E_FEATURE_FLAGS_JSON=${JSON.stringify(parseExtraFeatureFlags(process.env.E2E_FEATURE_FLAGS_JSON))}`,
       "",

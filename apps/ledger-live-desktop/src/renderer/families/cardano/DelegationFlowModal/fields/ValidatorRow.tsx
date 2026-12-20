@@ -1,8 +1,11 @@
 import { formatCurrencyUnit } from "@ledgerhq/live-common/currencies/index";
-import { getDefaultExplorerView, getStakePoolExplorer } from "@ledgerhq/live-common/explorers";
-import { CryptoCurrency } from "@domain/entity-currency-crypto";
+import {
+  getDefaultExplorerView,
+  getStakePoolExplorer,
+  CryptoCurrency,
+} from "@domain/entity-currency-crypto";
 import { Unit } from "@domain/entity-currency-unit";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import React, { useCallback } from "react";
 import { Trans } from "react-i18next";
 import styled from "styled-components";
@@ -16,13 +19,14 @@ import { StakePool } from "@ledgerhq/live-common/families/cardano/staking";
 
 type Props = {
   currency: CryptoCurrency;
+  ledgerPoolIds: readonly string[];
   pool: StakePool;
   active?: boolean;
   onClick: (v: StakePool) => void;
   unit: Unit;
 };
 
-function CardanoPoolRow({ pool, active, onClick, unit, currency }: Props) {
+function CardanoPoolRow({ pool, active, onClick, unit, currency, ledgerPoolIds }: Readonly<Props>) {
   const explorerView = getDefaultExplorerView(currency);
   const onExternalLink = useCallback(
     (poolId: string) => {
@@ -40,7 +44,7 @@ function CardanoPoolRow({ pool, active, onClick, unit, currency }: Props) {
         ...pool,
         address: pool.poolId,
       }}
-      icon={<LedgerPoolIcon validator={pool} />}
+      icon={<LedgerPoolIcon validator={pool} ledgerPoolIds={ledgerPoolIds} />}
       title={pool.name || pool.poolId}
       onExternalLink={onExternalLink}
       unit={unit}

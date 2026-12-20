@@ -15,7 +15,6 @@ import StyleProvider from "~/renderer/styles/StyleProvider";
 import { UpdaterProvider } from "~/renderer/components/Updater/UpdaterContext";
 import ThrowBlock from "~/renderer/components/ThrowBlock";
 import LiveStyleSheetManager from "~/renderer/styles/LiveStyleSheetManager";
-import { CountervaluesBridgedProvider } from "~/renderer/components/CountervaluesProvider";
 import DrawerProvider from "~/renderer/drawers/Provider";
 import Default from "./Default";
 import { ServiceStatusProviderWrapper } from "~/renderer/components/ServiceStatusProviderWrapper";
@@ -23,16 +22,25 @@ import { PlatformAppProviderWrapper } from "~/renderer/components/PlatformAppPro
 import { ToastProvider } from "@ledgerhq/live-common/notifications/ToastProvider/index";
 import { themeSelector } from "./actions/general";
 import { ConnectEnvsToDatadog } from "~/renderer/components/ConnectEnvsToDatadog";
+import { DatadogRouteViews } from "~/datadog/DatadogRouteViews";
 import PostOnboardingProviderWrapped from "~/renderer/components/PostOnboardingHub/logic/PostOnboardingProviderWrapped";
-import { useBraze } from "./hooks/useBraze";
+import { BrazeProvider } from "LLD/features/DynamicContent/components/BrazeProvider";
 import { useResetTimeRangeOnGraphRework } from "LLD/hooks/useResetTimeRangeOnGraphRework";
-import { CounterValuesStateRaw } from "@ledgerhq/live-countervalues/types";
+import { useWindowBackgroundColor } from "~/renderer/hooks/useWindowBackgroundColor";
 import { QueryClientProvider, QueryClient } from "@tanstack/react-query";
 import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
 import { AppDataStorageProvider } from "~/renderer/hooks/storage-provider/useAppDataStorage";
 import { allowDebugReactQuerySelector } from "./reducers/settings";
 import { ThemeProvider } from "@ledgerhq/lumen-ui-react";
+import { I18nextProvider } from "react-i18next";
+import { I18nProvider } from "@shared/i18n";
+import i18n from "~/renderer/i18n/init";
 import { setZcashShieldedEnabled } from "@ledgerhq/live-common/families/zcash/setup";
+import { LinkingProviderWrapper } from "~/renderer/components/LinkingProviderWrapper";
+import { MockServerDeviceWindow } from "LLD/components/MockServerDeviceWindow";
+import { FamilyAppEffects } from "LLD/components/FamilyAppEffects";
+import { DesktopAssetsTableProvider } from "LLD/components/AssetsTableProvider";
+import { DevToolsWindow } from "LLD/features/DevTools/components/DevToolsWindow";
 
 const reloadApp = (event: KeyboardEvent) => {
   if ((event.ctrlKey || event.metaKey) && event.key === "r") {
@@ -42,15 +50,13 @@ const reloadApp = (event: KeyboardEvent) => {
 
 type Props = {
   store: Store<State>;
-  initialCountervalues: CounterValuesStateRaw;
 };
 
 const queryClient = new QueryClient();
 
-const InnerApp = ({ initialCountervalues }: { initialCountervalues: CounterValuesStateRaw }) => {
+const InnerApp = () => {
   const [reloadEnabled, setReloadEnabled] = useState(true);
 
-  useBraze();
   useResetTimeRangeOnGraphRework();
 
   useEffect(() => {
@@ -64,7 +70,7 @@ const InnerApp = ({ initialCountervalues }: { initialCountervalues: CounterValue
   }, [reloadEnabled]);
 
   const selectedPalette = useSelector(themeSelector) || "light";
-  const ldmkTransport = useFeature("ldmkTransport");
+  useWindowBackgroundColor(selectedPalette);
   const zcashShielded = useFeature("zcashShielded");
 
   // Mirror the `zcashShielded` feature flag: neither a coin module nor the bridge
@@ -78,28 +84,32 @@ const InnerApp = ({ initialCountervalues }: { initialCountervalues: CounterValue
   }, [zcashShielded?.enabled]);
 
   return (
-    <StyleProvider selectedPalette={selectedPalette}>
-      <ThemeProvider colorScheme={selectedPalette}>
-        <ThrowBlock
-          onError={() => {
-            if (!__DEV__) {
-              setReloadEnabled(false);
-            }
-          }}
-        >
-          <ConnectEnvsToDatadog />
-          <UpdaterProvider>
-            <AppDataStorageProvider>
-              <DeviceManagementKitProvider ldmkTransportEnabled={ldmkTransport?.enabled ?? false}>
-                <CountervaluesBridgedProvider initialState={initialCountervalues}>
+    <BrazeProvider>
+      <StyleProvider selectedPalette={selectedPalette}>
+        <ThemeProvider colorScheme={selectedPalette}>
+          <ThrowBlock
+            onError={() => {
+              if (!__DEV__) {
+                setReloadEnabled(false);
+              }
+            }}
+          >
+            <ConnectEnvsToDatadog />
+            <UpdaterProvider>
+              <AppDataStorageProvider>
+                <DeviceManagementKitProvider>
                   <ToastProvider>
                     <ServiceStatusProviderWrapper>
                       <Router>
+                        <DatadogRouteViews />
                         <PostOnboardingProviderWrapped>
                           <PlatformAppProviderWrapper>
                             <DrawerProvider>
                               <QueryClientProvider client={queryClient}>
                                 <Default />
+                                <MockServerDeviceWindow />
+                                <FamilyAppEffects />
+                                <DevToolsWindow />
                                 <ReactQueryDevtoolsProvider />
                               </QueryClientProvider>
                             </DrawerProvider>
@@ -108,22 +118,32 @@ const InnerApp = ({ initialCountervalues }: { initialCountervalues: CounterValue
                       </Router>
                     </ServiceStatusProviderWrapper>
                   </ToastProvider>
-                </CountervaluesBridgedProvider>
-              </DeviceManagementKitProvider>
-            </AppDataStorageProvider>
-          </UpdaterProvider>
-        </ThrowBlock>
-      </ThemeProvider>
-    </StyleProvider>
+                </DeviceManagementKitProvider>
+              </AppDataStorageProvider>
+            </UpdaterProvider>
+          </ThrowBlock>
+        </ThemeProvider>
+      </StyleProvider>
+    </BrazeProvider>
   );
 };
 
-const App = ({ store, initialCountervalues }: Props) => {
+const App = ({ store }: Props) => {
   return (
     <LiveStyleSheetManager>
-      <Provider store={store}>
-        <InnerApp initialCountervalues={initialCountervalues} />
-      </Provider>
+      {/* Two providers, one instance: `I18nextProvider` serves the app's own react-i18next call
+          sites, `I18nProvider` serves `features/*` and `domain/*` through `@shared/i18n`. */}
+      <I18nextProvider i18n={i18n}>
+        <I18nProvider i18n={i18n}>
+          <Provider store={store}>
+            <DesktopAssetsTableProvider>
+              <LinkingProviderWrapper>
+                <InnerApp />
+              </LinkingProviderWrapper>
+            </DesktopAssetsTableProvider>
+          </Provider>
+        </I18nProvider>
+      </I18nextProvider>
     </LiveStyleSheetManager>
   );
 };

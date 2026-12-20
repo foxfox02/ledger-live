@@ -1,3 +1,4 @@
+import invariant from "invariant";
 import React, { useEffect, useState } from "react";
 import BigNumber from "bignumber.js";
 import styled from "styled-components";
@@ -11,10 +12,10 @@ import Box from "~/renderer/components/Box/Box";
 import Text from "~/renderer/components/Text";
 import InfoCircle from "~/renderer/icons/InfoCircle";
 import ToolTip from "~/renderer/components/Tooltip";
-import { CosmosAccount } from "@ledgerhq/live-common/families/cosmos/types";
-import { CosmosAPI } from "@ledgerhq/coin-cosmos/network/Cosmos";
-import cryptoFactory from "@ledgerhq/coin-cosmos/chain/chain";
-import { TokenAccount } from "@ledgerhq/types-live";
+import { type CosmosAccount } from "@ledgerhq/live-common/families/cosmos/types";
+import { CosmosAPI } from "@ledgerhq/live-common/families/cosmos/network";
+import cryptoFactory from "@ledgerhq/live-common/families/cosmos/chain";
+import { isStakingAccount, TokenAccount } from "@ledgerhq/types-live";
 import { useAccountUnit } from "~/renderer/hooks/useAccountUnit";
 import { getCurrencyConfiguration } from "@ledgerhq/live-common/config/index";
 
@@ -85,9 +86,7 @@ const AccountBalanceSummaryFooter = ({ account }: Props) => {
 
   const unit = useAccountUnit(account);
   if (account.type !== "Account") return null;
-  const { spendableBalance: _spendableBalance, cosmosResources } = account;
-  const { delegatedBalance: _delegatedBalance, unbondingBalance: _unbondingBalance } =
-    cosmosResources;
+  invariant(isStakingAccount(account), "cosmos staking account required");
   const formatConfig = {
     disableRounding: false,
     alwaysShowSign: false,
@@ -95,9 +94,17 @@ const AccountBalanceSummaryFooter = ({ account }: Props) => {
     discreet,
     locale,
   };
-  const spendableBalance = formatCurrencyUnit(unit, _spendableBalance, formatConfig);
-  const delegatedBalance = formatCurrencyUnit(unit, _delegatedBalance, formatConfig);
-  const unbondingBalance = formatCurrencyUnit(unit, _unbondingBalance, formatConfig);
+  const spendableBalance = formatCurrencyUnit(unit, account.spendableBalance, formatConfig);
+  const delegatedBalance = formatCurrencyUnit(
+    unit,
+    account.stakingResources.delegatedBalance,
+    formatConfig,
+  );
+  const unbondingBalance = formatCurrencyUnit(
+    unit,
+    account.stakingResources.unbondingBalance,
+    formatConfig,
+  );
   const dydxUsdcRewardsBalance = formatCurrencyUnit(usdcUnit, dydxUsdcRewards, formatConfig);
 
   const isDyDx = account.currency.id === "dydx";
@@ -152,7 +159,7 @@ const AccountBalanceSummaryFooter = ({ account }: Props) => {
           </AmountValue>
         </BalanceDetail>
       )}
-      {!disableDelegation && _unbondingBalance.gt(0) && (
+      {!disableDelegation && account.stakingResources.unbondingBalance.gt(0) && (
         <BalanceDetail>
           <ToolTip
             content={

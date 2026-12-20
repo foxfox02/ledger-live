@@ -1,4 +1,5 @@
-import { getMainMessage } from "./helpers";
+import BigNumber from "bignumber.js";
+import { getMainMessage, isAccountEmpty } from "./helpers";
 import { parseAmountStringToNumber } from "./logic";
 
 describe("getMainMessage", () => {
@@ -60,6 +61,20 @@ describe("getMainMessage", () => {
         },
       ]).type,
     ).toEqual("MsgBeginRedelegate");
+  });
+});
+
+describe("isAccountEmpty", () => {
+  it("returns true when the sequence is 0 and the balance is zero", () => {
+    expect(isAccountEmpty({ sequence: 0, balance: new BigNumber(0) })).toBe(true);
+  });
+
+  it("returns false when balance is not zero", () => {
+    expect(isAccountEmpty({ sequence: 0, balance: new BigNumber(1) })).toBe(false);
+  });
+
+  it("returns false when the account already sent transactions", () => {
+    expect(isAccountEmpty({ sequence: 3, balance: new BigNumber(0) })).toBe(false);
   });
 });
 

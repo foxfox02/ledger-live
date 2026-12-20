@@ -1,5 +1,8 @@
 import { getLastBlock } from "../network/sdk";
+import { makeResolvedContext } from "../test/context";
 import { lastBlock } from "./lastBlock";
+
+const context = makeResolvedContext();
 
 jest.mock("../network/sdk");
 
@@ -18,7 +21,7 @@ describe("lastBlock", () => {
   });
 
   it("should return block info with correct height and hash", async () => {
-    const block = await lastBlock();
+    const block = await lastBlock(context);
 
     expect(block).toEqual({
       hash: mockHash,

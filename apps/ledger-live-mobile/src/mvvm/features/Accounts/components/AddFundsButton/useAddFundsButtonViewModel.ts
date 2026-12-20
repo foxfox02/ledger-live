@@ -1,9 +1,9 @@
-import { getDefaultAccountName } from "@ledgerhq/live-wallet/accountName";
+import { track } from "@shared/analytics";
+import { getDefaultAccountName } from "@domain/entity-account-name";
 import { CryptoOrTokenCurrency } from "@domain/entity-currency";
 import { getCryptoCurrencyById } from "@domain/entity-currency-crypto";
 import { Account, AccountLike } from "@ledgerhq/types-live";
 import { useState, useCallback } from "react";
-import { track } from "~/analytics";
 import useAnalytics from "LLM/hooks/useAnalytics";
 import { AnalyticContexts } from "LLM/hooks/useAnalytics/enums";
 import { useNavigation } from "@react-navigation/core";
@@ -36,6 +36,7 @@ export default function useAddFundsButtonViewModel({
     let clickMetadata;
     const parentNavigationState = navigation.getParent()?.getState();
 
+    // Onboarding keeps the legacy receive screen: its success step reads that screen's outcome.
     if (parentNavigationState?.routeNames[0] === NavigatorName.Onboarding && selectedAccount?.id) {
       clickMetadata = analyticsMetadata.AddFunds?.onQuickActionOpen;
       track(clickMetadata.eventName, { ...clickMetadata.payload, flow: "onboarding" });

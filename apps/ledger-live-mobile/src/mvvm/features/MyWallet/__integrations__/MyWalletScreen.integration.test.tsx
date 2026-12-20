@@ -14,21 +14,20 @@ jest.mock("@features/flow-contacts", () => {
       title,
       description,
       newBadgeLabel,
-      onPress,
+      onOpenContacts,
     }: {
       title: string;
       description: string;
       newBadgeLabel?: string;
-      onPress: () => void;
+      onOpenContacts: () => void;
     }) => (
-      <Pressable testID="my-wallet-contacts-button" onPress={onPress}>
+      <Pressable testID="my-wallet-contacts-button" onPress={onOpenContacts}>
         <Text>{title}</Text>
         <Text>{description}</Text>
         {newBadgeLabel ? <Text testID="contacts-button-new-badge">{newBadgeLabel}</Text> : null}
       </Pressable>
     ),
-    ContactsAddContactHeaderButton: () => null,
-    ContactsListView: () => (
+    ContactsView: () => (
       <View testID="contacts-screen">
         <Text>Contacts</Text>
       </View>
@@ -87,7 +86,9 @@ describe("MyWalletScreen", () => {
     renderScreen();
 
     expect(screen.getByTestId("my-wallet-quick-actions-row")).toBeVisible();
-    expect(screen.getByLabelText("Backup")).toBeVisible();
+    expect(screen.getByTestId("my-wallet-backups-button")).toBeVisible();
+    expect(screen.getByText("Don't lose access to your assets.")).toBeVisible();
+    expect(screen.getByLabelText("Wallet backups")).toBeVisible();
     expect(screen.getByLabelText("Help")).toBeVisible();
     expect(screen.getByLabelText("Referral")).toBeVisible();
   });

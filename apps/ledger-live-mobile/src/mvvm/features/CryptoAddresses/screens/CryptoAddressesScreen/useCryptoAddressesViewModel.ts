@@ -1,20 +1,16 @@
+import { track } from "@shared/analytics";
 import { useCallback, useMemo, useState } from "react";
 import { useSelector } from "~/context/hooks";
-import { useFocusEffect, useNavigation } from "@react-navigation/core";
+import { useFocusEffect } from "@react-navigation/core";
 import { useRefreshAccountsOrdering } from "~/actions/general";
 import { useGlobalSyncState } from "@ledgerhq/live-common/bridge/react/useGlobalSyncState";
 import { accountsSelector, isUpToDateSelector } from "~/reducers/accounts";
-import { track } from "~/analytics";
 import { ScreenName } from "~/const";
-import {
-  BaseNavigationComposite,
-  StackNavigatorNavigation,
-} from "~/components/RootNavigator/types/helpers";
-import { AccountsNavigatorParamList } from "~/components/RootNavigator/types/AccountsNavigator";
+import { useAssetAccountChainNavigate } from "LLM/utils/assetAccountChain";
 import { Account } from "@ledgerhq/types-live";
 import isEqual from "lodash/isEqual";
-import { useCountervaluesState } from "@ledgerhq/live-countervalues-react/index";
-import { calculate } from "@ledgerhq/live-countervalues/logic";
+import { useCountervaluesCache } from "@features/platform-market-countervalues";
+import { calculate } from "@domain/entity-market-countervalues";
 import { counterValueCurrencySelector } from "~/reducers/settings";
 import { useTranslation } from "~/context/Locale";
 import BigNumber from "bignumber.js";
@@ -23,18 +19,14 @@ import {
   type CalculateCountervalue,
 } from "@ledgerhq/asset-aggregation/index";
 
-type NavigationProp = BaseNavigationComposite<
-  StackNavigatorNavigation<AccountsNavigatorParamList, ScreenName.CryptoAddresses>
->;
-
 export default function useCryptoAddressesViewModel(
   sourceScreenName?: ScreenName,
   accountIds?: string[],
   hideAddAccount?: boolean,
 ) {
   const { t } = useTranslation();
-  const navigation = useNavigation<NavigationProp>();
-  const countervalueState = useCountervaluesState();
+  const navigateInChain = useAssetAccountChainNavigate();
+  const countervalueState = useCountervaluesCache();
   const toCurrency = useSelector(counterValueCurrencySelector);
   const allAccounts = useSelector(accountsSelector, isEqual);
 
@@ -61,7 +53,7 @@ export default function useCryptoAddressesViewModel(
     return [...filteredAccounts].sort((a, b) => {
       const aCV = aggregatedAccountsData.get(a.id)?.countervalue ?? new BigNumber(0);
       const bCV = aggregatedAccountsData.get(b.id)?.countervalue ?? new BigNumber(0);
-      return bCV.comparedTo(aCV);
+      return bCV.comparedTo(aCV) ?? 0;
     });
   }, [filteredAccounts, aggregatedAccountsData]);
 
@@ -90,11 +82,9 @@ export default function useCryptoAddressesViewModel(
         currency: account.currency.name,
         page: ScreenName.Accounts,
       });
-      navigation.navigate(ScreenName.Account, {
-        accountId: account.id,
-      });
+      navigateInChain(ScreenName.Account, { accountId: account.id });
     },
-    [navigation],
+    [navigateInChain],
   );
 
   return {

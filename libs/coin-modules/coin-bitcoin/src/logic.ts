@@ -11,18 +11,11 @@ import type {
 } from "./types";
 import { $Shape } from "utility-types";
 import type { TX, Input as WalletInput, Output as WalletOutput } from "@ledgerhq/wallet-btc/index";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { encodeOperationId } from "@ledgerhq/ledger-wallet-framework/operation";
-import type { CryptoCurrency, CryptoCurrencyId } from "@ledgerhq/ledger-wallet-framework/types";
+import type { CryptoCurrency } from "@ledgerhq/ledger-wallet-framework/types";
 import type { Account, OperationType } from "@ledgerhq/types-live";
 
-// correspond ~ to min relay fees but determined empirically for a tx to be accepted by network
-const minFees: Partial<Record<CryptoCurrencyId | "LBRY" | "groestcoin" | "osmo", number>> = {
-  bitcoin: 1000,
-  bitcoin_gold: 1000,
-  qtum: 4000,
-};
-export const getMinRelayFee = (currency: CryptoCurrency): number => minFees[currency.id] || 0;
 export const inferFeePerByte = (t: Transaction, networkInfo: NetworkInfo): BigNumber => {
   if (t.feesStrategy) {
     const speed = networkInfo.feeItems.items.find(item => t.feesStrategy === item.speed);
@@ -117,21 +110,11 @@ type CoinLogic = {
 export const bchToCashaddrAddressWithoutPrefix = (recipient: string): string =>
   recipient ? recipient.substring(recipient.indexOf(":") + 1) : recipient;
 
-export const perCoinLogic: Partial<
-  Record<CryptoCurrencyId | "LBRY" | "groestcoin" | "osmo", CoinLogic>
-> = {
-  zencash: {
-    hasExtraData: true, // FIXME (legacy) investigate why we need this here and drop
-  },
-  zcash: {
-    hasExtraData: true,
-    hasExpiryHeight: true,
-    getAdditionals: () => ["sapling"], // FIXME (legacy) drop in ledgerjs. we always use sapling now for zcash & kmd
-  },
+export const perCoinLogic: Partial<Record<string, CoinLogic>> = {
   komodo: {
     hasExtraData: true,
     hasExpiryHeight: true,
-    getAdditionals: () => ["sapling"], // FIXME (legacy) drop in ledgerjs. we always use sapling now for zcash & kmd
+    getAdditionals: () => ["sapling"], // FIXME (legacy) drop in ledgerjs. we always use sapling now for kmd
   },
   decred: {
     hasExpiryHeight: true,
@@ -192,7 +175,7 @@ export function inferTransactionSequenceNumberFromInputs(
 
 export const mapTxToOperations = (
   tx: TX,
-  currencyId: CryptoCurrencyId | "LBRY" | "groestcoin" | "osmo",
+  currencyId: string,
   accountId: string,
   accountAddresses: Set<string>,
   changeAddresses: Set<string>,

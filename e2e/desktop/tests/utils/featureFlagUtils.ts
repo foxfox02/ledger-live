@@ -1,94 +1,100 @@
 import { parseExtraFeatureFlags } from "@ledgerhq/live-e2e-shared/featureFlagsJsonUtils";
 import { Page } from "@playwright/test";
 
-import type { OptionalFeatureMap, Features } from "@shared/feature-flags";
+import type { PartialFeatures } from "@shared/feature-flags";
 
-export const getFeatureFlags = async (page: Page): Promise<OptionalFeatureMap> => {
+export const getFeatureFlags = async (page: Page): Promise<PartialFeatures> => {
   const featureFlags = await page.evaluate(() => {
     return window.getAllFeatureFlags("en");
   });
-  return featureFlags;
+  return featureFlags as PartialFeatures;
 };
 
-const getLwdWallet40Params = async (
-  page: Page,
-): Promise<Features["lwdWallet40"]["params"] | undefined> => {
-  const featureFlags = await getFeatureFlags(page);
-  const lwdWallet40 = featureFlags.lwdWallet40 as Features["lwdWallet40"];
-  return lwdWallet40?.params;
-};
+export const isAccountDetailEnabled = async (page: Page) =>
+  (await getFeatureFlags(page)).accountDetail?.enabled === true;
 
-export const isAssetSectionEnabled = async (page: Page): Promise<boolean> =>
-  Boolean((await getLwdWallet40Params(page))?.assetSection);
-
-export const isMyWalletEnabled = async (page: Page): Promise<boolean> =>
-  Boolean((await getLwdWallet40Params(page))?.myWallet);
-
-export const isOperationsListEnabled = async (page: Page): Promise<boolean> =>
-  Boolean((await getLwdWallet40Params(page))?.operationsList);
-
-export const isAggregatedAssetsEnabled = async (page: Page): Promise<boolean> =>
-  Boolean((await getLwdWallet40Params(page))?.aggregatedAssets);
-
-export const isAssetDiscoverabilityEnabled = async (page: Page): Promise<boolean> =>
-  Boolean((await getLwdWallet40Params(page))?.assetDiscoverability);
+export const isNewReceiveFlowEnabled = async (page: Page) =>
+  (await getFeatureFlags(page)).newReceiveFlow?.enabled === true;
 
 export const useLocalEarnManifest = process.env.USE_LOCAL_EARN_MANIFEST === "1";
 
-export const FF_LWD_WALLET_40_Q1 = {
-  lwdWallet40: {
-    enabled: true,
-    params: {
-      newReceiveDialog: true,
-      lazyOnboarding: true,
-      assetSection: false,
-      brazePlacement: true,
-      operationsList: false,
-      aggregatedAssets: false,
-      myWallet: false,
-      pnl: false,
-      earnUpselling: false,
-      earnSimulator: false,
-      finishOnboardingWidget: false,
-      assetDiscoverability: false,
-      q2Tour: false,
-    },
-  },
-} satisfies OptionalFeatureMap;
-
-export const FF_LWD_WALLET_40_Q2 = {
-  lwdWallet40: {
-    enabled: true,
-    params: {
-      newReceiveDialog: true,
-      lazyOnboarding: true,
-      assetSection: true,
-      brazePlacement: true,
-      operationsList: true,
-      aggregatedAssets: true,
-      myWallet: true,
-      pnl: true,
-      earnUpselling: true,
-      earnSimulator: true,
-      finishOnboardingWidget: true,
-      assetDiscoverability: true,
-    },
-  },
-} satisfies OptionalFeatureMap;
-
-// Wallet 4.0 Q2 flags with the analytics consent dialog forced OFF, so the
-// "Help us improve Ledger" prompt never interrupts portfolio-landing E2E flows.
-export const FF_LWD_WALLET_40_Q2_NO_ANALYTICS_CONSENT = {
-  ...FF_LWD_WALLET_40_Q2,
+// Keeps the "Help us improve Ledger" consent prompt from interrupting portfolio-landing flows.
+export const FF_ANALYTICS_OPTIN_DISABLED = {
   analyticsOptIn: { enabled: false },
-} satisfies OptionalFeatureMap;
+} satisfies PartialFeatures;
+
+// Onboarding specs run on the Welcome analytics opt-in screen production shows (V2, not the legacy drawer).
+export const FF_ANALYTICS_OPT_IN_SCREEN_V2 = {
+  lwdAnalyticsOptInScreenV2: { enabled: true },
+} satisfies PartialFeatures;
+
+// Device onboarding specs end on the Wallet.
+export const FF_DEVICE_ONBOARDING = {
+  ...FF_ANALYTICS_OPT_IN_SCREEN_V2,
+  recoverUpsellPostOnboarding: { enabled: false },
+  lwdProductTour: { enabled: true },
+  lldLedgerSyncEntryPoints: {
+    enabled: true,
+    params: {
+      onboarding: true,
+      manager: true,
+      accounts: true,
+      settings: true,
+      postOnboarding: true,
+      sendFlow: true,
+    },
+  },
+} satisfies PartialFeatures;
+
+// Wallet 4.0 without analytics consent; pins flags that would block the finish-onboarding widget.
+export const FF_POST_ONBOARDING_MOCK_DESKTOP = {
+  ...FF_ANALYTICS_OPTIN_DISABLED,
+  onboardingWidget: { enabled: true },
+  protectServicesDesktop: { enabled: false },
+  lwdProductTour: { enabled: false },
+  lldLedgerSyncEntryPoints: { enabled: false },
+} satisfies PartialFeatures;
+
+export const FF_ENTRY_POINTS_SERVICES_BORROW = {
+  entryPointsServices: { enabled: true, params: { services: ["borrow"] } },
+} satisfies PartialFeatures;
+
+export const FF_ENTRY_POINTS_SERVICES_DISABLED = {
+  entryPointsServices: { enabled: false },
+} satisfies PartialFeatures;
 
 export const FF_BORROW_DESKTOP = {
   ptxBorrowLiveApp: {
     enabled: true,
     params: { manifest_id: "borrow" },
   },
-} satisfies OptionalFeatureMap;
+} satisfies PartialFeatures;
+
+const PERPS_LIVE_APP_STG_MANIFEST_ID = "perps-live-app-stg";
+const PERPS_LIVE_APP_MANIFEST_ID =
+  process.env.PERPS_LIVE_APP_MANIFEST_ID || PERPS_LIVE_APP_STG_MANIFEST_ID;
+export const IS_PERPS_LIVE_APP_STAGING =
+  PERPS_LIVE_APP_MANIFEST_ID === PERPS_LIVE_APP_STG_MANIFEST_ID;
+
+export const FF_PERPS_DESKTOP = {
+  ptxPerpsLiveApp: {
+    enabled: true,
+    params: { manifest_id: PERPS_LIVE_APP_MANIFEST_ID },
+  },
+  currencyHypercore: { enabled: true },
+} satisfies PartialFeatures;
+
+// TODO: staging only; pick manifest by build type in setup-e2e-env.
+const PREDICTIONS_LIVE_APP_MANIFEST_ID =
+  process.env.PREDICTIONS_LIVE_APP_MANIFEST_ID || "predictions-live-app-stg";
+
+export const FF_PREDICTIONS_DESKTOP = {
+  entryPointsServices: { enabled: true, params: { services: ["predictions"] } },
+  ptxPredictionsLiveAppDesktop: {
+    enabled: true,
+    params: { manifest_id: PREDICTIONS_LIVE_APP_MANIFEST_ID },
+  },
+} satisfies PartialFeatures;
 
 export const FF_EARN_V2_DESKTOP = {
   ...(useLocalEarnManifest && {
@@ -98,12 +104,20 @@ export const FF_EARN_V2_DESKTOP = {
     },
   }),
   ptxEarnUi: { enabled: true, params: { value: "v2" } },
-} satisfies OptionalFeatureMap;
+} satisfies PartialFeatures;
 
 export const FF_EARN_V2_DESKTOP_WITH_SIMULATOR = {
   ...FF_EARN_V2_DESKTOP,
-  ...FF_LWD_WALLET_40_Q2_NO_ANALYTICS_CONSENT,
-} satisfies OptionalFeatureMap;
+  lwdWallet40: {
+    enabled: true,
+    params: {
+      lazyOnboarding: true,
+      brazePlacement: true,
+      earnUpselling: true,
+      earnSimulator: true,
+    },
+  },
+} satisfies PartialFeatures;
 
 export const FF_STAKE_PROGRAMS_MODAL = {
   stakePrograms: {
@@ -132,7 +146,41 @@ export const FF_STAKE_PROGRAMS_MODAL = {
       },
     },
   },
-} satisfies OptionalFeatureMap;
+} satisfies PartialFeatures;
+
+// The earn-live-app routes deposits to /v2/{os}/deposit only when swapToEarn is enabled, so
+// deposit specs pin it explicitly instead of inheriting the Remote Config value.
+export const FF_SWAP_TO_EARN_ENABLED = {
+  swapToEarn: { enabled: true },
+} satisfies PartialFeatures;
+
+export const FF_SWAP_TO_EARN_DISABLED = {
+  swapToEarn: { enabled: false },
+} satisfies PartialFeatures;
+
+// Mina staking is unreleased, so the currency is absent from the remote stakePrograms list. The
+// account header only keeps a "Stake" action when getCanStakeUsingLedgerLive is true, so without
+// this the Earn button never renders.
+export const FF_MINA_STAKING_ENABLED = {
+  stakePrograms: {
+    enabled: true,
+    params: {
+      list: ["mina"],
+      redirects: {},
+    },
+  },
+} satisfies PartialFeatures;
+
+export const FF_BABYLON_STAKING_ENABLED = {
+  currencyBabylon: { enabled: true },
+  stakePrograms: {
+    enabled: true,
+    params: {
+      list: ["babylon"],
+      redirects: {},
+    },
+  },
+} satisfies PartialFeatures;
 
 export const FF_NEW_SEND_FLOW_DISABLED = {
   newSendFlow: {
@@ -142,12 +190,73 @@ export const FF_NEW_SEND_FLOW_DISABLED = {
       excludedCurrencyIds: [],
     },
   },
-} satisfies OptionalFeatureMap;
+} satisfies PartialFeatures;
+
+// Keep this scope synchronized with the LWD production Firebase configuration.
+export const FF_NEW_SEND_FLOW_ENABLED = {
+  newSendFlow: {
+    enabled: true,
+    params: {
+      families: [
+        "evm",
+        "bitcoin",
+        "solana",
+        "xrp",
+        "stellar",
+        "cosmos",
+        "polkadot",
+        "near",
+        "sui",
+        "tezos",
+        "vechain",
+        "algorand",
+        "tron",
+        "cardano",
+        "ton",
+        "internet_computer",
+        "filecoin",
+        "aleo",
+      ],
+      excludedCurrencyIds: ["zcash", "dash"],
+    },
+  },
+} satisfies PartialFeatures;
+
+// Zcash is outside the production rollout above, so its shielded send flow needs its own preset.
+export const FF_NEW_SEND_FLOW_ZCASH_SHIELDED_ENABLED = {
+  newSendFlow: {
+    enabled: true,
+    params: {
+      families: [...FF_NEW_SEND_FLOW_ENABLED.newSendFlow.params.families, "zcash"],
+      excludedCurrencyIds: ["dash"],
+    },
+  },
+  zcashShielded: { enabled: true },
+} satisfies PartialFeatures;
+
+export const FF_NEW_RECEIVE_FLOW = {
+  newReceiveFlow: { enabled: true, params: { excludedCurrencyIds: [] } },
+} satisfies PartialFeatures;
+
+export const FF_ACCOUNT_DETAIL_ENABLED = {
+  accountDetail: { enabled: true, params: { excludedCurrencyIds: [] } },
+} satisfies PartialFeatures;
+
+export const FF_NEW_SEND_FLOW_FIRST_INTERACTION_BANNER_ENABLED = {
+  newSendFlowFirstInteractionBanner: { enabled: true },
+} satisfies PartialFeatures;
+
+export const FF_LWD_CONTACTS_ENABLED = {
+  lwdContacts: {
+    enabled: true,
+    params: { newBadge: false, eligibleAddressFamilies: ["evm", "tron"] },
+  },
+} satisfies PartialFeatures;
 
 export const getMergedFeatureFlags = ({
   testFlags,
-}: { testFlags?: OptionalFeatureMap } = {}): OptionalFeatureMap => {
-  const ffPresetMap: Record<string, OptionalFeatureMap> = {
+}: { testFlags?: PartialFeatures } = {}): PartialFeatures => {
+  const ffPresetMap: Record<string, PartialFeatures> = {
     /*
      * The keys here are the values of the `E2E_DESKTOP_FEATURE_FLAGS` environment variable.
      * We can add more mappings here in the future to test different feature flag combinations.
@@ -155,16 +264,20 @@ export const getMergedFeatureFlags = ({
      * This will reduce friction and provide CI stability for any callers of the workflow.
      * PLEASE NOTE: non-existing keys will return 'undefined' which spreads to an empty object.
      */
-    "wallet40-q1": FF_LWD_WALLET_40_Q1,
+    "new-receive": FF_NEW_RECEIVE_FLOW,
+    "account-detail": FF_ACCOUNT_DETAIL_ENABLED,
   };
 
-  const defaultFlags: OptionalFeatureMap = {
+  const defaultFlags: PartialFeatures = {
     // explicit defaults
+    newReceiveFlow: { enabled: false },
+    onboardingWidget: { enabled: true },
+    largeScreenUpsell: { enabled: false },
+    releaseTour: { enabled: false },
     lldModularDrawer: {
       enabled: true,
       params: {
         add_account: true,
-        earn_flow: true,
         live_app: true,
         receive_flow: false,
         send_flow: false,
@@ -176,14 +289,13 @@ export const getMergedFeatureFlags = ({
         live_apps_blocklist: [],
       },
     },
-    // default flags for wallet 4.0
-    ...FF_LWD_WALLET_40_Q2,
+    ...FF_NEW_SEND_FLOW_FIRST_INTERACTION_BANNER_ENABLED,
     // any flags from env variable (if set)
     ...ffPresetMap[process.env.E2E_DESKTOP_FEATURE_FLAGS || ""],
   };
 
   // parse JSON override flags for any overrides
-  const jsonOverrideFlags: OptionalFeatureMap = parseExtraFeatureFlags(
+  const jsonOverrideFlags: PartialFeatures = parseExtraFeatureFlags<PartialFeatures>(
     process.env.E2E_FEATURE_FLAGS_JSON,
   );
 

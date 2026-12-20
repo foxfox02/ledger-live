@@ -63,7 +63,7 @@ import type {
   TransactionRaw as evmTransactionRaw,
   TransactionStatus as evmTransactionStatus,
   TransactionStatusRaw as evmTransactionStatusRaw,
-} from "@ledgerhq/coin-evm/types/index";
+} from "../families/evm/types";
 import type {
   Transaction as filecoinTransaction,
   TransactionRaw as filecoinTransactionRaw,
@@ -76,6 +76,10 @@ import type {
   TransactionStatus as hederaTransactionStatus,
   TransactionStatusRaw as hederaTransactionStatusRaw,
 } from "@ledgerhq/coin-hedera/types/index";
+import type {
+  HederaGenericTransaction as hederaGenericTransaction,
+  HederaGenericTransactionRaw as hederaGenericTransactionRaw,
+} from "../families/hedera/types";
 import type {
   Transaction as iconTransaction,
   TransactionRaw as iconTransactionRaw,
@@ -123,7 +127,7 @@ import type {
   TransactionRaw as solanaTransactionRaw,
   TransactionStatus as solanaTransactionStatus,
   TransactionStatusRaw as solanaTransactionStatusRaw,
-} from "@ledgerhq/coin-solana/types";
+} from "../families/solana/types";
 import type {
   Transaction as stacksTransaction,
   TransactionRaw as stacksTransactionRaw,
@@ -159,7 +163,7 @@ import type {
   TransactionRaw as tronTransactionRaw,
   TransactionStatus as tronTransactionStatus,
   TransactionStatusRaw as tronTransactionStatusRaw,
-} from "@ledgerhq/coin-tron/types/index";
+} from "../families/tron/types";
 import type {
   Transaction as vechainTransaction,
   TransactionRaw as vechainTransactionRaw,
@@ -172,6 +176,12 @@ import type {
   TransactionStatus as xrpTransactionStatus,
   TransactionStatusRaw as xrpTransactionStatusRaw,
 } from "../families/xrp/types";
+import type {
+  Transaction as zcashTransaction,
+  TransactionRaw as zcashTransactionRaw,
+  TransactionStatus as zcashTransactionStatus,
+  TransactionStatusRaw as zcashTransactionStatusRaw,
+} from "@ledgerhq/coin-zcash/types";
 
 export type Transaction =
   | aleoTransaction
@@ -187,6 +197,7 @@ export type Transaction =
   | evmTransaction
   | filecoinTransaction
   | hederaTransaction
+  | hederaGenericTransaction
   | iconTransaction
   | internet_computerTransaction
   | kaspaTransaction
@@ -202,7 +213,8 @@ export type Transaction =
   | tonTransaction
   | tronTransaction
   | vechainTransaction
-  | xrpTransaction;
+  | xrpTransaction
+  | zcashTransaction;
 
 export type TransactionRaw =
   | aleoTransactionRaw
@@ -218,6 +230,7 @@ export type TransactionRaw =
   | evmTransactionRaw
   | filecoinTransactionRaw
   | hederaTransactionRaw
+  | hederaGenericTransactionRaw
   | iconTransactionRaw
   | internet_computerTransactionRaw
   | kaspaTransactionRaw
@@ -233,7 +246,8 @@ export type TransactionRaw =
   | tonTransactionRaw
   | tronTransactionRaw
   | vechainTransactionRaw
-  | xrpTransactionRaw;
+  | xrpTransactionRaw
+  | zcashTransactionRaw;
 
 export type TransactionStatus =
   | aleoTransactionStatus
@@ -264,7 +278,8 @@ export type TransactionStatus =
   | tonTransactionStatus
   | tronTransactionStatus
   | vechainTransactionStatus
-  | xrpTransactionStatus;
+  | xrpTransactionStatus
+  | zcashTransactionStatus;
 
 export type TransactionStatusRaw =
   | aleoTransactionStatusRaw
@@ -295,4 +310,5 @@ export type TransactionStatusRaw =
   | tonTransactionStatusRaw
   | tronTransactionStatusRaw
   | vechainTransactionStatusRaw
-  | xrpTransactionStatusRaw;
+  | xrpTransactionStatusRaw
+  | zcashTransactionStatusRaw;

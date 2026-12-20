@@ -1,3 +1,6 @@
+import { computeAccountAlias } from "@domain/entity-account-alias";
+import { parseAnyAccountId } from "@domain/entity-account";
+
 /**
  * React Router decodes URL parameters, but account IDs in the Redux store are encoded.
  * This function returns an array of IDs to try when searching for an account:
@@ -50,24 +53,6 @@ export function findAccountById<T extends { id: string }>(
 }
 
 /**
- * Finds an item in an array by key, trying both the decoded and encoded versions.
- * React Router decodes URL parameters, but account IDs in the Redux store are encoded.
- * This is useful for items that use 'key' instead of 'id' (e.g., dropdown items).
- *
- * @param items - Array of items to search in
- * @param key - The key to search for (may contain decoded slashes)
- * @returns The found item, or undefined if not found
- */
-export function findItemByKey<T extends { key: string }>(items: T[], key: string): T | undefined {
-  const variants = getAccountIdVariants(key);
-  for (const variant of variants) {
-    const found = items.find(item => item.key === variant);
-    if (found) return found;
-  }
-  return undefined;
-}
-
-/**
  * Finds a sub-account by ID, trying both the decoded and encoded versions.
  * React Router decodes URL parameters, but account IDs in the Redux store are encoded.
  * This is a specialized version for Account from @ledgerhq/types-live.
@@ -96,15 +81,18 @@ export function findSubAccountByIdWithFallback<
 /**
  * Constructs a URL path for navigating to an account.
  * Handles both main accounts and token accounts (sub-accounts).
- * React Router v7 with wildcard routes (*) captures the full path including slashes.
+ *
+ * Account IDs embed an xpub or an address, so the path carries their alias instead — see
+ * `@domain/entity-account-alias`. Resolve it back with `useAccountIdFromRoute`.
  *
  * @param accountId - The account ID (required)
  * @param parentId - The parent account ID (optional, for token accounts)
- * @returns The URL path (e.g., "/account/{parentId}/{accountId}" or "/account/{accountId}")
+ * @returns The URL path (e.g., "/account/{parentAlias}/{alias}" or "/account/{alias}")
  */
 export function getAccountUrl(accountId: string, parentId?: string): string {
+  const alias = computeAccountAlias(parseAnyAccountId(accountId));
   if (parentId) {
-    return `/account/${parentId}/${accountId}`;
+    return `/account/${computeAccountAlias(parseAnyAccountId(parentId))}/${alias}`;
   }
-  return `/account/${accountId}`;
+  return `/account/${alias}`;
 }

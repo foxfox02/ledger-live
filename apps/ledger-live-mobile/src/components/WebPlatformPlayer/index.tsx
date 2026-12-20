@@ -6,7 +6,7 @@ import { useSelector } from "~/context/hooks";
 
 import { useNavigation } from "@react-navigation/native";
 import { Flex } from "@ledgerhq/native-ui";
-import { CurrentAccountHistDB } from "@ledgerhq/live-common/wallet-api/react";
+import { CurrentAccountHistDB } from "@ledgerhq/live-common/wallet-api/react/types";
 import { handlers as loggerHandlers } from "@ledgerhq/live-common/wallet-api/CustomLogger/server";
 import { WebviewAPI, WebviewState } from "../Web3AppWebview/types";
 
@@ -22,12 +22,9 @@ import { usePTXCustomHandlers } from "../WebPTXPlayer/CustomHandlers";
 import { WalletAPICustomHandlers } from "@ledgerhq/live-common/wallet-api/types";
 import { useCurrentAccountHistDB } from "~/screens/Platform/v2/hooks";
 import { flattenAccountsSelector } from "~/reducers/accounts";
-import {
-  useACRECustomHandlers,
-  useDeeplinkCustomHandlers,
-  useLiveAppModalCustomHandlers,
-} from "./CustomHandlers";
-import { useNotificationsContext } from "LLM/features/NotificationsPrompt";
+import { useDeeplinkCustomHandlers, useLiveAppModalCustomHandlers } from "./CustomHandlers";
+import { useNotificationsPrompt } from "LLM/features/NotificationsPrompt";
+import { usePredictionsHandlers } from "LLM/features/Predictions";
 
 type Props = {
   manifest: LiveAppManifest;
@@ -39,7 +36,7 @@ const WebPlatformPlayer = ({ manifest, inputs }: Props) => {
   const [webviewState, setWebviewState] = useState<WebviewState>(initialWebviewState);
   const [isInfoPanelOpened, setIsInfoPanelOpened] = useState(false);
   const hasBroadcastedWalletApiTransactionRef = useRef(false);
-  const { notifyFlowCompleted } = useNotificationsContext();
+  const { notifyFlowCompleted } = useNotificationsPrompt();
 
   const navigation =
     useNavigation<RootNavigationComposite<StackNavigatorNavigation<BaseNavigatorStackParamList>>>();
@@ -110,20 +107,25 @@ const WebPlatformPlayer = ({ manifest, inputs }: Props) => {
   }, [manifest, navigation, webviewState]);
 
   const accounts = useSelector(flattenAccountsSelector);
-  const customACREHandlers = useACRECustomHandlers(manifest, accounts);
   const customPTXHandlers = usePTXCustomHandlers(manifest, accounts);
   const customDeeplinkHandlers = useDeeplinkCustomHandlers();
   const customLiveAppModalHandlers = useLiveAppModalCustomHandlers(manifest);
+  const customPredictionsHandlers = usePredictionsHandlers();
 
   const customHandlers = useMemo<WalletAPICustomHandlers>(() => {
     return {
       ...loggerHandlers,
-      ...customACREHandlers,
       ...customPTXHandlers,
       ...customDeeplinkHandlers,
       ...customLiveAppModalHandlers,
+      ...customPredictionsHandlers,
     };
-  }, [customACREHandlers, customPTXHandlers, customDeeplinkHandlers, customLiveAppModalHandlers]);
+  }, [
+    customPTXHandlers,
+    customDeeplinkHandlers,
+    customLiveAppModalHandlers,
+    customPredictionsHandlers,
+  ]);
 
   return (
     <SafeAreaView edges={["left", "right", "bottom"]} style={[styles.root]}>

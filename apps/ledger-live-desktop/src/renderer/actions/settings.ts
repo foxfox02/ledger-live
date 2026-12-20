@@ -1,4 +1,9 @@
 import { useCallback } from "react";
+import {
+  setFilterTokenOperationsZeroAmount,
+  setHideEmptyTokenAccounts,
+  setHideSmallValueTokenOperations,
+} from "@domain/entity-settings-asset-management";
 import { useDispatch, useSelector } from "LLD/hooks/redux";
 import type { AppDispatch } from "~/state-manager/configureStore";
 import { useTranslation } from "react-i18next";
@@ -14,8 +19,6 @@ import {
   filterTokenOperationsZeroAmountSelector,
   selectedTimeRangeSelector,
   SettingsState,
-  VaultSigner,
-  CurrencySettings,
 } from "~/renderer/reducers/settings";
 import { useRefreshAccountsOrdering } from "~/renderer/actions/general";
 import { Language, Locale } from "~/config/languages";
@@ -24,7 +27,6 @@ import {
   SET_HAS_DISMISSED_CONTACTS_FEATURE_INTRODUCTION,
   SET_PRODUCT_TOUR_COMPLETED,
   TOGGLE_MEMOTAG_INFO,
-  TOGGLE_MEV,
   UPDATE_ANONYMOUS_USER_NOTIFICATIONS,
 } from "./constants";
 export type SaveSettings = (a: Partial<Settings>) => {
@@ -43,10 +45,6 @@ export const setCountervalueFirst = (countervalueFirst: boolean) =>
   saveSettings({
     countervalueFirst,
   });
-export const setAccountsViewMode = (accountsViewMode: "list" | "card" | undefined) =>
-  saveSettings({
-    accountsViewMode,
-  });
 export const setSelectedTimeRange = (selectedTimeRange: PortfolioRange) =>
   saveSettings({
     selectedTimeRange,
@@ -54,10 +52,6 @@ export const setSelectedTimeRange = (selectedTimeRange: PortfolioRange) =>
 export const setDeveloperMode = (developerMode: boolean) =>
   saveSettings({
     developerMode,
-  });
-export const setDiscreetMode = (discreetMode: boolean) =>
-  saveSettings({
-    discreetMode,
   });
 export const setCrashReporting = (crashReporting: boolean) =>
   saveSettings({
@@ -72,49 +66,9 @@ export const setSharePersonalizedRecommendations = (sharePersonalizedRecommandat
     sharePersonalizedRecommandations,
   });
 
-export const setAnalyticsConsentInfo = (privacyPolicyVersion: number) =>
-  saveAnalyticsConsentInfo({
-    consentDate: new Date().toISOString(),
-    privacyPolicyVersion,
-  });
+export const setAnalyticsConsentInfo = (info: Partial<AnalyticsConsentInfo>) =>
+  saveAnalyticsConsentInfo(info);
 
-/**
- * @deprecated QA / developer tools only. Do not use in production flows.
- * Merges a partial patch into `analyticsConsentInfo` (e.g. force stale privacy version or clear consent date).
- */
-export const DANGEROUSLY_setAnalyticsConsentInfoForQa = (patch: Partial<AnalyticsConsentInfo>) =>
-  saveAnalyticsConsentInfo(patch);
-
-/**
- * @deprecated QA / developer tools only. Do not use in production flows.
- * Clears consent metadata and turns off analytics sharing flags to simulate a pre-consent state.
- */
-export const DANGEROUSLY_resetAnalyticsOptInStateForQa = () => (dispatch: AppDispatch) => {
-  dispatch(
-    saveSettings({
-      shareAnalytics: false,
-      sharePersonalizedRecommandations: false,
-    }),
-  );
-  dispatch(
-    saveAnalyticsConsentInfo({
-      consentDate: null,
-      privacyPolicyVersion: null,
-    }),
-  );
-};
-
-/**
- * @deprecated QA / developer tools only. Do not use in production flows.
- * Replaces `devicesModelList` so debug screens can simulate audience gates (e.g. pretend Nano seen).
- */
-export const DANGEROUSLY_setDevicesModelListForQa = (devicesModelList: DeviceModelId[]) =>
-  saveSettings({ devicesModelList });
-
-export const setAutoLockTimeout = (autoLockTimeout: number) =>
-  saveSettings({
-    autoLockTimeout,
-  });
 export const setHasInstalledApps = (hasInstalledApps: boolean) =>
   saveSettings({
     hasInstalledApps,
@@ -124,6 +78,11 @@ export const setHasInstalledApps = (hasInstalledApps: boolean) =>
 export const setAllowDebugApps = (allowDebugApps: boolean) =>
   saveSettings({
     allowDebugApps,
+  });
+
+export const setHideNightlyLayer = (hideNightlyLayer: boolean) =>
+  saveSettings({
+    hideNightlyLayer,
   });
 
 export const setAllowDebugReactQuery = (allowReactQueryDebug: boolean) =>
@@ -139,14 +98,9 @@ export const setEnablePlatformDevTools = (enablePlatformDevTools: boolean) =>
   saveSettings({
     enablePlatformDevTools,
   });
-export const setEnableLearnPageStagingUrl = (enableLearnPageStagingUrl: boolean) =>
-  saveSettings({
-    enableLearnPageStagingUrl,
-  });
 export const setCounterValue = (counterValue: string) =>
   saveSettings({
     counterValue,
-    pairExchanges: {},
   });
 export const setLanguage = (language?: Language | null) =>
   saveSettings({
@@ -171,11 +125,7 @@ export function useHideEmptyTokenAccounts(): [boolean, (hideEmptyTokenAccounts: 
   const setter = useCallback(
     (hideEmptyTokenAccounts: boolean) => {
       if (setEnvOnAllThreads("HIDE_EMPTY_TOKEN_ACCOUNTS", hideEmptyTokenAccounts)) {
-        dispatch(
-          saveSettings({
-            hideEmptyTokenAccounts,
-          }),
-        );
+        dispatch(setHideEmptyTokenAccounts(hideEmptyTokenAccounts));
         refreshAccountsOrdering();
       }
     },
@@ -192,11 +142,7 @@ export function useFilterTokenOperationsZeroAmount(): [
   const setter = useCallback(
     (filterTokenOperationsZeroAmount: boolean) => {
       if (setEnvOnAllThreads("FILTER_ZERO_AMOUNT_ERC20_EVENTS", filterTokenOperationsZeroAmount)) {
-        dispatch(
-          saveSettings({
-            filterTokenOperationsZeroAmount,
-          }),
-        );
+        dispatch(setFilterTokenOperationsZeroAmount(filterTokenOperationsZeroAmount));
       }
     },
     [dispatch],
@@ -211,11 +157,7 @@ export function useHideSmallValueTokenOperations(): [
   const value = useSelector(hideSmallValueTokenOperationsSelector);
   const setter = useCallback(
     (hideSmallValueTokenOperations: boolean) => {
-      dispatch(
-        saveSettings({
-          hideSmallValueTokenOperations,
-        }),
-      );
+      dispatch(setHideSmallValueTokenOperations(hideSmallValueTokenOperations));
     },
     [dispatch],
   );
@@ -258,10 +200,6 @@ export const setSidebarCollapsed = (sidebarCollapsed: boolean) =>
   saveSettings({
     sidebarCollapsed,
   });
-export const blacklistToken = (tokenId: string) => ({
-  type: "BLACKLIST_TOKEN",
-  payload: tokenId,
-});
 
 export const deprecateWarningReminder = (coinName: string) => ({
   type: "DEPRECATION_DO_NOT_REMIND",
@@ -284,10 +222,6 @@ export const clearLastSeenCustomImage = () => ({
     imageSize: 0,
     imageHash: "",
   },
-});
-export const showToken = (tokenId: string) => ({
-  type: "SHOW_TOKEN",
-  payload: tokenId,
 });
 
 type FetchSettings = (a: SettingsState) => (a: AppDispatch) => void;
@@ -334,11 +268,6 @@ export const setDeepLinkUrl = (url?: string | null) => ({
   type: "SET_DEEPLINK_URL",
   payload: url,
 });
-export const setVaultSigner = (payload: VaultSigner) => ({
-  type: "SET_VAULT_SIGNER",
-  payload,
-});
-
 export const setHasSeenAnalyticsOptInPrompt = (hasSeenAnalyticsOptInPrompt: boolean) => ({
   type: "SET_HAS_SEEN_ANALYTICS_OPT_IN_PROMPT",
   payload: hasSeenAnalyticsOptInPrompt,
@@ -356,16 +285,6 @@ export const removeDismissedContentCards = (payload: { ids: string[] }) => ({
 
 export const clearDismissedContentCards = (payload: { now: Date }) => ({
   type: "CLEAR_DISMISSED_CONTENT_CARDS",
-  payload,
-});
-
-export const setAnonymousBrazeId = (payload: string) => ({
-  type: "SET_ANONYMOUS_BRAZE_ID",
-  payload,
-});
-
-export const setCurrencySettings = (payload: { key: string; value: CurrencySettings }) => ({
-  type: "SET_CURRENCY_SETTINGS",
   payload,
 });
 
@@ -398,10 +317,6 @@ export const setLastOnboardedDevice = (payload: Device | null) => ({
   type: "SET_LAST_ONBOARDED_DEVICE",
   payload,
 });
-export const setMevProtection = (payload: boolean) => ({
-  type: TOGGLE_MEV,
-  payload,
-});
 
 export const toggleShouldDisplayMemoTagInfo = (payload: boolean) => {
   return {
@@ -426,14 +341,14 @@ export const updateAnonymousUserNotifications = (payload: {
   };
 };
 
-export const setHasSeenWalletV4Tour = (hasSeenWalletV4Tour: boolean) => ({
-  type: "SET_HAS_SEEN_WALLET_V4_TOUR",
-  payload: hasSeenWalletV4Tour,
-});
-
 export const setHasSeenQ2Tour = (hasSeenQ2Tour: boolean) => ({
   type: "SET_HAS_SEEN_Q2_TOUR",
   payload: hasSeenQ2Tour,
+});
+
+export const setHasSeenQ3Tour = (hasSeenQ3Tour: boolean) => ({
+  type: "SET_HAS_SEEN_Q3_TOUR",
+  payload: hasSeenQ3Tour,
 });
 
 export const setProductTourCompleted = (productTourCompleted: boolean) => ({
@@ -452,3 +367,14 @@ export const setHasClickedRecover = (hasClickedRecover: boolean) => ({
   type: "SET_HAS_CLICKED_RECOVER",
   payload: hasClickedRecover,
 });
+
+export {
+  setAutoLockTimeout,
+  setHideBalance as setDiscreetMode,
+  setMevProtection,
+} from "@domain/entity-settings-security";
+export {
+  blacklistToken,
+  setCurrencySettings,
+  showToken,
+} from "@domain/entity-settings-asset-management";

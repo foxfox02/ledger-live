@@ -10,7 +10,7 @@ import {
   getNextRewardDate,
 } from "@ledgerhq/live-common/families/tron/react";
 import { formatCurrencyUnit } from "@ledgerhq/live-common/currencies/index";
-import { getDefaultExplorerView } from "@ledgerhq/live-common/explorers";
+import { getDefaultExplorerView } from "@domain/entity-currency-crypto";
 import { openURL } from "~/renderer/linking";
 import Text from "~/renderer/components/Text";
 import Button from "~/renderer/components/Button";
@@ -21,7 +21,7 @@ import Vote from "~/renderer/icons/Vote";
 import Header from "./Header";
 import Row from "./Row";
 import Footer from "./Footer";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import ToolTip from "~/renderer/components/Tooltip";
 import ClaimRewards from "~/renderer/icons/ClaimReward";
 import { useDiscreetMode } from "~/renderer/components/Discreet";
@@ -33,8 +33,10 @@ import { urls } from "~/config/urls";
 import { useDateFromNow } from "~/renderer/hooks/useDateFormatter";
 import { useNavigate } from "react-router";
 import { stakeDefaultTrack } from "~/renderer/screens/stake/constants";
-import { track } from "~/renderer/analytics/segment";
+import { track } from "@shared/analytics";
 import { useAccountUnit } from "~/renderer/hooks/useAccountUnit";
+import { getAccountUrl } from "~/renderer/utils";
+import { useTronEarnAction } from "../AccountDetailDelegations/useTronEarnAction";
 
 const Wrapper = styled(Box).attrs(() => ({
   p: 3,
@@ -45,6 +47,7 @@ const Wrapper = styled(Box).attrs(() => ({
 `;
 const Delegation = ({ account }: { account: TronAccount }) => {
   const navigate = useNavigate();
+  const { canEarn, startEarning } = useTronEarnAction(account);
 
   const locale = useSelector(localeSelector);
   const superRepresentatives = useTronSuperRepresentatives();
@@ -95,7 +98,7 @@ const Delegation = ({ account }: { account: TronAccount }) => {
         pendingaction: "REVOTE",
         yieldId: "tron-trx-native-staking",
         accountId: account.id,
-        returnTo: `/account/${account.id}`,
+        returnTo: getAccountUrl(account.id),
       },
     });
   };
@@ -115,7 +118,7 @@ const Delegation = ({ account }: { account: TronAccount }) => {
         pendingaction: "CLAIM_REWARDS",
         yieldId: "tron-trx-native-staking",
         accountId: account.id,
-        returnTo: `/account/${account.id}`,
+        returnTo: getAccountUrl(account.id),
       },
     });
   };
@@ -210,7 +213,12 @@ const Delegation = ({ account }: { account: TronAccount }) => {
               explorerView={explorerView}
             />
           ))}
-          <Footer total={tronPower} used={totalVotesUsed} onClick={() => undefined} />
+          <Footer
+            total={tronPower}
+            used={totalVotesUsed}
+            disabled={!canEarn}
+            onClick={startEarning}
+          />
         </>
       ) : (
         <Wrapper horizontal>
@@ -239,7 +247,7 @@ const Delegation = ({ account }: { account: TronAccount }) => {
             </Box>
           </Box>
           <Box>
-            <Button primary small disabled={true}>
+            <Button primary small disabled={!canEarn} onClick={startEarning}>
               <Box horizontal flow={1} alignItems="center">
                 <IconChartLine size={12} />
                 <Box>

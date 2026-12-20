@@ -1,5 +1,5 @@
 import { SwapProvider } from "@ledgerhq/live-e2e-shared/enum/Provider";
-import { runSwapTokenApprovalFlow } from "./swapTokenApprovalFlow";
+import { runSwapTokenApprovalFlow } from "@e2e/specs/swap/tokenApprovalFlow/swapTokenApprovalFlow";
 
 const eligibleProviders = [
   SwapProvider.THORCHAIN,
@@ -13,15 +13,9 @@ const eligibleProviders = [
 const swapTokenApprovalFlowTestConfig = {
   fromAccount: TokenAccount.ETH_USDC_1,
   toAccount: Account.ETH_1,
-  providers: eligibleProviders,
+  swapProviders: eligibleProviders,
   tmsLinks: ["B2CQA-5632"],
   tags: ["@NanoSP", "@LNS", "@NanoX", "@Stax", "@Flex", "@NanoGen5", "@ethereum", "@family-evm"],
 };
 
-runSwapTokenApprovalFlow(
-  swapTokenApprovalFlowTestConfig.fromAccount,
-  swapTokenApprovalFlowTestConfig.toAccount,
-  swapTokenApprovalFlowTestConfig.providers,
-  swapTokenApprovalFlowTestConfig.tmsLinks,
-  swapTokenApprovalFlowTestConfig.tags,
-);
+runSwapTokenApprovalFlow(swapTokenApprovalFlowTestConfig);

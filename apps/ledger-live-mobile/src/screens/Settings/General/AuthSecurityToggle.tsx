@@ -1,41 +1,17 @@
-import React, { useState, useCallback } from "react";
-import { useNavigation, useFocusEffect } from "@react-navigation/native";
-import { useSelector } from "~/context/hooks";
-import { useTranslation } from "~/context/Locale";
 import { Switch } from "@ledgerhq/native-ui";
-import { NavigatorName, ScreenName } from "~/const";
-import { privacySelector } from "~/reducers/settings";
+import { AppLockBiometricsRow } from "LLM/features/AppLock/components/BiometricsRow";
+import { AppLockPasswordRow } from "LLM/features/AppLock/components/PasswordRow";
+import { useAppLockScheme } from "LLM/features/AppLock/hooks/useAppLockScheme";
+import { useLegacyPasswordToggle } from "LLM/features/AppLock/hooks/useLegacyPasswordToggle";
+import React from "react";
 import SettingsRow from "~/components/SettingsRow";
+import { useTranslation } from "~/context/Locale";
 import BiometricsRow from "./BiometricsRow";
-import { track } from "~/analytics";
 
-export default function AuthSecurityToggle() {
+function LegacyAuthSecurityToggle() {
   const { t } = useTranslation();
 
-  const privacy = useSelector(privacySelector);
-  const { navigate } = useNavigation();
-
-  const [isToggleOn, setIsToggleOn] = useState(!!privacy?.hasPassword);
-
-  useFocusEffect(
-    useCallback(() => {
-      setIsToggleOn(!!privacy?.hasPassword);
-    }, [privacy?.hasPassword]),
-  );
-
-  const onValueChange = (authSecurityEnabled: boolean): void => {
-    track("toggle_clicked", {
-      toggle: "Password Lock",
-      page: ScreenName.GeneralSettings,
-      enabled: !privacy?.hasPassword,
-    });
-
-    setIsToggleOn(authSecurityEnabled);
-
-    navigate(
-      authSecurityEnabled ? NavigatorName.PasswordAddFlow : NavigatorName.PasswordModifyFlow,
-    );
-  };
+  const { privacy, isOn, onValueChange } = useLegacyPasswordToggle();
 
   const getPasswordDesc = () =>
     privacy?.biometricsType
@@ -43,14 +19,32 @@ export default function AuthSecurityToggle() {
       : t("settings.display.passwordDesc");
 
   return (
+    <SettingsRow
+      event="AuthSecurityToggle"
+      title={t("settings.display.password")}
+      desc={getPasswordDesc()}
+    >
+      <Switch checked={isOn} onChange={onValueChange} testID="password-settings-switch" />
+    </SettingsRow>
+  );
+}
+
+export default function AuthSecurityToggle() {
+  const scheme = useAppLockScheme();
+
+  if (scheme === undefined) {
+    return null;
+  }
+
+  // Both rows move together: the legacy biometrics row is disabled until a password exists.
+  return scheme === "revamped" ? (
     <>
-      <SettingsRow
-        event="AuthSecurityToggle"
-        title={t("settings.display.password")}
-        desc={getPasswordDesc()}
-      >
-        <Switch checked={isToggleOn} onChange={onValueChange} testID="password-settings-switch" />
-      </SettingsRow>
+      <AppLockPasswordRow />
+      <AppLockBiometricsRow />
+    </>
+  ) : (
+    <>
+      <LegacyAuthSecurityToggle />
       <BiometricsRow />
     </>
   );

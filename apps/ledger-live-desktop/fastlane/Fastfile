@@ -2,7 +2,7 @@
 # electron-builder). The target app is chosen by ENV["APP_IDENTIFIER"], so a
 # nightly/prerelease can never be uploaded to the production record.
 fastlane_require "dotenv"
-fastlane_require "semver"
+require "semver" # gem "semver2": fastlane_require probes a differently named gem in a child ruby
 fastlane_require "json"
 
 # Plain-Ruby JSON parse (no fastlane plugin dep); path is relative to this file.
@@ -112,7 +112,7 @@ platform :mac do
       platform: "osx",
       initial_build_number: 0
     )
-    build_number = latest + 1
+    build_number = latest.to_i + 1
     UI.message("Next MAS build number for #{ENV["APP_IDENTIFIER"]} #{version}: #{build_number}")
     if ENV["GITHUB_ENV"]
       File.open(ENV["GITHUB_ENV"], "a") { |f| f.puts("MAS_BUILD_NUMBER=#{build_number}") }

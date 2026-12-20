@@ -1,259 +1,170 @@
 # @ledgerhq/live-signer-cosmos
 
-## 0.4.2
+## 0.6.9
 
 ### Patch Changes
 
-- Updated dependencies [[`bb2d2d2`](https://github.com/LedgerHQ/ledger-live/commit/bb2d2d250a1d5b8cde43ba963795d28b10b48be6), [`d50d169`](https://github.com/LedgerHQ/ledger-live/commit/d50d16989e968fbb3ff45f6c463cae886e0e566a)]:
-  - @ledgerhq/coin-cosmos@0.40.0
+- Updated dependencies [[`26e50a7`](https://github.com/LedgerHQ/ledger-live/commit/26e50a78e1403631ce407c8de26eed110f8dd323)]:
+  - @ledgerhq/coin-cosmos@4.1.0
 
-## 0.4.2-next.0
-
-### Patch Changes
-
-- Updated dependencies [[`bb2d2d2`](https://github.com/LedgerHQ/ledger-live/commit/bb2d2d250a1d5b8cde43ba963795d28b10b48be6), [`d50d169`](https://github.com/LedgerHQ/ledger-live/commit/d50d16989e968fbb3ff45f6c463cae886e0e566a)]:
-  - @ledgerhq/coin-cosmos@0.40.0-next.0
-
-## 0.4.1
+## 0.6.9-next.0
 
 ### Patch Changes
 
-- Updated dependencies [[`4b73f23`](https://github.com/LedgerHQ/ledger-live/commit/4b73f23260ecc28574f46a7fd0f5cd7627d6d13f), [`25fd71b`](https://github.com/LedgerHQ/ledger-live/commit/25fd71b4caaa8781101dad205669773b234d86c0), [`9824fc8`](https://github.com/LedgerHQ/ledger-live/commit/9824fc8e03b55afe020e87a7f55fe44104f69e1b), [`35f0138`](https://github.com/LedgerHQ/ledger-live/commit/35f0138542fbd98f664b24ee786fc662d7223e10)]:
-  - @ledgerhq/coin-cosmos@0.39.0
+- Updated dependencies [[`26e50a7`](https://github.com/LedgerHQ/ledger-live/commit/26e50a78e1403631ce407c8de26eed110f8dd323)]:
+  - @ledgerhq/coin-cosmos@4.1.0-next.0
 
-## 0.4.1-next.0
-
-### Patch Changes
-
-- Updated dependencies [[`4b73f23`](https://github.com/LedgerHQ/ledger-live/commit/4b73f23260ecc28574f46a7fd0f5cd7627d6d13f), [`25fd71b`](https://github.com/LedgerHQ/ledger-live/commit/25fd71b4caaa8781101dad205669773b234d86c0), [`9824fc8`](https://github.com/LedgerHQ/ledger-live/commit/9824fc8e03b55afe020e87a7f55fe44104f69e1b), [`35f0138`](https://github.com/LedgerHQ/ledger-live/commit/35f0138542fbd98f664b24ee786fc662d7223e10)]:
-  - @ledgerhq/coin-cosmos@0.39.0-next.0
-
-## 0.4.0
-
-### Minor Changes
-
-- [#18814](https://github.com/LedgerHQ/ledger-live/pull/18814) [`fa0123a`](https://github.com/LedgerHQ/ledger-live/commit/fa0123a1da7b053d58afab498266cf830958e2ff) Thanks [@ysitbon](https://github.com/ysitbon)! - Migrate remaining lint scripts from ESLint to oxlint and drop Prettier (oxfmt is now the sole formatter)
-
-### Patch Changes
-
-- Updated dependencies [[`3cb6159`](https://github.com/LedgerHQ/ledger-live/commit/3cb615918166922059304724f560c566d2671ac3), [`c5763f6`](https://github.com/LedgerHQ/ledger-live/commit/c5763f6171f49d2b9e679b982804e68843800450), [`1e17c12`](https://github.com/LedgerHQ/ledger-live/commit/1e17c127178a871b665b25d6f4208d4613826dd1), [`607b032`](https://github.com/LedgerHQ/ledger-live/commit/607b03228d5e648a0611c316c6ab71a60365f349)]:
-  - @ledgerhq/coin-cosmos@0.38.0
-  - @ledgerhq/hw-transport@6.35.6
-  - @ledgerhq/hw-app-cosmos@6.36.6
-
-## 0.4.0-next.0
-
-### Minor Changes
-
-- [#18814](https://github.com/LedgerHQ/ledger-live/pull/18814) [`fa0123a`](https://github.com/LedgerHQ/ledger-live/commit/fa0123a1da7b053d58afab498266cf830958e2ff) Thanks [@ysitbon](https://github.com/ysitbon)! - Migrate remaining lint scripts from ESLint to oxlint and drop Prettier (oxfmt is now the sole formatter)
-
-### Patch Changes
-
-- Updated dependencies [[`3cb6159`](https://github.com/LedgerHQ/ledger-live/commit/3cb615918166922059304724f560c566d2671ac3), [`c5763f6`](https://github.com/LedgerHQ/ledger-live/commit/c5763f6171f49d2b9e679b982804e68843800450), [`1e17c12`](https://github.com/LedgerHQ/ledger-live/commit/1e17c127178a871b665b25d6f4208d4613826dd1), [`607b032`](https://github.com/LedgerHQ/ledger-live/commit/607b03228d5e648a0611c316c6ab71a60365f349)]:
-  - @ledgerhq/coin-cosmos@0.38.0-next.0
-  - @ledgerhq/hw-transport@6.35.6-next.0
-  - @ledgerhq/hw-app-cosmos@6.36.6-next.0
-
-## 0.3.0
-
-### Minor Changes
-
-- [#18627](https://github.com/LedgerHQ/ledger-live/pull/18627) [`7fcf623`](https://github.com/LedgerHQ/ledger-live/commit/7fcf62387e642e10b23503a786e230b11d051cb6) Thanks [@OlivierFreyssinet](https://github.com/OlivierFreyssinet)! - Bump Device Management Kit to 1.7.1
-
-### Patch Changes
-
-- Updated dependencies [[`48dbd53`](https://github.com/LedgerHQ/ledger-live/commit/48dbd533a7a505cbb37989f8ce94f273f84bc7d2), [`64b8071`](https://github.com/LedgerHQ/ledger-live/commit/64b8071125821693ef325a32a9437c75ecbe2f06), [`9dc9a1f`](https://github.com/LedgerHQ/ledger-live/commit/9dc9a1f6e9767a3056d88d63a36d5e20bc305f48), [`e93a936`](https://github.com/LedgerHQ/ledger-live/commit/e93a9367e61d8f060849782c7b5b95371979faf2), [`4ace552`](https://github.com/LedgerHQ/ledger-live/commit/4ace55213a4f1869980aab5160683bb120c65292)]:
-  - @ledgerhq/errors@6.37.0
-  - @ledgerhq/coin-cosmos@0.37.0
-  - @ledgerhq/hw-app-cosmos@6.36.5
-  - @ledgerhq/hw-transport@6.35.5
-
-## 0.3.0-next.0
-
-### Minor Changes
-
-- [#18627](https://github.com/LedgerHQ/ledger-live/pull/18627) [`7fcf623`](https://github.com/LedgerHQ/ledger-live/commit/7fcf62387e642e10b23503a786e230b11d051cb6) Thanks [@OlivierFreyssinet](https://github.com/OlivierFreyssinet)! - Bump Device Management Kit to 1.7.1
-
-### Patch Changes
-
-- Updated dependencies [[`48dbd53`](https://github.com/LedgerHQ/ledger-live/commit/48dbd533a7a505cbb37989f8ce94f273f84bc7d2), [`64b8071`](https://github.com/LedgerHQ/ledger-live/commit/64b8071125821693ef325a32a9437c75ecbe2f06), [`9dc9a1f`](https://github.com/LedgerHQ/ledger-live/commit/9dc9a1f6e9767a3056d88d63a36d5e20bc305f48), [`e93a936`](https://github.com/LedgerHQ/ledger-live/commit/e93a9367e61d8f060849782c7b5b95371979faf2), [`4ace552`](https://github.com/LedgerHQ/ledger-live/commit/4ace55213a4f1869980aab5160683bb120c65292)]:
-  - @ledgerhq/errors@6.37.0-next.0
-  - @ledgerhq/coin-cosmos@0.37.0-next.0
-  - @ledgerhq/hw-app-cosmos@6.36.5-next.0
-  - @ledgerhq/hw-transport@6.35.5-next.0
-
-## 0.2.7
-
-### Patch Changes
-
-- Updated dependencies [[`558e633`](https://github.com/LedgerHQ/ledger-live/commit/558e633d633b73fd5b7f9bd6845ef2902ed60405)]:
-  - @ledgerhq/coin-cosmos@0.36.0
-
-## 0.2.7-next.1
+## 0.6.8
 
 ### Patch Changes
 
 - Updated dependencies []:
-  - @ledgerhq/coin-cosmos@0.36.0-next.1
+  - @ledgerhq/coin-cosmos@4.0.1
 
-## 0.2.7-next.0
-
-### Patch Changes
-
-- Updated dependencies [[`558e633`](https://github.com/LedgerHQ/ledger-live/commit/558e633d633b73fd5b7f9bd6845ef2902ed60405)]:
-  - @ledgerhq/coin-cosmos@0.36.0-next.0
-
-## 0.2.6
-
-### Patch Changes
-
-- Updated dependencies [[`d19f9de`](https://github.com/LedgerHQ/ledger-live/commit/d19f9debb00e15edbaa7d2cedfcb0d2b5ced4f80), [`8c0f5f2`](https://github.com/LedgerHQ/ledger-live/commit/8c0f5f22e66aa6a34a3363a256d3da2d98d07dc9)]:
-  - @ledgerhq/coin-cosmos@0.35.0
-  - @ledgerhq/errors@6.36.0
-  - @ledgerhq/hw-app-cosmos@6.36.4
-  - @ledgerhq/hw-transport@6.35.4
-
-## 0.2.6-next.0
-
-### Patch Changes
-
-- Updated dependencies [[`d19f9de`](https://github.com/LedgerHQ/ledger-live/commit/d19f9debb00e15edbaa7d2cedfcb0d2b5ced4f80), [`8c0f5f2`](https://github.com/LedgerHQ/ledger-live/commit/8c0f5f22e66aa6a34a3363a256d3da2d98d07dc9)]:
-  - @ledgerhq/coin-cosmos@0.35.0-next.0
-  - @ledgerhq/errors@6.36.0-next.0
-  - @ledgerhq/hw-app-cosmos@6.36.4-next.0
-  - @ledgerhq/hw-transport@6.35.4-next.0
-
-## 0.2.5
+## 0.6.8-next.0
 
 ### Patch Changes
 
 - Updated dependencies []:
-  - @ledgerhq/coin-cosmos@0.34.1
-  - @ledgerhq/hw-transport@6.35.3
-  - @ledgerhq/hw-app-cosmos@6.36.3
+  - @ledgerhq/coin-cosmos@4.0.1-next.0
 
-## 0.2.5-next.0
+## 0.6.7
+
+### Patch Changes
+
+- Updated dependencies [[`347dbb6`](https://github.com/LedgerHQ/ledger-live/commit/347dbb6c160a61827cfe69b7568426399ee56ae0), [`a2a5926`](https://github.com/LedgerHQ/ledger-live/commit/a2a5926407deefc147511c80e786ec5298bd0f1c)]:
+  - @ledgerhq/coin-cosmos@4.0.0
+
+## 0.6.7-next.0
+
+### Patch Changes
+
+- Updated dependencies [[`347dbb6`](https://github.com/LedgerHQ/ledger-live/commit/347dbb6c160a61827cfe69b7568426399ee56ae0), [`a2a5926`](https://github.com/LedgerHQ/ledger-live/commit/a2a5926407deefc147511c80e786ec5298bd0f1c)]:
+  - @ledgerhq/coin-cosmos@4.0.0-next.0
+
+## 0.6.6
+
+### Patch Changes
+
+- Updated dependencies [[`49de732`](https://github.com/LedgerHQ/ledger-live/commit/49de7327915d876c4a98826d561705171c41d2d2), [`7d0ac98`](https://github.com/LedgerHQ/ledger-live/commit/7d0ac98081217e1854997e215d711cf9bd37b1e5)]:
+  - @ledgerhq/coin-cosmos@3.1.0
+
+## 0.6.6-next.0
+
+### Patch Changes
+
+- Updated dependencies [[`49de732`](https://github.com/LedgerHQ/ledger-live/commit/49de7327915d876c4a98826d561705171c41d2d2), [`7d0ac98`](https://github.com/LedgerHQ/ledger-live/commit/7d0ac98081217e1854997e215d711cf9bd37b1e5)]:
+  - @ledgerhq/coin-cosmos@3.1.0-next.0
+
+## 0.6.5
+
+### Patch Changes
+
+- Updated dependencies [[`6ab5a87`](https://github.com/LedgerHQ/ledger-live/commit/6ab5a87d796726b2fc38b34862209abf82521f72), [`085d781`](https://github.com/LedgerHQ/ledger-live/commit/085d781d100c76bcb9b6dc573af1c7f28fc115e1), [`5bc9bb1`](https://github.com/LedgerHQ/ledger-live/commit/5bc9bb199bd54af8046a7889b2b846603d083207), [`8cf56fb`](https://github.com/LedgerHQ/ledger-live/commit/8cf56fb80c19f356253ca69547c73b522b8ac170), [`e7b21f8`](https://github.com/LedgerHQ/ledger-live/commit/e7b21f816021dbbe7314ff51bf32cc4d87291b98), [`e67063f`](https://github.com/LedgerHQ/ledger-live/commit/e67063fc1fdb96c419c42a452433870b588f201e)]:
+  - @ledgerhq/coin-cosmos@3.0.0
+
+## 0.6.5-next.0
+
+### Patch Changes
+
+- Updated dependencies [[`6ab5a87`](https://github.com/LedgerHQ/ledger-live/commit/6ab5a87d796726b2fc38b34862209abf82521f72), [`085d781`](https://github.com/LedgerHQ/ledger-live/commit/085d781d100c76bcb9b6dc573af1c7f28fc115e1), [`5bc9bb1`](https://github.com/LedgerHQ/ledger-live/commit/5bc9bb199bd54af8046a7889b2b846603d083207), [`8cf56fb`](https://github.com/LedgerHQ/ledger-live/commit/8cf56fb80c19f356253ca69547c73b522b8ac170), [`e7b21f8`](https://github.com/LedgerHQ/ledger-live/commit/e7b21f816021dbbe7314ff51bf32cc4d87291b98), [`e67063f`](https://github.com/LedgerHQ/ledger-live/commit/e67063fc1fdb96c419c42a452433870b588f201e)]:
+  - @ledgerhq/coin-cosmos@3.0.0-next.0
+
+## 0.6.4
 
 ### Patch Changes
 
 - Updated dependencies []:
-  - @ledgerhq/coin-cosmos@0.34.1-next.0
-  - @ledgerhq/hw-transport@6.35.3-next.0
-  - @ledgerhq/hw-app-cosmos@6.36.3-next.0
+  - @ledgerhq/coin-cosmos@2.1.1
 
-## 0.2.4
-
-### Patch Changes
-
-- Updated dependencies [[`2188360`](https://github.com/LedgerHQ/ledger-live/commit/2188360b016a70080b82d0dfeb76f3c417c7270e)]:
-  - @ledgerhq/coin-cosmos@0.34.0
-
-## 0.2.4-next.0
-
-### Patch Changes
-
-- Updated dependencies [[`2188360`](https://github.com/LedgerHQ/ledger-live/commit/2188360b016a70080b82d0dfeb76f3c417c7270e)]:
-  - @ledgerhq/coin-cosmos@0.34.0-next.0
-
-## 0.2.3
+## 0.6.4-next.0
 
 ### Patch Changes
 
 - Updated dependencies []:
-  - @ledgerhq/coin-cosmos@0.33.1
+  - @ledgerhq/coin-cosmos@2.1.1-next.0
 
-## 0.2.3-next.0
+## 0.6.3
+
+### Patch Changes
+
+- Updated dependencies [[`4c672f6`](https://github.com/LedgerHQ/ledger-live/commit/4c672f6a9278217ddaea38038cb8c81af5fa7edc), [`b44c3d6`](https://github.com/LedgerHQ/ledger-live/commit/b44c3d64ae0be535b0de64e95ce64fd253fab018), [`29ae68a`](https://github.com/LedgerHQ/ledger-live/commit/29ae68a1ad2429a224106f355f35d1190c0f7359), [`0240a0c`](https://github.com/LedgerHQ/ledger-live/commit/0240a0c9a069f895516199995483af5f12993277)]:
+  - @ledgerhq/coin-cosmos@2.1.0
+  - @ledgerhq/hw-app-cosmos@6.38.0
+
+## 0.6.3-next.0
+
+### Patch Changes
+
+- Updated dependencies [[`4c672f6`](https://github.com/LedgerHQ/ledger-live/commit/4c672f6a9278217ddaea38038cb8c81af5fa7edc), [`b44c3d6`](https://github.com/LedgerHQ/ledger-live/commit/b44c3d64ae0be535b0de64e95ce64fd253fab018), [`29ae68a`](https://github.com/LedgerHQ/ledger-live/commit/29ae68a1ad2429a224106f355f35d1190c0f7359), [`0240a0c`](https://github.com/LedgerHQ/ledger-live/commit/0240a0c9a069f895516199995483af5f12993277)]:
+  - @ledgerhq/coin-cosmos@2.1.0-next.0
+  - @ledgerhq/hw-app-cosmos@6.38.0-next.0
+
+## 0.6.2
+
+### Patch Changes
+
+- Updated dependencies [[`f40b1c2`](https://github.com/LedgerHQ/ledger-live/commit/f40b1c20948a5c7921796926f620201f1bb8d574), [`ff14496`](https://github.com/LedgerHQ/ledger-live/commit/ff14496257201991b52f0dd140e351fca3e84d4d), [`2cd35c5`](https://github.com/LedgerHQ/ledger-live/commit/2cd35c5e21a9dfe58ca58349280f33266143ca51)]:
+  - @ledgerhq/coin-cosmos@2.0.0
+
+## 0.6.2-next.0
+
+### Patch Changes
+
+- Updated dependencies [[`f40b1c2`](https://github.com/LedgerHQ/ledger-live/commit/f40b1c20948a5c7921796926f620201f1bb8d574), [`ff14496`](https://github.com/LedgerHQ/ledger-live/commit/ff14496257201991b52f0dd140e351fca3e84d4d), [`2cd35c5`](https://github.com/LedgerHQ/ledger-live/commit/2cd35c5e21a9dfe58ca58349280f33266143ca51)]:
+  - @ledgerhq/coin-cosmos@2.0.0-next.0
+
+## 0.6.1
+
+### Patch Changes
+
+- Updated dependencies [[`0f401bb`](https://github.com/LedgerHQ/ledger-live/commit/0f401bb6289b6e78fbd05b6f98977bde4999d22a), [`3347eb8`](https://github.com/LedgerHQ/ledger-live/commit/3347eb88f282e2286b43493dadb0a9dd3d1f81d5), [`0a65851`](https://github.com/LedgerHQ/ledger-live/commit/0a65851ea6de6228030a2c94f0cad2234903db2b), [`77d202b`](https://github.com/LedgerHQ/ledger-live/commit/77d202b1930715ed30b62521fbc5692969b6ec47), [`91ac227`](https://github.com/LedgerHQ/ledger-live/commit/91ac22740fbf677ca481382eb55d2e4e12336d2a), [`99b54cd`](https://github.com/LedgerHQ/ledger-live/commit/99b54cdac46807286d75caa1a94e61a37606c18f), [`3cdcba9`](https://github.com/LedgerHQ/ledger-live/commit/3cdcba9252780b413452cb100682cf08041d966e)]:
+  - @ledgerhq/coin-cosmos@1.6.0
+  - @ledgerhq/hw-app-cosmos@6.37.0
+
+## 0.6.1-next.1
 
 ### Patch Changes
 
 - Updated dependencies []:
-  - @ledgerhq/coin-cosmos@0.33.1-next.0
+  - @ledgerhq/coin-cosmos@1.6.0-next.1
 
-## 0.2.2
-
-### Patch Changes
-
-- Updated dependencies [[`d308b1a`](https://github.com/LedgerHQ/ledger-live/commit/d308b1a6b9c629839f051cf367a527f4232120c7), [`18b98d9`](https://github.com/LedgerHQ/ledger-live/commit/18b98d93205abf9165753400eeb0ce57d9310aea), [`8c0653d`](https://github.com/LedgerHQ/ledger-live/commit/8c0653ddb8e405a3aafdd2c0e708feb62f6952d7)]:
-  - @ledgerhq/errors@6.35.0
-  - @ledgerhq/coin-cosmos@0.33.0
-  - @ledgerhq/hw-app-cosmos@6.36.2
-  - @ledgerhq/hw-transport@6.35.2
-
-## 0.2.2-next.1
+## 0.6.1-next.0
 
 ### Patch Changes
 
-- Updated dependencies []:
-  - @ledgerhq/coin-cosmos@0.33.0-next.1
+- Updated dependencies [[`0f401bb`](https://github.com/LedgerHQ/ledger-live/commit/0f401bb6289b6e78fbd05b6f98977bde4999d22a), [`3347eb8`](https://github.com/LedgerHQ/ledger-live/commit/3347eb88f282e2286b43493dadb0a9dd3d1f81d5), [`0a65851`](https://github.com/LedgerHQ/ledger-live/commit/0a65851ea6de6228030a2c94f0cad2234903db2b), [`77d202b`](https://github.com/LedgerHQ/ledger-live/commit/77d202b1930715ed30b62521fbc5692969b6ec47), [`91ac227`](https://github.com/LedgerHQ/ledger-live/commit/91ac22740fbf677ca481382eb55d2e4e12336d2a), [`99b54cd`](https://github.com/LedgerHQ/ledger-live/commit/99b54cdac46807286d75caa1a94e61a37606c18f), [`3cdcba9`](https://github.com/LedgerHQ/ledger-live/commit/3cdcba9252780b413452cb100682cf08041d966e)]:
+  - @ledgerhq/coin-cosmos@1.6.0-next.0
+  - @ledgerhq/hw-app-cosmos@6.37.0
 
-## 0.2.2-next.0
-
-### Patch Changes
-
-- Updated dependencies [[`d308b1a`](https://github.com/LedgerHQ/ledger-live/commit/d308b1a6b9c629839f051cf367a527f4232120c7), [`18b98d9`](https://github.com/LedgerHQ/ledger-live/commit/18b98d93205abf9165753400eeb0ce57d9310aea), [`8c0653d`](https://github.com/LedgerHQ/ledger-live/commit/8c0653ddb8e405a3aafdd2c0e708feb62f6952d7)]:
-  - @ledgerhq/errors@6.35.0-next.0
-  - @ledgerhq/coin-cosmos@0.33.0-next.0
-  - @ledgerhq/hw-app-cosmos@6.36.2-next.0
-  - @ledgerhq/hw-transport@6.35.2-next.0
-
-## 0.2.2
-
-### Patch Changes
-
-- Updated dependencies [[`202cc42`](https://github.com/LedgerHQ/ledger-live/commit/202cc423b09662b5b25012b84124aecd4dc7245d)]:
-  - @ledgerhq/errors@6.34.1
-  - @ledgerhq/coin-cosmos@0.32.1
-  - @ledgerhq/hw-app-cosmos@6.36.2
-  - @ledgerhq/hw-transport@6.35.2
-
-## 0.2.2-hotfix.0
-
-### Patch Changes
-
-- Updated dependencies [[`202cc42`](https://github.com/LedgerHQ/ledger-live/commit/202cc423b09662b5b25012b84124aecd4dc7245d)]:
-  - @ledgerhq/errors@6.34.1-hotfix.0
-  - @ledgerhq/coin-cosmos@0.32.1-hotfix.0
-  - @ledgerhq/hw-app-cosmos@6.36.2-hotfix.0
-  - @ledgerhq/hw-transport@6.35.2-hotfix.0
-
-## 0.2.1
-
-### Patch Changes
-
-- Updated dependencies [[`317c479`](https://github.com/LedgerHQ/ledger-live/commit/317c479353be58645e9581175081619d76a9b5c3)]:
-  - @ledgerhq/coin-cosmos@0.32.0
-
-## 0.2.1-next.0
-
-### Patch Changes
-
-- Updated dependencies [[`317c479`](https://github.com/LedgerHQ/ledger-live/commit/317c479353be58645e9581175081619d76a9b5c3)]:
-  - @ledgerhq/coin-cosmos@0.32.0-next.0
-
-## 0.2.0
+## 0.6.0
 
 ### Minor Changes
 
-- [#15483](https://github.com/LedgerHQ/ledger-live/pull/15483) [`139cdbf`](https://github.com/LedgerHQ/ledger-live/commit/139cdbfd48120247ff54f5f7863ce866a6a755d0) Thanks [@benruseau](https://github.com/benruseau)! - Add DMK Cosmos Signer Kit under Feature Flag
+- [#22410](https://github.com/LedgerHQ/ledger-live/pull/22410) [`4efbefe`](https://github.com/LedgerHQ/ledger-live/commit/4efbefe6bf557124596a33f4a94849056953c391) Thanks [@YazhuEth](https://github.com/YazhuEth)! - chore: bump tronweb to 6.5.1 and @zondax/ledger-cosmos-js to 4.2.0, and drop their pnpmfile patches
 
 ### Patch Changes
 
-- Updated dependencies [[`5fefc2e`](https://github.com/LedgerHQ/ledger-live/commit/5fefc2e6a4c6e4fdcaae0139f2f8d6f9011b33c8), [`5820298`](https://github.com/LedgerHQ/ledger-live/commit/582029899253b1a1aa01894981de2a7a5c896f3b), [`c353f29`](https://github.com/LedgerHQ/ledger-live/commit/c353f29b9174c20c708662c160f55c597020ee58), [`4cf9b8c`](https://github.com/LedgerHQ/ledger-live/commit/4cf9b8cde388aebfe04a894e9a35584856d1713d), [`fd2311d`](https://github.com/LedgerHQ/ledger-live/commit/fd2311d643f4002c1441bfa4fe79d7288df04c21)]:
-  - @ledgerhq/coin-cosmos@0.31.0
-  - @ledgerhq/errors@6.34.0
-  - @ledgerhq/hw-app-cosmos@6.36.1
-  - @ledgerhq/hw-transport@6.35.1
+- Updated dependencies [[`e046686`](https://github.com/LedgerHQ/ledger-live/commit/e046686befa308188170ac9950eae394863c76a5), [`381bd0b`](https://github.com/LedgerHQ/ledger-live/commit/381bd0befb6a09f20f13f65c233f0e1479e7051d)]:
+  - @ledgerhq/coin-cosmos@1.5.0
 
-## 0.2.0-next.0
+## 0.6.0-next.0
 
 ### Minor Changes
 
-- [#15483](https://github.com/LedgerHQ/ledger-live/pull/15483) [`139cdbf`](https://github.com/LedgerHQ/ledger-live/commit/139cdbfd48120247ff54f5f7863ce866a6a755d0) Thanks [@benruseau](https://github.com/benruseau)! - Add DMK Cosmos Signer Kit under Feature Flag
+- [#22410](https://github.com/LedgerHQ/ledger-live/pull/22410) [`4efbefe`](https://github.com/LedgerHQ/ledger-live/commit/4efbefe6bf557124596a33f4a94849056953c391) Thanks [@YazhuEth](https://github.com/YazhuEth)! - chore: bump tronweb to 6.5.1 and @zondax/ledger-cosmos-js to 4.2.0, and drop their pnpmfile patches
 
 ### Patch Changes
 
-- Updated dependencies [[`5fefc2e`](https://github.com/LedgerHQ/ledger-live/commit/5fefc2e6a4c6e4fdcaae0139f2f8d6f9011b33c8), [`5820298`](https://github.com/LedgerHQ/ledger-live/commit/582029899253b1a1aa01894981de2a7a5c896f3b), [`c353f29`](https://github.com/LedgerHQ/ledger-live/commit/c353f29b9174c20c708662c160f55c597020ee58), [`4cf9b8c`](https://github.com/LedgerHQ/ledger-live/commit/4cf9b8cde388aebfe04a894e9a35584856d1713d), [`fd2311d`](https://github.com/LedgerHQ/ledger-live/commit/fd2311d643f4002c1441bfa4fe79d7288df04c21)]:
-  - @ledgerhq/coin-cosmos@0.31.0-next.0
-  - @ledgerhq/errors@6.34.0-next.0
-  - @ledgerhq/hw-app-cosmos@6.36.1-next.0
-  - @ledgerhq/hw-transport@6.35.1-next.0
+- Updated dependencies [[`e046686`](https://github.com/LedgerHQ/ledger-live/commit/e046686befa308188170ac9950eae394863c76a5), [`381bd0b`](https://github.com/LedgerHQ/ledger-live/commit/381bd0befb6a09f20f13f65c233f0e1479e7051d)]:
+  - @ledgerhq/coin-cosmos@1.5.0-next.0
+
+## 0.5.1
+
+### Patch Changes
+
+- Updated dependencies [[`387619d`](https://github.com/LedgerHQ/ledger-live/commit/387619d7be17b3d7cd86031430769c6bb6638a68), [`62a6f6c`](https://github.com/LedgerHQ/ledger-live/commit/62a6f6c516180411942c54ef686219387c41fb95), [`d59d123`](https://github.com/LedgerHQ/ledger-live/commit/d59d123a2ba037b44507b1f5424e31f05309ec26), [`bb3e182`](https://github.com/LedgerHQ/ledger-live/commit/bb3e1822bfc2cb9ff00089082782d9e2bd229b67)]:
+  - @ledgerhq/coin-cosmos@1.4.0
+  - @ledgerhq/hw-app-cosmos@6.37.0
+
+<!-- changelog-pruned: older entries were removed to keep this file small. Full history is in `git log -p CHANGELOG.md` and in the GitHub release for each version. -->

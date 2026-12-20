@@ -7,8 +7,8 @@ import type {
   OperationRaw,
 } from "@ledgerhq/types-live";
 import type { Account, AccountRaw } from "@ledgerhq/types-live";
-import { DelegatedStake, StakeObject } from "@mysten/sui/jsonRpc";
-import type { BigNumber } from "bignumber.js";
+import type { DelegatedStake, StakeObject } from "./model";
+import type BigNumber from "bignumber.js";
 
 export type MappedStake = StakeObject & {
   rank: number;
@@ -85,7 +85,7 @@ export type TransactionRaw = TransactionCommonRaw & {
 
 /**
  * Narrow validator shape — only fields any data consumer (logic / hooks / UI) reads.
- * Shared between the JSON-RPC and GraphQL transports so the type layer stays
+ * Shared between the gRPC and GraphQL transports so the type layer stays
  * transport-agnostic.
  */
 export type SuiValidatorSummary = {
@@ -143,6 +143,8 @@ export type SuiOperationExtra = {
   transferAmount?: BigNumber;
   validatorAddress?: string;
   stakedAmount?: string;
+  /** Set on a stake operation whose `value` holds only its gas and reward, not the principal. */
+  principalExcluded?: "true";
 };
 export type SuiOperationExtraRaw = Record<string, string>;
 
@@ -158,7 +160,8 @@ export type SuiSignedOperation = {
   signature: string;
   rawData: {
     unsigned: string;
-    serializedSignature: string;
+    /** Bare signature for the node, set by raw signing, whose `signature` holds the full signed data. */
+    serializedSignature?: string;
   };
 };
 

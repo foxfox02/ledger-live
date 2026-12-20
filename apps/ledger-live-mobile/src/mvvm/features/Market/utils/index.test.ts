@@ -1,26 +1,10 @@
-import i18next from "i18next";
-import { initReactI18next } from "react-i18next";
-import {
-  counterValueFormatter,
-  getDateFormatter,
-  getAnalyticsProperties,
-  isDataStale,
-  getCurrentPage,
-} from ".";
+import i18next from "~/i18n/instance";
+import { counterValueFormatter, getDateFormatter, getAnalyticsProperties, getCurrentPage } from ".";
 import { Order } from "@ledgerhq/live-common/market/utils/types";
-import en from "~/locales/en/common.json";
 
-beforeAll(async () => {
-  await i18next.use(initReactI18next).init({
-    lng: "en",
-    fallbackLng: "en",
-    resources: {
-      en: {
-        translation: en,
-      },
-    },
-  });
-});
+// The app instance already carries `en/common.json`; it just has no language until
+// `LocaleProvider` picks one at runtime.
+beforeAll(() => i18next.changeLanguage("en"));
 
 describe("counterValueFormatter", () => {
   describe("basic formatting", () => {
@@ -388,7 +372,6 @@ describe("counterValueFormatter", () => {
 describe("getDateFormatter", () => {
   it("should return a DateTimeFormat for 24h interval", () => {
     const formatter = getDateFormatter("en-US", "24h");
-    expect(formatter).toBeInstanceOf(Intl.DateTimeFormat);
     const parts = formatter.formatToParts(new Date(2024, 0, 15, 14, 30));
     const partTypes = parts.map(p => p.type);
     expect(partTypes).toContain("hour");
@@ -488,24 +471,6 @@ describe("getAnalyticsProperties", () => {
     );
 
     expect(result).toHaveProperty("currencies", ["bitcoin", "ethereum"]);
-  });
-});
-
-describe("isDataStale", () => {
-  it("should return true when elapsed time exceeds refreshRate", () => {
-    const fiveMinutesAgo = Date.now() - 5 * 60 * 1000;
-    const threeMinuteRate = 3 * 60 * 1000;
-    expect(isDataStale(fiveMinutesAgo, threeMinuteRate)).toBe(true);
-  });
-
-  it("should return false when elapsed time is within refreshRate", () => {
-    const oneMinuteAgo = Date.now() - 1 * 60 * 1000;
-    const threeMinuteRate = 3 * 60 * 1000;
-    expect(isDataStale(oneMinuteAgo, threeMinuteRate)).toBe(false);
-  });
-
-  it("should return false when lastUpdate is now", () => {
-    expect(isDataStale(Date.now(), 60000)).toBe(false);
   });
 });
 

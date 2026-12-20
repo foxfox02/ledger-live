@@ -1,3 +1,4 @@
+import { TrackScreen } from "@shared/analytics-react";
 import { useTheme } from "@react-navigation/native";
 import invariant from "invariant";
 import React, { useCallback, useMemo } from "react";
@@ -12,8 +13,8 @@ import { useCeloPreloadData } from "@ledgerhq/live-common/families/celo/react";
 import {
   activatableVotes,
   fallbackValidatorGroup,
+  getCeloLedgerValidator,
 } from "@ledgerhq/live-common/families/celo/logic";
-import { TrackScreen } from "~/analytics";
 import { ScreenName } from "~/const";
 import ValidatorHead from "../ValidatorHead";
 import ValidatorRow from "../ValidatorRow";
@@ -31,6 +32,10 @@ export default function SelectValidator({ navigation, route }: Props) {
   invariant(account.type === "Account", "account must be of type Account");
 
   const votes = activatableVotes(account as CeloAccount);
+  const ledgerValidator = useMemo(
+    () => getCeloLedgerValidator(account.currency),
+    [account.currency],
+  );
 
   const { validatorGroups } = useCeloPreloadData();
 
@@ -64,9 +69,10 @@ export default function SelectValidator({ navigation, route }: Props) {
           vote={item.vote}
           onPress={onItemPress}
           amount={item.vote.amount}
+          ledgerValidator={ledgerValidator}
         />
       ),
-      [onItemPress, account],
+      [onItemPress, account, ledgerValidator],
     );
 
   return (

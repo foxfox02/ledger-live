@@ -1,23 +1,17 @@
+import { track } from "@shared/analytics";
+import { TrackScreen } from "@shared/analytics-react";
 import React from "react";
 import { render, screen } from "@tests/test-renderer";
 import {
   type ConnectedDevice,
   DeviceModelId as DMKDeviceModelId,
+  SecureChannelError,
+  SecureChannelErrorType,
 } from "@ledgerhq/device-management-kit";
 import { DeviceModelId } from "@ledgerhq/types-devices";
-import { TrackScreen, track } from "~/analytics";
 import { DeviceIntentTrackingProvider } from "../utils/DeviceIntentTrackingContext";
 import { PAGE_DEVICE_ACTION } from "../utils/trackDeviceIntent";
 import { IntentError } from "./IntentError";
-
-jest.mock("~/analytics", () => {
-  const actual = jest.requireActual("~/analytics");
-  return {
-    ...actual,
-    TrackScreen: jest.fn(() => null),
-    track: jest.fn(),
-  };
-});
 
 const mockedTrackScreen = jest.mocked(TrackScreen);
 const mockedTrack = jest.mocked(track);
@@ -70,9 +64,7 @@ describe("IntentError", () => {
     expect(screen.getByTestId("device-intent-executor-intent-error")).toBeVisible();
     expect(screen.getByText("Unknown error")).toBeVisible();
     expect(
-      screen.getByText(
-        "An error occurred. Please try again or contact Ledger support if the issue persists.",
-      ),
+      screen.getByText("Try again or contact Ledger support if the issue continues."),
     ).toBeVisible();
   });
 
@@ -124,6 +116,41 @@ describe("IntentError", () => {
         deviceUxV2: true,
         modelId: DeviceModelId.stax,
         transport: "ble",
+      }),
+      undefined,
+    );
+  });
+
+  it("GIVEN a job that failed with a DMK error, WHEN the screen shows, THEN the page event carries its tag as subError", () => {
+    // GIVEN / WHEN
+    renderState({ error: { _tag: "DeviceDisconnectedWhileSendingError" } });
+
+    // THEN
+    expect(mockedTrackScreen).toHaveBeenCalledWith(
+      expect.objectContaining({
+        category: PAGE_DEVICE_ACTION.UnknownIntentError,
+        subError: "DeviceDisconnectedWhileSendingError",
+      }),
+      undefined,
+    );
+  });
+
+  it("GIVEN a job that failed with a secure channel error, WHEN the screen shows, THEN the page event carries its cause as subErrorCause", () => {
+    // GIVEN
+    const error = new SecureChannelError(
+      "Invalid bulk data received",
+      SecureChannelErrorType.InvalidServerData,
+    );
+
+    // WHEN
+    renderState({ error });
+
+    // THEN
+    expect(mockedTrackScreen).toHaveBeenCalledWith(
+      expect.objectContaining({
+        category: PAGE_DEVICE_ACTION.UnknownIntentError,
+        subError: "SecureChannelError",
+        subErrorCause: "InvalidServerData",
       }),
       undefined,
     );

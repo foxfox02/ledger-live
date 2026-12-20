@@ -1,12 +1,12 @@
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import {
   InvalidAddress,
   NotEnoughBalance,
   RecipientRequired,
 } from "@ledgerhq/ledger-wallet-framework/errors";
-import type { Transaction } from "@ledgerhq/coin-evm/types/index";
-import type { AccountBridge, CurrencyBridge } from "@ledgerhq/types-live";
-import { getEvmDummyAddress } from "@ledgerhq/coin-evm/constants";
+import type { Transaction } from "../types";
+import type { Account, AccountBridge, CurrencyBridge, TokenAccount } from "@ledgerhq/types-live";
+import { getEvmDummyAddress } from "../constants";
 import { getMainAccount } from "../../../account";
 import {
   scanAccounts,
@@ -20,15 +20,14 @@ import {
   getSerializedAddressParameters,
   updateTransaction,
 } from "@ledgerhq/ledger-wallet-framework/bridge/jsHelpers";
-import { getGasLimit, isEthAddress } from "@ledgerhq/coin-evm/utils";
+import { isEthAddress } from "@ledgerhq/coin-evm/logic-public";
+import { getGasLimit } from "../utils";
 import { getTypedTransaction } from "../transaction";
-import { getCurrencyConfiguration } from "../../../config";
-import { EvmConfigInfo, setCoinConfig } from "@ledgerhq/coin-evm/config";
 import { validateAddress } from "../../../bridge/validateAddress";
-import { assignFromAccountRaw, assignToAccountRaw } from "@ledgerhq/coin-evm/staking/serialization";
+import { assignFromAccountRaw, assignToAccountRaw } from "../serialization";
 
 const receive = makeAccountBridgeReceive();
-const defaultGetFees = (_a, t: any) => {
+const defaultGetFees = (_a: Account, t: Transaction) => {
   const gasLimit = getGasLimit(t);
   if (t.type === 2 && t.maxFeePerGas) {
     return t.maxFeePerGas.times(gasLimit);
@@ -49,7 +48,11 @@ const createTransaction = (): Transaction => ({
   subAccountId: null,
 });
 
-const estimateMaxSpendable = ({ account, parentAccount, transaction }) => {
+const estimateMaxSpendable: AccountBridge<Transaction>["estimateMaxSpendable"] = ({
+  account,
+  parentAccount,
+  transaction,
+}) => {
   if (parentAccount) return Promise.resolve(account.balance);
   const mainAccount = getMainAccount(account, parentAccount);
   let estimatedFees = new BigNumber(1000000000000);
@@ -59,7 +62,7 @@ const estimateMaxSpendable = ({ account, parentAccount, transaction }) => {
   return Promise.resolve(BigNumber.max(0, account.balance.minus(estimatedFees)));
 };
 
-const getTransactionStatus = (account, transaction) => {
+const getTransactionStatus = (account: Account, transaction: Transaction) => {
   const errors: {
     amount?: Error;
     recipient?: Error;
@@ -70,7 +73,7 @@ const getTransactionStatus = (account, transaction) => {
     gasLimit?: Error;
   } = {};
 
-  let tokenAccount = null;
+  let tokenAccount: TokenAccount | null | undefined = null;
   if (transaction.subAccountId) {
     tokenAccount = account.subAccounts?.find(ta => ta.id === transaction.subAccountId);
   }
@@ -120,7 +123,7 @@ const getTransactionStatus = (account, transaction) => {
   });
 };
 
-const prepareTransaction = async (_a, t) => {
+const prepareTransaction = async (_a: Account, t: Transaction) => {
   if (t.feesStrategy === "custom") {
     return t;
   }
@@ -145,16 +148,6 @@ const prepareTransaction = async (_a, t) => {
     maxPriorityFeePerGas,
     nextBaseFee,
   });
-};
-
-let isConfigLoaded = false;
-const loadCoinConfig = () => {
-  if (!isConfigLoaded) {
-    setCoinConfig(currencyId => {
-      isConfigLoaded = true;
-      return { info: getCurrencyConfiguration<EvmConfigInfo>(currencyId) };
-    });
-  }
 };
 
 const accountBridge: AccountBridge<Transaction> = {
@@ -182,5 +175,4 @@ const currencyBridge: CurrencyBridge = {
 export default {
   currencyBridge,
   accountBridge,
-  loadCoinConfig,
 };

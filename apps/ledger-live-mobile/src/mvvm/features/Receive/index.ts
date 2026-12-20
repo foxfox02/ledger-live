@@ -1,6 +1,7 @@
 import { useCallback } from "react";
 import { useModularDrawerController } from "../ModularDrawer";
 import { CryptoOrTokenCurrency } from "@domain/entity-currency";
+import type { AssetCategory } from "@domain/api-aggregated-assets";
 import { NavigatorName, ScreenName } from "~/const";
 import { useNavigation } from "@react-navigation/native";
 import { AccountLike, Account } from "@ledgerhq/types-live";
@@ -10,6 +11,13 @@ import { setOriginFlow } from "~/analytics/originFlow";
 import { HOOKS_TRACKING_LOCATIONS } from "~/analytics/hooks/variables";
 import { useReceiveNoahEntry } from "../Noah/useNoahEntryPoint";
 import { useReceiveOptionsDrawerController } from "./useReceiveOptionsDrawerController";
+import { useReceiveRoute } from "./hooks/useReceiveRoute";
+
+/**
+ * Kept for the receive verify-address step, not wired yet (PayTab has its own copy).
+ * @public
+ */
+export { VerifyAddressExecutorLWM } from "./verifyAddressIntent/VerifyAddressExecutorLWM";
 
 type Props = {
   currency?: CryptoOrTokenCurrency;
@@ -19,6 +27,12 @@ type Props = {
    * of a multi-network asset (e.g. USDC on Ethereum + Polygon + Base).
    */
   currencyIds?: string[];
+  /**
+   * DADA asset categories to filter the drawer server-side (e.g. Stablecoins).
+   * Unlike `currencyIds`, the full category catalog stays browsable instead of
+   * pre-selecting a fixed set of ledger ids.
+   */
+  categories?: AssetCategory[];
   sourceScreenName: string;
   navigationOverride?: RootNavigation;
   hideBackButton?: boolean;
@@ -27,6 +41,7 @@ type Props = {
 export function useOpenReceiveDrawer({
   currency,
   currencyIds,
+  categories,
   sourceScreenName,
   navigationOverride,
   hideBackButton,
@@ -41,6 +56,7 @@ export function useOpenReceiveDrawer({
     fromMenu: fromMenu,
   });
 
+  const getReceiveRoute = useReceiveRoute();
   const openReceiveConfirmation = useCallback(
     (account: AccountLike, parentAccount?: Account) => {
       const accountCurrency = getAccountCurrency(account);
@@ -51,9 +67,8 @@ export function useOpenReceiveDrawer({
         accountId: (account.type !== "Account" && account?.parentId) || account.id,
       };
 
-      // Navigate to ReceiveFunds > ReceiveConfirmation
-      // If navigationOverride is provided (e.g., from onboarding), it can navigate to BaseOnboarding > ReceiveFunds
-      // Otherwise, use the default navigation context
+      // Onboarding (navigationOverride) keeps the legacy receive screen: its success step reads that
+      // screen's outcome. Every other entry goes through the receive route rule.
       if (navigationOverride) {
         navigationOverride.navigate(NavigatorName.BaseOnboarding, {
           screen: NavigatorName.ReceiveFunds,
@@ -63,16 +78,16 @@ export function useOpenReceiveDrawer({
           },
         });
       } else {
-        defaultNavigation.navigate(NavigatorName.ReceiveFunds, {
-          screen: ScreenName.ReceiveConfirmation,
-          params: {
+        defaultNavigation.navigate(
+          ...getReceiveRoute({
             ...confirmationParams,
             hideBackButton: hideBackButton ?? true,
-          },
-        });
+            source: sourceScreenName,
+          }),
+        );
       }
     },
-    [defaultNavigation, navigationOverride, hideBackButton],
+    [defaultNavigation, navigationOverride, hideBackButton, getReceiveRoute, sourceScreenName],
   );
 
   const handleOnclick = useCallback(
@@ -90,6 +105,7 @@ export function useOpenReceiveDrawer({
         const currencies = hasCurrencyIds ? currencyIds : currency ? [currency.id] : [];
         return openDrawer({
           currencies,
+          categories,
           flow: "receive_flow",
           source: sourceScreenName,
           areCurrenciesFiltered: hasCurrencyIds || !!currency,
@@ -101,6 +117,7 @@ export function useOpenReceiveDrawer({
     [
       currency,
       currencyIds,
+      categories,
       openDrawer,
       sourceScreenName,
       openReceiveConfirmation,
@@ -110,7 +127,16 @@ export function useOpenReceiveDrawer({
     ],
   );
 
+  const openReceiveForAccount = useCallback(
+    (account: AccountLike, parentAccount?: Account) => {
+      setOriginFlow(HOOKS_TRACKING_LOCATIONS.receiveFlow);
+      openReceiveConfirmation(account, parentAccount);
+    },
+    [openReceiveConfirmation],
+  );
+
   return {
     handleOpenReceiveDrawer: handleOnclick,
+    openReceiveForAccount,
   };
 }

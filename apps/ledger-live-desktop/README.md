@@ -23,7 +23,7 @@ Main source areas:
 | `src/renderer`          | React UI, screens, modals, bridges, analytics, i18n, and renderer setup |
 | `src/renderer/families` | Per coin modules family UI logic                                        |
 
-Details of related apps and code sharing are in the root level readme.
+Product events are documented in [docs/analytics.md](docs/analytics.md). Details of related apps and code sharing are in the root level readme.
 
 ## Prerequisite
 
@@ -34,12 +34,7 @@ mise install
 pnpm install
 ```
 
-USB/HID native dependencies for Linux:
-
-```bash
-sudo apt-get update
-sudo apt-get install libudev-dev libusb-1.0-0-dev
-```
+On Linux, install the Ledger [udev rules](https://github.com/LedgerHQ/udev-rules) so your user can open the device. No system USB library is needed.
 
 ## Development
 
@@ -47,7 +42,7 @@ After pulling latest changes:
 
 ```bash
 pnpm install
-pnpm build:lld
+pnpm build:lld:deps
 ```
 
 Run the app:
@@ -68,6 +63,8 @@ pnpm desktop lint:guardrails                             # security focused lint
 pnpm desktop typecheck                                   # typecheck
 ```
 
+The coin-family lint baseline and its accepted exceptions are in [docs/lint.md](docs/lint.md). The Zcash native host (Electron main, preload and renderer IPC client) is an accepted exception, listed in [coin-families-exceptions.json](coin-families-exceptions.json).
+
 ### E2E Testing
 
 See [`e2e/destkop/README.md`](../../e2e/desktop/README.md) for End-to-End testing details.
@@ -83,6 +80,8 @@ e.g.
 ```bash
 ANALYTICS_CONSOLE=TRUE pnpm dev:lld
 ```
+
+That flag shows the analytics debug overlay. What the app still owns is in [docs/analytics.md](docs/analytics.md).
 
 ## Translations and localisation
 

@@ -1,13 +1,13 @@
 # @domain/api-currency-fiat
 
-> [!CAUTION]
-> **Status: UNSTABLE** — Part of the emerging DDD layer; under active development.
+> [!NOTE]
+> **Status: STABLE** — Production-ready; API is considered stable.
 
 Domain API client for **fiat currencies**, backed by the Ledger Countervalues Service (CVS). RTK
 Query endpoint and helpers, typed on the Zod-first `@domain/entity-currency-fiat` entity. Owns no
 env/config/logging dependency.
 
-Start of the DDD evolution of `libs/ledger-live-common/src/currencies/support.ts` (the supported-fiat
+Start of the evolution of `libs/ledger-live-common/src/currencies/support.ts` (the supported-fiat
 part) into an RTK Query model, following the `@domain/api-currency-token` package strategy.
 
 - `schema.ts` — Zod schemas for the CVS `/v3/supported/fiat` response (`SupportedFiatsResponseSchema`,
@@ -20,8 +20,6 @@ part) into an RTK Query model, following the `@domain/api-currency-token` packag
   `transformResponse` validates and resolves the response to `FiatCurrency[]`. The CVS URL is read
   from the store's thunk `extraArgument`; the app supplies it via `cvsApiExtra(...)` so this package
   owns no env/config dependency.
-- `internals/` — **package-private** (not re-exported from `index.ts`): `constants.ts` (cache tags,
-  reducer path, retry count, the OFAC ticker `Set`).
 
 Store wiring (app side):
 
@@ -32,8 +30,8 @@ configureStore({
     gdm({
       thunk: {
         extraArgument: cvsApiExtra({
-          // Pass the staging URL here when running in staging mode — the package has no staging switch.
-          countervaluesServiceUrl: getEnv("LEDGER_COUNTERVALUES_API"),
+          // Read on every request, so a runtime switch to the staging URL applies to the next one.
+          getCountervaluesServiceUrl: () => getEnv("LEDGER_COUNTERVALUES_API"),
         }),
       },
     }).concat(currencyFiatApi.middleware),
@@ -53,9 +51,8 @@ are deliberately deferred:
   consumers should default with `?? []`. There is no empty-array seeding for now.
 - **Registry-bounded resolution**: tickers the `@domain/entity-currency-fiat` registry doesn't know
   yet are dropped. The registry is being onboarded incrementally.
-- **OFAC list is duplicated** (not shared with `support.ts`) on purpose — the domain package must not
-  depend on `@ledgerhq/live-common`. A single source of truth can be revisited once `support.ts` is
-  retired.
+- **OFAC list lives in `@domain/entity-currency-fiat`**: the converter asks
+  `isSanctionedFiatTicker` and never reads the list.
 
 ## App integration & reconciling legacy usecases (planned, not built yet)
 

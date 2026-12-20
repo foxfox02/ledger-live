@@ -11,7 +11,7 @@
 
 import bippath from "bip32-path";
 import bs58check from "bs58check";
-import { secp256k1 } from "@noble/curves/secp256k1";
+import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { hmac } from "@noble/hashes/hmac";
 import { sha512 } from "@noble/hashes/sha2";
 
@@ -41,7 +41,7 @@ export function pathStringToArray(path: string): number[] {
 }
 
 export function pubkeyFromXpub(xpub: string): Buffer {
-  const xpubBuf = bs58check.decode(xpub);
+  const xpubBuf = Buffer.from(bs58check.decode(xpub));
   return xpubBuf.subarray(-33);
 }
 
@@ -50,7 +50,7 @@ export function getXpubComponents(xpub: string): {
   pubkey: Buffer;
   version: number;
 } {
-  const xpubBuf: Buffer = bs58check.decode(xpub);
+  const xpubBuf = Buffer.from(bs58check.decode(xpub));
   return {
     chaincode: xpubBuf.subarray(13, 13 + 32),
     pubkey: xpubBuf.subarray(-33),
@@ -123,7 +123,7 @@ export function deriveChildPublicKey(
   }
 
   // Ki = point(parse256(IL)) + Kpar
-  const parentPoint = secp256k1.Point.fromHex(parentPubkey);
+  const parentPoint = secp256k1.Point.fromBytes(parentPubkey);
   const tweakScalar = secp256k1.Point.Fn.fromBytes(IL);
   const tweakPoint = secp256k1.Point.BASE.multiply(tweakScalar);
   const childPoint = parentPoint.add(tweakPoint);

@@ -3,6 +3,10 @@ import "../src/live-common-set-supported-currencies";
 import { LiveConfig } from "@ledgerhq/live-config/LiveConfig";
 import { setCurrenciesResolver } from "@ledgerhq/ledger-wallet-framework/currencies";
 import { setCryptoAssetsStore as setFrameworkCryptoAssetsStore } from "@ledgerhq/ledger-wallet-framework/cryptoAssetsStore";
+import { setRateLookup as setAssetAggregationRateLookup } from "@ledgerhq/asset-aggregation/rateLookup";
+import { setRateLookup as setWalletAnalyticsRateLookup } from "@ledgerhq/wallet-analytics";
+import { calculate, historyKey, inferCurrencyAPIID } from "@domain/entity-market-countervalues";
+import { setRateLookup as setWalletPnlRateLookup } from "@ledgerhq/wallet-pnl";
 import {
   getCryptoCurrencyById,
   findCryptoCurrencyById,
@@ -14,10 +18,11 @@ import {
 // The crypto-assets token store validates a non-empty LEDGER_CLIENT_VERSION (calApiExtra) at store
 // creation; the app sets it at boot, so tests must provide one too.
 setEnv("LEDGER_CLIENT_VERSION", "jest");
+
+// The app reads the Earn backend from the build's `.env` file; tests run against production's.
+process.env.EARN_API_BASE_URL ??= "https://earn.api.live.ledger.com";
 import { liveConfig } from "@ledgerhq/live-common/config/sharedConfig";
-import { setCoinConfig } from "@ledgerhq/coin-evm/config";
 LiveConfig.setConfig(liveConfig);
-setCoinConfig(() => ({ info: {} }));
 setCurrenciesResolver({
   getCryptoCurrencyById,
   findCryptoCurrencyById,
@@ -30,6 +35,10 @@ setFrameworkCryptoAssetsStore({
   findTokenByAddressInCurrency: () => Promise.resolve(undefined),
   getTokensSyncHash: () => Promise.resolve(""),
 });
+
+setAssetAggregationRateLookup({ calculate });
+setWalletAnalyticsRateLookup({ calculate });
+setWalletPnlRateLookup({ calculate, historyKey, currencyApiId: inferCurrencyAPIID });
 import "@jest/globals";
 import "@testing-library/jest-dom";
 import { configure } from "@testing-library/react";
@@ -96,6 +105,8 @@ Object.defineProperty(window, "matchMedia", {
 
 jest.mock("@ledgerhq/react-ui/assets/fonts", () => ({}));
 
+jest.mock("@braze/web-sdk", () => require("tests/mocks/brazeWebSdk").getBrazeWebSdkJestMock());
+
 class WorkerMock {
   constructor(stringUrl) {
     this.url = stringUrl;
@@ -125,11 +136,13 @@ global.IntersectionObserver = class IntersectionObserver {
 
 jest.mock("src/renderer/analytics/segment", () => ({
   setAnalyticsFeatureFlagMethod: jest.fn(),
-  start: jest.fn(),
+  updateIdentify: jest.fn().mockResolvedValue(undefined),
+}));
+
+jest.mock("@shared/analytics", () => ({
+  ...jest.requireActual("@shared/analytics"),
   track: jest.fn(),
   trackPage: jest.fn(),
-  useTrack: jest.fn(),
-  updateIdentify: jest.fn().mockResolvedValue(undefined),
 }));
 
 jest.mock("src/renderer/analytics/originFlow", () => ({

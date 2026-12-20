@@ -12,6 +12,7 @@ import Tooltip from "~/renderer/components/Tooltip";
 import IconCross from "~/renderer/icons/Cross";
 import IconReceive from "~/renderer/icons/Receive";
 import IconSend from "~/renderer/icons/Send";
+import { amountColor } from "../utils/transferProposals";
 import {
   useProposalRowViewModel,
   type ProposalRowProps,
@@ -64,6 +65,7 @@ const ExpiresInDisplay: React.FC<ExpiresInDisplayProps> = ({ timeRemaining, isEx
 export function View({
   proposal,
   timeRemaining,
+  isExpired,
   addressToShow,
   amountValue,
   handleAcceptClick,
@@ -72,7 +74,7 @@ export function View({
   handleRowClick,
 }: ProposalRowViewModel) {
   const { t } = useTranslation();
-  const { isIncoming, isExpired, expiresAt } = proposal;
+  const { isIncoming, expiresAt } = proposal;
 
   return (
     <TableRow onClick={handleRowClick}>
@@ -140,7 +142,7 @@ export function View({
             showCode
             fontSize={4}
             alwaysShowSign
-            color={isIncoming ? undefined : "neutral.c80"}
+            color={amountColor(proposal)}
           />
         </Box>
 

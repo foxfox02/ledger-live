@@ -53,6 +53,26 @@ describe("AssetListItem", () => {
     });
   });
 
+  describe("tag", () => {
+    it("renders the tag next to the name when the asset has one", () => {
+      render(
+        <AssetListItem
+          asset={{ ...mockAsset, tag: "Frozen" }}
+          onPress={jest.fn()}
+          precomputed={baseViewModelResult}
+        />,
+      );
+
+      expect(screen.getByTestId("assetItem-Bitcoin-tag")).toHaveTextContent("Frozen");
+    });
+
+    it("renders no tag when the asset has none", () => {
+      renderView();
+
+      expect(screen.queryByTestId("assetItem-Bitcoin-tag")).toBeNull();
+    });
+  });
+
   describe("trailing content", () => {
     it("should render the counter value when available", () => {
       renderView();
@@ -88,6 +108,26 @@ describe("AssetListItem", () => {
       renderView({ countervalueChange: { percentage: 0, value: 0 } });
       expect(screen.getByText(/0\.00%/)).toBeVisible();
       expect(screen.queryByText(/1\.59%/)).toBeNull();
+    });
+  });
+
+  describe("press", () => {
+    it("calls onPress with the asset when tapped", async () => {
+      const onPress = jest.fn();
+      const { user } = render(
+        <AssetListItem asset={mockAsset} onPress={onPress} precomputed={baseViewModelResult} />,
+      );
+
+      await user.press(screen.getByRole("button"));
+
+      expect(onPress).toHaveBeenCalledWith(mockAsset);
+    });
+
+    it("is not pressable without onPress", () => {
+      render(<AssetListItem asset={mockAsset} precomputed={baseViewModelResult} />);
+
+      expect(screen.getByTestId("assetItem-Bitcoin")).toBeVisible();
+      expect(screen.queryByRole("button")).toBeNull();
     });
   });
 

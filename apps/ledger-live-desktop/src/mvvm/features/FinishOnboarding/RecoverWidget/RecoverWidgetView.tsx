@@ -36,10 +36,10 @@ const RecoverWidgetView = memo(function RecoverWidgetView({
       type="button"
       data-testid="recover-finish-onboarding-widget"
       onClick={onOpenRecover}
-      className="min-w-0 w-1/2 cursor-pointer border-none bg-transparent p-0 text-left"
+      className="min-w-0 w-1/2 cursor-pointer border-none bg-transparent p-0 text-start"
     >
       <ContentBanner>
-        <Spot appearance="icon" icon={ShieldCheck} size={48} style={warningSpotStyle} />
+        <Spot icon={ShieldCheck} size={48} style={warningSpotStyle} />
         <ContentBannerContent>
           <ContentBannerTitle>{t(titleKey)}</ContentBannerTitle>
           <ContentBannerDescription>{t(descriptionKey)}</ContentBannerDescription>

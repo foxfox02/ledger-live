@@ -15,9 +15,12 @@ export class AppInfos {
 
   static readonly ETHEREUM = new AppInfos("Ethereum");
 
-  static readonly ETHEREUM_SEPOLIA = new AppInfos("Ethereum Sepolia");
+  /** Pinned Ethereum build for contacts device intents. */
+  static readonly ETHEREUM_CONTACTS = new AppInfos("Ethereum Contacts");
 
   static readonly ETHEREUM_CLASSIC = new AppInfos("Ethereum Classic");
+
+  static readonly HYPERLIQUID = new AppInfos("Hyperliquid");
 
   static readonly SOLANA = new AppInfos("Solana");
 
@@ -41,7 +44,7 @@ export class AppInfos {
 
   static readonly POLYGON = new AppInfos("Polygon");
 
-  static readonly BNB_CHAIN = new AppInfos("BNB Chain");
+  static readonly BNB_SMART_CHAIN = new AppInfos("BNB Smart Chain");
 
   static readonly TON = new AppInfos("Ton");
 
@@ -50,6 +53,8 @@ export class AppInfos {
   static readonly MULTIVERS_X = new AppInfos("Multivers X");
 
   static readonly OSMOSIS = new AppInfos("Osmosis");
+
+  static readonly BABYLON = new AppInfos("Babylon");
 
   static readonly LS = new AppInfos("LedgerSync");
 

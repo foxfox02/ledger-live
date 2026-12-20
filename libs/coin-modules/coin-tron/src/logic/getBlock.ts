@@ -1,30 +1,40 @@
+import type { Logger } from "@ledgerhq/coin-module-framework/config";
 import type {
   Block,
   BlockInfo,
   BlockOperation,
   BlockTransaction,
 } from "@ledgerhq/coin-module-framework/api/index";
-import { log } from "@ledgerhq/logs";
 import BigNumber from "bignumber.js";
+import type { TronCoinConfig } from "../config";
 import {
   getBlock as networkGetBlock,
   getBlockWithTransactions,
   getTransactionInfoByBlockNum,
 } from "../network";
 import { encode58Check } from "../network/format";
-import { inferAssetInfo } from "../network/trongrid/trongrid-adapters";
+import { hasUnresolvedTokenReference, inferAssetInfo } from "../network/trongrid/trongrid-adapters";
 import type { BlockTransactionAPI, TransactionInfoByBlockNumAPI } from "../network/types";
-import { abiDecodeTrc20Transfer } from "../network/utils";
+import {
+  abiDecodeTrc20Approve,
+  decodeTrc20ApprovalLog,
+  abiDecodeTrc20Transfer,
+  decodeTrc20TransferLog,
+} from "../network/utils";
 import type { TrongridTxInfo, TrongridTxType } from "../types";
 
 type BlockTxInfo = TrongridTxInfo;
 
-export async function getBlockInfo(height: number): Promise<BlockInfo> {
+export async function getBlockInfo(
+  logger: Logger,
+  config: TronCoinConfig,
+  height: number,
+): Promise<BlockInfo> {
   if (!Number.isSafeInteger(height) || height <= 0) {
     throw new Error(`Invalid block height: ${height}`);
   }
 
-  const block = await networkGetBlock(height);
+  const block = await networkGetBlock(logger, config, height);
   return {
     height: block.height,
     hash: block.hash,
@@ -32,15 +42,19 @@ export async function getBlockInfo(height: number): Promise<BlockInfo> {
   };
 }
 
-export async function getBlock(height: number): Promise<Block> {
+export async function getBlock(
+  logger: Logger,
+  config: TronCoinConfig,
+  height: number,
+): Promise<Block> {
   if (!Number.isSafeInteger(height) || height <= 0) {
     throw new Error(`Invalid block height: ${height}`);
   }
 
   const [data, txInfos] = await Promise.all([
-    getBlockWithTransactions(height),
-    getTransactionInfoByBlockNum(height).catch(error => {
-      log("tron/getBlock", "Failed to fetch transaction info, falling back to ret fees", {
+    getBlockWithTransactions(logger, config, height),
+    getTransactionInfoByBlockNum(logger, config, height).catch(error => {
+      logger("tron/getBlock", "Failed to fetch transaction info, falling back to ret fees", {
         height,
         error,
       });
@@ -64,7 +78,7 @@ export async function getBlock(height: number): Promise<Block> {
   const txInfoById = buildTxInfoMap(txInfos);
 
   const transactions: BlockTransaction[] = rawTxs
-    .map(tx => toBlockTransaction(tx, blockTimestamp, info.height, txInfoById))
+    .map(tx => toBlockTransaction(logger, tx, blockTimestamp, info.height, txInfoById))
     .filter((tx): tx is BlockTransaction => tx !== null);
 
   return { info, transactions };
@@ -77,27 +91,129 @@ function buildTxInfoMap(
 }
 
 function toBlockTransaction(
+  logger: Logger,
   tx: BlockTransactionAPI,
   blockTimestamp: number,
   blockHeight: number,
   txInfoById: Map<string, TransactionInfoByBlockNumAPI>,
 ): BlockTransaction | null {
-  const txInfo = formatBlockTransaction(tx, blockTimestamp, blockHeight);
+  const txDetail = txInfoById.get(tx.txID);
+  const txInfo = formatBlockTransaction(logger, tx, blockTimestamp, blockHeight);
   if (!txInfo) return null;
 
-  const txDetail = txInfoById.get(tx.txID);
   const fee = txDetail?.fee ?? tx.ret?.[0]?.fee ?? 0;
 
   return {
     hash: txInfo.txID,
     failed: txInfo.hasFailed,
     fees: BigInt(fee),
+    feesAsset: { type: "native" },
     feesPayer: txInfo.from,
-    operations: toBlockOperations(txInfo),
+    operations: toTransactionOperations(
+      txInfo,
+      tx.raw_data.contract[0]?.parameter.value.data,
+      txDetail,
+    ),
   };
 }
 
+function toTransactionOperations(
+  txInfo: BlockTxInfo,
+  callData: string | undefined,
+  txDetail: TransactionInfoByBlockNumAPI | undefined,
+): BlockOperation[] {
+  switch (txInfo.type) {
+    case "CreateSmartContract": {
+      // A contract deployment can mint TRC20 from its constructor. Those transfers are nowhere in
+      // `raw_data` — `new_contract` holds no address and no call data — so they are read from the
+      // receipt's events instead, which is the same evidence `listOperations` resolves them from.
+      const mintOperations = toTransferLogOperations(txDetail);
+      return mintOperations.length > 0 ? mintOperations : toBlockOperations(txInfo);
+    }
+    case "TriggerSmartContract":
+      return toSmartContractCallOperations(txInfo, callData, txDetail);
+    default:
+      return toBlockOperations(txInfo);
+  }
+}
+
+/**
+ * A smart contract call moves TRC20 tokens whenever the token contract emits a `Transfer` event,
+ * whatever function was called: a direct `transfer`, but also `transferFrom`, swaps, router or
+ * contract payouts and airdrops, none of which carry the parties in their call data. So the
+ * transfers are read from the receipt's events, like `listOperations` does — and only from there,
+ * since a direct `transfer` call emits its own `Transfer` event too.
+ *
+ * A reverted call emits no event, and without a receipt there is no event to read: both keep the
+ * transfer decoded from the call data of a direct `transfer`, so a failed transaction still shows
+ * what was attempted.
+ *
+ * An `approve` call adds an `APPROVE` operation on the token it was sent to, see
+ * {@link toApproveOperation}.
+ */
+function toSmartContractCallOperations(
+  txInfo: BlockTxInfo,
+  callData: string | undefined,
+  txDetail: TransactionInfoByBlockNumAPI | undefined,
+): BlockOperation[] {
+  const transfers =
+    txDetail && !txInfo.hasFailed
+      ? toTransferLogOperations(txDetail)
+      : toBlockOperations(txInfo).filter(op => op.type === "transfer");
+  const approval = toApproveOperation(txInfo, callData, txInfo.hasFailed ? undefined : txDetail);
+  const operations = approval ? [...transfers, approval] : transfers;
+
+  return operations.length > 0
+    ? operations
+    : [{ type: "other", operationType: "NONE", contractType: txInfo.type }];
+}
+
+/**
+ * The `APPROVE` operation of an `approve(spender, amount)` call: the owner (the transaction's
+ * sender and fees payer) lets `spender` move up to `amount` of the token the call was sent to.
+ *
+ * TRC721 `approve(address,uint256)` has the same selector, so the call data alone cannot tell a
+ * TRC20 approval from an NFT one. When the call succeeded and its receipt is known, the operation
+ * is only reported if the called contract emitted a TRC20 `Approval` event, as `listOperations`
+ * only reports approvals from TRC20 events. A reverted call emits no event, and without a receipt
+ * there is no event to read: both fall back to the call data, like the transfers do.
+ *
+ * @param successfulReceipt the receipt of the call, only when the call succeeded
+ */
+function toApproveOperation(
+  txInfo: BlockTxInfo,
+  callData: string | undefined,
+  successfulReceipt: TransactionInfoByBlockNumAPI | undefined,
+): BlockOperation | null {
+  if (!callData || !txInfo.tokenAddress) return null;
+  const approve = abiDecodeTrc20Approve(callData);
+  if (!approve) return null;
+  if (successfulReceipt && !hasTrc20ApprovalFrom(successfulReceipt, txInfo.tokenAddress)) {
+    return null;
+  }
+
+  return {
+    type: "other",
+    operationType: "APPROVE",
+    contractType: txInfo.type,
+    asset: { type: "trc20", assetReference: txInfo.tokenAddress },
+    spender: encode58Check(approve.spender),
+  };
+}
+
+/** Whether the receipt holds a TRC20 `Approval` event emitted by the given token contract. */
+function hasTrc20ApprovalFrom(
+  receipt: TransactionInfoByBlockNumAPI,
+  tokenAddress: string,
+): boolean {
+  return (receipt.log ?? []).some(log => {
+    const approval = decodeTrc20ApprovalLog(log);
+    return !!approval && encode58Check(approval.contractAddress) === tokenAddress;
+  });
+}
+
 function formatBlockTransaction(
+  logger: Logger,
   tx: BlockTransactionAPI,
   blockTimestamp: number,
   blockHeight: number,
@@ -135,11 +251,10 @@ function formatBlockTransaction(
       value = params.amount ? new BigNumber(params.amount) : new BigNumber(0);
     }
 
-    const tokenId = isTrc10
-      ? decodeHexAssetName(params.asset_name)
-      : isTrc20 && params.contract_address
-        ? encode58Check(params.contract_address)
-        : undefined;
+    const tokenAddress =
+      isTrc20 && params.contract_address ? encode58Check(params.contract_address) : undefined;
+
+    const tokenId = isTrc10 ? decodeHexAssetName(params.asset_name) : tokenAddress;
 
     return {
       txID: tx.txID,
@@ -147,8 +262,7 @@ function formatBlockTransaction(
       type,
       tokenId,
       tokenType,
-      tokenAddress:
-        isTrc20 && params.contract_address ? encode58Check(params.contract_address) : undefined,
+      tokenAddress,
       from,
       to,
       value,
@@ -156,7 +270,7 @@ function formatBlockTransaction(
       hasFailed,
     };
   } catch (error) {
-    log("tron/getBlock", "formatBlockTransaction error", {
+    logger("tron/getBlock", "formatBlockTransaction error", {
       txId: tx.txID,
       error,
     });
@@ -164,7 +278,44 @@ function formatBlockTransaction(
   }
 }
 
+/**
+ * Every `Transfer` event of a transaction's receipt, as the debit/credit pair a plain transfer
+ * produces. All of them are reported, not just the first: a transfer that `listOperations` returns
+ * to one of the parties must show up here too, whatever else the same transaction moved. The token
+ * is the contract that emitted the event, so every pair names its token. Zero-amount events move
+ * nothing and are skipped.
+ */
+function toTransferLogOperations(
+  txDetail: TransactionInfoByBlockNumAPI | undefined,
+): BlockOperation[] {
+  return (txDetail?.log ?? [])
+    .map(decodeTrc20TransferLog)
+    .filter(transfer => transfer !== null)
+    .flatMap(transfer => {
+      if (transfer.amount.isZero() || !transfer.amount.isFinite()) return [];
+
+      const asset = {
+        type: "trc20",
+        assetReference: encode58Check(transfer.contractAddress),
+      };
+      const from = encode58Check(transfer.from);
+      const to = encode58Check(transfer.to);
+      const amount = BigInt(transfer.amount.integerValue().toFixed(0));
+
+      return [
+        { type: "transfer" as const, address: from, peer: to, asset, amount: -amount },
+        { type: "transfer" as const, address: to, peer: from, asset, amount },
+      ];
+    });
+}
+
 function toBlockOperations(txInfo: BlockTxInfo): BlockOperation[] {
+  // An asset typed `trc10`/`trc20` with no reference names no token at all, so such a transfer is
+  // reported as a plain contract operation rather than shipped with a half-populated asset.
+  if (hasUnresolvedTokenReference(txInfo)) {
+    return [{ type: "other", operationType: "NONE", contractType: txInfo.type }];
+  }
+
   if (isTransfer(txInfo) && txInfo.to && txInfo.value && !txInfo.value.isZero()) {
     const asset = inferAssetInfo(txInfo);
     const value = txInfo.value;
@@ -186,7 +337,7 @@ function isTransfer(txInfo: TrongridTxInfo): boolean {
   return (
     txInfo.type === "TransferContract" ||
     txInfo.type === "TransferAssetContract" ||
-    (txInfo.type === "TriggerSmartContract" && txInfo.tokenType === "trc20")
+    txInfo.tokenType === "trc20"
   );
 }
 

@@ -1,10 +1,9 @@
 import { useLedgerFirstShuffledValidatorsCosmosFamily } from "@ledgerhq/live-common/families/cosmos/react";
 import {
-  CosmosDelegation,
   CosmosValidatorItem,
   TransactionStatus,
 } from "@ledgerhq/live-common/families/cosmos/types";
-import { Account } from "@ledgerhq/types-live";
+import { Account, isStakingAccount } from "@ledgerhq/types-live";
 import React, { useCallback, useMemo, useState, useEffect } from "react";
 import { TFunction } from "i18next";
 import { Trans } from "react-i18next";
@@ -17,29 +16,34 @@ import ValidatorRow from "~/renderer/families/cosmos/shared/components/CosmosFam
 import IconAngleDown from "~/renderer/icons/AngleDown";
 import { useAccountUnit } from "~/renderer/hooks/useAccountUnit";
 import { prepareCurrency } from "~/renderer/bridge/cache";
+import invariant from "invariant";
 
 type Props = {
   t: TFunction;
   account: Account;
   status: TransactionStatus;
-  delegations: CosmosDelegation[];
   onChangeValidator: (a: { address: string }) => void;
   chosenVoteAccAddr: string;
 };
 const ValidatorField = ({ account, onChangeValidator, chosenVoteAccAddr }: Props) => {
+  invariant(isStakingAccount(account), "cosmos staking account required");
+
   const [showAll, setShowAll] = useState(false);
   const [search, setSearch] = useState("");
   const unit = useAccountUnit(account);
   const currencyId = account.currency.id;
-  const validators = useLedgerFirstShuffledValidatorsCosmosFamily(currencyId, search);
+  const validators = useLedgerFirstShuffledValidatorsCosmosFamily(
+    currencyId,
+    account.stakingResources.validators,
+    search,
+  );
   const onSearch = useCallback(
     (evt: React.ChangeEvent<HTMLInputElement>) => setSearch(evt.target.value),
     [setSearch],
   );
-  //Check if the account is a Persistence or Quicksilver account
   const shouldDisplayAllValidators =
     account.type === "Account" &&
-    ["quicksilver", "persistence", "mantra", "axelar"].includes(account.currency.id);
+    ["persistence", "mantra", "axelar", "osmo", "babylon"].includes(account.currency.id);
 
   useEffect(() => {
     if (shouldDisplayAllValidators) {

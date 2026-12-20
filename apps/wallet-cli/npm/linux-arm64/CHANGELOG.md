@@ -1,21 +1,47 @@
 # @ledgerhq/wallet-cli-linux-arm64
 
-## 2.1.0
+## 3.9.0
 
-## 2.0.1
+## 3.9.0-next.0
 
-## 2.0.0
+## 3.8.0
 
-## 1.1.0
+## 3.8.0-next.0
 
-## 0.4.0
+## 3.7.0
 
-### Minor Changes
+## 3.7.0-next.0
 
-- [#17189](https://github.com/LedgerHQ/ledger-live/pull/17189) [`d4314da`](https://github.com/LedgerHQ/ledger-live/commit/d4314daa9177c526456e0583c4e445383d656c55) Thanks [@Justkant](https://github.com/Justkant)! - Add npm binary publishing support for wallet-cli
+## 3.6.0
 
-## 0.4.0-next.0
+## 3.5.0
 
-### Minor Changes
+## 3.5.0-next.0
 
-- [#17189](https://github.com/LedgerHQ/ledger-live/pull/17189) [`d4314da`](https://github.com/LedgerHQ/ledger-live/commit/d4314daa9177c526456e0583c4e445383d656c55) Thanks [@Justkant](https://github.com/Justkant)! - Add npm binary publishing support for wallet-cli
+## 3.4.0
+
+## 3.3.0
+
+## 3.3.0-next.0
+
+## 3.2.0
+
+## 3.1.0
+
+## 3.1.0-next.0
+
+## 3.0.0
+
+## 3.0.0-next.0
+
+## 2.13.0
+
+## 2.12.0
+
+## 2.12.0-next.0
+
+## 2.11.2
+
+## 2.11.1
+
+<!-- changelog-pruned: older entries were removed to keep this file small. Full history is in `git log -p CHANGELOG.md` and in the GitHub release for each version. -->

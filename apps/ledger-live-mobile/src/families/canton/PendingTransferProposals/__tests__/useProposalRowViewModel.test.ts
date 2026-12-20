@@ -1,5 +1,5 @@
 import { act, renderHook } from "@tests/test-renderer";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { useProposalRowViewModel } from "../components/useProposalRowViewModel";
 import { createProcessedProposal } from "./test-utils";
 
@@ -68,12 +68,42 @@ describe("useProposalRowViewModel", () => {
 
       expect(result.current.amountColor).toBe("error.c50");
     });
+
+    it("should return the warning color for an unknown instrument", () => {
+      const { result } = renderViewModel({ isIncoming: true, isUnknownInstrument: true });
+
+      expect(result.current.amountColor).toBe("warning.c70");
+    });
   });
 
   describe("timeRemaining", () => {
     it("should return an empty string for an expired proposal", () => {
       const { result } = renderViewModel({ isExpired: true });
 
+      expect(result.current.timeRemaining).toBe("");
+    });
+  });
+
+  describe("isExpired", () => {
+    beforeEach(() => {
+      jest.useFakeTimers();
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it("should flip to true when the deadline passes while the row is mounted", () => {
+      const { result } = renderViewModel({
+        expiresAtMicros: (Date.now() + 2000) * 1000,
+        isExpired: false,
+      });
+      expect(result.current.isExpired).toBe(false);
+
+      act(() => {
+        jest.advanceTimersByTime(2000);
+      });
+      expect(result.current.isExpired).toBe(true);
       expect(result.current.timeRemaining).toBe("");
     });
   });

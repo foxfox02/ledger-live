@@ -1,0 +1,62 @@
+import { useNavigation, type NavigationProp, type ParamListBase } from "@react-navigation/native";
+import type {
+  DeviceOnboardingContext,
+  DeviceOnboardingExitReason,
+} from "@features/platform-device-onboarding";
+import type { Device } from "@ledgerhq/live-common/hw/actions/types";
+import { useNotificationsPrompt } from "LLM/features/NotificationsPrompt";
+import { useDispatch, useSelector } from "~/context/hooks";
+import { hasCompletedOnboardingSelector } from "~/reducers/settings";
+import type { SeededResult } from "@features/platform-device-onboarding-analytics";
+import { exitOutcome } from "@features/flow-device-onboarding";
+import { exitActions, resetToPortfolio } from "../utils/exitActions";
+
+type UseLeaveOnboardingInput = {
+  device: Device | null;
+  navigateOnExit: boolean;
+  wasReadOnlyAtEntry: boolean;
+  getNavigation?: () => NavigationProp<ParamListBase> | null;
+};
+
+/**
+ * The action the machine runs once, on its final state. A new one each render is fine: the
+ * bindings call the latest one, so it reads the current device and navigation.
+ */
+export function useLeaveOnboarding({
+  device,
+  navigateOnExit,
+  wasReadOnlyAtEntry,
+  getNavigation,
+}: UseLeaveOnboardingInput) {
+  const screenNavigation = useNavigation<NavigationProp<ParamListBase>>();
+  const dispatch = useDispatch();
+  const hasCompletedOnboarding = useSelector(hasCompletedOnboardingSelector);
+  const { notifyFlowCompleted } = useNotificationsPrompt();
+
+  return (
+    reason: DeviceOnboardingExitReason,
+    context: DeviceOnboardingContext,
+    seededResult: SeededResult | null = null,
+  ) => {
+    const navigation = getNavigation ? getNavigation() : screenNavigation;
+    if (!navigateOnExit || !device || !navigation) return;
+    const unseeded = context.onboardedOnEntry === false;
+    if (unseeded && reason === "completed") return;
+    if (unseeded && reason === "userQuit") {
+      resetToPortfolio(navigation);
+      return;
+    }
+    const outcome = exitOutcome(reason, context);
+    exitActions[reason]({
+      navigation,
+      dispatch,
+      device,
+      wasReadOnlyAtEntry,
+      deviceWasSeeded: context.isOnboarded === true,
+      outcome,
+      seededResult,
+      hasCompletedOnboarding,
+    });
+    if (outcome === "done") notifyFlowCompleted("onboarding");
+  };
+}

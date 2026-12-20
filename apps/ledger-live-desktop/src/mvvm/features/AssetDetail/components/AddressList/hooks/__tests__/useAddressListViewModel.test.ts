@@ -1,13 +1,17 @@
-import { renderHook, act, withFlagOverrides } from "tests/testSetup";
+import { renderHook, act } from "tests/testSetup";
 import { getCryptoCurrencyById } from "@domain/entity-currency-crypto";
 import { genAccount, genTokenAccount } from "@ledgerhq/ledger-wallet-framework/mocks/account";
 import { usdcToken } from "@ledgerhq/live-common/modularDrawer/__mocks__/currencies.mock";
 import { getAccountUrl } from "~/renderer/utils/accountUrl";
-import { getAccountsSidebarPath } from "LLD/components/SideBar/utils";
+import { ACCOUNTS_SIDEBAR_PATH } from "LLD/components/SideBar/utils";
 import { useAddressListViewModel } from "../useAddressListViewModel";
 import { buildDistributionItem } from "tests/utils/distributionTestUtils";
 import { ETH_ACCOUNT } from "LLD/features/__mocks__/accounts.mock";
 import { MAX_ADDRESSES_PREVIEW } from "../../constants";
+import BigNumber from "bignumber.js";
+import { buildCV } from "@domain/entity-market-countervalues/mock";
+import { getFiatCurrencyByTicker } from "@domain/entity-currency-fiat";
+import { countervaluesInitialState } from "@features/platform-market-countervalues";
 
 const mockNavigate = jest.fn();
 
@@ -15,6 +19,7 @@ jest.mock("react-router", () => ({
   ...jest.requireActual("react-router"),
   useNavigate: () => mockNavigate,
   useLocation: () => ({ pathname: "/asset/bitcoin" }),
+  useParams: () => ({ "*": "bitcoin" }),
 }));
 
 const mockOpenAddAccountFlow = jest.fn();
@@ -56,7 +61,7 @@ describe("useAddressListViewModel", () => {
     expect(result.current.previewAccounts).toEqual([]);
   });
 
-  it("limits preview accounts and exposes see all when there are more than five addresses", () => {
+  it("previews only 5 accounts and offers See all when there are more than 5", () => {
     const accounts = Array.from({ length: MAX_ADDRESSES_PREVIEW + 1 }, (_, index) =>
       genAccount(`asset-detail-address-preview-${index}`, { currency: btc }),
     );
@@ -80,6 +85,33 @@ describe("useAddressListViewModel", () => {
     expect(result.current.allAddressesDialog.open).toBe(true);
   });
 
+  it("shows the 5 highest-balance accounts first, even when the setting orders by name", () => {
+    const usd = getFiatCurrencyByTicker("USD");
+    const oneBtc = new BigNumber(10).pow(btc.units[0].magnitude);
+    const btcBalances = [2, 6, 1, 5, 3, 4];
+    const accounts = btcBalances.map(amount => ({
+      ...genAccount(`account-holding-${amount}-btc`, { currency: btc }),
+      balance: oneBtc.times(amount),
+    }));
+
+    const { result } = renderHook(
+      () => useAddressListViewModel(buildDistributionItem({ currency: btc, accounts })),
+      {
+        initialState: {
+          settings: { orderAccounts: "name|asc", counterValue: usd.ticker },
+          countervalues: {
+            ...countervaluesInitialState,
+            rates: buildCV({ pair: { from: btc, to: usd }, latest: 30_000 }),
+          },
+        },
+      },
+    );
+
+    const previewBtc = result.current.previewAccounts.map(a => a.balance.div(oneBtc).toNumber());
+    // Preview: 6, 5, 4, 3, 2 BTC. The 1 BTC account is the only one left out.
+    expect(previewBtc).toEqual([6, 5, 4, 3, 2]);
+  });
+
   it("navigates to the token account URL when a parent account is provided", () => {
     const tokenAccount = genTokenAccount(0, ETH_ACCOUNT, usdcToken);
 
@@ -97,34 +129,29 @@ describe("useAddressListViewModel", () => {
 
     expect(mockNavigate).toHaveBeenCalledWith(
       getAccountUrl(tokenAccount.id, ETH_ACCOUNT.id),
-      expect.objectContaining({ state: { accountBackPath: "/asset/bitcoin" } }),
+      expect.objectContaining({
+        state: {
+          accountBackPath: "/asset/bitcoin",
+          assetAccountChainDepth: 2,
+          assetAccountChainBelow: "asset:bitcoin",
+        },
+      }),
     );
   });
 
-  it.each([false, true] as const)(
-    "navigates to the accounts sidebar when a token has no parent (asset section %s)",
-    shouldDisplayAssetSection => {
-      const tokenAccount = genTokenAccount(0, ETH_ACCOUNT, usdcToken);
+  it("navigates to the cryptos page when a token has no parent", () => {
+    const tokenAccount = genTokenAccount(0, ETH_ACCOUNT, usdcToken);
 
-      const { result } = renderHook(
-        () =>
-          useAddressListViewModel(
-            buildDistributionItem({ currency: btc, accounts: [tokenAccount] }),
-          ),
-        {
-          initialState: withFlagOverrides({
-            lwdWallet40: { enabled: true, params: { assetSection: shouldDisplayAssetSection } },
-          }),
-        },
-      );
+    const { result } = renderHook(() =>
+      useAddressListViewModel(buildDistributionItem({ currency: btc, accounts: [tokenAccount] })),
+    );
 
-      act(() => {
-        result.current.onAccountClick(tokenAccount, null);
-      });
+    act(() => {
+      result.current.onAccountClick(tokenAccount, null);
+    });
 
-      expect(mockNavigate).toHaveBeenCalledWith(getAccountsSidebarPath(shouldDisplayAssetSection));
-    },
-  );
+    expect(mockNavigate).toHaveBeenCalledWith(ACCOUNTS_SIDEBAR_PATH);
+  });
 
   it("opens the network-aware asset flow with the resolved network ledger ids", () => {
     mockNetworkLedgerIds.mockReturnValue(["ethereum", "base", "arbitrum", "optimism"]);

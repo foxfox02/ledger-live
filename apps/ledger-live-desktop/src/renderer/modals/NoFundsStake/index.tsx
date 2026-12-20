@@ -1,24 +1,27 @@
 import React, { useCallback, useEffect, useMemo } from "react";
-import { useDispatch } from "LLD/hooks/redux";
+import { useDispatch, useSelector } from "LLD/hooks/redux";
+import { flattenAccountsSelector } from "~/renderer/reducers/accounts";
 import { useNavigate, useLocation } from "react-router";
 import { useTranslation } from "react-i18next";
 import { Icon, Text } from "@ledgerhq/react-ui";
 import { useRampCatalog } from "@ledgerhq/live-common/platform/providers/RampCatalogProvider/useRampCatalog";
 
 import { Account, AccountLike } from "@ledgerhq/types-live";
-import { closeModal, openModal } from "~/renderer/actions/modals";
+import { closeModal } from "~/renderer/actions/modals";
 import Modal, { ModalBody } from "~/renderer/components/Modal";
 import Box from "~/renderer/components/Box";
 import EntryButton from "~/renderer/components/EntryButton/EntryButton";
 import CoinsIcon from "./assets/CoinsIcon";
-import { trackPage, track } from "~/renderer/analytics/segment";
+import { track, trackPage } from "@shared/analytics";
 import { RECEIVE_SOURCE_PAGE } from "LLD/features/Receive/types";
 import { stakeDefaultTrack } from "~/renderer/screens/stake/constants";
 import { CryptoCurrency } from "@domain/entity-currency-crypto";
 import { TokenCurrency } from "@domain/entity-currency-token";
 import { useFetchCurrencyAll } from "@ledgerhq/live-common/exchange/swap/hooks/index";
 import { isTokenAccount } from "@ledgerhq/ledger-wallet-framework/account/helpers";
+import { buildSwapNavigationState } from "LLD/features/Market/utils/swapNavigation";
 
+import { openReceiveFlow } from "LLD/features/Receive";
 const useText = (
   entryPoint: "noFunds" | "getFunds",
   ticker: CryptoCurrency["ticker"] | TokenCurrency["ticker"],
@@ -45,6 +48,17 @@ interface NoFundsStakeModalProps {
   entryPoint?: "get-funds" | undefined;
 }
 
+function pickSwapAccount(
+  account: AccountLike,
+  parentAccount: Account | null | undefined,
+  isAccountInStore: boolean,
+  isParentInStore: boolean,
+): AccountLike | undefined {
+  if (isAccountInStore) return account;
+  if (isParentInStore) return parentAccount ?? undefined;
+  return undefined;
+}
+
 const NoFundsStakeModal = ({ account, parentAccount, entryPoint }: NoFundsStakeModalProps) => {
   const { t } = useTranslation();
   const dispatch = useDispatch();
@@ -63,6 +77,12 @@ const NoFundsStakeModal = ({ account, parentAccount, entryPoint }: NoFundsStakeM
   }, [currency, currenciesAll]);
 
   const availableOnReceive = true;
+  const accounts = useSelector(flattenAccountsSelector);
+  const isAccountInStore = useMemo(
+    () => accounts.some(a => a.id === account.id),
+    [accounts, account.id],
+  );
+  const isParentInStore = !!parentAccount && accounts.some(a => a.id === parentAccount.id);
 
   const modalName = "MODAL_NO_FUNDS_STAKE";
 
@@ -95,14 +115,23 @@ const NoFundsStakeModal = ({ account, parentAccount, entryPoint }: NoFundsStakeM
     dispatch(closeModal(modalName));
 
     navigate("/swap", {
-      state: {
+      state: buildSwapNavigationState({
         defaultCurrency: currency,
-        defaultAccountId: account.id,
-        defaultParentAccountId: parentAccount?.id,
-        from: location.pathname,
-      },
+        fromPath: location.pathname,
+        account: pickSwapAccount(account, parentAccount, isAccountInStore, isParentInStore),
+        parentAccount: isAccountInStore ? (parentAccount ?? undefined) : undefined,
+      }),
     });
-  }, [currency, account, parentAccount, location, navigate, dispatch]);
+  }, [
+    currency,
+    account,
+    isAccountInStore,
+    isParentInStore,
+    parentAccount,
+    location,
+    navigate,
+    dispatch,
+  ]);
 
   const onReceive = useCallback(() => {
     track("button_clicked2", {
@@ -114,7 +143,7 @@ const NoFundsStakeModal = ({ account, parentAccount, entryPoint }: NoFundsStakeM
     dispatch(closeModal(modalName));
 
     dispatch(
-      openModal("MODAL_RECEIVE", {
+      openReceiveFlow({
         parentAccount,
         account,
         sourcePage: RECEIVE_SOURCE_PAGE.ACCOUNT_PAGE,
@@ -127,8 +156,12 @@ const NoFundsStakeModal = ({ account, parentAccount, entryPoint }: NoFundsStakeM
   }, [dispatch]);
 
   useEffect(() => {
-    trackPage("Stake", "Service_modal", {
-      source: location.pathname,
+    trackPage({
+      category: "Stake",
+      name: "Service_modal",
+      props: {
+        source: location.pathname,
+      },
     });
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, []);

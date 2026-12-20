@@ -1,15 +1,11 @@
+import { track } from "@shared/analytics";
 import { act, renderHook } from "@tests/test-renderer";
-import { track } from "~/analytics";
 import { usePortfolioAllAccounts } from "~/hooks/portfolio";
 import { useChartSectionViewModel } from "../useChartSectionViewModel";
 import { chartSectionInitialState, portfolioWithHistory } from "./fixtures";
 
 jest.mock("~/hooks/portfolio", () => ({
   usePortfolioAllAccounts: jest.fn(),
-}));
-
-jest.mock("~/analytics", () => ({
-  track: jest.fn(),
 }));
 
 const mockUsePortfolioAllAccounts = jest.mocked(usePortfolioAllAccounts);
@@ -30,7 +26,7 @@ describe("useChartSectionViewModel", () => {
     expect(result.current.chart.selectedRange).toBe("1w");
     expect(result.current.header.hoveredBalance).toBeNull();
     expect(result.current.header.scrubDateLabel).toBeUndefined();
-    expect(result.current.header.isBalanceAvailable).toBe(true);
+    expect(result.current.header.isVariationAvailable).toBe(true);
     expect(result.current.chart.showScrubberTooltip).toBe(false);
   });
 
@@ -95,9 +91,9 @@ describe("useChartSectionViewModel", () => {
     const { result } = renderHook(() => useChartSectionViewModel(), {
       overrideInitialState: state => ({
         ...chartSectionInitialState(state),
-        settings: {
-          ...chartSectionInitialState(state).settings,
-          discreetMode: true,
+        settingsSecurity: {
+          ...chartSectionInitialState(state).settingsSecurity,
+          hideBalance: true,
         },
       }),
     });

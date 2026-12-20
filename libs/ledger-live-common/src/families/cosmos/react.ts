@@ -1,15 +1,19 @@
 import invariant from "invariant";
 import { useEffect, useMemo, useState } from "react";
+import {
+  resolveSourceValidator,
+  resolveTransactionValidators,
+} from "@ledgerhq/coin-cosmos/buildTransaction";
 import cryptoFactory from "@ledgerhq/coin-cosmos/chain/chain";
 import {
   getCosmosPreloadDataUpdates,
   getCurrentCosmosPreloadData,
 } from "@ledgerhq/coin-cosmos/preloadedData";
+import { isStakingAccount, StakingValidatorItem, type Account } from "@ledgerhq/types-live";
 import { getAccountCurrency } from "../../account";
 import useMemoOnce from "../../hooks/useMemoOnce";
 import { searchFilter as defaultSearchFilter, mapDelegations } from "./logic";
 import type {
-  CosmosAccount,
   CosmosDelegationInfo,
   CosmosMappedDelegation,
   CosmosMappedValidator,
@@ -39,17 +43,14 @@ export function useCosmosFamilyPreloadData(currencyId?: string): CosmosPreloadDa
 }
 
 export function useCosmosFamilyMappedDelegations(
-  account: CosmosAccount,
+  account: Account,
   mode?: CosmosOperationMode,
 ): CosmosMappedDelegation[] {
-  const currencyId = account.currency.id;
-  const { validators } = useCosmosFamilyPreloadData(currencyId);
-
-  const delegations = account.cosmosResources?.delegations;
-  invariant(delegations, "cosmos: delegations is required");
+  invariant(isStakingAccount(account), "cosmos staking account required");
+  const { delegations, validators = [] } = account.stakingResources;
   const unit = getAccountCurrency(account).units[0];
   return useMemo(() => {
-    const mappedDelegations = mapDelegations(delegations || [], validators, unit);
+    const mappedDelegations = mapDelegations(delegations, validators, unit);
     return mode === "claimReward"
       ? mappedDelegations.filter(({ pendingRewards }) => pendingRewards.gt(0))
       : mappedDelegations;
@@ -57,7 +58,7 @@ export function useCosmosFamilyMappedDelegations(
 }
 
 export function useCosmosFamilyDelegationsQuerySelector(
-  account: CosmosAccount,
+  account: Account,
   transaction: Transaction,
   delegationSearchFilter: CosmosSearchFilter = defaultSearchFilter,
 ): {
@@ -72,14 +73,14 @@ export function useCosmosFamilyDelegationsQuerySelector(
     () => delegations.filter(delegationSearchFilter(query)),
     [query, delegations, delegationSearchFilter],
   );
-  const selectedValidator = transaction.validators && transaction.validators[0];
+  const selectedValidator = resolveTransactionValidators(transaction)[0];
   const value = useMemo(() => {
     switch (transaction.mode) {
-      case "redelegate":
-        invariant(transaction.sourceValidator, "cosmos: sourceValidator is required");
-        return options.find(
-          ({ validatorAddress }) => validatorAddress === transaction.sourceValidator,
-        );
+      case "redelegate": {
+        const sourceValidator = resolveSourceValidator(transaction);
+        invariant(sourceValidator, "cosmos: sourceValidator is required");
+        return options.find(({ validatorAddress }) => validatorAddress === sourceValidator);
+      }
 
       default:
         return (
@@ -132,14 +133,14 @@ export function useSortedValidators(
 
 export function useLedgerFirstShuffledValidatorsCosmosFamily(
   currencyId: string,
+  validators: StakingValidatorItem[] | undefined,
   searchInput?: string,
 ): CosmosValidatorItem[] {
-  const data = getCurrentCosmosPreloadData()[currencyId];
   const ledgerValidatorAddress = cryptoFactory(currencyId).ledgerValidator;
 
   return useMemo(() => {
-    return reorderValidators(data?.validators ?? [], ledgerValidatorAddress, searchInput);
-  }, [data, ledgerValidatorAddress, searchInput]);
+    return reorderValidators(validators ?? [], ledgerValidatorAddress, searchInput);
+  }, [validators, ledgerValidatorAddress, searchInput]);
 }
 
 function reorderValidators(

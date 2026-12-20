@@ -1,6 +1,6 @@
 import type { AccountLike } from "@ledgerhq/types-live";
 import type { TransactionStatus } from "../../../../coin-modules/transaction-types";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 
 /**
  * Known "insufficient funds" amount error names used by bridges.
@@ -14,6 +14,11 @@ const INSUFFICIENT_FUNDS_AMOUNT_ERROR_NAMES = [
   "NotEnoughBalanceInParentAccount",
   "NotEnoughBalanceToDelegate",
 ] as const;
+
+const INSUFFICIENT_FEE_FUNDS_ERROR_NAMES = new Set([
+  "SolanaNotEnoughSolForTokenTransfer",
+  "SolanaNotEnoughSolForRecipientTokenAccount",
+]);
 
 /**
  * Maximum amount the user can send (spendable/balance minus estimated fees).
@@ -42,10 +47,12 @@ export function getMaxAvailable(
 }
 
 /**
- * Returns true if the transaction status has an amount error that indicates
+ * Returns true if the transaction status has an amount error, or a native fee error, that indicates
  * insufficient funds (so the CTA can show "Get funds" instead of "Review").
  */
 export function isInsufficientFundsAmountError(status: TransactionStatus): boolean {
+  const feeErrorName = status.errors?.gasPrice?.name;
+  if (feeErrorName && INSUFFICIENT_FEE_FUNDS_ERROR_NAMES.has(feeErrorName)) return true;
   const amountError = status.errors?.amount;
   if (!amountError) return false;
   const errorName = amountError.name;

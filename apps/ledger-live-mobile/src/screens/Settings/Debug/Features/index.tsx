@@ -12,9 +12,8 @@ import CustomImage from "./CustomImage";
 import SettingsNavigationScrollView from "../../SettingsNavigationScrollView";
 import { StackNavigatorNavigation } from "~/components/RootNavigator/types/helpers";
 import { SettingsNavigatorStackParamList } from "~/components/RootNavigator/types/SettingsNavigator";
-import { FeatureToggle } from "@features/platform-feature-flags";
-import { InitialRange } from "~/components/RootNavigator/types/LandingPagesNavigator";
 import InfoModal from "~/modals/Info";
+import { LARGE_MOVER_DEBUG_PARAMS } from "LLM/features/LandingPages/screens/LargeMoverLandingPage/const";
 
 const OS_UPDATE_BANNER_OPTIONS: { value: DebugOsUpdateBannerMode; label: string }[] = [
   { value: "off", label: "Off" },
@@ -28,14 +27,16 @@ export default function Features() {
   const dispatch = useDispatch();
   const osUpdateBannerMode = useSelector(debugOsUpdateBannerModeSelector);
   const navigateToLargeMover = () => {
-    navigation.navigate(ScreenName.LargeMoverLandingPage, {
-      currencyIds: "BTC,ETH,SOL",
-      initialRange: InitialRange.Day,
-      ledgerIds: "bitcoin,ethereum,solana,ethereum/erc20/usd__coin,ethereum/erc20/wrapped_bitcoin",
-    });
+    navigation.navigate(ScreenName.LargeMoverLandingPage, LARGE_MOVER_DEBUG_PARAMS);
   };
   return (
     <SettingsNavigationScrollView>
+      <SettingsRow
+        title="Start Tour"
+        desc="Open Product Tour, Q2, and Q3 debug drawers"
+        iconLeft={<IconsLegacy.NewsMedium size={24} color="black" />}
+        onPress={() => navigation.navigate(ScreenName.DebugStartTour)}
+      />
       <SettingsRow
         title="Swap"
         desc="Enable/disable swap providers"
@@ -48,6 +49,12 @@ export default function Features() {
         desc="Test DeviceIntentExecutor orchestration and initialization"
         iconLeft={<IconsLegacy.NanoXFoldedMedium size={24} color="black" />}
         onPress={() => navigation.navigate(ScreenName.DebugDeviceIntentExecutor)}
+      />
+      <SettingsRow
+        title="OS Updates"
+        desc="Preview the update screens or run the real flow"
+        iconLeft={<IconsLegacy.NanoFirmwareUpdateMedium size={24} color="black" />}
+        onPress={() => navigation.navigate(ScreenName.DebugOsUpdates)}
       />
 
       <BLEPairingFlow />
@@ -93,6 +100,12 @@ export default function Features() {
         desc="Entry to the post onboarding flow"
         iconLeft={<IconsLegacy.UserMedium size={24} color="black" />}
         onPress={() => navigation.navigate(ScreenName.PostOnboardingDebugScreen)}
+      />
+      <SettingsRow
+        title="Device onboarding"
+        desc="Preview the checks screen states"
+        iconLeft={<IconsLegacy.NanoXFoldedMedium size={24} color="black" />}
+        onPress={() => navigation.navigate(ScreenName.DebugDeviceOnboarding)}
       />
       <SettingsRow
         title="Large-screen upsell"
@@ -165,22 +178,6 @@ export default function Features() {
         iconLeft={<Icons.Dollar />}
         onPress={navigateToLargeMover}
       />
-
-      <SettingsRow
-        title="Swiper"
-        desc="Swipe cards"
-        iconLeft={<Icons.CreditCard />}
-        onPress={() => navigation.navigate(ScreenName.DebugSwipe)}
-      />
-
-      <FeatureToggle featureId="llmModularDrawer">
-        <SettingsRow
-          title="MAD"
-          desc="Open & Debug Modular Asset Drawer"
-          iconLeft={<Icons.CoinsCrypto />}
-          onPress={() => navigation.navigate(ScreenName.DebugModularAssetDrawer)}
-        />
-      </FeatureToggle>
       <InfoModal
         isOpened={showBaseModalDemo}
         onClose={() => setShowBaseModalDemo(false)}

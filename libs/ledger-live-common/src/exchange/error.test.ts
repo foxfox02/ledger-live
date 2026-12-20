@@ -7,9 +7,68 @@ import {
   getErrorName,
   getErrorMessage,
   getSwapStepFromError,
+  getIsSwapRetryPending,
+  getIsSwapSignatureVerificationError,
+  toExchangeError,
+  withSignatureRetryCode,
 } from "./error";
 
 describe("exchange/error", () => {
+  describe("toExchangeError", () => {
+    it("keeps an Error as it is", () => {
+      const error = new TransportStatusError(0x6a80);
+
+      expect(toExchangeError(error)).toBe(error);
+    });
+
+    it("names a DMK error after its tag, with the message of its original error", () => {
+      const dmkError = {
+        _tag: "DeviceDisconnectedWhileSendingError",
+        originalError: new Error("link lost"),
+      };
+
+      const error = toExchangeError(dmkError);
+
+      expect(error).toBeInstanceOf(Error);
+      expect(error.name).toBe("DeviceDisconnectedWhileSendingError");
+      expect(error.message).toBe("link lost");
+      expect(error.cause).toBe(dmkError);
+    });
+
+    it("uses the tag as the message of a DMK error that carries none", () => {
+      expect(toExchangeError({ _tag: "UnknownDeviceError" }).message).toBe("UnknownDeviceError");
+    });
+
+    it("uses the own message of a DMK error that has no original error", () => {
+      const error = toExchangeError({ _tag: "EthAppCommandError", message: "Invalid data" });
+
+      expect(error.name).toBe("EthAppCommandError");
+      expect(error.message).toBe("Invalid data");
+    });
+
+    it("keeps the name and message of a plain object", () => {
+      const rejection = { name: "ProviderUnavailable", message: "Provider is down" };
+
+      const error = toExchangeError(rejection);
+
+      expect(error).toBeInstanceOf(Error);
+      expect(error.name).toBe("ProviderUnavailable");
+      expect(error.message).toBe("Provider is down");
+      expect(error.cause).toBe(rejection);
+    });
+
+    it("keeps the status code of a plain transport error, which the steps map from", () => {
+      const error = toExchangeError({ name: "TransportStatusError", statusCode: 0x6a84 });
+
+      expect(error.name).toBe("TransportStatusError");
+      expect(error).toHaveProperty("statusCode", 0x6a84);
+    });
+
+    it("wraps any other thrown value", () => {
+      expect(toExchangeError("boom")).toEqual(new Error("boom"));
+    });
+  });
+
   describe("getErrorName", () => {
     it("should return name from error object", () => {
       const error = { name: "ValidationError" };
@@ -261,6 +320,43 @@ describe("exchange/error", () => {
       // The error code should be overridden to INVALID_ADDRESS for this step
     });
 
+    it("should keep the title and message of a mapped status code", () => {
+      const result = convertTransportError("INIT", new TransportStatusError(0x6a84));
+
+      expect(result).toMatchObject({ title: "userRefused", message: "User refused" });
+    });
+
+    it("should keep the raw status code in the message of an unmapped status code", () => {
+      const result = convertTransportError("SET_PARTNER_KEY", new TransportStatusError(0x6807));
+
+      expect(result).toBeInstanceOf(CompleteExchangeError);
+      expect(result).toMatchObject({
+        step: "SET_PARTNER_KEY",
+        title: undefined,
+        message: "Unknown device status 0x6807 (UNKNOWN_ERROR)",
+      });
+    });
+
+    it("should keep the known status text of an unmapped status code", () => {
+      const transportError = new TransportStatusError(0x6985);
+
+      const result = convertTransportError("CHECK_REFUND_ADDRESS", transportError);
+
+      expect(result).toMatchObject({
+        step: "CHECK_REFUND_ADDRESS",
+        title: undefined,
+        message: "Unknown device status 0x6985 (CONDITIONS_OF_USE_NOT_SATISFIED)",
+      });
+    });
+
+    it("should omit the status text when the error has none", () => {
+      const error = { name: "TransportStatusError", statusCode: 0x6807 };
+
+      const result = convertTransportError("SET_PARTNER_KEY", error);
+
+      expect(result).toMatchObject({ title: undefined, message: "Unknown device status 0x6807" });
+    });
+
     it("should preserve error for non-TransportStatusError", () => {
       const error = new Error("Regular error");
       const result = convertTransportError("INIT", error);
@@ -352,6 +448,110 @@ describe("exchange/error", () => {
         const error = new CompleteExchangeError(step);
         expect(getSwapStepFromError(error)).toBe(step);
       });
+    });
+  });
+
+  describe("getIsSwapSignatureVerificationError", () => {
+    it("should match a device signature rejection on CHECK_TRANSACTION_SIGNATURE", () => {
+      const error = convertTransportError(
+        "CHECK_TRANSACTION_SIGNATURE",
+        new TransportStatusError(0x9d1a),
+      );
+
+      expect(getIsSwapSignatureVerificationError(error)).toBe(true);
+    });
+
+    it("should match a plain object carrying the same fields", () => {
+      const error = {
+        name: "CompleteExchangeError",
+        step: "CHECK_TRANSACTION_SIGNATURE",
+        title: "signVerificationFail",
+      };
+
+      expect(getIsSwapSignatureVerificationError(error)).toBe(true);
+    });
+
+    it("should not match a signature rejection on another step", () => {
+      const error = convertTransportError("CHECK_PARTNER", new TransportStatusError(0x9d1a));
+
+      expect(getIsSwapSignatureVerificationError(error)).toBe(false);
+    });
+
+    it("should not match another device status on CHECK_TRANSACTION_SIGNATURE", () => {
+      const error = convertTransportError(
+        "CHECK_TRANSACTION_SIGNATURE",
+        new TransportStatusError(0x6a80),
+      );
+
+      expect(getIsSwapSignatureVerificationError(error)).toBe(false);
+    });
+
+    it("should not match non-exchange errors", () => {
+      expect(getIsSwapSignatureVerificationError(new Error("signVerificationFail"))).toBe(false);
+      expect(getIsSwapSignatureVerificationError(null)).toBe(false);
+      expect(getIsSwapSignatureVerificationError("signVerificationFail")).toBe(false);
+    });
+  });
+
+  describe("withSignatureRetryCode", () => {
+    const signatureError = new CompleteExchangeError(
+      "CHECK_TRANSACTION_SIGNATURE",
+      "signVerificationFail",
+      "Signature verification failed",
+    );
+
+    it("should tag the first attempt with code R0", () => {
+      expect(withSignatureRetryCode(signatureError, 0).message).toBe(
+        "Signature verification failed Code: R0",
+      );
+    });
+
+    it("should tag a retry with its retry count", () => {
+      expect(withSignatureRetryCode(signatureError, 2).message).toBe(
+        "Signature verification failed Code: R2",
+      );
+    });
+
+    it("should keep the error recognisable as a signature rejection", () => {
+      const tagged = withSignatureRetryCode(signatureError, 1);
+
+      expect(tagged).toMatchObject({
+        name: "CompleteExchangeError",
+        step: "CHECK_TRANSACTION_SIGNATURE",
+        title: "signVerificationFail",
+      });
+      expect(getIsSwapSignatureVerificationError(tagged)).toBe(true);
+    });
+
+    it("should return other errors unchanged", () => {
+      const partnerError = new CompleteExchangeError("CHECK_PARTNER", "signVerificationFail");
+
+      expect(withSignatureRetryCode(partnerError, 1)).toBe(partnerError);
+    });
+  });
+
+  describe("getIsSwapRetryPending", () => {
+    const signatureError = new CompleteExchangeError(
+      "CHECK_TRANSACTION_SIGNATURE",
+      "signVerificationFail",
+      "Signature verification failed",
+    );
+
+    it("should be pending when the request allows a retry and the signature was rejected", () => {
+      expect(getIsSwapRetryPending({ willRetryOnSignatureError: true }, signatureError)).toBe(true);
+    });
+
+    it("should not be pending when no retry is left", () => {
+      expect(getIsSwapRetryPending({ willRetryOnSignatureError: false }, signatureError)).toBe(
+        false,
+      );
+      expect(getIsSwapRetryPending({}, signatureError)).toBe(false);
+    });
+
+    it("should not be pending for other errors", () => {
+      const otherError = new CompleteExchangeError("CHECK_PARTNER", "signVerificationFail");
+
+      expect(getIsSwapRetryPending({ willRetryOnSignatureError: true }, otherError)).toBe(false);
     });
   });
 

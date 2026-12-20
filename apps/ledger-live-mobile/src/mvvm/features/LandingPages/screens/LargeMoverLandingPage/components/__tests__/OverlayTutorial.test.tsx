@@ -4,13 +4,10 @@ import { LargeMoverLandingPage } from "../..";
 import { ScreenName } from "~/const";
 import { State } from "~/reducers/types";
 import { Text, View } from "react-native";
-import {
-  InitialRange,
-  LandingPagesNavigatorParamList,
-} from "~/components/RootNavigator/types/LandingPagesNavigator";
+import { LandingPagesNavigatorParamList } from "~/components/RootNavigator/types/LandingPagesNavigator";
 import { RouteProp } from "@react-navigation/core";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import { mockChartData, mockCurrencyData } from "../../fixtures/currency";
+import { mockChartData } from "../../fixtures/currency";
 import { INITIAL_STATE } from "~/reducers/settings";
 
 jest.mock("LLM/components/Swiper/components/Swiper", () => ({
@@ -28,14 +25,8 @@ jest.mock("~/logic/getWindowDimensions", () => () => ({ height: 1000 }));
 
 jest.mock("../../hooks/useLargeMover", () => ({
   useLargeMover: () => ({
-    currencies: [
-      {
-        id: mockCurrencyData.id,
-        data: mockCurrencyData,
-        isLoading: false,
-        isError: false,
-      },
-    ],
+    currencies: { cryptoOrTokenCurrencies: {} },
+    currenciesIds: ["bitcoin", "ethereum"],
     loading: false,
     isError: false,
   }),
@@ -43,27 +34,18 @@ jest.mock("../../hooks/useLargeMover", () => ({
 
 jest.mock("@ledgerhq/live-common/market/hooks/useLargeMoverChartData", () => ({
   useLargeMoverChartData: () => ({
-    chartDataArray: [
-      {
-        idChartData: "ethereum",
-        chartData: mockChartData,
-        isLoading: false,
-        isError: false,
-      },
-    ],
-    loadingChart: false,
+    chartData: mockChartData,
+    isLoading: false,
+    isError: false,
   }),
 }));
 
 jest.mock("@ledgerhq/live-common/market/hooks/useLargeMoverCurrencies", () => ({
-  useLargeMoverCurrencies: () => [
-    {
-      id: "ethereum",
-      data: mockCurrencyData,
-      isLoading: false,
-      isError: false,
-    },
-  ],
+  useLargeMoverCurrencies: () => ({
+    markets: [],
+    isLoading: false,
+    isError: false,
+  }),
 }));
 
 // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
@@ -71,8 +53,8 @@ const mockRoute = {
   key: "LargeMoverRouteKey",
   name: ScreenName.LargeMoverLandingPage,
   params: {
-    currencyIds: "BTC,ETH",
-    initialRange: InitialRange.Day,
+    ledgerIds: "bitcoin,ethereum",
+    initialRange: "day",
   },
 } as RouteProp<LandingPagesNavigatorParamList, ScreenName.LargeMoverLandingPage>;
 

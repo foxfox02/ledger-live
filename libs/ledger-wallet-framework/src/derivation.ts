@@ -1,5 +1,7 @@
+// The scan tables below are mirrored in @domain/entity-derivation-mode: see domain/entity/derivation-mode/README.md.
 import { getCurrenciesResolver } from "./currencies/resolver";
 import { getEnv } from "@ledgerhq/live-env";
+import { getKeychainObservableRange } from "./scanRules";
 import type { CryptoCurrency } from "./types";
 import { DerivationMode } from "@ledgerhq/types-live";
 
@@ -229,7 +231,7 @@ const modes: Readonly<Record<DerivationMode, ModeSpec>> = Object.freeze({
 //   modes[mode] = spec;
 // }
 
-const legacyDerivations: Partial<Record<CryptoCurrency["id"], DerivationMode[]>> = {
+const legacyDerivations: Partial<Record<string, DerivationMode[]>> = {
   aeternity: ["aeternity"],
   bitcoin_cash: [],
   tezos: ["galleonL", "tezboxL", "tezosSecp256k1", "tezosbip44h", "tezbox"],
@@ -281,8 +283,22 @@ export const asDerivationMode = (derivationMode: string): DerivationMode => {
   return derivationMode;
 };
 export const getAllDerivationModes = (): DerivationMode[] => Object.keys(modes) as DerivationMode[];
-export const getMandatoryEmptyAccountSkip = (derivationMode: DerivationMode): number =>
-  modes[derivationMode]?.mandatoryEmptyAccountSkip ?? 0;
+// Per-currency gap limit, applied on top of the derivation mode one (the highest wins).
+// Hypercore shares the EVM derivation index with Arbitrum, so a legacy Perps account
+// can live on index N with no Hyperliquid activity on the lower indexes. A dedicated
+// derivation mode would change account ids.
+const mandatoryEmptyAccountSkipByCurrency: Partial<Record<string, number>> = {
+  hypercore: 10,
+};
+export const getMandatoryEmptyAccountSkip = (
+  derivationMode: DerivationMode,
+  currency: CryptoCurrency,
+): number => {
+  const keychainObservableRange = getKeychainObservableRange();
+  const mandatoryEmptyAccountSkip = modes[derivationMode]?.mandatoryEmptyAccountSkip ?? 0;
+  const currencyEmptyAccountSkip = mandatoryEmptyAccountSkipByCurrency[currency.id] ?? 0;
+  return Math.max(mandatoryEmptyAccountSkip, currencyEmptyAccountSkip, keychainObservableRange);
+};
 export const isInvalidDerivationMode = (derivationMode: DerivationMode): boolean =>
   (modes[derivationMode] as { isInvalid: boolean }).isInvalid || false;
 export const isSegwitDerivationMode = (derivationMode: DerivationMode): boolean =>
@@ -400,6 +416,8 @@ const disableBIP44: Record<string, boolean> = {
   assethub_westend: true,
   bittensor: true,
   solana: true,
+  solana_testnet: true,
+  solana_devnet: true,
   hedera: true,
   hedera_testnet: true,
   cardano: true,
@@ -442,6 +460,8 @@ const seedIdentifierPath = (currencyId: string): SeedPathFn => {
     case "mina":
       return ({ purpose, coinType }) => `${purpose}'/${coinType}'/0'/0/0`;
     case "solana":
+    case "solana_testnet":
+    case "solana_devnet":
       return ({ purpose, coinType }) => `${purpose}'/${coinType}'`;
     case "hedera":
     case "hedera_testnet":
@@ -505,7 +525,8 @@ export const getDerivationModesForCurrency = (currency: CryptoCurrency): Derivat
     if (
       currency.id === "bitcoin" ||
       currency.id === "bitcoin_testnet" ||
-      currency.id === "bitcoin_regtest"
+      currency.id === "bitcoin_regtest" ||
+      currency.id === "bitcoin_signet"
     ) {
       all.push("taproot");
     }

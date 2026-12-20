@@ -11,11 +11,13 @@ import type {
   TransactionStatus as ZcashTransactionStatus,
   ZcashAccount,
 } from "@ledgerhq/coin-zcash/types/bridge";
-import type { ZcashConfigInfo } from "@ledgerhq/coin-zcash/config";
+import type { ZcashCoinConfig } from "@ledgerhq/coin-zcash/config";
 import type Transport from "@ledgerhq/hw-transport";
 import type { Bridge } from "@ledgerhq/types-live";
 import { createResolver, executeWithSigner, type CreateSigner } from "../../bridge/setup";
-import { getCurrencyConfiguration } from "../../config";
+import { buildContext } from "../../bridge/generic-coin-framework/api/context";
+import { isZcashShieldedEnabled } from "../../bridge/zcashRouting";
+import { createDeriveAccountDescriptor } from "./deriveAccountDescriptor";
 
 type TransportWithDmk = Transport &
   Partial<{
@@ -31,24 +33,22 @@ const createSigner: CreateSigner<ZcashSigner> = (transport: TransportWithDmk) =>
 
 const signerContext = executeWithSigner(createSigner);
 
-const getCurrencyConfig = (currencyId?: string) => {
-  invariant(currencyId, "zcash: currencyId is required in getCurrencyConfig");
-  return { info: getCurrencyConfiguration<ZcashConfigInfo>(currencyId) };
-};
-
 const bridge: Bridge<ZcashTransaction, ZcashAccount, ZcashTransactionStatus> = createBridges(
   signerContext,
-  getCurrencyConfig,
+  buildContext<ZcashCoinConfig>("zcash"),
+  { isShieldedEnabled: isZcashShieldedEnabled },
 );
 
 const resolver = createResolver(createSigner, zcashAddressResolver);
 
 // No `messageSigner`: the Zcash DMK signer kit does not expose message
 // signing (see @ledgerhq/coin-zcash/types/signer BitcoinSigner surface).
-export { bridge, resolver, signerContext };
+const deriveAccountDescriptor = createDeriveAccountDescriptor(resolver, createSigner);
+
+export { bridge, resolver, signerContext, deriveAccountDescriptor };
 
 // Re-exported so the host apps can mirror the `zcashShielded` feature flag (via
 // `useFeature` → `setZcashShieldedEnabled`) from the same setup module they
-// already import. The bridge router reads that mirror to decide which module
-// serves a Zcash account -- see `bridge/zcashRouting.ts`.
+// already import. The bridge reads that mirror to decide whether it runs the
+// shielded engine or stays transparent-only -- see `bridge/zcashRouting.ts`.
 export { setZcashShieldedEnabled } from "../../bridge/zcashRouting";

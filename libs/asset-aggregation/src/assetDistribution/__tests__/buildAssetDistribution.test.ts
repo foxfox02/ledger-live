@@ -1,18 +1,18 @@
 import { buildAssetDistribution } from "../buildAssetDistribution";
 import type { AssetsDataLike, BuildAssetDistributionOpts } from "../types";
+import { AggregatedAssetIdSchema, CryptoAssetMetaSchema } from "@domain/entity-aggregated-asset";
 import type { Account } from "@ledgerhq/types-live";
 import type { CryptoCurrency } from "@domain/entity-currency-crypto";
 import BigNumber from "bignumber.js";
-import type { CounterValuesState } from "@ledgerhq/live-countervalues/types";
+import { resetRateLookup, setRateLookup } from "../../rateLookup";
 
 const mockFindCryptoCurrencyById = jest.fn();
 
-jest.mock("@domain/entity-currency-crypto", () => ({
-  findCryptoCurrencyById: (...args: unknown[]) => mockFindCryptoCurrencyById(...args),
-}));
+const assetsIds = (ids: Record<string, string>) => CryptoAssetMetaSchema.shape.assetsIds.parse(ids);
 
-jest.mock("@ledgerhq/live-countervalues/logic", () => ({
-  calculate: jest.fn((_state, { value }: { value: number }) => value * 2),
+jest.mock("@domain/entity-currency-crypto", () => ({
+  ...jest.requireActual("@domain/entity-currency-crypto"),
+  findCryptoCurrencyById: (...args: unknown[]) => mockFindCryptoCurrencyById(...args),
 }));
 
 function makeCurrency(id: string, name = id, magnitude = 8): CryptoCurrency {
@@ -35,10 +35,18 @@ function makeAccount(id: string, currency: CryptoCurrency, balance: number): Acc
   } as unknown as Account;
 }
 
-const cvState = {} as CounterValuesState;
+const cvState = {};
 const usd = { type: "FiatCurrency", id: "usd", ticker: "USD" } as any;
 
 describe("buildAssetDistribution", () => {
+  beforeEach(() => {
+    setRateLookup({ calculate: (_snapshot, { value }) => value * 2 });
+  });
+
+  afterAll(() => {
+    resetRateLookup();
+  });
+
   const ethMainnet = makeCurrency("ethereum", "Ethereum");
   const ethArbitrum = makeCurrency("arbitrum", "Arbitrum");
   const ethBase = makeCurrency("base", "Base");
@@ -56,17 +64,17 @@ describe("buildAssetDistribution", () => {
   const assetsData: AssetsDataLike = {
     cryptoAssets: {
       "urn:crypto:meta-currency:ethereum": {
-        id: "urn:crypto:meta-currency:ethereum",
-        assetsIds: {
+        id: AggregatedAssetIdSchema.parse("urn:crypto:meta-currency:ethereum"),
+        assetsIds: assetsIds({
           ethereum: "ethereum",
           arbitrum: "arbitrum",
           base: "base",
           optimism: "optimism",
-        },
+        }),
       },
       "urn:crypto:meta-currency:bitcoin": {
-        id: "urn:crypto:meta-currency:bitcoin",
-        assetsIds: { bitcoin: "bitcoin" },
+        id: AggregatedAssetIdSchema.parse("urn:crypto:meta-currency:bitcoin"),
+        assetsIds: assetsIds({ bitcoin: "bitcoin" }),
       },
     },
     markets: {
@@ -130,8 +138,8 @@ describe("buildAssetDistribution", () => {
       cryptoAssets: {
         ...assetsData.cryptoAssets,
         "urn:crypto:meta-currency:ethereum": {
-          id: "urn:crypto:meta-currency:ethereum",
-          assetsIds: { base: "base", optimism: "optimism" },
+          id: AggregatedAssetIdSchema.parse("urn:crypto:meta-currency:ethereum"),
+          assetsIds: assetsIds({ base: "base", optimism: "optimism" }),
         },
       },
       markets: {
@@ -249,12 +257,12 @@ describe("buildAssetDistribution", () => {
     const arbAssetsData: AssetsDataLike = {
       cryptoAssets: {
         arbitrum: {
-          id: "arbitrum",
+          id: AggregatedAssetIdSchema.parse("arbitrum"),
           ticker: "ARB",
-          assetsIds: {
+          assetsIds: assetsIds({
             ethereum: "ethereum/erc20/arbitrum",
             arbitrum: "arbitrum",
-          },
+          }),
         },
       },
       markets: {
@@ -282,11 +290,11 @@ describe("buildAssetDistribution", () => {
     const tetherAssetsData: AssetsDataLike = {
       cryptoAssets: {
         "urn:crypto:meta-currency:tether": {
-          id: "urn:crypto:meta-currency:tether",
-          assetsIds: {
+          id: AggregatedAssetIdSchema.parse("urn:crypto:meta-currency:tether"),
+          assetsIds: assetsIds({
             ethereum: "ethereum/erc20/usd_tether__erc20_",
             bsc: "bsc/bep20/binance-peg_bsc-usd",
-          },
+          }),
         },
       },
       markets: {},

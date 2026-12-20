@@ -1,10 +1,8 @@
 import { getAccountBannerState } from "./banner";
-import * as preloadedData from "@ledgerhq/coin-near/preload";
 import * as logic from "@ledgerhq/coin-near/logic";
 
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import type { NearAccount, NearValidatorItem } from "@ledgerhq/coin-near/types";
-import type { NearStakingPosition } from "@ledgerhq/coin-near/api/sdk.types";
 
 const ledgerValidator: NearValidatorItem = {
   validatorAddress: "ledgerbyfigment.poolv1.near",
@@ -77,31 +75,19 @@ const account: NearAccount = {
     storageUsageBalance: new BigNumber("5.182e+22"),
     stakingPositions: [],
   },
-};
+  // Framework staking positions — banner.ts reads from here after the generic adapter migration.
+  stakingPositions: [],
+} as unknown as NearAccount;
 
 const validators = [expensiveValidator, cheapValidator, ledgerValidator];
-const validatorsMap = {
-  storageCost: new BigNumber("10000000000000000000"),
-  gasPrice: new BigNumber("100000000"),
-  createAccountCostSend: new BigNumber("99607375000"),
-  createAccountCostExecution: new BigNumber("99607375000"),
-  transferCostSend: new BigNumber("115123062500"),
-  transferCostExecution: new BigNumber("115123062500"),
-  addKeyCostSend: new BigNumber("101765125000"),
-  addKeyCostExecution: new BigNumber("101765125000"),
-  receiptCreationSend: new BigNumber("108059500000"),
-  receiptCreationExecution: new BigNumber("108059500000"),
-  validators,
-};
 
 describe("near/banner", () => {
   afterEach(() => {
     jest.restoreAllMocks();
   });
   it("should not display the banner is account is", async () => {
-    jest.spyOn(preloadedData, "getCurrentNearPreloadData").mockReturnValue(validatorsMap);
     jest.spyOn(logic, "canStake").mockReturnValue(false);
-    const result = getAccountBannerState(account);
+    const result = getAccountBannerState(account, validators);
     expect(result).toStrictEqual({
       display: false,
       redelegate: false,
@@ -110,9 +96,11 @@ describe("near/banner", () => {
     });
   });
   it("should return display delegate mode is account is not empty", async () => {
-    jest.spyOn(preloadedData, "getCurrentNearPreloadData").mockReturnValue(validatorsMap);
     jest.spyOn(logic, "canUnstake").mockReturnValue(true);
-    const result = getAccountBannerState(account);
+    // canStake reads the coin module's own preload cache, so pin it here rather than let the
+    // banner depend on what this fixture balance can afford.
+    jest.spyOn(logic, "canStake").mockReturnValue(true);
+    const result = getAccountBannerState(account, validators);
     expect(result).toStrictEqual({
       display: true,
       redelegate: false,
@@ -120,21 +108,36 @@ describe("near/banner", () => {
       ledgerValidator,
     });
   });
+  it("hides the banner while the validator list is empty", async () => {
+    const result = getAccountBannerState(account, []);
+
+    expect(result).toStrictEqual({
+      display: false,
+      redelegate: false,
+      validatorId: "",
+      ledgerValidator: undefined,
+    });
+  });
+
   it("should return display redelegate mode when deactive is an action", async () => {
-    const badValidator: NearStakingPosition = {
-      staked: new BigNumber("1.29802125309300073830514e+23"),
-      available: new BigNumber("1"),
-      pending: new BigNumber("0"),
-      validatorId: "vcap.poolv1.near",
-    };
-    jest.spyOn(preloadedData, "getCurrentNearPreloadData").mockReturnValue(validatorsMap);
-    account.nearResources?.stakingPositions.push(badValidator);
-    const result = getAccountBannerState(account);
+    jest.spyOn(logic, "canUnstake").mockReturnValue(true);
+    // Set framework stakingPositions for the bad (expensive) validator
+    (account as unknown as { stakingPositions: unknown[] }).stakingPositions = [
+      {
+        state: "active",
+        delegate: "vcap.poolv1.near",
+        amount: new BigNumber("1.29802125309300073830514e+23"),
+      },
+      { state: "withdrawable", delegate: "vcap.poolv1.near", amount: new BigNumber("1") },
+    ];
+    const result = getAccountBannerState(account, validators);
     expect(result).toStrictEqual({
       display: true,
       redelegate: true,
       validatorId: "vcap.poolv1.near",
       ledgerValidator,
     });
+    // Reset for subsequent tests
+    (account as unknown as { stakingPositions: unknown[] }).stakingPositions = [];
   });
 });

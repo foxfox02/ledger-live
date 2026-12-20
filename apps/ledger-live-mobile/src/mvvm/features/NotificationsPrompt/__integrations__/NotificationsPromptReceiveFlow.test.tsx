@@ -1,3 +1,4 @@
+import { track } from "@shared/analytics";
 import React from "react";
 import { View } from "react-native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
@@ -13,7 +14,6 @@ import ReceiveFundsNavigator from "~/components/RootNavigator/ReceiveFundsNaviga
 import { NavigatorName, ScreenName } from "~/const";
 import { BTC_ACCOUNT } from "@ledgerhq/live-common/modularDrawer/__mocks__/accounts.mock";
 import GlobalDrawers from "~/GlobalDrawers";
-import { track } from "~/analytics";
 import { AuthorizationStatus } from "@react-native-firebase/messaging";
 import {
   createNotificationsPromptFeatureFlags,
@@ -44,6 +44,8 @@ jest.mock("@react-native-firebase/messaging", () => {
       requestPermission: mockRequestPermission,
       hasPermission: mockHasPermission,
     })),
+    requestPermission: () => mockRequestPermission(),
+    hasPermission: () => mockHasPermission(),
   };
 });
 
@@ -127,13 +129,13 @@ describe("NotificationsPrompt receive flow", () => {
           ...state.notifications,
           permissionStatus: AuthorizationStatus.NOT_DETERMINED,
         },
+        settingsNotifications: {
+          ...state.settingsNotifications,
+          areNotificationsAllowed: true,
+        },
         settings: {
           ...state.settings,
           readOnlyModeEnabled: true,
-          notifications: {
-            ...state.settings.notifications,
-            areNotificationsAllowed: true,
-          },
         },
       })),
     });
@@ -189,14 +191,14 @@ describe("NotificationsPrompt receive flow", () => {
             ...state.notifications,
             permissionStatus: AuthorizationStatus.AUTHORIZED,
           },
+          settingsNotifications: {
+            ...state.settingsNotifications,
+            areNotificationsAllowed: true,
+            transactionsAlertsCategory: false,
+          },
           settings: {
             ...state.settings,
             readOnlyModeEnabled: true,
-            notifications: {
-              ...state.settings.notifications,
-              areNotificationsAllowed: true,
-              transactionsAlertsCategory: false,
-            },
           },
         }),
       ),

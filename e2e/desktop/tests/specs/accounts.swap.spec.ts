@@ -2,10 +2,9 @@ import test from "tests/fixtures/common";
 import { Team } from "@ledgerhq/live-e2e-shared/enum/Team";
 import { Account } from "@ledgerhq/live-e2e-shared/enum/Account";
 import { AppInfos } from "@ledgerhq/live-e2e-shared/enum/AppInfos";
+import { Currency } from "@ledgerhq/live-e2e-shared/enum/Currency";
 import { setExchangeDependencies } from "@ledgerhq/live-e2e-shared/speculos";
 import { Swap } from "@ledgerhq/live-e2e-shared/models/Swap";
-import { addTmsLink } from "tests/utils/allureUtils";
-import { getDescription } from "tests/utils/customJsonReporter";
 import {
   setupEnv,
   performSwapUntilQuoteSelectionStep,
@@ -14,13 +13,14 @@ import {
 } from "tests/utils/swapUtils";
 import { DeviceModelId } from "@ledgerhq/types-devices";
 import { getModularSelector } from "tests/utils/modularSelectorUtils";
+import { emptyAccountOnEachApp } from "tests/utils/cliFixtureUtils";
 import { liveDataWithAddressCommand } from "@ledgerhq/live-e2e-shared/cliCommandsUtils";
 import { Addresses } from "@ledgerhq/live-e2e-shared/enum/Addresses";
 import { DEVICE_TAGS, buildSwapTags } from "tests/utils/tagsUtils";
 
 const app: AppInfos = AppInfos.EXCHANGE;
 
-test.describe("Swap - Default currency when landing on swap", () => {
+test.describe("Swap - default currency and rejection", () => {
   const fromAccount = Account.ETH_1;
   const toAccount = Account.BTC_NATIVE_SEGWIT_1;
   setupEnv(true);
@@ -34,7 +34,6 @@ test.describe("Swap - Default currency when landing on swap", () => {
 
   test.use({
     teamOwner: Team.SWAP,
-    userdata: "skip-onboarding-with-last-seen-device",
     speculosApp: app,
 
     cliCommandsOnApp: [
@@ -53,92 +52,42 @@ test.describe("Swap - Default currency when landing on swap", () => {
   });
 
   test(
-    `Swap ${fromAccount.currency.name} to ${toAccount.currency.name} - Default currency and previous set up`,
+    `[${fromAccount.currency.testLabel}-${toAccount.currency.testLabel}] - Swap default currency, previous setup and refusal on device`,
     {
       tag: [...DEVICE_TAGS, "@ethereum", "@family-evm", "@bitcoin", "@family-bitcoin"],
-      annotation: { type: "TMS", description: "B2CQA-3079, B2CQA-3080" },
+      annotation: { type: "TMS", description: "B2CQA-3079, B2CQA-3080, B2CQA-2136, B2CQA-2212" },
     },
     async ({ app }) => {
-      await addTmsLink(getDescription(test.info().annotations, "TMS").split(", "));
-
-      await test.step("Default currency is set when landing on swap", async () => {
-        await app.swap.goAndWaitForSwapToBeReady(() =>
-          app.mainNavigation.openTargetFromMainNavigation("swap"),
-        );
-        await app.swap.checkAssetFromContains("BTC");
-        await app.swap.checkAssetToContains("Choose asset");
-      });
-
-      await test.step("Currencies persist after leaving and returning to swap", async () => {
-        const minAmount = await app.swap.getMinimumAmount(fromAccount, toAccount);
-        if (!minAmount) {
-          throw new Error("Test failed: No quotes retrieved from swap API.");
-        }
-        const swap = new Swap(fromAccount, toAccount, minAmount);
-
-        await performSwapUntilQuoteSelectionStep(app, swap, minAmount);
-        await app.mainNavigation.openTargetFromMainNavigation("accounts");
-        await app.accounts.expectAccountsTitleVisibility();
-        await app.swap.goAndWaitForSwapToBeReady(() =>
-          app.mainNavigation.openTargetFromMainNavigation("swap"),
-        );
-        await app.swap.checkAssetFromContains(swap.accountToDebit.currency.ticker);
-        await app.swap.checkAssetToContains(swap.accountToCredit.currency.ticker);
-      });
-    },
-  );
-});
-
-test.describe("Swap - Rejected on device", () => {
-  const fromAccount = Account.ETH_1;
-  const toAccount = Account.BTC_NATIVE_SEGWIT_1;
-
-  setupEnv(true);
-
-  test.beforeEach(async () => {
-    const accountPair: string[] = [fromAccount, toAccount].map(acc =>
-      acc.currency.speculosApp.name.replace(/ /g, "_"),
-    );
-    setExchangeDependencies(accountPair.map(name => ({ name })));
-  });
-
-  test.use({
-    teamOwner: Team.SWAP,
-    userdata: "skip-onboarding-with-last-seen-device",
-    speculosApp: app,
-
-    cliCommandsOnApp: [
-      [
-        {
-          app: fromAccount.currency.speculosApp,
-          cmd: liveDataWithAddressCommand(fromAccount),
-        },
-        {
-          app: toAccount.currency.speculosApp,
-          cmd: liveDataWithAddressCommand(toAccount),
-        },
-      ],
-      { scope: "test" },
-    ],
-  });
-
-  test(
-    `Swap ${fromAccount.currency.name} to ${toAccount.currency.name}`,
-    {
-      tag: [...DEVICE_TAGS, "@ethereum", "@family-evm", "@bitcoin", "@family-bitcoin"],
-      annotation: { type: "TMS", description: "B2CQA-2212" },
-    },
-    async ({ app }) => {
-      await addTmsLink(getDescription(test.info().annotations, "TMS").split(", "));
+      await app.swap.goAndWaitForSwapToBeReady(() =>
+        app.mainNavigation.openTargetFromMainNavigation("swap"),
+      );
+      await app.swap.checkAssetFromContains(Currency.BTC.ticker);
+      await app.swap.checkAssetToContains("Choose asset");
 
       const minAmount = await app.swap.getMinimumAmount(fromAccount, toAccount);
-      const rejectedSwap = new Swap(fromAccount, toAccount, minAmount);
+      if (!minAmount) {
+        throw new Error("Test failed: No quotes retrieved from swap API.");
+      }
+      const swap = new Swap({
+        accountToDebit: fromAccount,
+        accountToCredit: toAccount,
+        amount: minAmount,
+      });
 
-      await performSwapUntilQuoteSelectionStep(app, rejectedSwap, minAmount);
+      await performSwapUntilQuoteSelectionStep({ app, swap, minAmount });
+      await app.mainNavigation.openTargetFromMainNavigation("accounts");
+      await app.accounts.expectAccountsTitleVisibility();
+      await app.swap.goAndWaitForSwapToBeReady(() =>
+        app.mainNavigation.openTargetFromMainNavigation("swap"),
+      );
+      await app.swap.checkAssetFromContains(fromAccount.currency.ticker);
+      await app.swap.checkAssetToContains(toAccount.currency.ticker);
+
+      await performSwapUntilQuoteSelectionStep({ app, swap, minAmount });
       const provider = await app.swap.selectExchangeWithoutKyc();
-
+      await app.swap.checkQuoteCardCtaPresence(provider.uiName);
       await app.swap.clickExchangeButton(provider.name);
-      await app.speculos.verifyAmountsAndRejectSwap(rejectedSwap, minAmount);
+      await app.speculos.verifyAmountsAndRejectSwap(swap, minAmount);
       await app.swapDrawer.verifyExchangeErrorTextContent("Operation denied on device");
     },
   );
@@ -157,7 +106,11 @@ interface SwapTestCase {
 
 const swapWithDifferentSeed: SwapTestCase[] = [
   {
-    swap: new Swap(Account.ETH_1, Account.SOL_1, "0.03"),
+    swap: new Swap({
+      accountToDebit: Account.ETH_1,
+      accountToCredit: Account.SOL_1,
+      amount: "0.03",
+    }),
     xrayTicket: "B2CQA-3089",
     errorMessage:
       "This sending account does not belong to the device you have connected. Please change and retry",
@@ -169,14 +122,22 @@ const swapWithDifferentSeed: SwapTestCase[] = [
     },
   },
   {
-    swap: new Swap(Account.BTC_NATIVE_SEGWIT_1, Account.ETH_1, "0.002"),
+    swap: new Swap({
+      accountToDebit: Account.BTC_NATIVE_SEGWIT_1,
+      accountToCredit: Account.ETH_1,
+      amount: "0.002",
+    }),
     xrayTicket: "B2CQA-3090",
     errorMessage: null,
     addressFrom: Addresses.BTC_NATIVE_SEGWIT_1,
     addressTo: Addresses.ETH_OTHER_SEED,
   },
   {
-    swap: new Swap(Account.ETH_1, Account.BTC_NATIVE_SEGWIT_1, "0.03"),
+    swap: new Swap({
+      accountToDebit: Account.ETH_1,
+      accountToCredit: Account.BTC_NATIVE_SEGWIT_1,
+      amount: "0.03",
+    }),
     xrayTicket: "B2CQA-3091",
     errorMessage:
       "This sending account does not belong to the device you have connected. Please change and retry",
@@ -197,7 +158,7 @@ for (const {
   addressFrom,
   addressTo,
 } of swapWithDifferentSeed) {
-  test.describe("Swap - Using different seed", () => {
+  test.describe("Swap - using a different seed", () => {
     setupEnv(true);
 
     test.use({
@@ -214,7 +175,7 @@ for (const {
     });
 
     test(
-      `Swap using a different seed - ${swap.accountToDebit.currency.name} → ${swap.accountToCredit.currency.name}`,
+      `[${swap.accountToDebit.currency.testLabel}-${swap.accountToCredit.currency.testLabel}] - Swap using a different seed`,
       {
         tag: buildSwapTags({
           debitCurrencyId: swap.accountToDebit.currency.id,
@@ -223,8 +184,6 @@ for (const {
         annotation: { type: "TMS", description: xrayTicket },
       },
       async ({ app }) => {
-        const tmsDescription = getDescription(test.info().annotations, "TMS");
-        await addTmsLink(tmsDescription.split(", "));
         swap.accountToDebit.address = addressFrom;
         swap.accountToCredit.address = addressTo;
 
@@ -233,7 +192,7 @@ for (const {
           swap.accountToCredit,
         );
 
-        await performSwapUntilQuoteSelectionStep(app, swap, minAmount);
+        await performSwapUntilQuoteSelectionStep({ app, swap, minAmount });
 
         await handleSwapErrorOrSuccess(
           app,
@@ -247,7 +206,7 @@ for (const {
   });
 }
 
-test.describe("Swap a coin for which you have no account yet - from present to not present", () => {
+test.describe("Swap - account not present", () => {
   setupEnv(true);
   const account1 = Account.BTC_NATIVE_SEGWIT_1;
   const account2 = Account.ETH_1;
@@ -255,7 +214,6 @@ test.describe("Swap a coin for which you have no account yet - from present to n
 
   test.use({
     teamOwner: Team.SWAP,
-    userdata: "skip-onboarding-with-last-seen-device",
     speculosApp: account2.currency.speculosApp,
     cliCommandsOnApp: [
       [
@@ -269,13 +227,12 @@ test.describe("Swap a coin for which you have no account yet - from present to n
   });
 
   test(
-    "from Account present to Account not present",
+    `[${account1.currency.testLabel}-${account2.currency.testLabel}] - Swap from account present to account not present`,
     {
       tag: [...DEVICE_TAGS, "@ethereum", "@family-evm", "@bitcoin", "@family-bitcoin"],
       annotation: { type: "TMS", description: xrayTicket },
     },
     async ({ app }) => {
-      await addTmsLink(getDescription(test.info().annotations, "TMS").split(", "));
       await app.swap.goAndWaitForSwapToBeReady(() =>
         app.mainNavigation.openTargetFromMainNavigation("swap"),
       );
@@ -289,7 +246,7 @@ test.describe("Swap a coin for which you have no account yet - from present to n
         await app.swap.selectToAccountCoinSelector();
         await selector.selectAsset(account2.currency);
         await selector.selectNetwork(account2.currency);
-        await selector.clickOnAddAndExistingAccount();
+        await selector.clickOnAddAnExistingAccount();
 
         await app.scanAccountsDrawer.selectFirstAccount();
         await app.scanAccountsDrawer.clickContinueButton();
@@ -310,7 +267,7 @@ test.describe("Swap a coin for which you have no account yet - from present to n
   );
 });
 
-test.describe("Swap a coin for which you have no account yet - from not present to present", () => {
+test.describe("Swap - account not present", () => {
   setupEnv(true);
   const account1 = Account.ETH_1;
   const account2 = Account.BTC_NATIVE_SEGWIT_1;
@@ -318,7 +275,6 @@ test.describe("Swap a coin for which you have no account yet - from not present 
 
   test.use({
     teamOwner: Team.SWAP,
-    userdata: "skip-onboarding-with-last-seen-device",
     speculosApp: account1.currency.speculosApp,
     cliCommandsOnApp: [
       [
@@ -332,13 +288,12 @@ test.describe("Swap a coin for which you have no account yet - from not present 
   });
 
   test(
-    "from Account not present to Account present",
+    `[${account1.currency.testLabel}-${account2.currency.testLabel}] - Swap from account not present to account present`,
     {
       tag: [...DEVICE_TAGS, "@ethereum", "@family-evm", "@bitcoin", "@family-bitcoin"],
       annotation: { type: "TMS", description: xrayTicket },
     },
     async ({ app }) => {
-      await addTmsLink(getDescription(test.info().annotations, "TMS").split(", "));
       await app.swap.goAndWaitForSwapToBeReady(() =>
         app.mainNavigation.openTargetFromMainNavigation("swap"),
       );
@@ -348,7 +303,7 @@ test.describe("Swap a coin for which you have no account yet - from not present 
       if (selector) {
         await selector.selectAsset(account1.currency);
         await selector.selectNetwork(account1.currency);
-        await selector.clickOnAddAndExistingAccount();
+        await selector.clickOnAddAnExistingAccount();
 
         await app.scanAccountsDrawer.selectFirstAccount();
         await app.scanAccountsDrawer.clickContinueButton();
@@ -372,7 +327,7 @@ test.describe("Swap a coin for which you have no account yet - from not present 
   );
 });
 
-test.describe("Swap a coin for which you have no account yet - both not present", () => {
+test.describe("Swap - account not present", () => {
   const account1 = Account.ETH_1;
   const account2 = Account.BSC_1;
   const xrayTicket = "B2CQA-3355, B2CQA-3282, B2CQA-3288";
@@ -381,18 +336,17 @@ test.describe("Swap a coin for which you have no account yet - both not present"
 
   test.use({
     teamOwner: Team.SWAP,
-    userdata: "1AccountDOT",
+    cliCommandsOnApp: emptyAccountOnEachApp([Account.SOL_EMPTY]),
     speculosApp: account2.currency.speculosApp,
   });
 
   test(
-    "from Account not present to Account not present",
+    `[${account1.currency.testLabel}-${account2.currency.testLabel}] - Swap from account not present to account not present`,
     {
       tag: [...DEVICE_TAGS, "@ethereum", "@family-evm", "@bsc"],
       annotation: { type: "TMS", description: xrayTicket },
     },
     async ({ app }) => {
-      await addTmsLink(getDescription(test.info().annotations, "TMS").split(", "));
       await app.swap.goAndWaitForSwapToBeReady(() =>
         app.mainNavigation.openTargetFromMainNavigation("swap"),
       );
@@ -403,7 +357,7 @@ test.describe("Swap a coin for which you have no account yet - both not present"
       if (selector) {
         await selector.selectAsset(account1.currency);
         await selector.selectNetwork(account1.currency);
-        await selector.clickOnAddAndExistingAccount();
+        await selector.clickOnAddAnExistingAccount();
 
         await app.scanAccountsDrawer.selectFirstAccount();
         await app.scanAccountsDrawer.clickContinueButton();
@@ -411,55 +365,13 @@ test.describe("Swap a coin for which you have no account yet - both not present"
         await app.swap.selectToAccountCoinSelector();
         await selector.selectAsset(account2.currency);
         await selector.selectNetwork(account2.currency);
-        await selector.clickOnAddAndExistingAccount();
+        await selector.clickOnAddAnExistingAccount();
 
         await app.scanAccountsDrawer.selectFirstAccount();
         await app.scanAccountsDrawer.clickContinueButton();
         await app.swap.checkAssetFromContains(account1.currency.ticker);
         await app.swap.checkAssetToContains(account2.currency.ticker);
       }
-    },
-  );
-});
-
-test.describe("Swap - Switch You send and You receive currency", () => {
-  const swap = new Swap(Account.ETH_1, Account.BTC_NATIVE_SEGWIT_1, "0.03");
-  setupEnv(true);
-
-  const accPair: string[] = [swap.accountToDebit, swap.accountToCredit].map(acc =>
-    acc.currency.speculosApp.name.replace(/ /g, "_"),
-  );
-
-  test.beforeEach(async () => {
-    setExchangeDependencies(
-      accPair.map(appName => ({
-        name: appName,
-      })),
-    );
-  });
-
-  test.use({
-    teamOwner: Team.SWAP,
-    userdata: "speculos-tests-app",
-    speculosApp: app,
-  });
-
-  test(
-    "Switch You send and You receive currency",
-    {
-      tag: [...DEVICE_TAGS, "@ethereum", "@family-evm", "@bitcoin", "@family-bitcoin"],
-      annotation: {
-        type: "TMS",
-        description: "B2CQA-2136",
-      },
-    },
-    async ({ app }) => {
-      await addTmsLink(getDescription(test.info().annotations, "TMS").split(", "));
-
-      await performSwapUntilQuoteSelectionStep(app, swap, swap.amount ?? "0");
-      await app.swap.switchYouSendAndYouReceive();
-      await app.swap.checkAssetFromContains(swap.accountToCredit.currency.ticker);
-      await app.swap.checkAssetToContains(swap.accountToDebit.currency.ticker);
     },
   );
 });

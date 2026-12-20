@@ -5,7 +5,9 @@ import type { CryptoOrTokenCurrency } from "@domain/entity-currency";
 import { getMainAccount } from "../../../account/index";
 import { sendFeatures } from "../../../bridge/descriptor/send/features";
 import type { Transaction, TransactionStatus } from "../../../coin-modules/transaction-types";
+import { presentBroadcastError } from "../presentBroadcastError";
 import { saveRecentSendRecipient } from "../utils";
+import { SEND_FLOW_COMPLETION, type SendFlowCompletion } from "../types";
 
 export type SignatureDeviceActionResult =
   | { signedOperation: SignedOperation | undefined | null; device: unknown }
@@ -37,8 +39,11 @@ export type UseSendFlowSignatureCoreParams = Readonly<{
     setError: () => void;
     setSuccess: () => void;
   }>;
-  /** Advances the flow to the next step (e.g. confirmation). */
-  onFinish: () => void;
+  /**
+   * Advances the flow once signature resolves; the outcome lets platforms branch success vs failure.
+   * `error` is set only on FAILURE.
+   */
+  onFinish: (completion: SendFlowCompletion, error?: Error) => void;
   /** Persists the optimistic operation as pending on the (main) account, app-side. */
   registerPendingOperation: (mainAccount: Account, operation: Operation) => void;
   /** Optional ENS name from the flow recipient state (fallback: transaction.recipientDomain). */
@@ -56,7 +61,7 @@ export type UseSendFlowSignatureCoreResult = Readonly<{
  * Platform-agnostic Send flow signature logic shared by desktop and mobile.
  *
  * It builds the device-action request, handles the signature result (broadcast,
- * success/error resolution) and guarantees the flow only finishes once per set
+ * success/failure resolution) and guarantees the flow only finishes once per set
  * of inputs. The platform layer injects the side-effects that differ across apps
  * (broadcast, redux pending-operation persistence, navigation, status actions).
  */
@@ -78,16 +83,21 @@ export function useSendFlowSignatureCore({
   // Async broadcast handlers capture it to ignore results from a superseded run.
   const runIdRef = useRef(0);
 
-  const depsRef = useRef({ account, parentAccount, transaction, status });
+  // Accounts are compared by id: a background sync hands down a new account object with the same
+  // id. Treating that refresh as new inputs drops the in-flight broadcast's outcome, and the flow
+  // never leaves its broadcasting state.
+  const accountId = account?.id;
+  const parentAccountId = parentAccount?.id;
+  const depsRef = useRef({ accountId, parentAccountId, transaction, status });
   if (
-    depsRef.current.account !== account ||
-    depsRef.current.parentAccount !== parentAccount ||
+    depsRef.current.accountId !== accountId ||
+    depsRef.current.parentAccountId !== parentAccountId ||
     depsRef.current.transaction !== transaction ||
     depsRef.current.status !== status
   ) {
     hasFinishedRef.current = false;
     runIdRef.current += 1;
-    depsRef.current = { account, parentAccount, transaction, status };
+    depsRef.current = { accountId, parentAccountId, transaction, status };
   }
 
   const request = useMemo<SignatureRequest | null>(() => {
@@ -122,7 +132,7 @@ export function useSendFlowSignatureCore({
         statusActions.setError();
       }
 
-      onFinish();
+      onFinish(SEND_FLOW_COMPLETION.FAILURE, error);
     },
     [currency, operation, statusActions, onFinish],
   );
@@ -143,7 +153,7 @@ export function useSendFlowSignatureCore({
 
       operation.onOperationBroadcasted(op);
       statusActions.setSuccess();
-      onFinish();
+      onFinish(SEND_FLOW_COMPLETION.SUCCESS);
     },
     [
       account,
@@ -181,14 +191,13 @@ export function useSendFlowSignatureCore({
         .catch(error => {
           try {
             if (runIdRef.current !== runId) return;
-            const normalizedError = error instanceof Error ? error : new Error(String(error));
-            finishWithError(normalizedError);
+            finishWithError(presentBroadcastError(error, account, parentAccount));
           } catch (e) {
             console.error("Unhandled error during broadcast error handling", e);
           }
         });
     },
-    [broadcast, finishWithError, finishWithSuccess, operation],
+    [account, broadcast, finishWithError, finishWithSuccess, operation, parentAccount],
   );
 
   return { request, finishWithError, finishWithSuccess, onDeviceActionResult };

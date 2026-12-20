@@ -1,23 +1,26 @@
 import {
   findSubAccountById,
   getAccountCurrency,
-  getFeesCurrency,
   getFeesUnit,
   getMainAccount,
 } from "@ledgerhq/live-common/account/index";
 import {
   getDefaultExplorerView,
   getTransactionExplorer as getDefaultTransactionExplorer,
-} from "@ledgerhq/live-common/explorers";
-import { getCryptoCurrencyById, CryptoCurrency } from "@domain/entity-currency-crypto";
+  getCryptoCurrencyById,
+  CryptoCurrency,
+} from "@domain/entity-currency-crypto";
 import { useFeature } from "@features/platform-feature-flags";
 import {
-  findOperationInAccount,
   getOperationAmountNumber,
   getOperationConfirmationDisplayableNumber,
   isConfirmedOperation,
 } from "@ledgerhq/live-common/operation";
 import { useAccountBridge } from "@ledgerhq/live-common/bridge/useAccountBridge";
+import {
+  resolveFeeDisplay,
+  useOperationFeeCurrency,
+} from "@ledgerhq/live-common/bridge/generic-coin-framework/operationFee";
 import { getEnv } from "@shared/env";
 import { Account, AccountLike, Operation, OperationType } from "@ledgerhq/types-live";
 import { TFunction } from "i18next";
@@ -31,7 +34,8 @@ import { useNavigate, useLocation } from "react-router";
 import styled from "styled-components";
 import { urls } from "~/config/urls";
 import { openModal } from "~/renderer/actions/modals";
-import TrackPage, { setTrackingSource } from "~/renderer/analytics/TrackPage";
+import { setTrackingSource } from "@shared/analytics";
+import { TrackScreen } from "@shared/analytics-react";
 import AccountTagDerivationMode from "~/renderer/components/AccountTagDerivationMode";
 import Alert from "~/renderer/components/Alert";
 import Box from "~/renderer/components/Box";
@@ -63,6 +67,7 @@ import { confirmationsNbForCurrencySelector } from "~/renderer/reducers/settings
 import { getMarketColor } from "~/renderer/styles/helpers";
 import { setDrawer } from "../Provider";
 import AmountDetails from "./AmountDetails";
+import { findOperationByIdOrHash } from "./findOperation";
 import {
   GradientHover,
   HashContainer,
@@ -77,6 +82,7 @@ import { dayAndHourFormat, useDateFormatted } from "~/renderer/hooks/useDateForm
 import { useAccountUnit } from "~/renderer/hooks/useAccountUnit";
 import { useAccountName } from "~/renderer/reducers/wallet";
 import { Divider } from "@ledgerhq/react-ui/index";
+import { OperationDetailsContact } from "LLD/features/OperationDetails/components/OperationDetailsContact";
 
 const mapStateToProps = (
   state: State,
@@ -113,7 +119,7 @@ const mapStateToProps = (
         currency: mainCurrency,
       })
     : 0;
-  const operation = account ? findOperationInAccount(account, operationId) : null;
+  const operation = account ? findOperationByIdOrHash(account, operationId) : null;
   return {
     account,
     parentAccount,
@@ -176,6 +182,14 @@ const OperationD = (props: Props) => {
     : null;
 
   const getURLFeesInfo = specific?.operationDetails?.getURLFeesInfo;
+  const confirmationsI18nKey = specific?.operationDetails?.getConfirmationsI18nKey?.({
+    currencyId: mainAccount.currency.id,
+  });
+  const confirmationsLabel =
+    confirmationsI18nKey && confirmationsString
+      ? t(confirmationsI18nKey, { count: Number(confirmationsString) })
+      : confirmationsString;
+  const confirmationsSuffix = confirmationsLabel ? ` (${confirmationsLabel})` : "";
   const urlFeesInfo = getURLFeesInfo
     ? getURLFeesInfo({ op: operation, currencyId: cryptoCurrency.id })
     : null;
@@ -226,7 +240,7 @@ const OperationD = (props: Props) => {
     });
   }, [operation, props, account]);
   const goToMainAccount = useCallback(() => {
-    const url = `/account/${mainAccount.id}`;
+    const url = getAccountUrl(mainAccount.id);
     if (location.pathname !== url) {
       setTrackingSource("operation details");
       navigate(url);
@@ -378,17 +392,28 @@ const OperationD = (props: Props) => {
   // operationDetails implementation.
   const useFeesCurrencyOverride = specific?.operationDetails?.useFeesCurrency;
   const customFeesCurrency = useFeesCurrencyOverride?.(operation, mainAccount);
-  const feesCurrency = customFeesCurrency ?? getFeesCurrency(mainAccount);
-  const feesUnit = useMemo(() => getFeesUnit(feesCurrency), [feesCurrency]);
+  const tokenFee = useOperationFeeCurrency(operation, mainAccount);
   const getDisplayFeeOverride = specific?.operationDetails?.getDisplayFee;
-  const displayFee = useMemo(
-    () => (fee ? (getDisplayFeeOverride?.(operation, mainAccount, feesCurrency) ?? fee) : fee),
-    [getDisplayFeeOverride, operation, mainAccount, feesCurrency, fee],
+  const {
+    currency: feesCurrency,
+    amount: displayFee,
+    isUnresolved: isFeesCurrencyUnresolved,
+  } = useMemo(
+    () =>
+      resolveFeeDisplay({
+        operation,
+        account: mainAccount,
+        familyCurrency: customFeesCurrency,
+        tokenFee,
+        getDisplayFee: getDisplayFeeOverride,
+      }),
+    [operation, mainAccount, customFeesCurrency, tokenFee, getDisplayFeeOverride],
   );
+  const feesUnit = useMemo(() => getFeesUnit(feesCurrency), [feesCurrency]);
 
   return (
     <Box flow={3} px={20} mt={20}>
-      <TrackPage
+      <TrackScreen
         category={location.pathname !== "/" ? "Account" : "Portfolio"}
         name="Operation Details"
         currencyName={currency.name}
@@ -480,9 +505,12 @@ const OperationD = (props: Props) => {
             fontSize={4}
             onClick={() =>
               url &&
-              openURL(url, "viewOperationInExplorer", {
-                currencyId: currencyName,
-              })
+              openURL(
+                url,
+                "viewOperationInExplorer",
+                { currencyId: currencyName },
+                { sensitive: true },
+              )
             }
             label={t("operationDetails.viewOperation")}
           />
@@ -528,7 +556,7 @@ const OperationD = (props: Props) => {
         </OpDetailsData>
       </OpDetailsSection>
 
-      {(isNegative || fee) && (
+      {(isNegative || fee) && !isFeesCurrencyUnresolved && (
         <OpDetailsSection>
           <OpDetailsTitle>{t("operationDetails.fees")}</OpDetailsTitle>
           <OpDetailsData>
@@ -619,11 +647,7 @@ const OperationD = (props: Props) => {
               : isConfirmed
                 ? t("operationDetails.confirmed")
                 : t("operationDetails.notConfirmed")}
-            {getEnv("PLAYWRIGHT_RUN")
-              ? ""
-              : hasFailed
-                ? null
-                : `${confirmationsString ? ` (${confirmationsString})` : ``}`}
+            {getEnv("PLAYWRIGHT_RUN") || hasFailed ? null : confirmationsSuffix}
           </Box>
         </OpDetailsData>
       </OpDetailsSection>
@@ -765,12 +789,14 @@ const OperationD = (props: Props) => {
       {uniqueSenders.length ? (
         <OpDetailsSection data-testid="operation-from">
           <OpDetailsTitle>{t("operationDetails.from")}</OpDetailsTitle>
-          <DataList
-            lines={uniqueSenders}
-            t={t}
-            cryptoCurrency={cryptoCurrency}
-            operation={operation}
-          />
+          <Box alignItems="flex-end" flex="1">
+            <DataList
+              lines={uniqueSenders}
+              t={t}
+              cryptoCurrency={cryptoCurrency}
+              operation={operation}
+            />
+          </Box>
         </OpDetailsSection>
       ) : null}
       {recipients.length ? (
@@ -867,23 +893,32 @@ const DataListLine = ({
   line,
   cryptoCurrencyFamily,
   operationType,
+  currencyId,
 }: {
   line: string;
   cryptoCurrencyFamily: string | undefined;
   operationType: OperationType | undefined;
+  currencyId: string | undefined;
 }) => {
   const specific = useLLDCoinFamily(cryptoCurrencyFamily);
   const SplitAddressComponent =
     specific?.operationDetails?.splitAddress?.[operationType as OperationType] || SplitAddress;
   return (
-    <OpDetailsData relative horizontal>
-      <HashContainer>
-        <SplitAddressComponent value={line} />
-      </HashContainer>
-      <GradientHover>
-        <CopyWithFeedback text={line} />
-      </GradientHover>
-    </OpDetailsData>
+    <OperationDetailsContact address={line} currencyId={currencyId}>
+      {matchedContact => (
+        <OpDetailsData relative horizontal>
+          <HashContainer>
+            <SplitAddressComponent
+              value={line}
+              color={matchedContact ? "neutral.c70" : undefined}
+            />
+          </HashContainer>
+          <GradientHover>
+            <CopyWithFeedback text={line} />
+          </GradientHover>
+        </OpDetailsData>
+      )}
+    </OperationDetailsContact>
   );
 };
 
@@ -916,6 +951,7 @@ export class DataList extends Component<{
         line={line}
         cryptoCurrencyFamily={cryptoCurrency?.family}
         operationType={operation?.type as OperationType | undefined}
+        currencyId={cryptoCurrency?.id}
       />
     );
     return (

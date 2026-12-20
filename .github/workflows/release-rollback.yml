@@ -24,7 +24,10 @@ permissions:
 
 jobs:
   create-rollback:
-    runs-on: ubuntu-24.04
+    runs-on: ledger-wallet-4cpu-aws-public-docker
+    permissions:
+      contents: read
+      id-token: write
     env:
       RELEASE_NOTES: "This release includes small security improvements and minor bug fixes."
       REPO: "ledger-live"
@@ -42,16 +45,18 @@ jobs:
 
       - name: generate token
         id: generate-token
-        uses: actions/create-github-app-token@29824e69f54612133e76f7eaac726eef6c875baf # 2.2.1
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
-          app-id: ${{ secrets.GH_BOT_APP_ID }}
+          client-id: ${{ secrets.GH_BOT_APP_ID }}
           private-key: ${{ secrets.GH_BOT_PRIVATE_KEY }}
           repositories: |
             ledger-live
             ledger-live-build
+          permission-contents: write
+          permission-actions: write
 
       - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: LedgerHQ/${{ env.REPO }}
           ref: refs/tags/${{ env.RESTORE_TAG }}
@@ -64,8 +69,13 @@ jobs:
           gh-token: ${{ secrets.GITHUB_TOKEN }}
           skip-nx-cache: "true"
 
+      - name: JFrog npm auth
+        uses: LedgerHQ/ledger-live/tools/actions/composites/jfrog-npm-auth@develop
+        with:
+          registry: ${{ vars.ARTIFACTORY_URL }}
+
       - name: Install dependencies
-        run: pnpm i -D -F "ledger-live" --ignore-scripts
+        run: pnpm i --frozen-lockfile -D -F "ledger-live" --ignore-scripts
 
       - name: Checkout rollback branch
         run: |
@@ -75,7 +85,7 @@ jobs:
       - name: Override base version
         env:
           NEW_VERSION: ${{ inputs.replacement-version-number }}
-        run: pnpm version --new-version "$NEW_VERSION" --no-git-tag-version
+        run: npm pkg set version="$NEW_VERSION"
         working-directory: ${{ inputs.application == 'live-desktop' && 'apps/ledger-live-desktop' || 'apps/ledger-live-mobile' }}
 
       - name: Create version bump changeset

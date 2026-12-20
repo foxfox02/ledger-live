@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/ban-ts-comment */
 
-import React, { useCallback, useMemo, useState } from "react";
+import React, { FormEvent, MouseEvent, useCallback, useMemo, useState } from "react";
 import { Trans } from "react-i18next";
 import Button from "~/renderer/components/Button";
 import Modal, { ModalBody } from "~/renderer/components/Modal";
@@ -9,10 +9,9 @@ import { Flex } from "@ledgerhq/react-ui";
 import {
   LiveAppManifest,
   LiveAppManifestSchema,
-  LiveAppManifestDappSchema,
-  LiveAppManifestParamsNetwork,
   LiveAppManifestSchemaType,
 } from "@ledgerhq/live-common/platform/types";
+import { getDappFieldSchema, getDappNetworkFieldSchema } from "@ledgerhq/live-common/platform/dapp";
 import Text from "~/renderer/components/Text";
 import Switch from "~/renderer/components/Switch";
 import FormLiveAppInput from "./FormLiveAppInput";
@@ -21,7 +20,7 @@ import updateObjectAtPath from "lodash/set";
 import cloneDeep from "lodash/cloneDeep";
 import FormLiveAppSelector from "./FormLiveAppSelector";
 import FormLiveAppArrayInput from "./FormLiveAppArrayInput";
-import { useCategories } from "@ledgerhq/live-common/wallet-api/react";
+import { useCategories } from "@ledgerhq/live-common/wallet-api/react/useCategories";
 
 import { useManifests } from "@ledgerhq/live-common/platform/providers/RemoteLiveAppProvider/index";
 import FormLiveAppArraySelect from "./FormLiveAppArraySelect";
@@ -85,16 +84,13 @@ function FormLocalManifest({
     });
   }, []);
 
-  const submitHandler = (
-    e?: React.MouseEvent<HTMLButtonElement> | React.SyntheticEvent<HTMLFormElement>,
-  ) => {
-    if (e) {
-      e.preventDefault();
-    }
-    if (formIsValid) {
-      addLocalManifest(form);
-      onClose();
-    }
+  const submitHandler = (event: FormEvent<HTMLFormElement> | MouseEvent<HTMLButtonElement>) => {
+    event.preventDefault();
+
+    if (!LiveAppManifestSchema.safeParse(form).success) return;
+
+    addLocalManifest(form);
+    onClose();
   };
 
   const contentInput = useCallback(() => {
@@ -134,21 +130,19 @@ function FormLocalManifest({
           </Text>
           {objectKeysType(dapp).map(dappKey => {
             if (dappKey === "networks") {
-              return dapp.networks.map((networks: LiveAppManifestParamsNetwork, index: number) => {
+              return dapp.networks.map((network, index: number) => {
                 return (
                   <NestedFormCategory key={dappKey + index}>
                     <Text ff="Inter|Bold" fontSize={4}>
                       {`${dappKey} ${index + 1}`}
                     </Text>
-                    {objectKeysType(networks).map(networkKey => {
-                      const value = form.dapp?.networks[index][networkKey];
+                    {Object.entries(network).map(([networkKey, value]) => {
                       if (value === undefined) return <></>;
 
-                      const networkKeySchema =
-                        LiveAppManifestDappSchema.shape[dappKey].element.shape[networkKey];
+                      const networkKeySchema = getDappNetworkFieldSchema(dapp.provider, networkKey);
 
-                      const optional = networkKeySchema.safeParse(undefined).success;
-                      const parseCheck = networkKeySchema.safeParse(value).success;
+                      const optional = networkKeySchema?.safeParse(undefined).success ?? false;
+                      const parseCheck = networkKeySchema?.safeParse(value).success ?? false;
                       const path = `dapp.${dappKey}.${index}.${networkKey}`;
 
                       return (
@@ -171,9 +165,9 @@ function FormLocalManifest({
 
             const value = form.dapp![dappKey];
             const path = `dapp.${dappKey}`;
-            const shape = LiveAppManifestDappSchema.shape[dappKey];
-            const parseCheck = shape.safeParse(value).success;
-            const optional = shape.safeParse(undefined).success;
+            const shape = getDappFieldSchema(dapp.provider, dappKey);
+            const parseCheck = shape?.safeParse(value).success ?? false;
+            const optional = shape?.safeParse(undefined).success ?? false;
 
             if (dappKey === "provider") {
               return (
@@ -214,12 +208,15 @@ function FormLocalManifest({
                   if (!prevState.dapp) {
                     return prevState;
                   }
-                  const networks = [...prevState.dapp.networks];
-                  networks.push({ ...DEFAULT_FORM.dapp.networks[0] });
-                  return {
-                    ...prevState,
-                    dapp: { ...prevState.dapp, networks },
-                  };
+                  const networks = [
+                    ...prevState.dapp.networks,
+                    { ...DEFAULT_FORM.dapp.networks[0] },
+                  ];
+                  return updateObjectAtPath(
+                    { ...prevState, dapp: { ...prevState.dapp } },
+                    "dapp.networks",
+                    networks,
+                  );
                 });
               }}
             >
@@ -234,12 +231,11 @@ function FormLocalManifest({
                   if (!prevState.dapp) {
                     return prevState;
                   }
-                  const networks = [...prevState.dapp.networks];
-                  networks.pop();
-                  return {
-                    ...prevState,
-                    dapp: { ...prevState.dapp, networks: networks },
-                  };
+                  return updateObjectAtPath(
+                    { ...prevState, dapp: { ...prevState.dapp } },
+                    "dapp.networks",
+                    prevState.dapp.networks.slice(0, -1),
+                  );
                 });
               }}
             >
@@ -253,7 +249,7 @@ function FormLocalManifest({
   );
 
   return (
-    <form style={{ width: "90%", margin: "auto" }}>
+    <form noValidate onSubmit={submitHandler} style={{ width: "90%", margin: "auto" }}>
       <ModalBody
         onClose={onClose}
         title={<Trans i18nKey={`settings.developer.createLocalAppModal.title.create`} />}
@@ -378,6 +374,7 @@ function FormLocalManifest({
               <Flex width={"100%"} flexDirection={"row"} columnGap={3} justifyContent={"center"}>
                 <Button
                   small
+                  type="submit"
                   disabled={!formIsValid}
                   primary
                   onClick={submitHandler}

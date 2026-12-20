@@ -1,24 +1,16 @@
-import { act, renderHook, withFlagOverrides } from "tests/testSetup";
+import { act, renderHook } from "tests/testSetup";
 import { Order } from "@ledgerhq/live-common/market/utils/types";
-import { useGetTrendingCategoriesQuery } from "@ledgerhq/live-common/market/state-manager/api";
+import { useGetTrendingCategoriesQuery } from "@domain/api-market-trending-categories";
 import type { MarketListCategory, MarketState } from "~/renderer/reducers/market";
-import { track } from "~/renderer/analytics/segment";
+import { track } from "@shared/analytics";
 import { useMarketCategories } from "../useMarketCategories";
 
-jest.mock("@ledgerhq/live-common/market/state-manager/api", () => ({
-  ...jest.requireActual("@ledgerhq/live-common/market/state-manager/api"),
+jest.mock("@domain/api-market-trending-categories", () => ({
+  ...jest.requireActual("@domain/api-market-trending-categories"),
   useGetTrendingCategoriesQuery: jest.fn(),
 }));
 
 const mockedUseTrending = useGetTrendingCategoriesQuery as jest.Mock;
-
-const assetDiscoverabilityOn = withFlagOverrides({
-  lwdWallet40: { enabled: true, params: { assetDiscoverability: true } },
-});
-
-const assetDiscoverabilityOff = withFlagOverrides({
-  lwdWallet40: { enabled: false },
-});
 
 const createMarketState = (
   category: MarketListCategory = "all",
@@ -30,12 +22,8 @@ const createMarketState = (
     marketParams: {
       range: "24h",
       limit: 50,
-      starred: [],
       order: Order.MarketCapDesc,
       search: "",
-      liveCompatible: false,
-      page: 1,
-      counterCurrency: "USD",
       ...marketParamsOverrides,
     },
     currentPage: 1,
@@ -47,12 +35,10 @@ const createMarketState = (
 
 const renderCategories = (
   category: MarketListCategory = "all",
-  flags = assetDiscoverabilityOn,
   marketOverrides: Partial<MarketState> = {},
 ) =>
   renderHook(() => useMarketCategories(), {
     initialState: {
-      ...flags,
       market: createMarketState(category, marketOverrides),
     },
   });
@@ -84,19 +70,17 @@ describe("useMarketCategories", () => {
   });
 
   it("resets pagination when switching categories", () => {
-    const { result, store } = renderCategories("all", assetDiscoverabilityOn, {
-      marketParams: { page: 3 },
+    const { result, store } = renderCategories("all", {
       currentPage: 3,
     });
 
     act(() => result.current.onSelectCategory("stocks"));
 
-    expect(store.getState().market.marketParams.page).toBe(1);
     expect(store.getState().market.currentPage).toBe(1);
   });
 
   it("resets sort to default when switching categories", () => {
-    const { result, store } = renderCategories("all", assetDiscoverabilityOn, {
+    const { result, store } = renderCategories("all", {
       marketParams: { order: Order.VolumeDesc },
     });
 
@@ -179,11 +163,5 @@ describe("useMarketCategories", () => {
     const { result } = renderCategories("gaming");
 
     expect(result.current.selectedCategory).toBe("all");
-  });
-
-  it("skips the trending request when asset discoverability is off", () => {
-    renderCategories("all", assetDiscoverabilityOff);
-
-    expect(mockedUseTrending).toHaveBeenCalledWith(undefined, { skip: true });
   });
 });

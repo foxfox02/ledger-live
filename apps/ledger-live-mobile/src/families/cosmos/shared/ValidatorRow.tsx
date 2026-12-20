@@ -1,6 +1,6 @@
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { CosmosValidatorItem } from "@ledgerhq/live-common/families/cosmos/types";
-import cosmosBase from "@ledgerhq/coin-cosmos/chain/cosmosBase";
+import cosmosBase from "@ledgerhq/live-common/families/cosmos/cosmosBase";
 import { AccountLike } from "@ledgerhq/types-live";
 import { Text } from "@ledgerhq/native-ui";
 import React, { useCallback, useMemo } from "react";
@@ -33,6 +33,7 @@ const ValidatorRow = ({
         validatorName: validator.name || validator.validatorAddress,
       }}
       onPress={onPressT}
+      touchableTestID={`provider-row-${validator.name || validator.validatorAddress}`}
     >
       <View style={styles.validator}>
         <ValidatorImage

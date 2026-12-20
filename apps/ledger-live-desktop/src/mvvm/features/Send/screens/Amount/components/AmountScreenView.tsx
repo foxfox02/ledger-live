@@ -14,12 +14,16 @@ export function AmountScreenView({
   onAmountChange,
   onToggleInputMode,
   toggleLabel,
+  isFiatModeAvailable,
   secondaryValue,
   feesRowLabel,
   feesRowValue,
   feesRowSecondaryValue,
   feesRowStrategyLabel,
   feeSelector,
+  sponsoredNudge,
+  sponsoredFee,
+  feesPending,
   quickActions,
   showQuickActions,
   amountMessage,
@@ -27,6 +31,8 @@ export function AmountScreenView({
   reviewShowIcon,
   reviewDisabled,
   reviewLoading,
+  sponsoredFeeError,
+  sponsoredRentNotice,
   onReview,
   onGetFunds,
   onMessageLinkPress,
@@ -34,7 +40,8 @@ export function AmountScreenView({
   return (
     <>
       <DialogBody className="py-16 mb-16" data-testid="send-amount-step">
-        <div className="flex flex-col gap-24">
+        <div className="flex min-h-0 flex-col gap-16">
+          <div aria-hidden className="h-40 shrink" />
           <AmountInputSection
             amountValue={amountValue}
             amountInputMaxDecimalLength={amountInputMaxDecimalLength}
@@ -44,6 +51,7 @@ export function AmountScreenView({
             onAmountChange={onAmountChange}
             onToggleInputMode={onToggleInputMode}
             toggleLabel={toggleLabel}
+            isFiatModeAvailable={isFiatModeAvailable}
             secondaryValue={secondaryValue}
             amountMessage={amountMessage}
             onMessageLinkPress={onMessageLinkPress}
@@ -59,10 +67,15 @@ export function AmountScreenView({
         feesRowSecondaryValue={feesRowSecondaryValue}
         feesRowStrategyLabel={feesRowStrategyLabel}
         feeSelector={feeSelector}
+        sponsoredNudge={sponsoredNudge}
+        sponsoredFee={sponsoredFee}
+        feesPending={feesPending}
         reviewLabel={reviewLabel}
         reviewShowIcon={reviewShowIcon}
         reviewDisabled={reviewDisabled}
         reviewLoading={reviewLoading}
+        sponsoredFeeError={sponsoredFeeError}
+        sponsoredRentNotice={sponsoredRentNotice}
         onReview={onReview}
         onGetFunds={onGetFunds}
       />

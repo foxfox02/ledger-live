@@ -83,18 +83,10 @@ export const migrationAddresses: MigrationAddress[] = [
     currencyId: "persistence",
     address: "persistence1gyauvl44q2apn3u3aujm36q8zrj74vrym5cypd",
   },
-  {
-    currencyId: "quicksilver",
-    address: "quick1gyauvl44q2apn3u3aujm36q8zrj74vry7uw9km",
-  },
   // {
   //   currencyId: "secret_network",
   //   address: "secret1gyauvl44q2apn3u3aujm36q8zrj74vryha27j4",
   // },
-  {
-    currencyId: "stargaze",
-    address: "stars1gyauvl44q2apn3u3aujm36q8zrj74vrypyf2yc",
-  },
   {
     currencyId: "polkadot",
     address: "12YA86tRQhHgwU3SSj56aesUKB7GKvdnZTTTXRop4vd3YgDV",

@@ -6,31 +6,36 @@ import {
   createBridges,
   type Transaction,
 } from "@ledgerhq/coin-polkadot";
+import type { PolkadotSigner } from "@ledgerhq/coin-polkadot/types/signer";
 import Transport from "@ledgerhq/hw-transport";
-import Polkadot from "@ledgerhq/hw-app-polkadot";
 import type { Bridge } from "@ledgerhq/types-live";
-import { PolkadotCoinConfig } from "@ledgerhq/coin-polkadot/config";
+import type { PolkadotCoinConfig } from "@ledgerhq/coin-polkadot/config";
 import polkadotResolver from "@ledgerhq/coin-polkadot/signer/index";
+import { DmkSignerPolkadot, LegacySignerPolkadot } from "@ledgerhq/live-signer-polkadot";
 import { CreateSigner, createResolver, executeWithSigner } from "../../bridge/setup";
 import { Resolver } from "../../hw/getAddress/types";
-import { getCurrencyConfiguration } from "../../config";
+import { buildContext } from "../../bridge/generic-coin-framework/api/context";
+import { isDmkTransport } from "../../hw/dmkUtils";
+import { deriveAccountDescriptor } from "./deriveAccountDescriptor";
 
-const createSigner: CreateSigner<Polkadot> = (transport: Transport) => {
-  return new Polkadot(transport);
+let _polkadotLdmkFFEnabled: boolean = false;
+
+export const setPolkadotLdmkEnabled = (enabled: boolean): void => {
+  _polkadotLdmkFFEnabled = enabled;
 };
 
-const getCurrencyConfig = (currencyId?: string): PolkadotCoinConfig => {
-  if (!currencyId) {
-    throw new Error("No currency provided");
+export const createSigner: CreateSigner<PolkadotSigner> = (transport: Transport) => {
+  if (isDmkTransport(transport) && _polkadotLdmkFFEnabled) {
+    return new DmkSignerPolkadot(transport.dmk, transport.sessionId);
   }
-  return getCurrencyConfiguration<PolkadotCoinConfig>(currencyId);
+  return new LegacySignerPolkadot(transport);
 };
 
 const bridge: Bridge<Transaction, PolkadotAccount, TransactionStatus> = createBridges(
   executeWithSigner(createSigner),
-  getCurrencyConfig,
+  buildContext<PolkadotCoinConfig>("polkadot"),
 );
 
 const resolver: Resolver = createResolver(createSigner, polkadotResolver);
 
-export { bridge, resolver };
+export { bridge, resolver, deriveAccountDescriptor };

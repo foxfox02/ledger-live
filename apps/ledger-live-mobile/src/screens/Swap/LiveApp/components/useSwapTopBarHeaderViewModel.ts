@@ -1,8 +1,8 @@
+import { track } from "@shared/analytics";
 import { useCallback } from "react";
 import { useNavigation } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { NavigatorName, ScreenName } from "~/const";
-import { track } from "~/analytics";
 import { useTopBarViewModel } from "LLM/components/TopBar/useTopBarViewModel";
 
 export function useSwapTopBarHeaderViewModel() {
@@ -16,11 +16,9 @@ export function useSwapTopBarHeaderViewModel() {
     isSyncError,
     isSyncPending,
     listOfErrorAccountNames,
-    onMyLedgerPress,
     onMyWalletPress,
     onTryRefresh,
     openSyncDrawer,
-    shouldDisplayMyWallet,
     syncAccessibilityLabel,
   } = useTopBarViewModel(navigation, ScreenName.SwapTab);
 
@@ -39,12 +37,10 @@ export function useSwapTopBarHeaderViewModel() {
     isSyncError,
     isSyncPending,
     listOfErrorAccountNames,
-    onMyLedgerPress,
     onMyWalletPress,
     onSwapHistoryPress,
     onTryRefresh,
     openSyncDrawer,
-    shouldDisplayMyWallet,
     syncAccessibilityLabel,
   };
 }

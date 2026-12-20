@@ -1,47 +1,39 @@
 import {
-  DeviceIntentExecutor,
   type DeviceIntentExecutorProps,
   type ExecutorPlatformConfiguration,
-} from "@ledgerhq/device-intent";
+} from "@features/platform-device-intent";
+import { DeviceIntentExecutor as BaseDeviceIntentExecutor } from "@features/platform-device-intent/react";
+import type { DeviceFlowFailure } from "@ledgerhq/live-dmk-shared";
+import { DeviceIntentExecutorHeaderContext } from "@ledgerhq/live-dmk-shared/react";
 import { BottomSheetHeader, BottomSheetScrollView } from "@ledgerhq/lumen-ui-rnative";
-import QueuedBottomSheet from "LLM/components/QueuedDrawer/QueuedBottomSheet";
+import { QueuedBottomSheet } from "@shared/ui-queued-bottom-sheet";
 import React from "react";
 import { Platform, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { DeviceDisconnected } from "./components/DeviceDisconnected";
 import { IntentError } from "./components/IntentError";
 import { InvalidOperation } from "./components/InvalidOperation";
-import { OverrideDeviceIntentExecutorHeader } from "./components/OverrideDeviceIntentExecutorHeader";
-import DeviceConnectionComponentLWM from "./DeviceConnectionComponentLWM";
-import DeviceContextInitializerComponentLWM, {
-  InitializerConfig,
-} from "./DeviceContextInitializerComponentLWM";
+import Connection from "./Connection";
+import ContextInitializer, { InitializerConfig } from "./ContextInitializer";
 import {
   DeviceIntentTrackingProvider,
   type DeviceIntentTrackingProperties,
   type SourceFlow,
 } from "./utils/DeviceIntentTrackingContext";
-import { DeviceIntentExecutorHeaderContext } from "./utils/DeviceIntentExecutorHeaderContext";
 import type { InitializationInput } from "./types";
-import { useDeviceIntentExecutorLWMViewModel } from "./useDeviceIntentExecutorLWMViewModel";
+import { useDeviceIntentExecutorViewModel } from "./useDeviceIntentExecutorViewModel";
 
-export {
-  buildDeviceInitializationInput,
-  type BuildDeviceInitializationInputParams,
-} from "./DeviceContextInitializerComponentLWM/utils/buildDeviceInitializationInput";
+export { buildDeviceInitializationInput } from "./ContextInitializer/utils/buildDeviceInitializationInput";
 export type { InitializationInput } from "./types";
-export type {
-  DeviceIntentTrackingProperties,
-  SourceFlow,
-} from "./utils/DeviceIntentTrackingContext";
-export { OverrideDeviceIntentExecutorHeader };
+export { ContinueOnDevice } from "./components/DeviceGenericStates/ContinueOnDevice";
+export type { SourceFlow } from "./utils/DeviceIntentTrackingContext";
 
-type Props<JobState, Input, ExtraProps> = DeviceIntentExecutorProps<
-  JobState,
-  Input,
-  ExtraProps,
-  InitializationInput
+type Props<JobState, Input, ExtraProps, Result = undefined> = Omit<
+  DeviceIntentExecutorProps<JobState, Input, ExtraProps, InitializationInput, Result>,
+  "onUserCancel"
 > & {
+  /** Gets the error screen the user closed, if any. */
+  onUserCancel: (failure: DeviceFlowFailure | null) => void;
   initializerConfig?: InitializerConfig;
   /**
    * Originating user intent that initiated the device flow. Required for analytics.
@@ -52,46 +44,48 @@ type Props<JobState, Input, ExtraProps> = DeviceIntentExecutorProps<
    * flow.
    */
   analyticsProperties?: DeviceIntentTrackingProperties;
+  /**
+   * Sheet open request when it must differ from `enabled`. A caller that stays mounted
+   * while the sheet closes sets this to false and unmounts from `onDeviceSheetDismissed`.
+   */
+  isRequestingToBeOpened?: boolean;
+  /** Fires once the sheet has left the screen, including when it never opened. */
+  onDeviceSheetDismissed?: () => void;
 };
 
 const platformConfig: ExecutorPlatformConfiguration<InitializationInput, InitializerConfig> = {
-  DeviceConnectionComponent: DeviceConnectionComponentLWM,
-  DeviceContextInitializerComponent: DeviceContextInitializerComponentLWM,
+  DeviceConnectionComponent: Connection,
+  DeviceContextInitializerComponent: ContextInitializer,
   DeviceDisconnectedComponent: DeviceDisconnected,
   IntentErrorComponent: IntentError,
   InvalidOperationComponent: InvalidOperation,
 };
 
-const emptyAnalyticsProperties: DeviceIntentTrackingProperties = {};
-
 /**
- * LWM wrapper around `@ledgerhq/device-intent`'s `DeviceIntentExecutor`.
+ * LWM wrapper around `@features/platform-device-intent`'s `DeviceIntentExecutor`.
  */
-export function DeviceIntentExecutorLWM<JobState, Input, ExtraProps>(
-  props: Props<JobState, Input, ExtraProps>,
+export function DeviceIntentExecutor<JobState, Input, ExtraProps, Result = undefined>(
+  props: Props<JobState, Input, ExtraProps, Result>,
 ): React.ReactElement {
   const { height: windowHeight } = useWindowDimensions();
   const { top: topInset, bottom: bottomInset } = useSafeAreaInsets();
   // Lumen's static preset can force Android dynamic sheets full height, so use the live window cap.
   const maxDynamicContentSize = Platform.OS === "ios" ? "fullWithOffset" : windowHeight - topInset;
+  const { isRequestingToBeOpened, onDeviceSheetDismissed, ...executorProps } = props;
   const {
-    sourceFlow,
     wrappedProps,
     hasHeaderOverride,
     headerContextValue,
+    trackingContextValue,
     onHeaderClosePressed,
     onBackdropPress,
-  } = useDeviceIntentExecutorLWMViewModel(props);
-  const analyticsProperties = props.analyticsProperties ?? emptyAnalyticsProperties;
-  const trackingContextValue = React.useMemo(
-    () => ({ sourceFlow, analyticsProperties }),
-    [sourceFlow, analyticsProperties],
-  );
+  } = useDeviceIntentExecutorViewModel(executorProps);
 
   return (
     <QueuedBottomSheet
-      isRequestingToBeOpened={wrappedProps.enabled}
+      isRequestingToBeOpened={isRequestingToBeOpened ?? wrappedProps.enabled}
       onClose={wrappedProps.onUserCancel}
+      onModalHide={onDeviceSheetDismissed}
       onHeaderClosePressed={onHeaderClosePressed}
       onBackdropPress={onBackdropPress}
       hideHandle
@@ -102,10 +96,12 @@ export function DeviceIntentExecutorLWM<JobState, Input, ExtraProps>(
         <DeviceIntentExecutorHeaderContext.Provider value={headerContextValue}>
           <BottomSheetScrollView
             contentContainerStyle={{ paddingBottom: bottomInset + 16 }}
+            stickyHeaderIndices={hasHeaderOverride ? undefined : [0]}
+            bounces={false}
             showsVerticalScrollIndicator={false}
           >
             {!hasHeaderOverride && <BottomSheetHeader density="expanded" />}
-            <DeviceIntentExecutor
+            <BaseDeviceIntentExecutor
               {...wrappedProps}
               platformConfig={platformConfig}
               initializerConfig={wrappedProps.initializerConfig}

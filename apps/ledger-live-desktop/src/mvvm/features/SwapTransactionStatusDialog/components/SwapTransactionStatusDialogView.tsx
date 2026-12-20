@@ -6,19 +6,27 @@ import type { SwapTransactionStatusDialogViewModel } from "../hooks/useSwapTrans
 
 type SwapTransactionStatusDialogContentProps = Readonly<{
   params: NonNullable<SwapTransactionStatusDialogViewModel["params"]>;
+  returnAction: SwapTransactionStatusDialogViewModel["returnAction"];
 }>;
 
 type SwapTransactionStatusDialogViewProps = Readonly<SwapTransactionStatusDialogViewModel>;
 
-function SwapTransactionStatusDialogContent({ params }: SwapTransactionStatusDialogContentProps) {
+function SwapTransactionStatusDialogContent({
+  params,
+  returnAction,
+}: SwapTransactionStatusDialogContentProps) {
   const viewModel = useSwapTransactionStatusViewModel(params);
 
-  return <SwapTransactionStatusView {...viewModel} />;
+  return (
+    <SwapTransactionStatusView {...viewModel} origin={params.origin} returnAction={returnAction} />
+  );
 }
 
 export function SwapTransactionStatusDialogView({
   isOpen,
   params,
+  title,
+  returnAction,
   onClose,
   onOpenChange,
 }: SwapTransactionStatusDialogViewProps) {
@@ -31,9 +39,13 @@ export function SwapTransactionStatusDialogView({
         data-testid="swap-transaction-status-dialog"
         className="max-h-[calc(100vh-16px)] w-[400px] bg-canvas-sheet p-0 pb-24"
       >
-        <DialogHeader density="compact" onClose={onClose} />
+        <DialogHeader density="compact" title={title} onClose={onClose} />
         <DialogBody className="flex flex-col px-24 gap-24">
-          <SwapTransactionStatusDialogContent key={contentKey} params={params} />
+          <SwapTransactionStatusDialogContent
+            key={contentKey}
+            params={params}
+            returnAction={returnAction}
+          />
         </DialogBody>
       </DialogContent>
     </Dialog>

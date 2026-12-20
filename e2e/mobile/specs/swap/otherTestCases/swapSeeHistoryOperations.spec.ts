@@ -1,9 +1,9 @@
 import { Account } from "@ledgerhq/live-e2e-shared/enum/Account";
 import { SwapProvider } from "@ledgerhq/live-e2e-shared/enum/Provider";
-import { runSwapHistoryOperationsTest } from "./swap.other";
+import { runSwapHistoryOperationsTest } from "@e2e/specs/swap/otherTestCases/swap.other";
 
 const swapHistoryTestConfig = {
-  swap: new Swap(Account.SOL_1, Account.ETH_1, "0.07"),
+  swap: new Swap({ accountToDebit: Account.SOL_1, accountToCredit: Account.ETH_1, amount: "0.07" }),
   provider: SwapProvider.EXODUS,
   swapId: "wQ90NrWdvJz5dA4",
   tmsLinks: ["B2CQA-602"],
@@ -20,7 +20,7 @@ const swapHistoryTestConfig = {
     "@family-evm",
   ],
   details: {
-    date: "July 15, 2025",
+    date: "December 31, 2025",
     sentAmount: "0.07 SOL",
     networkFees: "0.000005 SOL",
     receiveAccount: "Ethereum 1",
@@ -28,11 +28,4 @@ const swapHistoryTestConfig = {
   },
 };
 
-runSwapHistoryOperationsTest(
-  swapHistoryTestConfig.swap,
-  swapHistoryTestConfig.provider,
-  swapHistoryTestConfig.swapId,
-  swapHistoryTestConfig.tmsLinks,
-  swapHistoryTestConfig.tags,
-  swapHistoryTestConfig.details,
-);
+runSwapHistoryOperationsTest(swapHistoryTestConfig);

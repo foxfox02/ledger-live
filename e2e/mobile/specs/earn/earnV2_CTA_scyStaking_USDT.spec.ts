@@ -1,5 +1,5 @@
 import { TokenAccount } from "@ledgerhq/live-e2e-shared/enum/Account";
-import { runScyStakingCTATest } from "./earnV2";
+import { runScyStakingCTATest } from "@e2e/specs/earn/earnV2";
 
 const testConfig = {
   account: TokenAccount.ETH_USDT_1,
@@ -7,4 +7,4 @@ const testConfig = {
   tags: ["@NanoSP", "@LNS", "@NanoX", "@Stax", "@Flex", "@NanoGen5", "@ethereum", "@family-evm"],
 };
 
-runScyStakingCTATest(testConfig.account, testConfig.tmsLinks, testConfig.tags);
+runScyStakingCTATest(testConfig);

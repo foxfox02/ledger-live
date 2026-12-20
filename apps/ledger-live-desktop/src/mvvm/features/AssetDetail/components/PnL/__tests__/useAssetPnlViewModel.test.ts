@@ -1,11 +1,11 @@
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import type { DistributionItem } from "@ledgerhq/types-live";
 import { useAssetGroupPnL } from "@ledgerhq/wallet-pnl/hooks";
 import { act, renderHook, withFlagOverrides } from "tests/testSetup";
 import { buildDistributionItem } from "tests/utils/distributionTestUtils";
 import { BTC_ACCOUNT } from "LLD/features/__mocks__/accounts.mock";
 import type { PnLCardProps } from "LLD/features/PnL/components/PnLCard/types";
-import { track } from "~/renderer/analytics/segment";
+import { track } from "@shared/analytics";
 import { useAssetPnlViewModel } from "../useAssetPnlViewModel";
 
 const mockedTrack = jest.mocked(track);
@@ -18,8 +18,7 @@ const mockedUseAssetGroupPnL = jest.mocked(useAssetGroupPnL);
 
 const ZERO = new BigNumber(0);
 
-const flagsOn = withFlagOverrides({ lwdWallet40: { enabled: true, params: { pnl: true } } });
-const flagsOff = withFlagOverrides({ lwdWallet40: { enabled: false } });
+const flagsOn = withFlagOverrides({ lwdWallet40: { enabled: true } });
 
 const distributionItem = buildDistributionItem({
   currency: BTC_ACCOUNT.currency,
@@ -55,12 +54,9 @@ beforeEach(() => {
 });
 
 describe("useAssetPnlViewModel", () => {
-  it("derives shouldDisplayPnl from the wallet feature flag", () => {
-    const on = renderAssetPnlViewModel({ initialState: flagsOn });
-    expect(on.result.current.shouldDisplayPnl).toBe(true);
-
-    const off = renderAssetPnlViewModel({ initialState: flagsOff });
-    expect(off.result.current.shouldDisplayPnl).toBe(false);
+  it("shows the section when the distribution item has accounts", () => {
+    const { result } = renderAssetPnlViewModel({ initialState: flagsOn });
+    expect(result.current.shouldDisplayPnl).toBe(true);
   });
 
   it("hides the section when the distributionItem has no accounts", () => {

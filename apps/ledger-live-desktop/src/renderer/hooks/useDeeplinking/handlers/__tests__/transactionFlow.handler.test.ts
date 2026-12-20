@@ -1,7 +1,7 @@
-import { Account } from "@ledgerhq/types-live";
+import { Account, TokenAccount } from "@ledgerhq/types-live";
 import { getCryptoCurrencyById, findCryptoCurrencyByKeyword } from "@domain/entity-currency-crypto";
-import { closeAllModal, openModal } from "~/renderer/actions/modals";
-import { setDrawer } from "~/renderer/drawers/Provider";
+import { openModal } from "~/renderer/actions/modals";
+import { openReceiveFlow } from "LLD/features/Receive/openReceiveFlow";
 import { sendHandler, receiveHandler, delegateHandler } from "../transactionFlow.handler";
 import { createMockContext } from "./test-utils";
 
@@ -23,11 +23,12 @@ jest.mock("@ledgerhq/ledger-wallet-framework/cryptoAssetsStore", () => ({
 
 jest.mock("~/renderer/actions/modals", () => ({
   openModal: jest.fn(() => ({ type: "OPEN_MODAL" })),
-  closeAllModal: jest.fn(() => ({ type: "CLOSE_ALL_MODAL" })),
 }));
 
-jest.mock("~/renderer/drawers/Provider", () => ({
-  setDrawer: jest.fn(),
+jest.mock("LLD/features/Receive/openReceiveFlow", () => ({
+  openModalWithReceiveFlow: (...args: Parameters<typeof openModal>) =>
+    jest.requireMock("~/renderer/actions/modals").openModal(...args),
+  openReceiveFlow: jest.fn(data => ({ type: "OPEN_RECEIVE_FLOW", data })),
 }));
 
 jest.mock("../../utils", () => ({
@@ -39,8 +40,6 @@ import { getAccountsOrSubAccountsByCurrency } from "../../utils";
 const mockFindCryptoCurrencyByKeyword = jest.mocked(findCryptoCurrencyByKeyword);
 const mockGetAccountsOrSubAccountsByCurrency = jest.mocked(getAccountsOrSubAccountsByCurrency);
 const mockOpenModal = jest.mocked(openModal);
-const mockCloseAllModal = jest.mocked(closeAllModal);
-const mockSetDrawer = jest.mocked(setDrawer);
 
 const createMockAccount = (currencyId: string): Account => {
   const currency = getCryptoCurrencyById(currencyId);
@@ -65,8 +64,6 @@ describe("transactionFlow.handler", () => {
 
       await sendHandler({ type: "send" }, context);
 
-      expect(mockCloseAllModal).toHaveBeenCalled();
-      expect(mockSetDrawer).toHaveBeenCalled();
       expect(context.openSendFlow).toHaveBeenCalledWith({
         recipient: undefined,
         amount: undefined,
@@ -143,13 +140,12 @@ describe("transactionFlow.handler", () => {
 
       await receiveHandler({ type: "receive" }, context);
 
-      expect(mockCloseAllModal).toHaveBeenCalled();
       expect(context.dispatch).toHaveBeenCalledWith(
         mockOpenModal("MODAL_RECEIVE", { shouldUseReceiveOptions: false }),
       );
     });
 
-    it("opens receive modal with pre-selected account", async () => {
+    it("opens the receive flow on the currency, with its first account for the legacy modal", async () => {
       const mockCurrency = getCryptoCurrencyById("bitcoin");
       const mockAccount = createMockAccount("bitcoin");
       mockFindCryptoCurrencyByKeyword.mockReturnValue(mockCurrency);
@@ -159,24 +155,58 @@ describe("transactionFlow.handler", () => {
       await receiveHandler({ type: "receive", currency: "bitcoin" }, context);
 
       expect(context.dispatch).toHaveBeenCalledWith(
-        mockOpenModal("MODAL_RECEIVE", {
+        jest.mocked(openReceiveFlow)({
           shouldUseReceiveOptions: false,
-          recipient: undefined,
-          account: mockAccount,
-          parentAccount: undefined,
-          amount: undefined,
+          sourcePage: "deeplink",
+          currencyIds: ["bitcoin"],
+          legacyAccount: { account: mockAccount, parentAccount: undefined },
+        }),
+      );
+      expect(mockOpenModal).not.toHaveBeenCalled();
+    });
+
+    it("gives a token account's parent along with it", async () => {
+      const mockCurrency = getCryptoCurrencyById("ethereum");
+      const parentAccount = createMockAccount("ethereum");
+      // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+      const tokenAccount = {
+        type: "TokenAccount",
+        id: "ethereum-token-account",
+        parentId: parentAccount.id,
+      } as unknown as TokenAccount;
+      mockFindCryptoCurrencyByKeyword.mockReturnValue(mockCurrency);
+      mockGetAccountsOrSubAccountsByCurrency.mockReturnValue([tokenAccount]);
+      const context = createMockContext({ accounts: [parentAccount] });
+
+      await receiveHandler({ type: "receive", currency: "ethereum" }, context);
+
+      expect(jest.mocked(openReceiveFlow)).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          currencyIds: ["ethereum"],
+          legacyAccount: { account: tokenAccount, parentAccount },
         }),
       );
     });
   });
 
   describe("delegateHandler", () => {
-    it("does nothing when currency is not tezos", async () => {
+    it("does nothing when the currency is unknown", async () => {
+      mockFindCryptoCurrencyByKeyword.mockReturnValue(undefined);
       const context = createMockContext();
+
+      await delegateHandler({ type: "delegate", currency: "unknown" }, context);
+
+      expect(context.dispatch).not.toHaveBeenCalled();
+    });
+
+    it("does nothing when the family of the currency has no delegate deeplink modal", async () => {
+      const mockAccount = createMockAccount("ethereum");
+      mockFindCryptoCurrencyByKeyword.mockReturnValue(getCryptoCurrencyById("ethereum"));
+      mockGetAccountsOrSubAccountsByCurrency.mockReturnValue([mockAccount]);
+      const context = createMockContext({ accounts: [mockAccount] });
 
       await delegateHandler({ type: "delegate", currency: "ethereum" }, context);
 
-      expect(mockCloseAllModal).not.toHaveBeenCalled();
       expect(context.dispatch).not.toHaveBeenCalled();
     });
 
@@ -185,7 +215,6 @@ describe("transactionFlow.handler", () => {
 
       await delegateHandler({ type: "delegate" }, context);
 
-      expect(mockCloseAllModal).not.toHaveBeenCalled();
       expect(context.dispatch).not.toHaveBeenCalled();
     });
 
@@ -198,7 +227,6 @@ describe("transactionFlow.handler", () => {
 
       await delegateHandler({ type: "delegate", currency: "tezos" }, context);
 
-      expect(mockCloseAllModal).toHaveBeenCalled();
       expect(context.dispatch).toHaveBeenCalledWith(
         mockOpenModal("MODAL_DELEGATE", {
           recipient: undefined,

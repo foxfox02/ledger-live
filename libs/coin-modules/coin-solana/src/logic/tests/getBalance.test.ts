@@ -1,6 +1,7 @@
 import { PublicKey } from "@solana/web3.js";
 import { getBalance } from "../getBalance";
 import { server, rpcHandler, createTestChainApi } from "../tests/helpers/msw-rpc.mock";
+import { TEST_CONFIG } from "../../test/coinConfig";
 
 const TEST_ADDRESS = "HxCvgjSbF8HMt3fj8P3j49jmajNCMwKAqBu79HUDPtkM";
 
@@ -37,7 +38,7 @@ describe("getBalance (MSW integration)", () => {
       }),
     );
 
-    const result = await getBalance(api, TEST_ADDRESS);
+    const result = await getBalance(api, TEST_CONFIG, TEST_ADDRESS);
 
     expect(result).toEqual([
       {
@@ -59,7 +60,7 @@ describe("getBalance (MSW integration)", () => {
       }),
     );
 
-    const result = await getBalance(api, TEST_ADDRESS);
+    const result = await getBalance(api, TEST_CONFIG, TEST_ADDRESS);
 
     expect(result).toEqual([
       {
@@ -83,7 +84,7 @@ describe("getBalance (MSW integration)", () => {
       }),
     );
 
-    await expect(getBalance(api, TEST_ADDRESS)).rejects.toThrow(/RPC unavailable/);
+    await expect(getBalance(api, TEST_CONFIG, TEST_ADDRESS)).rejects.toThrow(/RPC unavailable/);
   });
 
   describe("SPL Token balances", () => {
@@ -91,7 +92,7 @@ describe("getBalance (MSW integration)", () => {
 
     function splTokenAccount(mint: string, amount: string) {
       return {
-        pubkey: new PublicKey("AjmMiagw33Ad4WdPR3y2QWsDXaLxmsiSZEpMfpT1Q9uZ"),
+        pubkey: new PublicKey("8fyZ7QVMYNQRv1DMVf3aka8wQx1GR59Jc3MHYp9Sz7pE"),
         account: {
           data: {
             parsed: {
@@ -133,7 +134,7 @@ describe("getBalance (MSW integration)", () => {
         }),
       );
 
-      const result = await getBalance(api, TEST_ADDRESS);
+      const result = await getBalance(api, TEST_CONFIG, TEST_ADDRESS);
 
       expect(result).toHaveLength(2);
       expect(result[0]).toEqual({
@@ -241,16 +242,29 @@ describe("getBalance (MSW integration)", () => {
       };
     }
 
-    it("should include staked balance in totalBalance and locked", async () => {
-      const stakeLamports = 2_000_000_000;
-      server.use(rpcHandler(stakeHandlers(stakeLamports)));
+    it("reports the system lamports on the first native entry, with rent and unstake reserve locked", async () => {
+      server.use(rpcHandler(stakeHandlers(2_000_000_000)));
 
-      const result = await getBalance(api, TEST_ADDRESS);
+      const result = await getBalance(api, TEST_CONFIG, TEST_ADDRESS);
 
       const native = result[0];
-      expect(native.value).toBe(BigInt(1_000_000_000 + stakeLamports));
+      expect(native.value).toBe(1_000_000_000n);
       expect(native.asset).toEqual({ type: "native" });
-      expect(native.locked).toBeGreaterThan(BigInt(890880 + stakeLamports));
+      expect(native.locked).toBeGreaterThan(890880n);
+    });
+
+    it("partitions the account total across the native entries, counting the stake account once", async () => {
+      server.use(rpcHandler(stakeHandlers(2_000_000_000)));
+
+      const result = await getBalance(api, TEST_CONFIG, TEST_ADDRESS);
+
+      const natives = result.filter(balance => balance.asset.type === "native");
+      expect(natives.reduce((total, balance) => total + balance.value, 0n)).toBe(3_000_000_000n);
+      expect(result[1]).toMatchObject({
+        value: 2_000_000_000n,
+        locked: 2_000_000_000n,
+        stake: expect.anything(),
+      });
     });
   });
 
@@ -259,7 +273,7 @@ describe("getBalance (MSW integration)", () => {
 
     function token2022Account(mint: string, amount: string) {
       return {
-        pubkey: new PublicKey("FvbvvXMY4Rf1AtGG7UHJUesjt8FFgPnPy6o83Dna9mXK"),
+        pubkey: new PublicKey("7Pvn2JVBYY5SbxHTcZnzsGt677xkT8GsQ4oaN7QoVZx8"),
         account: {
           data: {
             parsed: {
@@ -301,7 +315,7 @@ describe("getBalance (MSW integration)", () => {
         }),
       );
 
-      const result = await getBalance(api, TEST_ADDRESS, { token2022Enabled: true });
+      const result = await getBalance(api, TEST_CONFIG, TEST_ADDRESS, { token2022Enabled: true });
 
       expect(result).toHaveLength(2);
       expect(result[0]).toEqual({

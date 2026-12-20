@@ -1,9 +1,10 @@
-import { AppPage } from "./abstractClasses";
-import { step } from "../misc/reporters/step";
+import { AppPage } from "tests/page/abstractClasses";
+import { step } from "tests/misc/reporters/step";
 import { expect } from "@playwright/test";
 import axios from "axios";
 import * as path from "path";
-import { FileUtils } from "../utils/fileUtils";
+import { FileUtils } from "tests/utils/fileUtils";
+import { TIMEOUT } from "@ledgerhq/live-e2e-shared/timeouts";
 
 export class SettingsPage extends AppPage {
   private static readonly EXPORT_LOGS_SOURCE_PATH = path.resolve("./ledgerwallet-logs.txt");
@@ -14,7 +15,7 @@ export class SettingsPage extends AppPage {
 
   private syncWalletSyncButton = this.page.getByTestId("button-sync-walletSync");
   private manageWalletSyncButton = this.page.getByTestId("button-manage-walletSync");
-  private readonly turnOnLedgerSyncButton = this.page.getByTestId("button-turn-on-ledger-sync");
+  private readonly walletSyncRow = this.page.getByTestId("setting-walletSync");
   private clearCacheButton = this.page.getByRole("button", { name: "Clear" });
   private confirmButton = this.page.getByRole("button", { name: "Confirm" });
   private accountsTab = this.page.getByTestId("settings-accounts-tab");
@@ -23,6 +24,7 @@ export class SettingsPage extends AppPage {
   private resetAppButton = this.page.getByTestId("reset-button");
   private viewUserDataButton = this.page.getByTestId("view-user-data-button");
   private exportLogsButton = this.page.getByTestId("export-logs-button");
+  private launchOnboardingButton = this.page.getByRole("button", { name: "Launch" });
 
   readonly counterValueSelector = this.page.locator(
     "[data-testid='setting-countervalue-dropDown'] .select__value-container",
@@ -32,12 +34,22 @@ export class SettingsPage extends AppPage {
   readonly languageSelector = this.page.locator(
     "[data-testid='setting-language-dropDown'] .select__value-container",
   );
-  readonly languageOptions = this.page.locator("div.select__option");
+  private readonly themeSelector = this.page.locator(
+    "[data-testid='setting-theme-dropDown'] .select__value-container",
+  );
+  private readonly selectOptions = this.page.locator("div.select__option");
+  private readonly rootElement = this.page.locator("html");
   readonly generalTab = this.page.getByTestId("settings-display-tab");
   readonly languageRow = this.page.getByTestId("setting-language-dropDown");
+  private readonly deviceLanguagesLoaded = this.languageRow.getByLabel("Select language");
   readonly counterValueRow = this.page.getByTestId("setting-countervalue-dropDown");
   readonly themeRow = this.page.getByTestId("setting-theme-dropDown");
   readonly hideEmptyTokenAccountsToggle = this.page.getByTestId("hideEmptyTokenAccounts");
+
+  @step("Expect the Settings page to be visible")
+  async expectSettingsPageVisible() {
+    await expect(this.generalTab).toBeVisible();
+  }
 
   @step("Go to Settings Accounts tab")
   async goToAccountsTab() {
@@ -47,6 +59,11 @@ export class SettingsPage extends AppPage {
   @step("Go to Settings Help tab")
   async goToHelpTab() {
     await this.helpTab.click();
+  }
+
+  @step("Launch onboarding from the Help tab")
+  async launchOnboarding() {
+    await this.launchOnboardingButton.click();
   }
 
   @step("Change counter value to $0")
@@ -63,8 +80,10 @@ export class SettingsPage extends AppPage {
 
   @step("Change language to $0")
   async changeLanguage(languageLabel: string) {
-    await this.languageSelector.click();
-    await this.languageOptions.filter({ hasText: languageLabel }).click();
+    await this.languageSelector.click({ timeout: TIMEOUT.xxxlarge });
+    await this.selectOptions
+      .filter({ hasText: languageLabel })
+      .click({ timeout: TIMEOUT.xxxlarge });
   }
 
   @step("Expect language to be selected: $0")
@@ -72,34 +91,81 @@ export class SettingsPage extends AppPage {
     await expect(this.languageSelector).toHaveText(languageLabel);
   }
 
+  /** The select only gets this label once the device languages are available. */
+  @step("Expect the device languages to be loaded")
+  async expectDeviceLanguagesLoaded() {
+    await expect(this.deviceLanguagesLoaded).toBeAttached();
+  }
+
+  @step("Change theme to $0")
+  async changeTheme(themeLabel: string) {
+    await expect(this.themeSelector).toBeVisible();
+    await this.themeSelector.click();
+    const option = this.selectOptions.filter({ hasText: themeLabel });
+    await expect(option).toBeVisible();
+    await option.click();
+  }
+
+  @step("Expect theme to be selected: $0")
+  async expectThemeSelected(themeLabel: string) {
+    await expect(this.themeSelector).toHaveText(themeLabel);
+  }
+
+  @step("Expect the app to render the $0 color scheme")
+  async expectAppColorScheme(colorScheme: "light" | "dark") {
+    await this.softExpect(async soft => {
+      await soft(this.rootElement).toHaveClass(new RegExp(String.raw`\b${colorScheme}\b`));
+    });
+  }
+
   @step("Expect General settings tab to show $0")
   async expectGeneralTabLabel(text: string) {
-    await expect(this.generalTab).toContainText(text);
+    await expect(this.generalTab).toBeVisible();
+    await this.softExpect(async soft => {
+      await soft(this.generalTab).toContainText(text);
+    });
   }
 
   @step("Expect language row title to be $0")
   async expectLanguageRowTranslation(text: string) {
-    await expect(this.languageRow).toContainText(text);
+    await expect(this.languageRow).toBeVisible();
+    await this.softExpect(async soft => {
+      await soft(this.languageRow).toContainText(text);
+    });
   }
 
   @step("Expect counter value row title to be $0")
   async expectCounterValueRowTranslation(text: string) {
-    await expect(this.counterValueRow).toContainText(text);
+    await expect(this.counterValueRow).toBeVisible();
+    await this.softExpect(async soft => {
+      await soft(this.counterValueRow).toContainText(text);
+    });
   }
 
   @step("Expect theme row title to be $0")
   async expectThemeRowTranslation(text: string) {
-    await expect(this.themeRow).toContainText(text);
+    await expect(this.themeRow).toBeVisible();
+    await this.softExpect(async soft => {
+      await soft(this.themeRow).toContainText(text);
+    });
   }
 
   @step("Expect counter value row to contain characters matching $0")
   async expectCounterValueRowCharacterSet(regex: RegExp) {
-    await expect(this.counterValueRow).toContainText(regex);
+    await expect(this.counterValueRow).toBeVisible();
+    await this.softExpect(async soft => {
+      await soft(this.counterValueRow).toContainText(regex);
+    });
   }
 
   @step("Click 'Hide Empty Token Accounts' toggle")
   async clickHideEmptyTokenAccountsToggle() {
     await this.hideEmptyTokenAccountsToggle.click();
+  }
+
+  @step("Click 'Sync' to open Ledger Sync activation drawer")
+  async clickSyncLedgerSync() {
+    await this.syncWalletSyncButton.click();
   }
 
   @step("Open Ledger Sync Manager")
@@ -112,15 +178,9 @@ export class SettingsPage extends AppPage {
     await expect(this.manageWalletSyncButton.or(this.syncWalletSyncButton)).toBeVisible();
   }
 
-  @step("Enable Wallet Sync")
-  async enableWalletSync() {
-    if (await this.turnOnLedgerSyncButton.isVisible()) {
-      await this.turnOnLedgerSyncButton.click();
-    } else if (await this.syncWalletSyncButton.isVisible()) {
-      await this.syncWalletSyncButton.click();
-    } else {
-      await this.manageWalletSyncButton.click();
-    }
+  @step("Expect Ledger Sync settings row to be visible")
+  async expectLedgerSyncSettingsRow() {
+    await expect(this.walletSyncRow).toBeVisible({ timeout: TIMEOUT.xxlarge });
   }
 
   @step("Clear cache")
@@ -133,16 +193,16 @@ export class SettingsPage extends AppPage {
   async expectLedgerSupportUrlToBeCorrect() {
     await expect(this.ledgerSupport).toBeVisible();
     const url = await this.ledgerSupport.getAttribute("href");
-    if (!url) {
-      throw new Error("The href attribute is missing or null");
-    }
-    try {
-      const response = await axios.get(url);
-      expect(response.status).toBe(200);
-    } catch {
-      throw new Error(`Failed to fetch URL ${url}`);
-    }
-    expect(url).toBe("https://support.ledger.com");
+    const status = url
+      ? await axios.get(url, { timeout: TIMEOUT.medium, validateStatus: () => true }).then(
+          response => response.status,
+          (error: Error) => error.message,
+        )
+      : "no href";
+    await this.softExpect(async soft => {
+      await soft(this.ledgerSupport).toHaveAttribute("href", "https://support.ledger.com");
+      soft(status, `GET ${url}`).toBe(200);
+    });
   }
 
   @step("Reset App")
@@ -152,7 +212,10 @@ export class SettingsPage extends AppPage {
 
   @step("check View User Data button is enabled")
   async checkViewUserDataButtonIsEnabled() {
-    await expect(this.viewUserDataButton).toBeEnabled();
+    await expect(this.viewUserDataButton).toBeVisible();
+    await this.softExpect(async soft => {
+      await soft(this.viewUserDataButton).toBeEnabled();
+    });
   }
 
   @step("Click on export logs")
@@ -162,7 +225,7 @@ export class SettingsPage extends AppPage {
 
   @step("Expect exported logs file to be created")
   async expectExportLogsFileCreated() {
-    const timeout = 5000;
+    const timeout = TIMEOUT.small;
     const fileExists = await FileUtils.waitForFileToExist(
       SettingsPage.EXPORT_LOGS_SOURCE_PATH,
       timeout,

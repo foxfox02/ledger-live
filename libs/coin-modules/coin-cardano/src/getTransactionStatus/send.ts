@@ -7,18 +7,20 @@ import {
   RecipientRequired,
 } from "@ledgerhq/ledger-wallet-framework/errors";
 import { utils as TyphonUtils } from "@stricahq/typhonjs";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { decodeTokenAssetId, decodeTokenCurrencyId } from "../buildSubAccounts";
 import { buildTransaction } from "../buildTransaction";
 import { CARDANO_MAX_SUPPLY } from "../constants";
 import { CardanoMinAmountError, CardanoNotEnoughFunds } from "../errors";
-import { estimateMaxSpendable } from "../estimateMaxSpendable";
+import type { CardanoContext } from "../config";
+import { buildEstimateMaxSpendable } from "../estimateMaxSpendable";
 import { getPaymentCredentialKeyHash, isValidAddress } from "../logic";
 import { getNetworkParameters } from "../networks";
 import type { CardanoAccount, Token, Transaction, TransactionStatus } from "../types";
 import { isRecoverableBuildError } from "./buildErrors";
 
 export async function getSendTransactionStatus(
+  context: CardanoContext,
   account: CardanoAccount,
   transaction: Transaction,
 ): Promise<TransactionStatus> {
@@ -61,7 +63,7 @@ export async function getSendTransactionStatus(
   } else {
     // ADA transaction
     amount = transaction.useAllAmount
-      ? await estimateMaxSpendable({ account: account, transaction: transaction })
+      ? await buildEstimateMaxSpendable(context)({ account: account, transaction: transaction })
       : amount;
     totalSpent = amount.plus(estimatedFees);
   }
@@ -105,13 +107,18 @@ export async function getSendTransactionStatus(
     );
   }
 
+  const amountBoundedByBuilder = useAllAmount;
+  const exceedsAvailable = tokenAccount
+    ? totalSpent.gt(tokenAccount.balance)
+    : !amountBoundedByBuilder && totalSpent.gt(account.spendableBalance);
+
   if (!amount.gt(0)) {
     errors.amount = useAllAmount ? new CardanoNotEnoughFunds() : new AmountRequired();
   } else if (!isTokenTx && amount.lt(minTransactionAmount)) {
     errors.amount = new CardanoMinAmountError("", {
       amount: minTransactionAmount.div(1e6).toString(),
     });
-  } else if (tokenAccount ? totalSpent.gt(tokenAccount.balance) : totalSpent.gt(account.balance)) {
+  } else if (exceedsAvailable) {
     errors.amount = new NotEnoughBalance();
   } else {
     try {

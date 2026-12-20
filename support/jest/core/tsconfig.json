@@ -1,0 +1,7 @@
+{
+  "extends": "@support/tsconfig/node",
+  "compilerOptions": {
+    "types": ["node", "jest"]
+  },
+  "include": ["index.ts", "preset-overrides.cts", "setup/**/*.ts"]
+}

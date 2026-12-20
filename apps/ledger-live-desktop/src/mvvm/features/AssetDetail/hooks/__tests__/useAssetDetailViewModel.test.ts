@@ -1,3 +1,4 @@
+import { settingsAssetManagementInitialState } from "@domain/entity-settings-asset-management";
 import { renderHook, waitFor } from "tests/testSetup";
 import { server } from "tests/server";
 import { getCryptoCurrencyById } from "@domain/entity-currency-crypto";
@@ -132,6 +133,18 @@ describe("useAssetDetailViewModel", () => {
 
       expect((await waitForReady()).distributionItem).toBe(item);
     });
+
+    it("does not resolve a market id to a chain that shares the same id", async () => {
+      mockMarket.empty();
+      mockDada.empty();
+      route("arbitrum");
+      locationState({ id: "arbitrum", ledgerIds: ["ethereum/erc20/arbitrum"] });
+
+      const vm = await waitForReady();
+
+      expect(vm.ledgerCurrency?.id).not.toBe("arbitrum");
+      expect(vm.displayTicker).not.toBe("ETH");
+    });
   });
 
   describe("distribution options", () => {
@@ -139,13 +152,18 @@ describe("useAssetDetailViewModel", () => {
       route("bitcoin", { bySlug: { bitcoin: buildDistributionItem({ currency: btc }) } });
 
       const { result } = renderHook(() => useAssetDetailViewModel(), {
-        initialState: { settings: { counterValue: "USD", hideEmptyTokenAccounts: true } },
+        initialState: {
+          settings: { counterValue: "USD" },
+          settingsAssetManagement: {
+            ...settingsAssetManagementInitialState,
+            hideEmptyTokenAccounts: true,
+          },
+        },
       });
       await waitFor(() => expect(result.current.mode).toBe("ready"));
 
       expect(useDistribution).toHaveBeenCalledWith(
         expect.objectContaining({
-          groupBy: "asset",
           showEmptyAccounts: true,
           hideEmptyTokenAccount: true,
         }),

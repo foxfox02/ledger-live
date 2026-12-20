@@ -19,6 +19,7 @@ const loadingViewModel: SwapTransactionStatusViewModel = {
   explorerUrl: undefined,
   feesAmount: undefined,
   isFooterLoading: true,
+  isPerpsWithdraw: false,
   isStatusSectionLoading: true,
   locale: "en-US",
   provider: "lifi",
@@ -32,6 +33,7 @@ const loadingViewModel: SwapTransactionStatusViewModel = {
   sendStatus: "pending",
   sentAmount: undefined,
   swapId: "swap-1",
+  title: undefined,
 };
 
 function useViewModelWithMountedSwapId({
@@ -43,6 +45,7 @@ function useViewModelWithMountedSwapId({
   return {
     ...loadingViewModel,
     isFooterLoading: true,
+    isPerpsWithdraw: false,
     isStatusSectionLoading: true,
     provider,
     swapId: mountedSwapId.current,
@@ -82,6 +85,7 @@ describe("SwapTransactionStatusDialog Integration", () => {
       ...loadingViewModel,
       explorerUrl: "https://scan.swaps.xyz/transactions/swap-1",
       isFooterLoading: false,
+      isPerpsWithdraw: false,
       isStatusSectionLoading: false,
       provider: "moonpay_trade",
       receiveStatus: "unknown",
@@ -102,6 +106,62 @@ describe("SwapTransactionStatusDialog Integration", () => {
     expect(screen.getByText("Unknown")).toBeVisible();
     expect(screen.getByText("MoonPay Trade")).toBeVisible();
     expect(screen.getByRole("button", { name: "View in explorer" })).toBeVisible();
+  });
+
+  it("should title the dialog when perps opens it", async () => {
+    const { store } = render(<SwapTransactionStatusDialog />);
+
+    act(() => {
+      store.dispatch(
+        openSwapTransactionStatusDialog({ swapId: "swap-1", provider: "lifi", origin: "perps" }),
+      );
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole("dialog")).toHaveAccessibleName("Transaction detail");
+    });
+  });
+
+  it("should close the dialog from Return to Perps when perps opens it", async () => {
+    const { store, user } = render(<SwapTransactionStatusDialog />);
+
+    act(() => {
+      store.dispatch(
+        openSwapTransactionStatusDialog({ swapId: "swap-1", provider: "lifi", origin: "perps" }),
+      );
+    });
+
+    await user.click(await screen.findByRole("button", { name: "Return to Perps" }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+  });
+
+  it("should not offer Return to Perps when swap opens it", async () => {
+    const { store } = render(<SwapTransactionStatusDialog />);
+
+    act(() => {
+      store.dispatch(openSwapTransactionStatusDialog({ swapId: "swap-1", provider: "lifi" }));
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole("dialog")).toBeVisible();
+    });
+    expect(screen.queryByRole("button", { name: "Return to Perps" })).not.toBeInTheDocument();
+  });
+
+  it("should leave the dialog untitled when swap opens it", async () => {
+    const { store } = render(<SwapTransactionStatusDialog />);
+
+    act(() => {
+      store.dispatch(openSwapTransactionStatusDialog({ swapId: "swap-1", provider: "lifi" }));
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole("dialog")).toBeVisible();
+    });
+    expect(screen.getByRole("dialog")).toHaveAccessibleName("");
   });
 
   it("should remount transaction content when opening another swap while already open", async () => {

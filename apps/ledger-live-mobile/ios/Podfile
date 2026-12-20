@@ -6,13 +6,20 @@ require 'json'
 podfile_properties = JSON.parse(File.read(File.join(__dir__, 'Podfile.properties.json'))) rescue {}
 
 ENV['RCT_NEW_ARCH_ENABLED'] = '1'
+# Build React Native and its dependencies (folly, glog, fmt...) from source.
+# The prebuilt core is the default since RN 0.84; moving to it is LIVE-39340.
+ENV['RCT_USE_PREBUILT_RNCORE'] ||= '0'
+ENV['RCT_USE_RN_DEP'] ||= '0'
 ENV['EX_DEV_CLIENT_NETWORK_INSPECTOR'] = podfile_properties['EX_DEV_CLIENT_NETWORK_INSPECTOR']
 
 # Disable location services for the app because it's not used in the app
 # it's used by react-native-vision-camera
 $VCEnableLocation = false
 
-platform :ios, podfile_properties['ios.deploymentTarget'] || '15.1'
+# RNFB resolves Firebase through SPM by default, which breaks with the static linkage below
+$RNFirebaseDisableSPM = true
+
+platform :ios, podfile_properties['ios.deploymentTarget'] || '16.4'
 install! 'cocoapods',
   :deterministic_uuids => false
 
@@ -48,7 +55,6 @@ target 'ledgerlivemobile' do
   )
 
   post_install do |installer|
-    # https://github.com/ledger/live/facebook/react-native/blob/main/packages/react-native/scripts/react_native_pods.rb#L197-L202
     react_native_post_install(
       installer,
       config[:reactNativePath],
@@ -72,6 +78,26 @@ target 'ledgerlivemobile' do
         config.build_settings["LD"] = "clang"
         config.build_settings["CXX"] = "clang++"
         config.build_settings["LDPLUSPLUS"] = "clang++"
+        # Xcode 27 requires a minimum deployment target of 15.0; raise all pods.
+        config.build_settings["IPHONEOS_DEPLOYMENT_TARGET"] = "15.0"
+        # Datadog's Swift header references RCT types; ensure React headers resolve.
+        if target.name.include?("DatadogSDKReactNative")
+          config.build_settings["HEADER_SEARCH_PATHS"] = "$(inherited) $(PODS_ROOT)/Headers/Public/React-Core"
+        end
+      end
+    end
+
+    # Patch the Datadog Swift header to import React types (RCTPromiseResolveBlock
+    # etc.) which newer Xcode/RN versions no longer expose transitively.
+    datadog_header = File.join(
+      installer.sandbox.root, "..", "build", "DerivedData", "Build", "Products",
+      "Debug-iphonesimulator", "DatadogSDKReactNative", "DatadogSDKReactNative.framework",
+      "Headers", "DatadogSDKReactNative-Swift.h"
+    )
+    if File.exist?(datadog_header)
+      content = File.read(datadog_header)
+      unless content.include?("#import <React/RCTBridgeModule.h>")
+        File.write(datadog_header, "#import <React/RCTBridgeModule.h>\n" + content)
       end
     end
 

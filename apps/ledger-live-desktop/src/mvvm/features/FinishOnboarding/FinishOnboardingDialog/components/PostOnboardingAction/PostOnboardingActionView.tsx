@@ -31,16 +31,17 @@ const PostOnboardingActionView = memo(function PostOnboardingActionView({
     <ListItem
       data-testid={testId}
       data-post-onboarding-action-id={postOnboardingActionId}
+      data-post-onboarding-action-completed={completed}
       onClick={completed ? undefined : onRowActivate}
       className={completed ? "p-8 m-0 rounded-md" : "cursor-pointer p-8 m-0 rounded-md"}
     >
       <ListItemLeading className="gap-0">
         {completed ? (
-          <div className="flex pr-12 shrink-0 items-center justify-center">
+          <div className="flex pe-12 shrink-0 items-center justify-center">
             <CheckmarkCircleFill size={24} className="text-success" />
           </div>
         ) : (
-          <div className="flex pr-12 shrink-0 items-center justify-center text-base">
+          <div className="flex pe-12 shrink-0 items-center justify-center text-base">
             <LumenIcon size={INCOMPLETE_LUMEN_ICON_PX} />
           </div>
         )}

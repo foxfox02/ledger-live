@@ -8,20 +8,22 @@ import {
   toTransactionStatusRawCommon,
 } from "@ledgerhq/ledger-wallet-framework/serialization";
 import type { Account } from "@ledgerhq/types-live";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import type {
   Transaction as EvmTransaction,
   EvmTransactionEIP1559,
   EvmTransactionLegacy,
   TransactionRaw as EvmTransactionRaw,
+  TransactionStatus,
+  TransactionStatusRaw,
+} from "./types";
+import type {
   FeeData,
   FeeDataRaw,
   GasOptions,
   GasOptionsRaw,
   Strategy,
-  TransactionStatus,
-  TransactionStatusRaw,
-} from "@ledgerhq/coin-evm/types/index";
+} from "@ledgerhq/coin-evm/types";
 
 /* istanbul ignore next: don't test CLI text helpers */
 /**

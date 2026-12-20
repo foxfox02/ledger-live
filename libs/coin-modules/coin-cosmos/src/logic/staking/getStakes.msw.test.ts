@@ -1,5 +1,5 @@
 import { http, HttpResponse } from "msw";
-import { server, TEST_COSMOS_ENDPOINT, makeTestApi } from "../../test/msw.mock";
+import { server, TEST_COSMOS_ENDPOINT, makeTestApi, makeTestConfig } from "../../test/msw.mock";
 import { getStakes } from "./getStakes";
 
 const ADDR = "cosmos1w2q5xd8nhylu4vj28vpzfgag7msfxf0vx88wfq";
@@ -18,6 +18,7 @@ afterAll(() => server.close());
 
 describe("getStakes via MSW", () => {
   it("maps a bonded delegation with rewards, plus an in-progress unbonding", async () => {
+    const config = makeTestConfig("cosmos", TEST_COSMOS_ENDPOINT);
     const api = makeTestApi("cosmos", TEST_COSMOS_ENDPOINT);
     server.use(
       http.get(DELEGATIONS, () =>
@@ -52,7 +53,7 @@ describe("getStakes via MSW", () => {
       ),
     );
 
-    const page = await getStakes(api, ADDR);
+    const page = await getStakes(config, api, ADDR);
 
     expect(page.items).toHaveLength(2);
 
@@ -61,8 +62,8 @@ describe("getStakes via MSW", () => {
     expect(active!.state).toBe("active");
     expect(active!.amountDeposited).toBe(1_000_000n);
     expect(active!.amountRewarded).toBe(500n);
-    // amount = amountDeposited + amountRewarded (getStakes.ts): 1_000_000 + 500 = 1_000_500.
-    expect(active!.amount).toBe(1_000_500n);
+    // amount is principal only (buildStakes) — the framework sums it into delegatedBalance; rewards stay separate.
+    expect(active!.amount).toBe(1_000_000n);
     expect(active!.actions).toEqual(
       expect.arrayContaining(["undelegate", "redelegate", "claim_reward"]),
     );
@@ -78,6 +79,7 @@ describe("getStakes via MSW", () => {
   });
 
   it("returns empty items for a non-delegated, non-unbonding account", async () => {
+    const config = makeTestConfig("cosmos", TEST_COSMOS_ENDPOINT);
     const api = makeTestApi("cosmos", TEST_COSMOS_ENDPOINT);
     server.use(
       http.get(DELEGATIONS, () => HttpResponse.json({ delegation_responses: [] })),
@@ -87,7 +89,7 @@ describe("getStakes via MSW", () => {
       http.get(UNBONDINGS, () => HttpResponse.json({ unbonding_responses: [] })),
     );
 
-    const page = await getStakes(api, ADDR);
+    const page = await getStakes(config, api, ADDR);
 
     expect(page.items).toEqual([]);
   });
@@ -95,6 +97,7 @@ describe("getStakes via MSW", () => {
   // `CosmosAPI.getDelegations` has no internal try/catch, so a failing request propagates; `getStakes`
   // awaits `Promise.all([getDelegations, getUnbondings])`, which rejects as soon as either does.
   it("throws when the delegations endpoint errors", async () => {
+    const config = makeTestConfig("cosmos", TEST_COSMOS_ENDPOINT);
     const api = makeTestApi("cosmos", TEST_COSMOS_ENDPOINT);
     server.use(
       http.get(DELEGATIONS, () => new HttpResponse(null, { status: 500 })),
@@ -103,6 +106,39 @@ describe("getStakes via MSW", () => {
       http.get(UNBONDINGS, () => HttpResponse.json({ unbonding_responses: [] })),
     );
 
-    await expect(getStakes(api, ADDR)).rejects.toThrow();
+    await expect(getStakes(config, api, ADDR)).rejects.toThrow();
+  });
+});
+
+describe("getStakes validator bond status via MSW", () => {
+  it.each([
+    ["BOND_STATUS_BONDED", "bonded"],
+    ["BOND_STATUS_UNBONDING", "unbonding"],
+    ["BOND_STATUS_UNBONDED", "unbonded"],
+  ])("reports a delegation to a %s validator as %s", async (validatorStatus, expected) => {
+    const config = makeTestConfig("cosmos", TEST_COSMOS_ENDPOINT);
+    const api = makeTestApi("cosmos", TEST_COSMOS_ENDPOINT);
+    server.use(
+      http.get(DELEGATIONS, () =>
+        HttpResponse.json({
+          delegation_responses: [
+            {
+              delegation: { validator_address: DELEGATED_VALIDATOR },
+              balance: { denom: "uatom", amount: "1000000" },
+            },
+          ],
+        }),
+      ),
+      http.get(VALIDATOR(DELEGATED_VALIDATOR), () =>
+        HttpResponse.json({ validator: { status: validatorStatus } }),
+      ),
+      http.get(REWARDS, () => HttpResponse.json({ rewards: [] })),
+      http.get(UNBONDINGS, () => HttpResponse.json({ unbonding_responses: [] })),
+    );
+
+    const page = await getStakes(config, api, ADDR);
+
+    expect(page.items).toHaveLength(1);
+    expect(page.items[0].details).toEqual({ status: expected });
   });
 });

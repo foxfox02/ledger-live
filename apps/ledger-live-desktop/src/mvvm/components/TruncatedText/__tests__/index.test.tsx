@@ -13,6 +13,7 @@ let capturedOnOpenChange: ((value: boolean) => void) | undefined;
 // Radix Tooltip does not handle pointerLeave in JSDOM, so we mock
 // lumen-ui-react to capture onOpenChange and drive it manually.
 jest.mock("@ledgerhq/lumen-ui-react", () => ({
+  ...jest.requireActual("@ledgerhq/lumen-ui-react"),
   Tooltip: ({ open, onOpenChange, children }: TooltipProps) => {
     capturedOnOpenChange = onOpenChange;
     return (
@@ -46,12 +47,21 @@ describe("TruncatedText", () => {
   });
 
   it("should render the text with truncation styles and forward className", () => {
-    const { container } = render(<TruncatedText text={TEXT} className="custom-class" />);
+    const { container } = render(<TruncatedText text={TEXT} className="text-muted" />);
     const trigger = getTriggerElement(container);
 
     expect(trigger).toHaveTextContent(TEXT);
-    expect(trigger).toHaveClass("custom-class", "truncate", "min-w-0", "max-w-full");
+    expect(trigger.tagName).toBe("DIV");
+    expect(trigger).toHaveClass("text-muted", "truncate", "min-w-0", "max-w-full");
     expect(screen.getByTestId("tooltip-content")).toHaveTextContent(TEXT);
+  });
+
+  it("should render a block span when as is span", () => {
+    const { container } = render(<TruncatedText as="span" text={TEXT} />);
+    const trigger = getTriggerElement(container);
+
+    expect(trigger.tagName).toBe("SPAN");
+    expect(trigger).toHaveClass("block", "truncate", "min-w-0", "max-w-full");
   });
 
   it("should open the tooltip only when the text overflows its container", () => {

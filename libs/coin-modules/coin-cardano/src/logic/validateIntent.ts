@@ -16,7 +16,7 @@ import {
   NotEnoughBalance,
   RecipientRequired,
 } from "@ledgerhq/ledger-wallet-framework/errors";
-import type { CryptoCurrency } from "@ledgerhq/ledger-wallet-framework/types";
+import type { CardanoCoinConfig } from "../config";
 import { utils as TyphonUtils } from "@stricahq/typhonjs";
 import BigNumber from "bignumber.js";
 import { fetchNetworkInfo } from "../api/getNetworkInfo";
@@ -24,11 +24,9 @@ import { CARDANO_MAX_SUPPLY } from "../constants";
 import { CardanoMemoExceededSizeError, CardanoMinAmountError, ValAddressRequired } from "../errors";
 import { getPaymentCredentialKeyHash, isTestnet, isTokenAsset, isValidAddress } from "../logic";
 import { validateMemo } from "./validateMemo";
+import { getFeeTooHighRatio } from "../tuning";
 
 type Intent = TransactionIntent<StringMemo | MemoNotSupported>;
-
-// Fees are flagged "too high" once they exceed 1/RATIO of the sent amount (i.e. 10%).
-const FEE_TOO_HIGH_RATIO = 10n;
 
 /**
  * Validate a transfer intent (native ADA or a native token) and compute its amount / total
@@ -40,7 +38,7 @@ const FEE_TOO_HIGH_RATIO = 10n;
  * validateIntent hits the network. Craft re-checks it (calculateMinUtxoAmountBabbage) as a backstop.
  */
 export async function validateIntent(
-  currency: CryptoCurrency,
+  config: CardanoCoinConfig,
   intent: Intent,
   balances: Balance[],
   customFees?: FeeEstimation,
@@ -62,7 +60,7 @@ export async function validateIntent(
 
   const isTokenTransfer = isTokenAsset(intent.asset);
 
-  validateRecipient(currency, intent, errors);
+  validateRecipient(config, intent, errors);
   // Self-send: compare sender/recipient payment-credential hashes (robust to base/enterprise
   // re-encodings). Non-blocking warning, only when the recipient is otherwise valid. LIVE-33176.
   if (!errors.recipient && intent.recipient) {
@@ -81,7 +79,7 @@ export async function validateIntent(
   // NotEnoughBalance (so it overrides) but not AmountRequired (hence the amount > 0n guard).
   // Best-effort: a network blip fetching params must not fail validation — craft re-checks the floor.
   if (!isTokenTransfer && !errors.recipient && amount > 0n) {
-    const minAda = await computeMinUtxo(currency, intent.recipient).catch(() => undefined);
+    const minAda = await computeMinUtxo(config, intent.recipient).catch(() => undefined);
     if (minAda && new BigNumber(amount.toString()).lt(minAda)) {
       errors.amount = new CardanoMinAmountError("", { amount: minAda.div(1e6).toString() });
     }
@@ -90,7 +88,7 @@ export async function validateIntent(
   // feeTooHigh compares the ADA fee to the ADA amount sent, so it only makes sense for native
   // transfers; a token `amount` is in token base units and is not comparable to a lovelace fee.
   if (!isTokenTransfer) {
-    checkFeeTooHigh(amount, estimatedFees, warnings);
+    checkFeeTooHigh(amount, estimatedFees, getFeeTooHighRatio(config), warnings);
   }
 
   // Token transfers spend tokens for `amount` and ADA only for fees; native transfers spend
@@ -127,23 +125,23 @@ function validateStakingIntent(
 }
 
 function validateRecipient(
-  currency: CryptoCurrency,
+  config: CardanoCoinConfig,
   intent: Intent,
   errors: Record<string, Error>,
 ): void {
   // Shelley addresses embed a network tag in the header byte (CIP-19): testnet = 0, mainnet = 1.
-  const networkId = isTestnet(currency) ? 0 : 1;
+  const networkId = isTestnet(config) ? 0 : 1;
   if (!intent.recipient) {
     errors.recipient = new RecipientRequired("");
   } else if (!isValidAddress(intent.recipient, networkId)) {
-    errors.recipient = new InvalidAddress("", { currencyName: currency.name });
+    errors.recipient = new InvalidAddress("", { currencyName: config.name });
   }
 }
 
 // Babbage min-UTXO for a plain ADA output to `recipient`. CARDANO_MAX_SUPPLY is a worst-case amount so
 // the serialized-size estimate (and thus the floor) is an upper bound; mirrors legacy getTransactionStatus.
-async function computeMinUtxo(currency: CryptoCurrency, recipient: string): Promise<BigNumber> {
-  const { protocolParams } = await fetchNetworkInfo(currency);
+async function computeMinUtxo(config: CardanoCoinConfig, recipient: string): Promise<BigNumber> {
+  const { protocolParams } = await fetchNetworkInfo(config);
   return TyphonUtils.calculateMinUtxoAmountBabbage(
     {
       address: TyphonUtils.getAddressFromString(recipient),
@@ -222,9 +220,10 @@ function validateAmount(
 function checkFeeTooHigh(
   amount: bigint,
   estimatedFees: bigint,
+  ratio: bigint,
   warnings: Record<string, Error>,
 ): void {
-  if (amount > 0n && estimatedFees * FEE_TOO_HIGH_RATIO > amount) {
+  if (amount > 0n && estimatedFees * ratio > amount) {
     warnings.feeTooHigh = new FeeTooHigh();
   }
 }

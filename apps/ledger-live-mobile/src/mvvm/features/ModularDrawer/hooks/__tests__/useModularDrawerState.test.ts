@@ -7,6 +7,7 @@ import {
   mockArbitrumCryptoCurrency,
   mockBaseCryptoCurrency,
   mockCurrencyIds,
+  usdcToken,
 } from "@ledgerhq/live-common/modularDrawer/__mocks__/currencies.mock";
 import { NavigationProp } from "@react-navigation/native";
 import { AssetData } from "@ledgerhq/live-common/modularDrawer/utils/type";
@@ -51,10 +52,32 @@ const assetsSorted: AssetData[] = [
   },
 ];
 
+const singleNetworkAsset: AssetData[] = [
+  {
+    asset: {
+      id: mockBtcCryptoCurrency.id,
+      ticker: mockBtcCryptoCurrency.ticker,
+      name: mockBtcCryptoCurrency.name,
+      assetsIds: { [mockBtcCryptoCurrency.id]: mockBtcCryptoCurrency.id },
+    },
+    networks: [mockBtcCryptoCurrency],
+    interestRates: undefined,
+    market: undefined,
+  },
+];
+
 const mockNavigate = jest.fn();
 const mockNavigation: Partial<NavigationProp<Record<string, never>>> = {
   navigate: mockNavigate,
 };
+
+const withCurrencyCompletionMode = (state: State): State => ({
+  ...state,
+  modularDrawer: {
+    ...state.modularDrawer,
+    completionMode: "currency",
+  },
+});
 
 jest.mock("@react-navigation/native", () => ({
   useNavigation: () => mockNavigation,
@@ -239,13 +262,7 @@ describe("useModularDrawerState", () => {
           onCurrencySelected,
         }),
       {
-        overrideInitialState: (state: State) => ({
-          ...state,
-          modularDrawer: {
-            ...state.modularDrawer,
-            completionMode: "currency",
-          },
-        }),
+        overrideInitialState: withCurrencyCompletionMode,
       },
     );
 
@@ -267,13 +284,7 @@ describe("useModularDrawerState", () => {
           onCurrencySelected,
         }),
       {
-        overrideInitialState: (state: State) => ({
-          ...state,
-          modularDrawer: {
-            ...state.modularDrawer,
-            completionMode: "currency",
-          },
-        }),
+        overrideInitialState: withCurrencyCompletionMode,
       },
     );
 
@@ -282,6 +293,81 @@ describe("useModularDrawerState", () => {
 
     expect(onCurrencySelected).toHaveBeenCalledWith(mockArbitrumCryptoCurrency);
     expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it("should not select assets or networks outside the selectable network IDs", () => {
+    const onCurrencySelected = jest.fn();
+    const { result } = renderHook(
+      () =>
+        useModularDrawerState({
+          currencyIds: [],
+          assetsSorted,
+          onAccountSelected: mockOnAccountSelected,
+          onCurrencySelected,
+          selectableNetworkIds: [mockEthCryptoCurrency.id],
+        }),
+      {
+        overrideInitialState: withCurrencyCompletionMode,
+      },
+    );
+
+    act(() => result.current.handleAsset(mockBtcCryptoCurrency));
+    expect(onCurrencySelected).not.toHaveBeenCalled();
+
+    act(() => result.current.handleAsset(mockEthCryptoCurrency));
+    act(() => result.current.handleNetwork(mockArbitrumCryptoCurrency));
+
+    expect(onCurrencySelected).not.toHaveBeenCalled();
+  });
+
+  it("should allow a token when its parent network is selectable", () => {
+    const onCurrencySelected = jest.fn();
+    const tokenAsset: AssetData[] = [
+      {
+        ...assetsSorted[0],
+        networks: [mockEthCryptoCurrency, usdcToken],
+      },
+    ];
+    const { result } = renderHook(
+      () =>
+        useModularDrawerState({
+          currencyIds: [],
+          assetsSorted: tokenAsset,
+          onAccountSelected: mockOnAccountSelected,
+          onCurrencySelected,
+          selectableNetworkIds: [mockEthCryptoCurrency.id],
+        }),
+      {
+        overrideInitialState: withCurrencyCompletionMode,
+      },
+    );
+
+    act(() => result.current.handleAsset(mockEthCryptoCurrency));
+    act(() => result.current.handleNetwork(usdcToken));
+
+    expect(onCurrencySelected).toHaveBeenCalledWith(mockEthCryptoCurrency);
+  });
+
+  it("should reject every asset when selectable network IDs are empty", () => {
+    const onCurrencySelected = jest.fn();
+    const { result } = renderHook(
+      () =>
+        useModularDrawerState({
+          currencyIds: [],
+          assetsSorted,
+          onAccountSelected: mockOnAccountSelected,
+          onCurrencySelected,
+          selectableNetworkIds: [],
+        }),
+      {
+        overrideInitialState: withCurrencyCompletionMode,
+      },
+    );
+
+    act(() => result.current.handleAsset(mockEthCryptoCurrency));
+
+    expect(result.current.availableNetworks).toEqual([]);
+    expect(onCurrencySelected).not.toHaveBeenCalled();
   });
 
   it("should handle multiple currencies", () => {
@@ -293,5 +379,96 @@ describe("useModularDrawerState", () => {
       }),
     );
     expect(result.current.hasOneCurrency).toBe(false);
+  });
+
+  it("should not auto-select a single asset before the current catalog is ready", () => {
+    const onCurrencySelected = jest.fn();
+    const { result } = renderHook(
+      () =>
+        useModularDrawerState({
+          currencyIds: [],
+          assetsSorted: singleNetworkAsset,
+          isDrawerOpen: true,
+          isCurrentCatalogReady: false,
+          onAccountSelected: mockOnAccountSelected,
+          onCurrencySelected,
+        }),
+      { overrideInitialState: withCurrencyCompletionMode },
+    );
+
+    expect(result.current.canAutoResolveSingleAsset).toBe(false);
+    expect(onCurrencySelected).not.toHaveBeenCalled();
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it("should auto-resolve a single asset that has one accepted network", () => {
+    const { result } = renderHook(() =>
+      useModularDrawerState({
+        currencyIds: [],
+        assetsSorted: singleNetworkAsset,
+        onAccountSelected: mockOnAccountSelected,
+      }),
+    );
+
+    expect(result.current.canAutoResolveSingleAsset).toBe(true);
+  });
+
+  it("should keep a single asset that spans several networks in the drawer", () => {
+    const multiNetworkAsset: AssetData[] = [
+      {
+        ...singleNetworkAsset[0],
+        asset: {
+          id: mockEthCryptoCurrency.id,
+          ticker: mockEthCryptoCurrency.ticker,
+          name: mockEthCryptoCurrency.name,
+          assetsIds: { [mockEthCryptoCurrency.id]: mockEthCryptoCurrency.id },
+        },
+        networks: [mockEthCryptoCurrency, mockArbitrumCryptoCurrency],
+      },
+    ];
+    const { result } = renderHook(() =>
+      useModularDrawerState({
+        currencyIds: [],
+        assetsSorted: multiNetworkAsset,
+        onAccountSelected: mockOnAccountSelected,
+      }),
+    );
+
+    expect(result.current.canAutoResolveSingleAsset).toBe(false);
+  });
+
+  it("should not auto-resolve the only search result", () => {
+    const { result } = renderHook(() =>
+      useModularDrawerState({
+        currencyIds: [],
+        assetsSorted: singleNetworkAsset,
+        hasSearchedValue: true,
+        onAccountSelected: mockOnAccountSelected,
+      }),
+    );
+
+    expect(result.current.canAutoResolveSingleAsset).toBe(false);
+  });
+
+  it("should not auto-resolve a single asset when an account still has to be chosen", () => {
+    const { result } = renderHook(
+      () =>
+        useModularDrawerState({
+          currencyIds: [],
+          assetsSorted: singleNetworkAsset,
+          onAccountSelected: mockOnAccountSelected,
+        }),
+      {
+        overrideInitialState: (state: State) => ({
+          ...state,
+          modularDrawer: {
+            ...state.modularDrawer,
+            enableAccountSelection: true,
+          },
+        }),
+      },
+    );
+
+    expect(result.current.canAutoResolveSingleAsset).toBe(false);
   });
 });

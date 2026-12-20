@@ -9,14 +9,26 @@
  */
 
 import type { Spinner } from "yocto-spinner";
+import { z } from "zod";
 import { getCryptoAssetsStore } from "@ledgerhq/ledger-wallet-framework/cryptoAssetsStore";
+import type { Address } from "@domain/entity-network";
 import { CliProcessExitError } from "./cli-process-exit-error";
 import { type DeviceState, isTerminalDeviceState, renderDeviceState } from "./device/device-state";
+import { type UsbAccessEvidence, usbAccessHint } from "./device/usb-access-evidence";
 import { WalletCliDeviceError } from "./device/wallet-cli-device-error";
+import { KeychainUnavailableError } from "./key-ring/keychain-unavailable-error";
 import { HumanFormatter } from "./wallet/formatter/human";
 import { JsonFormatter } from "./wallet/formatter/json";
 import { makeEnvelope } from "./shared/response";
-import { spinner, colors, writeStdout, writeStderr, isInteractive } from "./shared/ui";
+import { failedRequestHint, findFailedRequest } from "./shared/failed-request";
+import {
+  spinner,
+  colors,
+  writeStdout,
+  writeStderr,
+  isInteractive,
+  stripControlChars,
+} from "./shared/ui";
 import {
   formatSwapQuoteHuman,
   type SwapQuoteLine,
@@ -31,8 +43,16 @@ import {
 } from "./output/earn";
 import type { Balance, Operation, DiscoveredAccount, SendEvent, TokenInfo } from "./wallet/models";
 import { APP_NAME } from "./session/session-store";
-import type { SessionEntry } from "./session/session-store";
+import type { SessionEntry, AgentIntentProfileMeta } from "./session/session-store";
+import { redactUrlCredentials, agentIntentProfileStatus } from "./agent-intent/profile-format";
+import { NETWORK_LABELS, type SendIntentSummary } from "./agent-intent/send-intent";
+import { isTerminalIntentStatus, type IntentListEntry } from "./agent-intent/intent-list";
+import type { SwapIntentSummary } from "./agent-intent/swap-intent";
+import type { SubmittedIntent } from "./agent-intent/propose-intent";
+import { formatAgentPublicKeyFingerprint } from "@ledgerhq/agent-intent-sdk";
+import type { LedgerSyncImportReport } from "./ledger-sync/cloud-sync-accounts";
 import type { SwapPayloadResponse } from "@ledgerhq/live-common/exchange/swap/types";
+import type { SwapBalanceCheck } from "./commands/swap/check-swap-affordability";
 import type {
   EarnDepositResult,
   EarnPositionRow,
@@ -48,11 +68,22 @@ import type {
 export type OutputContext = {
   /** Command name as it appears in the JSON envelope, e.g. "balances", "account discover". */
   command: string;
-  /** Network string, e.g. "bitcoin", "ethereum:goerli". */
+  /** Network id, e.g. "bitcoin", "ethereum_sepolia". */
   network: string;
   /** Account identifier included in JSON envelopes (optional — not all commands have one). */
   account?: string;
 };
+
+/** A command failure with a stable machine-readable `code` in the JSON error envelope, for errors an
+ * agent is expected to branch on. Exits 1, like any other error. */
+export class CodedCommandError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
 
 /** Outcome of `ring destroy`, shared by the interface, both output impls, and the producer. */
 export type RingDestroyResult = {
@@ -94,18 +125,27 @@ export interface CommandOutput {
   operations(items: Operation[], currencyId: string, nextCursor?: string): Promise<void>;
   token(t: TokenInfo): void;
   /** Output a receive / fresh address. `verified` indicates whether the device attested it. */
-  address(addr: string, verified: boolean): void;
+  address(addr: Address, verified: boolean): void;
   /**
    * Surface the derived address before device confirmation so the user (or an agent
    * watching the stream) can compare it with what the Ledger displays.
    * Human: stderr line. Json: NDJSON `pre-verify-address` event.
    */
-  preVerifyAddress(addr: string): void;
+  preVerifyAddress(addr: Address): void;
   /** Output the result of a successful device genuine check. */
   genuineCheck(): void;
 
   /** Stream one discovered account (human: print immediately; json: buffer). */
   discoveredAccount(d: DiscoveredAccount): void;
+  /**
+   * Reconcile the labels printed/buffered during the scan with the authoritative ones assigned by
+   * the locked merge in `account discover` — a concurrent write during the (potentially long) device
+   * scan can shift what label a descriptor ends up with. `labels[i]` is the final label for the i-th
+   * account streamed via `discoveredAccount`, in that same order. Human: prints a correction notice
+   * for any label that changed. Json: patches the buffered accounts in place. Call before
+   * `flushDiscovery`.
+   */
+  reconcileDiscoveredLabels(labels: readonly string[]): void;
   /** Signal end of discovery stream. Json: flush buffered accounts as envelope. Human: noop. */
   flushDiscovery(): void;
   /** Note that N new accounts were persisted to session (human: dim footer; json: noop). */
@@ -168,6 +208,7 @@ export interface CommandOutput {
     amountExpectedToAtomic?: string;
     /** Atomic-to over atomic-from. */
     magnitudeAwareRate?: string;
+    balanceCheck: SwapBalanceCheck;
   }): void;
 
   swapExecuteDieResult(args: {
@@ -179,6 +220,7 @@ export interface CommandOutput {
     quoteId: string | null;
     approvalTxHash?: string;
     swapTxHash?: string;
+    balanceCheck: SwapBalanceCheck;
   }): void;
 
   // ---- Earn ----
@@ -209,14 +251,164 @@ export interface CommandOutput {
   ringEncrypt(result: { dest: string; bytes: number }): void;
   /** Output decrypt-to-file result (human: ✔ line; json: envelope with output path). */
   ringDecrypt(result: { dest: string }): void;
+
+  // ---- Agent Intent ----
+
+  /** Output agent-intent profiles (human: table or empty message; json: envelope with `profiles`). */
+  agentIntentProfiles(profiles: readonly AgentIntentProfileMeta[]): void;
+  /** Output one agent-intent profile's detail (human: labeled lines; json: envelope). Never includes
+   * the profile's secret key (not part of AgentIntentProfileMeta). */
+  agentIntentProfileShow(profile: AgentIntentProfileMeta): void;
+  /** First `agent-intent enroll` event, before blocking on the relay (human: URL + fingerprint;
+   * json: NDJSON `enrollment-pending` event). Never includes the secret key. */
+  agentIntentEnrollmentPending(result: AgentIntentEnrollmentPending): void;
+  /** Final `agent-intent enroll` result once the relayed completion is verified and saved. */
+  agentIntentEnrolled(result: AgentIntentEnrolled): void;
+  /** `agent-intent wait` timed out while the enrollment listener is still starting or waiting for
+   * approval, or `enroll --detach` handed a listener still starting over to `wait` (json:
+   * `enrollment-waiting` event). */
+  agentIntentEnrollmentWaiting(result: AgentIntentEnrollmentWaiting): void;
+  /** First `agent-intent recover` event, before blocking on the relay (json: NDJSON
+   * `recovery-pending` event). Never includes the secret key. */
+  agentIntentRecoveryPending(result: AgentIntentRecoveryPending): void;
+  /** Final `agent-intent recover` result once the relayed completion is verified and saved. */
+  agentIntentRecovered(result: AgentIntentRecovered): void;
+
+  /** `agent-intent sync` report (human: grouped lines; json: envelope with the four
+   * imported/unchanged/skipped/invalid arrays). */
+  agentIntentSync(report: LedgerSyncImportReport): void;
+  /** Output a submitted `agent-intent send` proposal (human: review link first; json: envelope),
+   * then warn on stderr when its review link is unusable. */
+  agentIntentSend(
+    result: SendIntentSummary & { intentId: string | null; deeplink: string | null },
+  ): void;
+  /** Output a validated `agent-intent send --dry-run` proposal that was not submitted. */
+  agentIntentSendDryRun(summary: SendIntentSummary): void;
+  /** One page of `agent-intent intents` (human: table + next-page hint; json: envelope with
+   * `intents`, `count` and `nextCursor`, `null` on the last page). */
+  agentIntentIntents(result: AgentIntentIntentsPage): void;
+  /** Output a submitted `agent-intent swap` proposal (human: review link first; json: envelope),
+   * then warn on stderr about a token approval and an unusable review link. */
+  agentIntentSwap(
+    result: SwapIntentSummary & { intentId: string | null; deeplink: string | null },
+  ): void;
+  /** Output a quoted and validated `agent-intent swap --dry-run` proposal that was not submitted,
+   * then warn on stderr about a token approval. */
+  agentIntentSwapDryRun(summary: SwapIntentSummary): void;
+  /** One intent from `agent-intent status` (human: labeled lines; json: envelope with the intent's
+   * fields, `profileId` and `terminal`, `null` for a state this version doesn't know). */
+  agentIntentStatus(result: AgentIntentStatusResult): void;
+  /** The intent `agent-intent cancel` is about to cancel, before the prompt (both modes: stderr). */
+  agentIntentCancelPreview(result: AgentIntentCancelPreview): void;
+  /** Declined at the prompt (human: stderr line; json: `cancelled: false`, `declined: true`). */
+  agentIntentCancelAborted(result: { profileId: string; intentId: string }): void;
+  /** A cancelled intent (human: check line + details; json: envelope, `cancelled: true`). */
+  agentIntentCancel(result: AgentIntentCancelResult): void;
+}
+
+export type AgentIntentIntentsPage = {
+  profileId: string;
+  intents: readonly IntentListEntry[];
+  nextCursor: string | null;
+};
+
+export type AgentIntentStatusResult = {
+  profileId: string;
+  intent: IntentListEntry;
+  terminal: boolean | null;
+};
+
+export type AgentIntentCancelPreview = {
+  profileId: string;
+  intent: IntentListEntry;
+};
+
+export type AgentIntentCancelResult = {
+  profileId: string;
+  intent: IntentListEntry;
+  /** The intent was cancelled before this run, so this run changed nothing. */
+  alreadyCancelled: boolean;
+  /** `false` when the state couldn't be read back after cancelling: `intent` is then the earlier
+   * read with status `cancelled`, and its `updatedAt` is stale. */
+  readBack: boolean;
+};
+
+export type AgentIntentEnrollmentPending = {
+  profileId: string;
+  enrollmentUrl: string;
+  fingerprint: string;
+  expiresAt: string;
+  keyStore: AgentIntentProfileMeta["keyStore"];
+  /** Set by `enroll --detach`: the background listener that waits for the approval. */
+  listenerPid?: number;
+  logPath?: string;
+};
+
+export type AgentIntentEnrollmentWaiting = {
+  profileId: string;
+  /** Absent while the listener is starting and has not saved the profile yet. */
+  expiresAt?: string;
+  /** Absent while the listener is starting, like `expiresAt`. */
+  fingerprint?: string;
+  /** Absent while the listener is starting, like `expiresAt`. */
+  keyStore?: AgentIntentProfileMeta["keyStore"];
+  listenerPid: number;
+  /** From the listener's log, while it still has the pending line. */
+  enrollmentUrl?: string;
+  /** Set by `enroll --detach` when it hands a listener still starting over to `wait`. */
+  logPath?: string;
+};
+
+export type AgentIntentRecoveryPending = {
+  profileId: string;
+  recoveryUrl: string;
+  fingerprint: string;
+  expiresAt: string;
+};
+
+export type AgentIntentRecovered = {
+  profileId: string;
+  trustchainId: string;
+};
+
+export type AgentIntentEnrolled = {
+  profileId: string;
+  trustchainId: string;
+  accountAccessEnvironment?: string;
+  keyStore: AgentIntentProfileMeta["keyStore"];
+};
+
+function formatAccountAccess(profile: AgentIntentProfileMeta): string {
+  const access = profile.accountAccess;
+  if (access) return `${access.environment} ${access.applicationPath}`;
+  return profile.trustchainId === undefined ? "-" : "not shared";
+}
+
+function redactProfileUrls(profile: AgentIntentProfileMeta): AgentIntentProfileMeta {
+  return {
+    ...profile,
+    bffBaseUrl: redactUrlCredentials(profile.bffBaseUrl),
+    ...(profile.keycloakBaseUrl === undefined
+      ? {}
+      : { keycloakBaseUrl: redactUrlCredentials(profile.keycloakBaseUrl) }),
+  };
 }
 
 // ---------------------------------------------------------------------------
 // HumanCommandOutput
 // ---------------------------------------------------------------------------
 
+function describeUsbAccess(evidence: UsbAccessEvidence): string {
+  const hint = usbAccessHint(evidence.kind);
+  const failure = `USB access failed with ${evidence.error}.`;
+  return hint === undefined ? failure : `${failure} ${hint}`;
+}
+
 class HumanCommandOutput implements CommandOutput {
   private _activeSpin: Spinner | null = null;
+  // Labels as printed live during the scan, in stream order — kept only to diff against the
+  // authoritative labels `reconcileDiscoveredLabels` receives after the locked merge.
+  private readonly _discoveredLabels: string[] = [];
 
   constructor(private readonly _fmt: HumanFormatter) {}
 
@@ -252,6 +444,7 @@ class HumanCommandOutput implements CommandOutput {
       const displayText = HumanCommandOutput._formatErrorForSpinner(err);
       this._activeSpin?.error(displayText);
       this._activeSpin = null;
+      HumanCommandOutput._writeFailedRequestHint(err);
       throw err;
     }
   }
@@ -271,6 +464,11 @@ class HumanCommandOutput implements CommandOutput {
     return HumanFormatter.formatError(err);
   }
 
+  private static _writeFailedRequestHint(err: unknown): void {
+    const failedRequest = findFailedRequest(err);
+    if (failedRequest) writeStderr(failedRequestHint(failedRequest) + "\n");
+  }
+
   private _exitWithDeviceError(err: WalletCliDeviceError): never {
     const displayText = HumanCommandOutput._formatErrorForSpinner(err);
     if (isInteractive() && this._activeSpin) {
@@ -279,6 +477,11 @@ class HumanCommandOutput implements CommandOutput {
       writeStderr(displayText + "\n");
     }
     this._activeSpin = null;
+    if (err.state.code === "unknown" && err.state.usbAccess) {
+      writeStderr(colors.dim(`    ${describeUsbAccess(err.state.usbAccess)}`) + "\n");
+    }
+    // account discover maps every failure, an explorer request too, to a device error.
+    HumanCommandOutput._writeFailedRequestHint(err);
     throw new CliProcessExitError(err.exitCode);
   }
 
@@ -298,7 +501,7 @@ class HumanCommandOutput implements CommandOutput {
     }
   }
 
-  address(addr: string, verified: boolean): void {
+  address(addr: Address, verified: boolean): void {
     if (!verified) {
       writeStderr("Warning: address was NOT verified on device\n");
     }
@@ -309,7 +512,7 @@ class HumanCommandOutput implements CommandOutput {
     writeStdout(this._fmt.formatTokenInfo(t));
   }
 
-  preVerifyAddress(addr: string): void {
+  preVerifyAddress(addr: Address): void {
     writeStderr(addr + "\n");
     writeStderr("Compare the address above with what's shown on your Ledger…\n");
   }
@@ -325,7 +528,22 @@ class HumanCommandOutput implements CommandOutput {
 
   discoveredAccount(d: DiscoveredAccount): void {
     this._activeSpin?.clear();
+    this._discoveredLabels.push(d.label);
     writeStdout(this._fmt.formatDiscoveredAccount(d));
+  }
+
+  reconcileDiscoveredLabels(labels: readonly string[]): void {
+    const corrections = labels
+      .map((label, i) => [this._discoveredLabels[i], label] as const)
+      .filter(([printed, final]) => printed !== undefined && printed !== final);
+    if (corrections.length === 0) return;
+    writeStdout(
+      colors.dim(
+        corrections
+          .map(([printed, final]) => `  label corrected: ${printed} -> ${final}`)
+          .join("\n"),
+      ),
+    );
   }
 
   flushDiscovery(): void {
@@ -502,6 +720,7 @@ class HumanCommandOutput implements CommandOutput {
     amountExpectedTo?: string;
     amountExpectedToAtomic?: string;
     magnitudeAwareRate?: string;
+    balanceCheck: SwapBalanceCheck;
   }): void {
     writeStdout(`${colors.bold("From:")} ${args.from}\n`);
     writeStdout(`${colors.bold("To:")} ${args.to}\n`);
@@ -523,6 +742,7 @@ class HumanCommandOutput implements CommandOutput {
     quoteId: string | null;
     approvalTxHash?: string;
     swapTxHash?: string;
+    balanceCheck: SwapBalanceCheck;
   }): void {
     writeStdout(`${colors.bold("Pipeline:")} (${args.plan})\n`);
     writeStdout(`${colors.bold("From:")} ${args.from}\n`);
@@ -622,11 +842,391 @@ class HumanCommandOutput implements CommandOutput {
   ringDecrypt({ dest }: { dest: string }): void {
     writeStdout(`${colors.green("✔")} Written to ${dest}`);
   }
+
+  agentIntentProfiles(profiles: readonly AgentIntentProfileMeta[]): void {
+    if (profiles.length === 0) {
+      writeStdout(colors.dim("No Agent Intent profiles. Run `agent-intent enroll` first."));
+      return;
+    }
+    const w = Math.max(7, ...profiles.map(p => p.profileId.length));
+    writeStdout(
+      `${colors.bold("PROFILE".padEnd(w))}  ${colors.bold("NAME")}  ${colors.bold("SOURCE")}  ` +
+        `${colors.bold("ENVIRONMENT")}  ${colors.bold("STATUS")}  ${colors.bold("KEY STORE")}  ${colors.bold("ACCOUNT ACCESS")}`,
+    );
+    for (const p of profiles) {
+      writeStdout(
+        `${p.profileId.padEnd(w)}  ${p.displayName}  ${p.source}  ${p.environment}  ` +
+          `${agentIntentProfileStatus(p)}  ${p.keyStore}  ${formatAccountAccess(p)}`,
+      );
+    }
+  }
+
+  agentIntentProfileShow(profile: AgentIntentProfileMeta): void {
+    const labels = [
+      "Profile",
+      "Name",
+      "Description",
+      "Source",
+      "Environment",
+      "Status",
+      "Public key",
+      "Fingerprint",
+      "Key store",
+      "BFF URL",
+      "Keycloak URL",
+      "Trustchain ID",
+      "Account access",
+      "Created",
+    ];
+    const labelWidth = Math.max(...labels.map(l => l.length)) + 1; // +1 for the trailing ":"
+    const line = (label: string, value: string): string =>
+      `${(label + ":").padEnd(labelWidth)} ${value}`;
+    writeStdout(
+      [
+        line("Profile", profile.profileId),
+        line("Name", profile.displayName),
+        line("Description", profile.description),
+        line("Source", profile.source),
+        line("Environment", profile.environment),
+        line("Status", agentIntentProfileStatus(profile)),
+        line("Public key", profile.publicKey),
+        line("Fingerprint", formatAgentPublicKeyFingerprint(profile.publicKey)),
+        line("Key store", profile.keyStore),
+        line("BFF URL", redactUrlCredentials(profile.bffBaseUrl)),
+        ...(profile.keycloakBaseUrl === undefined
+          ? []
+          : [line("Keycloak URL", redactUrlCredentials(profile.keycloakBaseUrl))]),
+        ...(profile.trustchainId === undefined
+          ? []
+          : [line("Trustchain ID", profile.trustchainId)]),
+        ...(profile.accountAccess === undefined && profile.trustchainId === undefined
+          ? []
+          : [line("Account access", formatAccountAccess(profile))]),
+        line("Created", profile.createdAt),
+      ].join("\n"),
+    );
+  }
+
+  agentIntentEnrollmentPending({
+    profileId,
+    enrollmentUrl,
+    fingerprint,
+    expiresAt,
+    listenerPid,
+    logPath,
+  }: AgentIntentEnrollmentPending): void {
+    this._agentIntentLinkPending(
+      enrollmentUrl,
+      fingerprint,
+      "Compare this fingerprint with the one shown when the enrollment link is opened, before " +
+        "approving — this step never touches a Ledger device.",
+      logPath === undefined
+        ? `Profile "${profileId}" saved as pending. Waiting for approval until ${expiresAt} — keep ` +
+            "this process running."
+        : `Profile "${profileId}" saved as pending. A background listener (pid ${listenerPid}, ` +
+            `log ${logPath}) waits for approval until ${expiresAt}. Run \`wallet-cli agent-intent ` +
+            `wait --profile ${profileId}\` to check whether the enrollment completed.`,
+    );
+  }
+
+  agentIntentEnrollmentWaiting({
+    profileId,
+    expiresAt,
+    listenerPid,
+    enrollmentUrl,
+    fingerprint,
+    logPath,
+  }: AgentIntentEnrollmentWaiting): void {
+    writeStdout(
+      expiresAt === undefined
+        ? `Profile "${profileId}" is not saved yet: its listener (pid ${listenerPid}) is still ` +
+            "starting, possibly waiting for the human to answer an OS keychain unlock prompt."
+        : `Profile "${profileId}" is still pending. Its listener (pid ${listenerPid}) waits for ` +
+            `approval until ${expiresAt}.`,
+    );
+    if (enrollmentUrl !== undefined) writeStdout(`Enrollment link: ${enrollmentUrl}`);
+    if (fingerprint !== undefined) writeStdout(`Public key fingerprint: ${fingerprint}`);
+    // Only `enroll --detach` sets logPath: its caller has not run `wait` yet.
+    const next = logPath === undefined ? "again to keep waiting" : "to check on it";
+    writeStdout(colors.dim(`Run \`wallet-cli agent-intent wait --profile ${profileId}\` ${next}.`));
+  }
+
+  agentIntentRecoveryPending({
+    profileId,
+    recoveryUrl,
+    fingerprint,
+    expiresAt,
+  }: AgentIntentRecoveryPending): void {
+    this._agentIntentLinkPending(
+      recoveryUrl,
+      fingerprint,
+      "Compare this fingerprint with the one shown when the recovery link is opened, before " +
+        "approving.",
+      `Profile "${profileId}" keeps its existing key while recovering; account access is unchanged. ` +
+        `Waiting for approval until ${expiresAt} — keep this process running.`,
+    );
+  }
+
+  private _agentIntentLinkPending(
+    url: string,
+    fingerprint: string,
+    compareHint: string,
+    waitingHint: string,
+  ): void {
+    writeStdout(url);
+    writeStdout("");
+    writeStdout(`Public key fingerprint: ${fingerprint}`);
+    writeStdout(colors.dim(compareHint));
+    writeStdout(colors.dim(waitingHint));
+  }
+
+  agentIntentRecovered({ profileId, trustchainId }: AgentIntentRecovered): void {
+    writeStdout(
+      `${colors.green("✔")} Agent Intent profile "${profileId}" recovered. Trustchain ID: ` +
+        `${trustchainId} (account access unchanged)`,
+    );
+  }
+
+  agentIntentEnrolled({
+    profileId,
+    trustchainId,
+    accountAccessEnvironment,
+    keyStore,
+  }: AgentIntentEnrolled): void {
+    writeStdout(
+      `${colors.green("✔")} Agent Intent profile "${profileId}" enrolled. Trustchain ID: ` +
+        `${trustchainId} (account access: ${accountAccessEnvironment ?? "not shared"}, ` +
+        `key store: ${keyStore})`,
+    );
+  }
+
+  agentIntentSync({ imported, unchanged, skipped, invalid }: LedgerSyncImportReport): void {
+    if (imported.length + unchanged.length + skipped.length + invalid.length === 0) {
+      writeStdout(colors.dim("Up to date. Nothing to import."));
+      return;
+    }
+    if (imported.length > 0) {
+      writeStdout(colors.bold(`Imported (${imported.length}):`));
+      for (const e of imported) writeStdout(`  ${e.label}  ${colors.dim(e.network)}`);
+    }
+    if (unchanged.length > 0) {
+      writeStdout(
+        colors.dim(`Unchanged (${unchanged.length}): ${unchanged.map(e => e.label).join(", ")}`),
+      );
+    }
+    if (skipped.length > 0) {
+      writeStdout(colors.bold(`Skipped (${skipped.length}, unsupported):`));
+      for (const e of skipped) writeStdout(`  ${e.id}: ${e.reason}`);
+    }
+    if (invalid.length > 0) {
+      writeStdout(colors.bold(`Invalid (${invalid.length}):`));
+      for (const e of invalid) writeStdout(`  ${e.id}: ${e.reason}`);
+    }
+  }
+
+  agentIntentSend(
+    result: SendIntentSummary & { intentId: string | null; deeplink: string | null },
+  ): void {
+    writeStdout(
+      `${colors.green("✔")} Intent proposed for human review — no transaction was signed or broadcast.`,
+    );
+    if (result.deeplink) writeStdout(result.deeplink);
+    writeStdout("");
+    writeStdout(
+      [
+        ...(result.intentId ? [`Intent:  ${result.intentId}`] : []),
+        ...sendIntentSummaryLines(result),
+      ].join("\n"),
+    );
+    writeStdout(
+      colors.dim("Open the link to review it; it only executes once approved on a Ledger device."),
+    );
+    warnIfReviewLinkUnusable(result);
+  }
+
+  agentIntentSendDryRun(summary: SendIntentSummary): void {
+    writeStdout(`Dry run — intent validated, nothing was submitted.`);
+    writeStdout(sendIntentSummaryLines(summary).join("\n"));
+  }
+
+  agentIntentIntents({ profileId, intents, nextCursor }: AgentIntentIntentsPage): void {
+    if (intents.length === 0) {
+      writeStdout(colors.dim(`No intents for profile "${profileId}".`));
+    } else {
+      // Every cell comes from the service, so none may carry terminal control sequences.
+      const rows = intents.map(i =>
+        [
+          utcMinute(i.createdAt),
+          i.status,
+          amountWithProvider(
+            i,
+            i.displayAmount ?? (i.amount === null ? i.type : `${i.amount} (base units)`),
+          ),
+          i.recipient ?? "—",
+          i.id,
+        ].map(stripControlChars),
+      );
+      const headers = ["CREATED (UTC)", "STATUS", "AMOUNT", "TO", "ID"];
+      const widths = headers.map((h, c) => Math.max(h.length, ...rows.map(r => r[c].length)));
+      const format = (cells: string[]) =>
+        cells.map((cell, c) => (c === cells.length - 1 ? cell : cell.padEnd(widths[c]))).join("  ");
+      writeStdout(colors.bold(format(headers)));
+      for (const row of rows) writeStdout(format(row));
+    }
+    if (nextCursor) {
+      const cursorIsSafeToPaste = BASE58_CURSOR.test(nextCursor);
+      writeStdout(
+        colors.dim(
+          cursorIsSafeToPaste
+            ? `More intents: run \`wallet-cli agent-intent intents --profile ${profileId} --cursor ${nextCursor}\``
+            : `More intents: next cursor ${stripControlChars(nextCursor)}`,
+        ),
+      );
+    }
+  }
+  agentIntentSwap(
+    result: SwapIntentSummary & { intentId: string | null; deeplink: string | null },
+  ): void {
+    writeStdout(
+      `${colors.green("✔")} Intent proposed for human review — no transaction was signed or broadcast.`,
+    );
+    if (result.deeplink) writeStdout(result.deeplink);
+    writeStdout("");
+    writeStdout(
+      [
+        ...(result.intentId ? [`Intent:   ${result.intentId}`] : []),
+        ...swapIntentSummaryLines(result),
+      ].join("\n"),
+    );
+    writeStdout(
+      colors.dim(
+        "Open the link to review it; the frontend fetches a fresh quote, and the swap only " +
+          "executes once approved on a Ledger device.",
+      ),
+    );
+    warnIfTokenApprovalNeeded(result);
+    warnIfReviewLinkUnusable(result);
+  }
+
+  agentIntentSwapDryRun(summary: SwapIntentSummary): void {
+    writeStdout(`Dry run — intent validated, nothing was submitted.`);
+    writeStdout(swapIntentSummaryLines(summary).join("\n"));
+    warnIfTokenApprovalNeeded(summary);
+  }
+
+  agentIntentStatus({ profileId, intent, terminal }: AgentIntentStatusResult): void {
+    writeStdout(intentDetailLines(profileId, intent, terminal).join("\n"));
+  }
+
+  agentIntentCancelPreview({ profileId, intent }: AgentIntentCancelPreview): void {
+    const terminal = isTerminalIntentStatus(intent.status);
+    writeStderr(`${intentDetailLines(profileId, intent, terminal).join("\n")}\n`);
+  }
+
+  agentIntentCancelAborted({ intentId }: { profileId: string; intentId: string }): void {
+    writeStderr(`Not cancelled: intent ${intentId} is unchanged.\n`);
+  }
+
+  agentIntentCancel({ profileId, intent, alreadyCancelled }: AgentIntentCancelResult): void {
+    const id = stripControlChars(intent.id);
+    const headline = alreadyCancelled
+      ? `Intent ${id} was already cancelled.`
+      : `${colors.green("✔")} Intent ${id} cancelled. The user can no longer sign it.`;
+    const terminal = isTerminalIntentStatus(intent.status);
+    writeStdout([headline, ...intentDetailLines(profileId, intent, terminal)].join("\n"));
+  }
+}
+
+const BASE58_CURSOR = /^[1-9A-HJ-NP-Za-km-z]+$/;
+const ISO_DATETIME_WITH_OFFSET = z.iso.datetime({ offset: true });
+
+/** "2026-10-07 10:00" in UTC, whatever offset the service sent; text without one is kept. */
+function utcMinute(timestamp: string): string {
+  if (!ISO_DATETIME_WITH_OFFSET.safeParse(timestamp).success) return timestamp;
+  return new Date(timestamp).toISOString().replace("T", " ").slice(0, 16);
+}
+
+function amountWithProvider(i: IntentListEntry, amount: string): string {
+  return i.swap ? `${amount} via ${i.swap.provider}` : amount;
+}
+
+/** Without control characters: an agent's note could otherwise rewrite what the user confirms. */
+function intentDetailLines(
+  profileId: string,
+  i: IntentListEntry,
+  terminal: boolean | null,
+): string[] {
+  const state = terminal === null ? `${i.status} (unknown to this wallet-cli version)` : i.status;
+  const baseUnits = i.amount ? `${i.amount} (base units)` : undefined;
+  const tokenAddress = i.asset?.assetReference;
+  const tokenAmount =
+    i.displayAmount && tokenAddress ? `${i.displayAmount} (${tokenAddress})` : null;
+  const amount = tokenAmount ?? i.displayAmount ?? baseUnits;
+  return [
+    `Intent:  ${i.id}`,
+    `Status:  ${state}${terminal ? " (final)" : ""}`,
+    `Profile: ${profileId}`,
+    ...(amount ? [`Amount:  ${amountWithProvider(i, amount)}`] : []),
+    ...(i.sender ? [`From:    ${i.sender}`] : []),
+    ...(i.recipient ? [`To:      ${i.recipient}`] : []),
+    ...(i.network ? [`Network: ${i.network}`] : []),
+    ...(i.memo ? [`Memo:    ${i.memo}`] : []),
+    ...(i.description ? [`Note:    ${i.description}`] : []),
+    ...(i.failureReason ? [`Failure: ${i.failureReason}`] : []),
+    `Created: ${i.createdAt}`,
+    `Updated: ${i.updatedAt}`,
+  ].map(stripControlChars);
+}
+
+function swapIntentSummaryLines(summary: SwapIntentSummary): string[] {
+  const source = summary.quoted ? "quoted" : "from --to-amount";
+  return [
+    `Profile:  ${summary.profileId} (${summary.environment})`,
+    `Sender:   ${summary.sender}`,
+    `Sell:     ${summary.fromAmount} ${summary.from.ticker} (${summary.from.id})`,
+    `Receive:  ${summary.toAmount} ${summary.to.ticker} (${summary.to.id}, ${source})`,
+    `Provider: ${summary.provider}`,
+    ...(summary.description ? [`Note:     ${summary.description}`] : []),
+  ];
+}
+
+function sendIntentSummaryLines(summary: SendIntentSummary): string[] {
+  const { asset: sent } = summary;
+  const asset =
+    sent.type === "native"
+      ? sent.ticker
+      : `${sent.ticker} (${sent.type === "erc20" ? sent.contract : sent.mint})`;
+  return [
+    `Profile: ${summary.profileId} (${summary.environment})`,
+    `From:    ${summary.sender}`,
+    `To:      ${summary.recipient}`,
+    `Network: ${NETWORK_LABELS[summary.network]}`,
+    `Amount:  ${summary.displayAmount} ${asset}`,
+    ...(summary.network === "ethereum" ? [`Fee:     ${summary.feeStrategy}`] : []),
+    ...(summary.network === "solana" && summary.memo ? [`Memo:    ${summary.memo}`] : []),
+    ...(summary.description ? [`Note:    ${summary.description}`] : []),
+  ];
 }
 
 // ---------------------------------------------------------------------------
 // JsonCommandOutput
 // ---------------------------------------------------------------------------
+
+function usbAccessFields(evidence: UsbAccessEvidence): Record<string, string> {
+  const hint = usbAccessHint(evidence.kind);
+  return { usb_access_error: evidence.error, ...(hint === undefined ? {} : { hint }) };
+}
+
+const BUILT_IN_ERROR_NAMES = new Set([
+  "Error",
+  "TypeError",
+  "RangeError",
+  "ReferenceError",
+  "SyntaxError",
+  "EvalError",
+  "URIError",
+  "AggregateError",
+]);
 
 class JsonCommandOutput implements CommandOutput {
   private readonly _jsonFmt: JsonFormatter;
@@ -645,6 +1245,10 @@ class JsonCommandOutput implements CommandOutput {
   }
 
   private _errorEnvelope(e: unknown): Record<string, unknown> {
+    const failedRequest = findFailedRequest(e);
+    const failedRequestFields = failedRequest
+      ? { host: failedRequest.host, hint: failedRequestHint(failedRequest) }
+      : {};
     if (e instanceof WalletCliDeviceError) {
       const { message } = renderDeviceState(e.state);
       return {
@@ -653,12 +1257,30 @@ class JsonCommandOutput implements CommandOutput {
           command: this._ctx.command,
           code: e.state.code,
           message,
+          ...(e.state.code === "unknown" && e.state.usbAccess
+            ? usbAccessFields(e.state.usbAccess)
+            : failedRequestFields),
         },
       };
     }
+    if (e instanceof KeychainUnavailableError) {
+      return {
+        ok: false,
+        error: { command: this._ctx.command, code: "keychain_unavailable", message: e.message },
+      };
+    }
+    const hasCustomName = e instanceof Error && !BUILT_IN_ERROR_NAMES.has(e.name);
+    const httpStatus = hasCustomName && "httpStatus" in e ? e.httpStatus : undefined;
     return {
       ok: false,
-      error: { command: this._ctx.command, message: HumanFormatter.formatError(e) },
+      error: {
+        command: this._ctx.command,
+        ...(hasCustomName ? { code: e.name } : {}),
+        ...(e instanceof CodedCommandError ? { code: e.code } : {}),
+        message: HumanFormatter.formatError(e),
+        ...(typeof httpStatus === "number" ? { http_status: httpStatus } : {}),
+        ...failedRequestFields,
+      },
     };
   }
 
@@ -727,10 +1349,10 @@ class JsonCommandOutput implements CommandOutput {
 
   async operations(items: Operation[], currencyId: string, nextCursor?: string): Promise<void> {
     const operations = await this._jsonFmt.operations(items, currencyId, this._ctx.account ?? "");
-    this._writeNdjson(this._envelope({ operations, nextCursor }));
+    this._writeNdjson(this._envelope({ operations, nextCursor: nextCursor ?? null }));
   }
 
-  address(addr: string, verified: boolean): void {
+  address(addr: Address, verified: boolean): void {
     this._writeNdjson(
       this._envelope({
         address: addr,
@@ -744,7 +1366,7 @@ class JsonCommandOutput implements CommandOutput {
     this._writeNdjson(this._envelope({ token: this._jsonFmt.token(t) }));
   }
 
-  preVerifyAddress(addr: string): void {
+  preVerifyAddress(addr: Address): void {
     this._writeNdjson({
       type: "pre-verify-address",
       command: this._ctx.command,
@@ -760,6 +1382,13 @@ class JsonCommandOutput implements CommandOutput {
 
   discoveredAccount(d: DiscoveredAccount): void {
     this._discoveredAccounts.push(d);
+  }
+
+  reconcileDiscoveredLabels(labels: readonly string[]): void {
+    labels.forEach((label, i) => {
+      const account = this._discoveredAccounts[i];
+      if (account) account.label = label;
+    });
   }
 
   flushDiscovery(): void {
@@ -857,6 +1486,7 @@ class JsonCommandOutput implements CommandOutput {
     amountExpectedTo?: string;
     amountExpectedToAtomic?: string;
     magnitudeAwareRate?: string;
+    balanceCheck: SwapBalanceCheck;
   }): void {
     this._writeNdjson(
       this._envelope({
@@ -871,6 +1501,7 @@ class JsonCommandOutput implements CommandOutput {
         amountExpectedTo: args.amountExpectedTo,
         amountExpectedToAtomic: args.amountExpectedToAtomic,
         magnitudeAwareRate: args.magnitudeAwareRate,
+        balanceCheck: args.balanceCheck,
       }),
     );
   }
@@ -884,6 +1515,7 @@ class JsonCommandOutput implements CommandOutput {
     quoteId: string | null;
     approvalTxHash?: string;
     swapTxHash?: string;
+    balanceCheck: SwapBalanceCheck;
   }): void {
     this._writeNdjson(
       this._envelope({
@@ -895,6 +1527,7 @@ class JsonCommandOutput implements CommandOutput {
         quoteId: args.quoteId,
         approvalTxHash: args.approvalTxHash,
         swapTxHash: args.swapTxHash,
+        balanceCheck: args.balanceCheck,
       }),
     );
   }
@@ -953,6 +1586,210 @@ class JsonCommandOutput implements CommandOutput {
 
   ringDecrypt({ dest }: { dest: string }): void {
     this._writeNdjson(this._envelope({ output: dest }));
+  }
+
+  agentIntentProfiles(profiles: readonly AgentIntentProfileMeta[]): void {
+    this._writeNdjson(
+      this._envelope({
+        profiles: profiles.map(p => ({
+          ...redactProfileUrls(p),
+          // `profileStatus`, not `status` — the envelope already uses `status` for success/error.
+          profileStatus: agentIntentProfileStatus(p),
+        })),
+      }),
+    );
+  }
+
+  agentIntentProfileShow(profile: AgentIntentProfileMeta): void {
+    // Nested under `profile`, matching `agentIntentProfiles`'s `profiles` — spreading the profile's
+    // own fields into the envelope (as this used to) would silently collide with envelope fields of
+    // the same name (`makeEnvelope` applies `...data` after `status`/`account`/etc., so a future
+    // profile field named e.g. `account` would overwrite it without warning).
+    this._writeNdjson(
+      this._envelope({
+        profile: {
+          ...redactProfileUrls(profile),
+          profileStatus: agentIntentProfileStatus(profile),
+          fingerprint: formatAgentPublicKeyFingerprint(profile.publicKey),
+        },
+      }),
+    );
+  }
+
+  agentIntentEnrollmentPending(result: AgentIntentEnrollmentPending): void {
+    this._writeNdjson({
+      type: "enrollment-pending",
+      command: this._ctx.command,
+      network: this._ctx.network,
+      ...result,
+    });
+  }
+
+  agentIntentEnrolled(result: AgentIntentEnrolled): void {
+    this._writeNdjson(this._envelope({ ...result, enrolled: true }));
+  }
+
+  agentIntentEnrollmentWaiting(result: AgentIntentEnrollmentWaiting): void {
+    this._writeNdjson({
+      type: "enrollment-waiting",
+      command: this._ctx.command,
+      network: this._ctx.network,
+      ...result,
+    });
+  }
+
+  agentIntentRecoveryPending(result: AgentIntentRecoveryPending): void {
+    this._writeNdjson({
+      type: "recovery-pending",
+      command: this._ctx.command,
+      network: this._ctx.network,
+      ...result,
+    });
+  }
+
+  agentIntentRecovered(result: AgentIntentRecovered): void {
+    this._writeNdjson(this._envelope({ ...result, recovered: true }));
+  }
+
+  agentIntentSync(report: LedgerSyncImportReport): void {
+    this._writeNdjson(this._envelope({ ...report }));
+  }
+
+  agentIntentSend(
+    result: SendIntentSummary & { intentId: string | null; deeplink: string | null },
+  ): void {
+    this._writeNdjson(
+      this._envelope({
+        intentId: result.intentId,
+        deeplink: result.deeplink,
+        ...sendIntentSummaryJson(result),
+        submitted: true,
+      }),
+    );
+    warnIfReviewLinkUnusable(result);
+  }
+
+  agentIntentSendDryRun(summary: SendIntentSummary): void {
+    this._writeNdjson(
+      this._envelope({ ...sendIntentSummaryJson(summary), submitted: false, dryRun: true }),
+    );
+  }
+
+  agentIntentIntents({ profileId, intents, nextCursor }: AgentIntentIntentsPage): void {
+    this._writeNdjson(this._envelope({ profileId, count: intents.length, intents, nextCursor }));
+  }
+  agentIntentSwap(
+    result: SwapIntentSummary & { intentId: string | null; deeplink: string | null },
+  ): void {
+    this._writeNdjson(
+      this._envelope({
+        intentId: result.intentId,
+        deeplink: result.deeplink,
+        ...swapIntentSummaryJson(result),
+        submitted: true,
+      }),
+    );
+    warnIfTokenApprovalNeeded(result);
+    warnIfReviewLinkUnusable(result);
+  }
+
+  agentIntentSwapDryRun(summary: SwapIntentSummary): void {
+    this._writeNdjson(
+      this._envelope({ ...swapIntentSummaryJson(summary), submitted: false, dryRun: true }),
+    );
+    warnIfTokenApprovalNeeded(summary);
+  }
+
+  agentIntentStatus({ profileId, intent, terminal }: AgentIntentStatusResult): void {
+    this._writeNdjson(this._envelope({ profileId, terminal, intent }));
+  }
+
+  agentIntentCancelPreview({ profileId, intent }: AgentIntentCancelPreview): void {
+    // Stdout carries only the final envelope; the prompt and what it is about go to stderr.
+    const terminal = isTerminalIntentStatus(intent.status);
+    writeStderr(`${intentDetailLines(profileId, intent, terminal).join("\n")}\n`);
+  }
+
+  agentIntentCancelAborted({ profileId, intentId }: { profileId: string; intentId: string }): void {
+    this._writeNdjson(this._envelope({ profileId, cancelled: false, declined: true, intentId }));
+  }
+
+  agentIntentCancel({
+    profileId,
+    intent,
+    alreadyCancelled,
+    readBack,
+  }: AgentIntentCancelResult): void {
+    this._writeNdjson(
+      this._envelope({ profileId, cancelled: true, alreadyCancelled, readBack, intent }),
+    );
+  }
+}
+
+/** Amounts stay the human-unit decimal strings the intent signs, never JSON numbers. */
+function swapIntentSummaryJson(summary: SwapIntentSummary): Record<string, unknown> {
+  return {
+    profileId: summary.profileId,
+    environment: summary.environment,
+    sender: summary.sender,
+    from: summary.from,
+    to: summary.to,
+    fromAmount: summary.fromAmount,
+    toAmount: summary.toAmount,
+    provider: summary.provider,
+    quoted: summary.quoted,
+    needsTokenApproval: summary.needsTokenApproval,
+    ...(summary.description ? { description: summary.description } : {}),
+  };
+}
+
+/** `amount` stays a base-unit decimal string: a JSON number would lose precision past 2^53. */
+function sendIntentSummaryJson(summary: SendIntentSummary): Record<string, unknown> {
+  return {
+    profileId: summary.profileId,
+    environment: summary.environment,
+    sender: summary.sender,
+    recipient: summary.recipient,
+    asset: summary.asset,
+    amount: summary.amount,
+    displayAmount: summary.displayAmount,
+    ...(summary.network === "ethereum" ? { feeStrategy: summary.feeStrategy } : {}),
+    ...(summary.network === "solana" && summary.memo ? { memo: summary.memo } : {}),
+    ...(summary.description ? { description: summary.description } : {}),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Warnings (stderr, in both formats, after the result)
+// ---------------------------------------------------------------------------
+
+export function warnIfTokensSkipped(skippedTokenIds: readonly string[]): void {
+  for (const tokenId of skippedTokenIds) {
+    writeStderr(`⚠ Skipped token ${tokenId}: the Crypto Assets List gives no unit for it.\n`);
+  }
+}
+
+function warnIfTokenApprovalNeeded(summary: SwapIntentSummary): void {
+  if (!summary.needsTokenApproval) return;
+  writeStderr(
+    `⚠ Swapping ${summary.from.ticker} through ${summary.provider} needs an approval first. The ` +
+      "reviewer approves it in Agent Intent, in a separate transaction with its own network fee, " +
+      "then reviews the swap.\n",
+  );
+}
+
+/** Warns, after the result is printed, when the created intent can't be found from it. */
+function warnIfReviewLinkUnusable({ deeplink, intentId }: SubmittedIntent): void {
+  if (!deeplink) {
+    writeStderr(
+      "⚠ The Agent Intent service accepted the intent but returned no readable review link. " +
+        "Find it in the Agent Intent frontend — don't re-run, or you'll propose a duplicate.\n",
+    );
+  } else if (!intentId) {
+    writeStderr(
+      "⚠ The review link has an unexpected shape, so no intent id could be extracted. " +
+        "The intent was created — use the review link to find it.\n",
+    );
   }
 }
 

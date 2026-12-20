@@ -1,24 +1,30 @@
 import { CryptoCurrency } from "@domain/entity-currency-crypto";
+import { LiveConfig } from "@ledgerhq/live-config/LiveConfig";
 import { ethers } from "ethers";
-import { getNodeApi } from "@ledgerhq/coin-evm/network/node/index";
-import { getNextSequence } from "@ledgerhq/coin-evm/logic/index";
+import { getNodeApi } from "@ledgerhq/coin-evm/network";
+import { getNextSequence } from "@ledgerhq/coin-evm/logic";
 import { validateTransaction } from "./api";
 
-jest.mock("@ledgerhq/coin-evm/network/node/index", () => ({
+jest.mock("@ledgerhq/coin-evm/network", () => ({
   getNodeApi: jest.fn(),
 }));
 
-jest.mock("@ledgerhq/coin-evm/logic/index", () => ({
+jest.mock("@ledgerhq/coin-evm/logic", () => ({
   getNextSequence: jest.fn(),
 }));
 
-jest.mock("ethers", () => ({
-  ethers: {
-    Transaction: {
-      from: jest.fn(),
+jest.mock("ethers", () => {
+  const actual = jest.requireActual("ethers");
+  return {
+    ...actual,
+    ethers: {
+      ...actual.ethers,
+      Transaction: {
+        from: jest.fn(),
+      },
     },
-  },
-}));
+  };
+});
 
 const mockGetNodeApi = getNodeApi as jest.Mock;
 const mockGetNextSequence = getNextSequence as jest.Mock;
@@ -28,6 +34,14 @@ describe("validateTransaction", () => {
   const mockCurrency = { id: "ethereum" } as CryptoCurrency;
   const signature = "0xsignedtx";
   const getTransaction = jest.fn();
+
+  beforeAll(() => {
+    // validateTransaction resolves config via getCurrencyConfiguration (LiveConfig); getNodeApi is
+    // mocked, so a minimal entry is enough to avoid "Config not set".
+    LiveConfig.setConfig({
+      config_currency_ethereum: { type: "object", default: {} },
+    } as never);
+  });
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -80,7 +94,7 @@ describe("validateTransaction", () => {
     const result = await validateTransaction(mockCurrency, { signature });
 
     expect(result.error?.name).toBe("InvalidTransactionError");
-    expect(mockGetNextSequence).toHaveBeenCalledWith(mockCurrency, "0xfrom");
+    expect(mockGetNextSequence).toHaveBeenCalledWith(expect.anything(), "0xfrom");
   });
 
   it("returns no error when transaction can be broadcasted", async () => {

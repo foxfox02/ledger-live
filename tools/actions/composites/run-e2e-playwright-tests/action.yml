@@ -1,5 +1,5 @@
 name: "Run Playwright Tests"
-description: "Run Playwright tests with xvfb-run and custom filters"
+description: "Run Playwright tests (under xvfb-run on Linux) with custom filters"
 inputs:
   speculos_device:
     description: "Device to be used (nanoS, nanoSP, nanoX, stax, flex, nanoGen5)"
@@ -22,6 +22,13 @@ inputs:
   feature_flags:
     description: "Choose a feature flag set for the run"
     required: false
+  workers:
+    description: "Number of Playwright workers (omit to use the config default)"
+    required: false
+  step_summary:
+    description: "Write the results table to the job summary ('false' when another job summarizes the run)"
+    required: false
+    default: "true"
 outputs:
   passed:
     description: "Number of passed tests"
@@ -46,14 +53,17 @@ runs:
       id: run-tests
       run: |
         export SPECULOS_IMAGE_TAG="${{ env.SPECULOS_IMAGE_TAG }}"
-        if [ -z "${COINAPPS}" ]; then
-          echo "Warning: COINAPPS not set, using default: $PWD/coin-apps"
-          export COINAPPS="$PWD/coin-apps"
-        fi
-        if [ ! -d "${COINAPPS}" ]; then
-          echo "Error: COINAPPS directory does not exist: ${COINAPPS}"
-          echo "Ensure the coin-apps repository is checked out before calling this action."
-          exit 1
+        # Speculinho (REMOTE_SPECULOS) ships the coin apps in its own image.
+        if [ "${REMOTE_SPECULOS}" != "true" ]; then
+          if [ -z "${COINAPPS}" ]; then
+            echo "Warning: COINAPPS not set, using default: $PWD/coin-apps"
+            export COINAPPS="$PWD/coin-apps"
+          fi
+          if [ ! -d "${COINAPPS}" ]; then
+            echo "Error: COINAPPS directory does not exist: ${COINAPPS}"
+            echo "Ensure the coin-apps repository is checked out before calling this action."
+            exit 1
+          fi
         fi
         export MOCK=0
 
@@ -96,25 +106,36 @@ runs:
           REPEAT_ARG="--repeat-each=${INPUTS_REPEAT_EACH}"
         fi
 
+        WORKERS_ARG=""
+        if [ -n "${INPUTS_WORKERS}" ]; then
+          WORKERS_ARG="--workers=${INPUTS_WORKERS}"
+        fi
+
         if [ -n "${INPUTS_FEATURE_FLAGS}" ]; then
           export E2E_DESKTOP_FEATURE_FLAGS="${INPUTS_FEATURE_FLAGS}"
           echo "Running with feature flags set '${E2E_DESKTOP_FEATURE_FLAGS}'"
         fi
 
+        XVFB_PREFIX=()
+        if [ "${RUNNER_OS}" = "Linux" ]; then
+          XVFB_PREFIX=(xvfb-run --auto-servernum --server-args="-screen 0 1280x960x24" --)
+        fi
+        LOG_FILE="${RUNNER_TEMP:-/tmp}/playwright-output.log"
+
         set +e
-        xvfb-run --auto-servernum --server-args="-screen 0 1280x960x24" \
-          -- pnpm e2e:desktop test:playwright \
+        "${XVFB_PREFIX[@]}" pnpm e2e:desktop test:playwright \
           --max-failures 50 \
           $grep_option "$grep_filter" \
           $SHARD_ARG \
-          $REPEAT_ARG 2>&1 | tee /tmp/playwright-output.log
+          $REPEAT_ARG \
+          $WORKERS_ARG 2>&1 | tee "$LOG_FILE"
         TEST_EXIT_CODE=${PIPESTATUS[0]}
         set -e
 
-        PASSED=$(grep -oP '\d+ passed' /tmp/playwright-output.log | grep -oP '\d+' | tail -1 || echo "0")
-        FAILED=$(grep -oP '\d+ failed' /tmp/playwright-output.log | grep -oP '\d+' | tail -1 || echo "0")
-        SKIPPED=$(grep -oP '\d+ skipped' /tmp/playwright-output.log | grep -oP '\d+' | tail -1 || echo "0")
-        FLAKY=$(grep -oP '\d+ flaky' /tmp/playwright-output.log | grep -oP '\d+' | tail -1 || echo "0")
+        PASSED=$(grep -oE '[0-9]+ passed' "$LOG_FILE" | grep -oE '[0-9]+' | tail -1 || echo "0")
+        FAILED=$(grep -oE '[0-9]+ failed' "$LOG_FILE" | grep -oE '[0-9]+' | tail -1 || echo "0")
+        SKIPPED=$(grep -oE '[0-9]+ skipped' "$LOG_FILE" | grep -oE '[0-9]+' | tail -1 || echo "0")
+        FLAKY=$(grep -oE '[0-9]+ flaky' "$LOG_FILE" | grep -oE '[0-9]+' | tail -1 || echo "0")
         TOTAL=$((PASSED + FAILED + SKIPPED + FLAKY))
 
         echo "passed=${PASSED}" >> $GITHUB_OUTPUT
@@ -151,31 +172,33 @@ runs:
         echo "========================================"
         echo ""
 
-        STATUS_ICON="✅"
-        STATUS_TEXT="All tests passed"
-        if [ "${FAILED}" -gt 0 ]; then
-          STATUS_ICON="⚠️"
-          STATUS_TEXT="${FAILED} tests failed -- see Allure report for details"
-        fi
-        if [ "${TOTAL}" -eq 0 ]; then
-          STATUS_ICON="❌"
-          STATUS_TEXT="No tests executed -- possible infrastructure issue"
-        fi
+        if [ "${INPUTS_STEP_SUMMARY}" != "false" ]; then
+          STATUS_ICON="✅"
+          STATUS_TEXT="All tests passed"
+          if [ "${FAILED}" -gt 0 ]; then
+            STATUS_ICON="⚠️"
+            STATUS_TEXT="${FAILED} tests failed -- see Allure report for details"
+          fi
+          if [ "${TOTAL}" -eq 0 ]; then
+            STATUS_ICON="❌"
+            STATUS_TEXT="No tests executed -- possible infrastructure issue"
+          fi
 
-        {
-          echo "## ${STATUS_ICON} Playwright Test Results"
-          echo ""
-          echo "| Metric | Count |"
-          echo "|--------|-------|"
-          echo "| Total | ${TOTAL} |"
-          echo "| Passed | ${PASSED} |"
-          echo "| Failed | ${FAILED} |"
-          echo "| Flaky | ${FLAKY} |"
-          echo "| Skipped | ${SKIPPED} |"
-          echo "| **Pass rate** | **${PASS_RATE}%** |"
-          echo ""
-          echo "> ${STATUS_TEXT}"
-        } >> $GITHUB_STEP_SUMMARY
+          {
+            echo "## ${STATUS_ICON} Playwright Test Results"
+            echo ""
+            echo "| Metric | Count |"
+            echo "|--------|-------|"
+            echo "| Total | ${TOTAL} |"
+            echo "| Passed | ${PASSED} |"
+            echo "| Failed | ${FAILED} |"
+            echo "| Flaky | ${FLAKY} |"
+            echo "| Skipped | ${SKIPPED} |"
+            echo "| **Pass rate** | **${PASS_RATE}%** |"
+            echo ""
+            echo "> ${STATUS_TEXT}"
+          } >> $GITHUB_STEP_SUMMARY
+        fi
 
         # Note: TOTAL=0 case already exits at line 124, so we only reach here when TOTAL > 0
         exit ${TEST_EXIT_CODE}
@@ -189,3 +212,5 @@ runs:
         INPUTS_SHARD_TOTAL: ${{ inputs.shard_total }}
         INPUTS_REPEAT_EACH: ${{ inputs.repeat_each }}
         INPUTS_FEATURE_FLAGS: ${{ inputs.feature_flags }}
+        INPUTS_WORKERS: ${{ inputs.workers }}
+        INPUTS_STEP_SUMMARY: ${{ inputs.step_summary }}

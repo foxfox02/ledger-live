@@ -18,6 +18,12 @@ describe("getRemoteABTestingAttributes", () => {
     expect(getRemoteABTestingAttributes(method)).toEqual({
       llmTransferButtonCopyVariantEnabled: false,
       llmTransferButtonCopyVariant: "control",
+      llmWalletApiDeviceIntentSignEnabled: false,
+      llmWalletApiDeviceIntentSignVariant: "control",
+      llmWalletApiDeviceIntentExchangeEnabled: false,
+      llmWalletApiDeviceIntentExchangeVariant: "control",
+      ptxEarnTransactionSuccessBannerEnabled: false,
+      ptxEarnTransactionSuccessBanner: "ptxEarnTransactionSuccessBannerDisabled",
     });
   });
 
@@ -26,6 +32,12 @@ describe("getRemoteABTestingAttributes", () => {
     expect(getRemoteABTestingAttributes(method)).toEqual({
       llmTransferButtonCopyVariantEnabled: true,
       llmTransferButtonCopyVariant: "variant_a",
+      llmWalletApiDeviceIntentSignEnabled: true,
+      llmWalletApiDeviceIntentSignVariant: "variant_a",
+      llmWalletApiDeviceIntentExchangeEnabled: true,
+      llmWalletApiDeviceIntentExchangeVariant: "variant_a",
+      ptxEarnTransactionSuccessBannerEnabled: true,
+      ptxEarnTransactionSuccessBanner: "ptxEarnTransactionSuccessBannerEnabled",
     });
   });
 
@@ -34,6 +46,12 @@ describe("getRemoteABTestingAttributes", () => {
     expect(getRemoteABTestingAttributes(method)).toEqual({
       llmTransferButtonCopyVariantEnabled: true,
       llmTransferButtonCopyVariant: undefined,
+      llmWalletApiDeviceIntentSignEnabled: true,
+      llmWalletApiDeviceIntentSignVariant: undefined,
+      llmWalletApiDeviceIntentExchangeEnabled: true,
+      llmWalletApiDeviceIntentExchangeVariant: undefined,
+      ptxEarnTransactionSuccessBannerEnabled: true,
+      ptxEarnTransactionSuccessBanner: "ptxEarnTransactionSuccessBannerEnabled",
     });
   });
 
@@ -42,6 +60,12 @@ describe("getRemoteABTestingAttributes", () => {
     expect(getRemoteABTestingAttributes(method)).toEqual({
       llmTransferButtonCopyVariantEnabled: false,
       llmTransferButtonCopyVariant: undefined,
+      llmWalletApiDeviceIntentSignEnabled: false,
+      llmWalletApiDeviceIntentSignVariant: undefined,
+      llmWalletApiDeviceIntentExchangeEnabled: false,
+      llmWalletApiDeviceIntentExchangeVariant: undefined,
+      ptxEarnTransactionSuccessBannerEnabled: false,
+      ptxEarnTransactionSuccessBanner: "ptxEarnTransactionSuccessBannerDisabled",
     });
   });
 });

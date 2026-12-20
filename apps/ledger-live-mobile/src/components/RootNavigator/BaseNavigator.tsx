@@ -26,6 +26,7 @@ import ExchangeLiveAppNavigator from "./ExchangeLiveAppNavigator";
 import { CardLiveAppNavigator } from "LLM/features/Card";
 import { useTheme as useLumenTheme } from "@ledgerhq/lumen-ui-rnative/styles";
 import BorrowLiveAppNavigator from "./BorrowLiveAppNavigator";
+import PredictionsLiveAppNavigator from "./PredictionsLiveAppNavigator";
 import EarnLiveAppNavigator from "./EarnLiveAppNavigator";
 import PlatformExchangeNavigator from "./PlatformExchangeNavigator";
 import AccountSettingsNavigator from "./AccountSettingsNavigator";
@@ -34,11 +35,12 @@ import PasswordModifyFlowNavigator from "./PasswordModifyFlowNavigator";
 import SwapNavigator from "./SwapNavigator";
 import SwapSubScreensNavigator from "./SwapSubScreensNavigator";
 import PerpsNavigator from "./PerpsNavigator";
+import { ReceiveNavigator } from "LLM/features/Receive/Navigator";
 import GlobalSearchNavigator from "LLM/features/GlobalSearch/Navigator";
 import NotificationCenterNavigator from "./NotificationCenterNavigator";
 import AnalyticsOperations from "~/screens/Analytics/Operations";
 import { getStackNavigatorConfig } from "~/navigation/navigatorConfig";
-import Account from "~/screens/Account";
+import Account from "LLM/features/AccountDetail/AccountScreen";
 import ReadOnlyAccount from "~/screens/Account/ReadOnly/ReadOnlyAccount";
 import TransparentHeaderNavigationOptions from "~/navigation/TransparentHeaderNavigationOptions";
 import styles from "~/navigation/styles";
@@ -68,6 +70,10 @@ import { getOperationTypeI18nKey } from "~/logic/operationTypeName";
 import { BaseNavigatorStackParamList } from "./types/BaseNavigator";
 import DeviceConnect, { deviceConnectHeaderOptions } from "~/screens/DeviceConnect";
 import PerpsSign from "LLM/features/Perps/screens/PerpsSign/PerpsSignScreen";
+import PerpsDeposit from "LLM/features/Perps/screens/PerpsDeposit/PerpsDepositScreen";
+import PerpsWithdraw from "LLM/features/Perps/screens/PerpsWithdraw/PerpsWithdrawScreen";
+import PerpsTransactionSigned from "LLM/features/Perps/screens/PerpsTransactionSigned/PerpsTransactionSignedScreen";
+import PredictionsOrderResult from "LLM/features/Predictions/screens/PredictionsOrderResult/PredictionsOrderResultScreen";
 import NoFundsFlowNavigator from "./NoFundsFlowNavigator";
 import StakeFlowNavigator from "./StakeFlowNavigator";
 import { RecoverPlayer } from "~/screens/Protect/Player";
@@ -84,6 +90,7 @@ import { DrawerProps } from "../RootDrawer/types";
 import AnalyticsOptInPromptNavigator from "./AnalyticsOptInPromptNavigator";
 import LandingPagesNavigator from "./LandingPagesNavigator";
 import FirmwareUpdateScreen from "~/screens/FirmwareUpdate";
+import OsUpdateFlow from "LLM/features/OsUpdate/screens/OsUpdateFlow";
 import EditCurrencyUnits from "~/screens/Settings/CryptoAssets/Currencies/EditCurrencyUnits";
 import CustomErrorNavigator from "./CustomErrorNavigator";
 import WalletSyncNavigator from "LLM/features/WalletSync/WalletSyncNavigator";
@@ -94,6 +101,7 @@ import Web3HubTabNavigator from "LLM/features/Web3Hub/TabNavigator";
 import { useFeature } from "@features/platform-feature-flags";
 import MyLedgerNavigator from "./MyLedgerNavigator";
 import MyWalletNavigator from "LLM/features/MyWallet/Navigator";
+import { AgentIntentNavigator } from "LLM/features/AgentIntent";
 import BackupHubNavigator from "LLM/features/BackupHub/Navigator";
 import DiscoverNavigator from "./DiscoverNavigator";
 import AddAccountsV2Navigator from "LLM/features/Accounts/Navigator";
@@ -103,7 +111,7 @@ import AssetsListNavigator from "LLM/features/Assets/Navigator";
 import AnalyticsNavigator from "LLM/features/Analytics/Navigator";
 import OperationsHistoryNavigator from "LLM/features/OperationsHistory/Navigator";
 import FeesNavigator from "./FeesNavigator";
-import { getEarnScreenOptions, getEarnScreenOptionsFromRouteParams } from "./getEarnScreenOptions";
+import { getEarnScreenOptionsFromRouteParams } from "./getEarnScreenOptions";
 import SignRawTransactionNavigator from "./SignRawTransactionNavigator";
 import LiveAppModalScreen from "LLM/features/LiveAppModal";
 
@@ -184,13 +192,13 @@ export default function BaseNavigator() {
   // whole screen — same canvas `getStackNavigationConfigV4` paints from (`theme.colors.bg.canvas`).
   const { theme: lumenTheme } = useLumenTheme();
   const liveAppCanvasColor = lumenTheme.colors.bg.canvas;
+  const lumenBaseColor = lumenTheme.colors.bg.base;
   const stackNavigationConfig = useMemo(() => getStackNavigatorConfig(colors, true), [colors]);
   const nativeStackScreenOptions: Partial<NativeStackNavigationOptions> = stackNavigationConfig;
   const noNanoBuyNanoWallScreenOptions = useNoNanoBuyNanoWallScreenOptions();
   const isAccountsEmpty = useSelector(hasNoAccountsSelector);
   const readOnlyModeEnabled = useSelector(readOnlyModeEnabledSelector) && isAccountsEmpty;
   const web3hub = useFeature("web3hub");
-  const llmAccountListUI = useFeature("llmAccountListUI");
   const swapToEarnFlag = useFeature("swapToEarn");
   const isSwapToEarnEnabled = swapToEarnFlag?.enabled ?? false;
 
@@ -207,6 +215,11 @@ export default function BaseNavigator() {
         <Stack.Screen
           name={NavigatorName.MyWallet}
           component={MyWalletNavigator}
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name={NavigatorName.AgentIntent}
+          component={AgentIntentNavigator}
           options={{ headerShown: false }}
         />
 
@@ -315,8 +328,13 @@ export default function BaseNavigator() {
         <Stack.Screen
           name={ScreenName.Recover}
           component={RecoverPlayer}
-          options={{ headerStyle: styles.headerNoShadow }}
+          options={{ headerShown: false, headerStyle: styles.headerNoShadow }}
           {...noNanoBuyNanoWallScreenOptions}
+        />
+        <Stack.Screen
+          name={ScreenName.DeviceOnboardingRecover}
+          component={RecoverPlayer}
+          options={{ headerShown: false, headerStyle: styles.headerNoShadow }}
         />
         <Stack.Screen
           name={NavigatorName.SignMessage}
@@ -366,6 +384,11 @@ export default function BaseNavigator() {
         <Stack.Screen
           name={NavigatorName.Perps}
           component={PerpsNavigator}
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name={NavigatorName.Receive}
+          component={ReceiveNavigator}
           options={{ headerShown: false }}
         />
         <Stack.Screen
@@ -507,6 +530,7 @@ export default function BaseNavigator() {
           component={ScanRecipient}
           options={{
             ...TransparentHeaderNavigationOptions,
+            animation: "slide_from_bottom",
             title: t("send.scan.title"),
             headerRight: ScanRecipientHeaderRight,
             headerLeft: renderNullHeader,
@@ -577,6 +601,40 @@ export default function BaseNavigator() {
           options={{ headerShown: false }}
         />
         <Stack.Screen
+          name={ScreenName.PerpsDeposit}
+          component={PerpsDeposit}
+          options={{
+            title: t("perpsDeposit.title"),
+            headerStyle: { backgroundColor: lumenBaseColor },
+            contentStyle: { backgroundColor: lumenBaseColor },
+          }}
+        />
+        <Stack.Screen
+          name={ScreenName.PerpsWithdraw}
+          component={PerpsWithdraw}
+          options={{
+            title: t("perpsWithdraw.title"),
+            headerStyle: { backgroundColor: lumenBaseColor },
+            contentStyle: { backgroundColor: lumenBaseColor },
+          }}
+        />
+        <Stack.Screen
+          name={ScreenName.PerpsTransactionSigned}
+          component={PerpsTransactionSigned}
+          options={{
+            headerShown: false,
+            contentStyle: { backgroundColor: lumenBaseColor },
+          }}
+        />
+        <Stack.Screen
+          name={ScreenName.PredictionsOrderResult}
+          component={PredictionsOrderResult}
+          options={{
+            headerShown: false,
+            contentStyle: { backgroundColor: lumenTheme.colors.bg.canvasSheet },
+          }}
+        />
+        <Stack.Screen
           name={ScreenName.RedirectToOnboardingRecoverFlow}
           options={{ ...TransparentHeaderNavigationOptions, title: "" }}
           component={RedirectToOnboardingRecoverFlowScreen}
@@ -599,6 +657,11 @@ export default function BaseNavigator() {
         <Stack.Screen
           name={NavigatorName.Borrow}
           component={BorrowLiveAppNavigator}
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name={NavigatorName.Predictions}
+          component={PredictionsLiveAppNavigator}
           options={{ headerShown: false }}
         />
         <Stack.Screen
@@ -651,6 +714,11 @@ export default function BaseNavigator() {
           }}
         />
         <Stack.Screen
+          name={ScreenName.OsUpdate}
+          component={OsUpdateFlow}
+          options={{ headerShown: false, gestureEnabled: false }}
+        />
+        <Stack.Screen
           name={NavigatorName.AddAccounts}
           component={AddAccountsV2Navigator}
           options={{ headerShown: false }}
@@ -668,13 +736,11 @@ export default function BaseNavigator() {
           options={{ headerShown: false }}
         />
 
-        {llmAccountListUI?.enabled && (
-          <Stack.Screen
-            name={NavigatorName.Assets}
-            component={AssetsListNavigator}
-            options={{ headerShown: false }}
-          />
-        )}
+        <Stack.Screen
+          name={NavigatorName.Assets}
+          component={AssetsListNavigator}
+          options={{ headerShown: false }}
+        />
 
         <Stack.Screen
           name={NavigatorName.AssetDetail}

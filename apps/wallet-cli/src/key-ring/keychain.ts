@@ -1,8 +1,8 @@
-import { Entry } from "@napi-rs/keyring";
 import { createHash } from "node:crypto";
 import { stateDir } from "@bunli/utils";
 import { APP_NAME } from "../session/session-store";
 import { pubkeyFromPrivatekey, encryptData, decryptData, hexToBytes } from "./crypto";
+import { openKeychainEntry } from "./keychain-entry";
 import type { MemberCredentials } from "@ledgerhq/ledger-key-ring-protocol/types";
 
 const SERVICE = APP_NAME;
@@ -26,13 +26,17 @@ export class CorruptKeychainError extends Error {}
  * Keychain account name, hashed from the state dir (the same source that locates session.yaml). Binds
  * the key to its profile so distinct profiles and parallel test workers never cross-read entries.
  */
-function keychainAccount(): string {
+export function profileKeychainAccount(prefix: string): string {
   const digest = createHash("sha256").update(stateDir(APP_NAME)).digest("hex").slice(0, 16);
-  return `member-private-key-${digest}`;
+  return `${prefix}-${digest}`;
+}
+
+function keychainAccount(): string {
+  return profileKeychainAccount("member-private-key");
 }
 
 function getEntry() {
-  return new Entry(SERVICE, keychainAccount());
+  return openKeychainEntry(SERVICE, keychainAccount());
 }
 
 /**

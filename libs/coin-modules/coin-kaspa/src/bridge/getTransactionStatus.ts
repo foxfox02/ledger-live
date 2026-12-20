@@ -9,7 +9,7 @@ import {
 } from "@ledgerhq/ledger-wallet-framework/errors";
 import { DustLimit } from "../errors";
 import { makeLRUCache, minutes } from "@ledgerhq/live-network/cache";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import {
   calcMaxSpendableAmount,
   getFeeRate,
@@ -22,7 +22,7 @@ import { MAX_UTXOS_PER_TX } from "../logic/constants";
 import { KaspaAccount, Transaction, TransactionStatus } from "../types";
 import { ReducedAmountUtxoWarning, UtxoLimitReachedError } from "../types/errors";
 
-const getCachedUtxos = makeLRUCache(
+export const getCachedUtxos = makeLRUCache(
   async (account: KaspaAccount) => {
     const { compressedPublicKey, chainCode } = parseExtendedPublicKey(
       Buffer.from(account.xpub, "hex"),

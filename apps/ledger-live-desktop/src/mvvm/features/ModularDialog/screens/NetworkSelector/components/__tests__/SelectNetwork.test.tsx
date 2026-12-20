@@ -1,6 +1,6 @@
 import React from "react";
 import { render, screen } from "tests/testSetup";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { NetworkSelectorContent } from "../NetworkSelectorContent/index";
 import { EnhancedModularDrawerConfiguration } from "@ledgerhq/live-common/wallet-api/ModularDrawer/types";
 import { TokenCurrency, TokenCurrencyIdSchema } from "@domain/entity-currency-token";
@@ -117,7 +117,7 @@ describe("SelectNetwork Integration Test", () => {
     it("should render the network list with correct networks", () => {
       render(<NetworkSelectorContent {...defaultProps} />);
 
-      expect(screen.getByTestId("network-item-name-BNB Chain")).toBeInTheDocument();
+      expect(screen.getByTestId("network-item-name-BNB Smart Chain")).toBeInTheDocument();
       expect(screen.getByTestId("network-item-name-Base")).toBeInTheDocument();
       expect(screen.getByTestId("network-item-name-Ethereum")).toBeInTheDocument();
       expect(screen.getByTestId("network-item-name-Polygon")).toBeInTheDocument();
@@ -156,7 +156,7 @@ describe("SelectNetwork Integration Test", () => {
 
       const networkList = screen.getAllByTestId(/network-item-name-/);
 
-      expect(networkList[0]).toHaveAttribute("data-testid", "network-item-name-BNB Chain");
+      expect(networkList[0]).toHaveAttribute("data-testid", "network-item-name-BNB Smart Chain");
       expect(networkList[1]).toHaveAttribute("data-testid", "network-item-name-Base");
     });
 
@@ -173,7 +173,7 @@ describe("SelectNetwork Integration Test", () => {
 
       const networkList = screen.getAllByTestId(/network-item-name-/);
 
-      expect(networkList[0]).toHaveAttribute("data-testid", "network-item-name-BNB Chain");
+      expect(networkList[0]).toHaveAttribute("data-testid", "network-item-name-BNB Smart Chain");
       expect(networkList[1]).toHaveAttribute("data-testid", "network-item-name-Base");
     });
   });
@@ -182,11 +182,67 @@ describe("SelectNetwork Integration Test", () => {
     it("should call onNetworkSelected when a network is clicked", async () => {
       const { user } = render(<NetworkSelectorContent {...defaultProps} />);
 
-      const bscNetworkButton = screen.getByTestId("network-item-name-BNB Chain");
+      const bscNetworkButton = screen.getByTestId("network-item-name-BNB Smart Chain");
       await user.click(bscNetworkButton);
 
       expect(mockOnNetworkSelected).toHaveBeenCalledWith(expect.objectContaining(bscCurrency));
     });
+  });
+
+  it("should render ineligible networks as disabled and prevent their selection", async () => {
+    const { user } = render(
+      <NetworkSelectorContent
+        {...defaultProps}
+        selectableNetworkIds={[ethereumCurrency.id]}
+        networks={[bscCurrency, ethereumCurrency]}
+      />,
+    );
+
+    const bscNetwork = screen.getByTestId("network-item-name-BNB Smart Chain");
+    const ethereumNetwork = screen.getByTestId("network-item-name-Ethereum");
+
+    expect(bscNetwork).toHaveAttribute("aria-disabled", "true");
+    expect(ethereumNetwork).not.toHaveAttribute("aria-disabled");
+
+    await user.click(bscNetwork);
+
+    expect(mockOnNetworkSelected).not.toHaveBeenCalled();
+
+    await user.click(ethereumNetwork);
+
+    expect(mockOnNetworkSelected).toHaveBeenCalledWith(expect.objectContaining(ethereumCurrency));
+  });
+
+  it("should group ineligible networks under a 'Not available yet' section", () => {
+    render(
+      <NetworkSelectorContent
+        {...defaultProps}
+        selectableNetworkIds={[ethereumCurrency.id, polygonCurrency.id]}
+        networks={[bscCurrency, ethereumCurrency, baseCurrency, polygonCurrency]}
+      />,
+    );
+
+    expect(screen.getByTestId("network-selector-unavailable-networks-header")).toBeInTheDocument();
+    expect(screen.getByText("Not available yet")).toBeInTheDocument();
+
+    const networkNames = screen
+      .getAllByTestId(/network-item-name-/)
+      .map(network => network.getAttribute("data-testid"));
+
+    expect(networkNames).toEqual([
+      "network-item-name-Ethereum",
+      "network-item-name-Polygon",
+      "network-item-name-BNB Smart Chain",
+      "network-item-name-Base",
+    ]);
+  });
+
+  it("should not render the 'Not available yet' section when every network is eligible", () => {
+    render(<NetworkSelectorContent {...defaultProps} />);
+
+    expect(
+      screen.queryByTestId("network-selector-unavailable-networks-header"),
+    ).not.toBeInTheDocument();
   });
 
   describe("Network Ordering", () => {
@@ -204,7 +260,7 @@ describe("SelectNetwork Integration Test", () => {
 
       expect(networkList).toHaveLength(4);
       expect(networkList[0]).toHaveAttribute("data-testid", "network-item-name-Ethereum");
-      expect(networkList[1]).toHaveAttribute("data-testid", "network-item-name-BNB Chain");
+      expect(networkList[1]).toHaveAttribute("data-testid", "network-item-name-BNB Smart Chain");
       expect(networkList[2]).toHaveAttribute("data-testid", "network-item-name-Base");
       expect(networkList[3]).toHaveAttribute("data-testid", "network-item-name-Polygon");
     });
@@ -222,7 +278,7 @@ describe("SelectNetwork Integration Test", () => {
       const networkList = screen.getAllByTestId(/network-item-name-/);
 
       expect(networkList[0]).toHaveAttribute("data-testid", "network-item-name-Ethereum");
-      expect(networkList[1]).toHaveAttribute("data-testid", "network-item-name-BNB Chain");
+      expect(networkList[1]).toHaveAttribute("data-testid", "network-item-name-BNB Smart Chain");
     });
   });
 });

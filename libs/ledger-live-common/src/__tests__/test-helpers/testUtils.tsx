@@ -11,11 +11,15 @@ interface ApiSlice {
 interface CreateTestStoreOptions {
   /** Disable serializable check (e.g. when API stores Date in state) */
   disableSerializableCheck?: boolean;
+  /** Thunk `extraArgument`, exposed to RTK Query endpoints as `api.extra` */
+  extra?: unknown;
+  /** Extra middlewares, such as the auth middleware */
+  middleware?: Middleware[];
 }
 
 export function createTestStore(apis: ApiSlice[], options?: CreateTestStoreOptions) {
   const reducers: Record<string, Reducer> = {};
-  const middlewares: Middleware[] = [];
+  const middlewares: Middleware[] = [...(options?.middleware ?? [])];
 
   apis.forEach(api => {
     reducers[api.reducerPath] = api.reducer;
@@ -25,9 +29,10 @@ export function createTestStore(apis: ApiSlice[], options?: CreateTestStoreOptio
   return configureStore({
     reducer: combineReducers(reducers),
     middleware: getDefaultMiddleware =>
-      getDefaultMiddleware(
-        options?.disableSerializableCheck ? { serializableCheck: false } : undefined,
-      ).concat(middlewares),
+      getDefaultMiddleware({
+        ...(options?.disableSerializableCheck ? { serializableCheck: false } : {}),
+        ...(options && "extra" in options ? { thunk: { extraArgument: options.extra } } : {}),
+      }).concat(middlewares),
   });
 }
 

@@ -8,6 +8,9 @@ description: Rules and layout for coin module packages under libs/coin-modules/.
 Each blockchain family lives in its own package under `libs/coin-modules/coin-<family>`.  
 Package name: `@ledgerhq/coin-<family>`
 
+Coin modules are one of the few things that still belong in legacy `libs/`: they migrate to
+[LedgerHQ/coin-modules](https://github.com/LedgerHQ/coin-modules), not to the monorepo layers.
+
 Do not create a new coin-module if it fits the ecosystem of an existing one.  
 No packages other than coin-modules are allowed in `libs/coin-modules/`.
 
@@ -29,7 +32,7 @@ Tests: `*.unit.test.ts` (co-located), `*.test.ts` (integration, no network), `*.
 Prefer native dependencies from the blockchain foundation and well-established open-source libraries.  
 **Avoid** proprietary third-party SDKs or closed-source vendor packages.
 
-In `api/`, `logic/`, and `network/`, the only permitted `@ledgerhq/*` imports are `@ledgerhq/logs`, `@ledgerhq/live-network`, `@ledgerhq/coin-module-framework`, and `@ledgerhq/ledger-wallet-framework` (enforced by `eslint/no-restricted-imports` in `libs/coin-modules/.oxlintrc.json`). Other directories (`bridge/`, `signer/`, `types/`) have no such restriction.
+In `api/`, `logic/`, and `network/`, the only permitted `@ledgerhq/*` imports are `@ledgerhq/logs`, `@ledgerhq/live-network`, `@ledgerhq/coin-module-framework`, and `@ledgerhq/ledger-wallet-framework` (reported by `eslint/no-restricted-imports` in `support/lint/libs-coin.mts`, which `libs/coin-modules/oxlint.config.mts` uses). Other directories (`bridge/`, `signer/`, `types/`) have no such restriction.
 
 ## Integration Paths
 

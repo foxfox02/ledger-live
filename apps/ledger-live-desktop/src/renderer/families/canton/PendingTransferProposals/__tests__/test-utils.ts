@@ -1,11 +1,13 @@
 /* eslint-disable @typescript-eslint/consistent-type-assertions */
 import type { Unit } from "@domain/entity-currency-unit";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import type { ProcessedProposal, RawTransferProposal } from "../types";
 export { createMockAccount } from "../../__tests__/testUtils";
 
 export const ACCOUNT_XPUB = "test-xpub";
 export const MOCK_UNIT: Unit = { name: "Amulet", code: "CC", magnitude: 10 };
+// As the view model resolves an unknown instrument: its id names the unit, the label codes it.
+export const UNKNOWN_UNIT: Unit = { name: "CBTC", code: "Unknown token", magnitude: 38 };
 
 export const createRawProposal = (
   contractId: string,
@@ -38,7 +40,9 @@ export const createProcessedProposal = (
     receiver: ACCOUNT_XPUB,
     amount: new BigNumber("1000000"),
     instrumentId: "instrument-1",
+    instrumentAdmin: "instrument-admin",
     unit: MOCK_UNIT,
+    isUnknownInstrument: false,
     memo: "",
     expiresAtMicros: futureMicros,
     isExpired: false,

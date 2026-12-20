@@ -4,8 +4,9 @@ import type {
   Operation,
   Page,
 } from "@ledgerhq/coin-module-framework/api/types";
-import { getCryptoCurrencyById } from "@ledgerhq/ledger-wallet-framework/currencies";
-import type { CardanoConfig } from "../config";
+import type { Context } from "@ledgerhq/coin-module-framework/config";
+import type { CardanoCoinConfig } from "../config";
+import { cardanoCoinConfig } from "../fixtures/config";
 import { listOperations } from "../logic/listOperations";
 import { createApi } from ".";
 
@@ -15,8 +16,11 @@ jest.mock("../logic/listOperations", () => ({
 
 const mockListOperations = jest.mocked(listOperations);
 
-const config: CardanoConfig = { maxFeesWarning: 0, maxFeesError: 0 };
-const currency = getCryptoCurrencyById("cardano");
+const config = cardanoCoinConfig;
+const mockCtx: Context<CardanoCoinConfig> = {
+  config: async () => config,
+  logger: () => {},
+};
 
 const options: ListOperationsOptions = { minHeight: 10, order: "desc" };
 
@@ -31,6 +35,7 @@ const operation: Operation<MemoNotSupported> = {
     hash: "tx-hash",
     block: { height: 100, hash: "", time: new Date(0) },
     fees: 200000n,
+    feesAsset: { type: "native" },
     date: new Date(0),
     failed: false,
   },
@@ -42,15 +47,15 @@ describe("api.listOperations", () => {
     jest.clearAllMocks();
   });
 
-  it("delegates to the logic listOperations with the resolved currency, address and options", async () => {
+  it("delegates to the logic listOperations with the resolved config, address and options", async () => {
     const page: Page<Operation<MemoNotSupported>> = { items: [], next: undefined };
     mockListOperations.mockResolvedValue(page);
 
-    const api = createApi(config, "cardano");
-    const result = await api.listOperations("addr1_me", options);
+    const api = createApi("cardano");
+    const result = await api.listOperations(mockCtx, "addr1_me", options);
 
     expect(mockListOperations).toHaveBeenCalledTimes(1);
-    expect(mockListOperations).toHaveBeenCalledWith(currency, "addr1_me", options);
+    expect(mockListOperations).toHaveBeenCalledWith(config, "cardano", "addr1_me", options);
     expect(result).toBe(page);
   });
 
@@ -58,8 +63,8 @@ describe("api.listOperations", () => {
     const page: Page<Operation<MemoNotSupported>> = { items: [operation], next: "2" };
     mockListOperations.mockResolvedValue(page);
 
-    const api = createApi(config, "cardano");
-    const result = await api.listOperations("addr1_me", options);
+    const api = createApi("cardano");
+    const result = await api.listOperations(mockCtx, "addr1_me", options);
 
     expect(result).toEqual({ items: [operation], next: "2" });
   });
@@ -67,8 +72,8 @@ describe("api.listOperations", () => {
   it("propagates errors thrown by the logic layer", async () => {
     mockListOperations.mockRejectedValue(new Error("network down"));
 
-    const api = createApi(config, "cardano");
+    const api = createApi("cardano");
 
-    await expect(api.listOperations("addr1_me", options)).rejects.toThrow("network down");
+    await expect(api.listOperations(mockCtx, "addr1_me", options)).rejects.toThrow("network down");
   });
 });

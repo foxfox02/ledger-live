@@ -15,6 +15,7 @@ import { buildSubAccounts } from "./buildSubAccounts";
 import { CardanoSigner } from "./signer";
 import { makeGetAccountShape, mapTxToAccountOperation } from "./synchronisation";
 import { BipPath, CardanoAccount, CardanoDelegation, PaymentCredential } from "./types";
+import { createMockContext } from "./fixtures/config";
 
 jest.mock("./buildSubAccounts");
 jest.mock("./api/getTransactions");
@@ -39,7 +40,7 @@ describe("makeGetAccountShape", () => {
       getPublicKey: jest.fn().mockResolvedValue(pubKeyMock),
     };
     signerContext = <T>(_: string, fn: (signer: CardanoSigner) => Promise<T>) => fn(fakeSigner);
-    shape = makeGetAccountShape(signerContext);
+    shape = makeGetAccountShape(signerContext, createMockContext());
     accountShapeInfo = {
       currency: { id: "cardano" } as any,
       address: "add",
@@ -117,45 +118,27 @@ describe("makeGetAccountShape", () => {
       expect(result.spendableBalance).toEqual(new BigNumber(0));
     });
 
-    it("should return spendable balance with rewards when delegated to dRep", async () => {
+    it("should return 0 spendable balance when the account only holds rewards", async () => {
       getTransactionsMock.mockResolvedValue({
-        transactions: [
-          {
-            hash: "tx1",
-            fees: "0",
-            timestamp: new Date(),
-            blockHeight: 1,
-            inputs: [],
-            outputs: [
-              {
-                address: "addr",
-                value: new BigNumber(5), // 5 lovelace
-                tokens: [],
-                paymentKey: "key", // match with external credential key
-              },
-            ],
-            certificate: {
-              stakeRegistrations: [],
-              stakeDeRegistrations: [],
-              stakeDelegations: [],
-            },
-          },
-        ],
+        transactions: [],
         externalCredentials: [
-          { path: { index: 0 } as BipPath, networkId: "id", isUsed: false, key: "key" },
+          { path: { index: 0 } as BipPath, networkId: "id", isUsed: false, key: "" },
         ],
         internalCredentials: [],
       } as any);
       getDelegationInfoMock.mockResolvedValue({
-        rewards: new BigNumber(10), // 10 lovelace
-        dRepHex: "dRepHex", // delegated to dRep
+        rewards: new BigNumber(10),
+        dRepHex: "dRepHex",
       } as CardanoDelegation);
       const result = await shape(accountShapeInfo, { paginationConfig: {} });
-      // spendable balance = 5 (utxo) + 10 (rewards) = 15 lovelace
-      expect(result.spendableBalance).toEqual(new BigNumber(15));
+      expect(result.balance).toEqual(new BigNumber(10));
+      expect(result.spendableBalance).toEqual(new BigNumber(0));
     });
 
-    it("should return spendable balance without rewards when not delegated to dRep", async () => {
+    it.each([
+      ["delegated to a dRep", "dRepHex"],
+      ["not delegated to a dRep", undefined],
+    ])("should return spendable balance without rewards when %s", async (_, dRepHex) => {
       getTransactionsMock.mockResolvedValue({
         transactions: [
           {
@@ -186,7 +169,7 @@ describe("makeGetAccountShape", () => {
       } as any);
       getDelegationInfoMock.mockResolvedValue({
         rewards: new BigNumber(10), // 10 lovelace
-        dRepHex: undefined, // not delegated to dRep
+        dRepHex,
       } as CardanoDelegation);
       const result = await shape(accountShapeInfo, { paginationConfig: {} });
       // spendable balance = 5 (utxo), rewards should be excluded
@@ -250,6 +233,52 @@ describe("mapTxToAccountOperation", () => {
 
   afterEach(() => {
     jest.resetAllMocks();
+  });
+
+  const collateralTx = (status: boolean | undefined): APITransaction => ({
+    status,
+    fees: "4133700",
+    hash: "txHash",
+    inputs: [
+      {
+        index: 0,
+        txId: "collateral",
+        address: accountAddress.getHex(),
+        value: "4133700",
+        tokens: [],
+        paymentKey: paymentCredKey,
+      },
+    ],
+    outputs: [],
+    timestamp: "2024-01-01T00:00:00.000Z",
+    blockHeight: 0,
+    certificate: { stakeRegistrations: [], stakeDeRegistrations: [], stakeDelegations: [] },
+  });
+
+  const mapTx = (tx: APITransaction) =>
+    mapTxToAccountOperation(
+      tx,
+      "accountId",
+      accountCredentialMap,
+      { key: stakeCredKey } as any,
+      [],
+      accountShapeInfo,
+      { stakeKeyDeposit: "1" } as any,
+    );
+
+  describe("phase-2 validity", () => {
+    it("flags a phase-2 invalid transaction as failed", () => {
+      expect(mapTx(collateralTx(false))).toMatchObject({
+        type: "FEES",
+        value: new BigNumber(4133700),
+        fee: new BigNumber(4133700),
+        hasFailed: true,
+      });
+    });
+
+    it.each([true, undefined])("keeps a transaction with status %s successful", status => {
+      expect(mapTx(collateralTx(status)).hasFailed).toBe(false);
+    });
   });
 
   describe("Conway era certificates operation identification", () => {

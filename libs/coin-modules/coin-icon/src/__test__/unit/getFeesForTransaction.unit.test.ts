@@ -1,4 +1,4 @@
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { getFees, getStepPrice } from "../../api/node";
 import { buildTransaction } from "../../buildTransaction";
 import getEstimatedFees from "../../getFeesForTransaction";
@@ -29,9 +29,7 @@ describe("getEstimatedFees", () => {
       fees: new BigNumber(10),
     } as any;
 
-    const unsignedTx = {
-      /* mock unsigned transaction */
-    };
+    const unsignedTx = {/* mock unsigned transaction */};
     const stepLimit = new BigNumber(100000);
     const stepPrice = new BigNumber(10);
 

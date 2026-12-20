@@ -1,40 +1,23 @@
+import { track } from "@shared/analytics";
 import { setupScanDeviceTests } from "./shared";
+import { setSyncScanObservable } from "./syncBridgeHooks";
 import BigNumber from "bignumber.js";
 import { Observable, of } from "rxjs";
-import type { Account, ScanAccountEvent } from "@ledgerhq/types-live";
+import type { Account } from "@ledgerhq/types-live";
 import { act, renderHook, waitFor } from "@tests/test-renderer";
 import { ScreenName } from "~/const";
-import { track } from "~/analytics";
 import { prepareCurrency } from "~/bridge/cache";
 import type { AnalyticMetadata } from "LLM/hooks/useAnalytics/types";
 import useScanDeviceAccountsViewModel from "../useScanDeviceAccountsViewModel";
 
-// Mock the bridge hooks so scanning is fully synchronous and has a *stable* identity.
-// The real `useCurrencyBridge` returns a fresh object each render, which would restart the
-// scan subscription on every re-render and leak async work between tests.
-jest.mock("@ledgerhq/live-common/bridge/useCurrencyBridge", () => {
-  const state: { obs: unknown } = { obs: require("rxjs").EMPTY };
-  return {
-    __esModule: true,
-    useCurrencyBridge: () => ({
-      scanAccounts: () => state.obs,
-      preload: () => Promise.resolve(undefined),
-      hydrate: () => {},
-    }),
-    __setScanObservable: (obs: unknown) => {
-      state.obs = obs;
-    },
-  };
-});
-
-jest.mock("@ledgerhq/live-common/bridge/useAccountBridge", () => ({
-  __esModule: true,
-  useAccountBridgeOrNull: () => ({ isAccountEmpty: () => false }),
-}));
-
-const { __setScanObservable } = jest.requireMock(
+jest.mock(
   "@ledgerhq/live-common/bridge/useCurrencyBridge",
-) as { __setScanObservable: (obs: unknown) => void };
+  () => require("./syncBridgeHooks").currencyBridgeHook,
+);
+jest.mock(
+  "@ledgerhq/live-common/bridge/useAccountBridge",
+  () => require("./syncBridgeHooks").accountBridgeHook,
+);
 
 const {
   replace,
@@ -44,41 +27,13 @@ const {
   setRouteParams,
   makeDiscoveredEvent,
   resetSpies,
-  getCurrentCurrency,
+  createAccount: createEmptyAccount,
 } = setupScanDeviceTests();
 
-const setScanObservable = (obs: Observable<ScanAccountEvent>) => __setScanObservable(obs);
+const setScanObservable = setSyncScanObservable;
 
-const createAccount = (overrides?: Partial<Account>): Account => {
-  const balance = overrides?.balance ?? new BigNumber(1000);
-  return {
-    type: "Account",
-    id: overrides?.id ?? "js:eth:0:eth",
-    seedIdentifier: "seed",
-    derivationMode: "",
-    index: 0,
-    freshAddress: "0xabc",
-    freshAddressPath: "44/60",
-    used: overrides?.used ?? true,
-    balance,
-    spendableBalance: balance,
-    creationDate: new Date(),
-    blockHeight: 0,
-    currency: getCurrentCurrency(),
-    operationsCount: 0,
-    operations: [],
-    pendingOperations: [],
-    lastSyncDate: new Date(),
-    balanceHistoryCache: {
-      HOUR: { latestDate: null, balances: [] },
-      DAY: { latestDate: null, balances: [] },
-      WEEK: { latestDate: null, balances: [] },
-    },
-    swapHistory: [],
-    subAccounts: [],
-    ...overrides,
-  };
-};
+const createAccount = (overrides?: Partial<Account>) =>
+  createEmptyAccount({ balance: new BigNumber(1000), used: true, ...overrides });
 
 const analyticsMetadata: AnalyticMetadata = {
   ScanDeviceAccounts: {
@@ -154,9 +109,11 @@ describe("useScanDeviceAccountsViewModel callbacks", () => {
     expect(track).toHaveBeenCalledWith("accounts_added", expect.anything());
   });
 
-  it("closes the inline flow and calls onSuccess when importing inline", async () => {
-    const onSuccess = jest.fn();
-    const onCloseNavigation = jest.fn();
+  it("resolves inline import by popping before onSuccess and does not cancel", async () => {
+    const callOrder: string[] = [];
+    const onSuccess = jest.fn(() => callOrder.push("success"));
+    const onCloseNavigation = jest.fn(() => callOrder.push("cancel"));
+    pop.mockImplementation(() => callOrder.push("pop"));
     setRouteParams("ethereum", "device-1", { inline: true, onSuccess, onCloseNavigation });
     setScanObservable(of(makeDiscoveredEvent(createAccount())));
 
@@ -166,12 +123,14 @@ describe("useScanDeviceAccountsViewModel callbacks", () => {
 
     act(() => result.current.importAccounts());
 
-    expect(onCloseNavigation).toHaveBeenCalled();
-    expect(pop).toHaveBeenCalled();
+    expect(onCloseNavigation).not.toHaveBeenCalled();
     expect(onSuccess).toHaveBeenCalledWith(
       expect.objectContaining({ selected: expect.any(Array) }),
     );
+    expect(pop).toHaveBeenCalled();
+    expect(callOrder).toEqual(["pop", "success"]);
     expect(replace).not.toHaveBeenCalledWith(ScreenName.AddAccountsSuccess, expect.anything());
+    pop.mockReset();
   });
 
   it("pops the parent navigator on modal hide after a cancel (non-inline)", async () => {

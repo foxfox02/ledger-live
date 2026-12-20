@@ -1,0 +1,6 @@
+{
+  "extends": "@support/tsconfig/lib",
+  "compilerOptions": {
+    "types": ["node", "jest"]
+  }
+}

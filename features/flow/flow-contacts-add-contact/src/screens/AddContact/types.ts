@@ -1,0 +1,38 @@
+import type { Contact, ContactNameValidationErrorName } from "@domain/entity-contact";
+import type { ContactCreationPort } from "./model/ports";
+
+export type AddContactContentViewModel = Readonly<{
+  isConfirmEnabled: boolean;
+  isSaving: boolean;
+  draftName: string;
+  avatarInitial: string;
+  invalidNameError: ContactNameValidationErrorName | null;
+  onDraftNameChange: (name: string) => void;
+  onConfirm: () => Promise<Contact | undefined>;
+  reset: () => void;
+}>;
+
+export type UseAddContactContentViewModelOptions = Readonly<{
+  contactCreation: ContactCreationPort;
+  onSaveSuccess: (contact: Contact) => void;
+}>;
+
+export type AddContactDialogLifecycleCallbacks = Readonly<{
+  onOpen?: () => void;
+  onClose?: () => void;
+  onConfirm?: () => void;
+  onInvalidNameErrorDisplayed?: () => void;
+}>;
+
+export type UseAddContactDialogViewModelOptions = Readonly<{
+  contactCreation: ContactCreationPort;
+  onSaveSuccess: (contact: Contact) => void;
+  callbacks?: AddContactDialogLifecycleCallbacks;
+}>;
+
+export type AddContactDialogViewModel = AddContactContentViewModel &
+  Readonly<{
+    isOpen: boolean;
+    onOpen: () => void;
+    onClose: () => void;
+  }>;

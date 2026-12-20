@@ -6,9 +6,8 @@
       "{workspaceRoot}/nx.s3.defaults.json",
       "{workspaceRoot}/sonar-project.properties",
       "{workspaceRoot}/tsconfig.base.json",
-      "{workspaceRoot}/pnpm-lock.yaml",
-      "{workspaceRoot}/package.json",
-      "{workspaceRoot}/pnpm-workspace.yaml"
+      "{workspaceRoot}/support/tsconfig/base.json",
+      "{workspaceRoot}/mise.lock"
     ],
     "default": [
       "sharedGlobals",
@@ -18,6 +17,7 @@
       "!{projectRoot}/lib/**",
       "!{projectRoot}/lib-es/**"
     ],
+    "tsConfig": ["{workspaceRoot}/support/tsconfig/**/*"],
     "desktopEnv": [
       {
         "env": "APPLECONNECT_API_KEY_CONTENT"
@@ -51,9 +51,6 @@
       },
       {
         "env": "BRAZE_CUSTOM_ENDPOINT"
-      },
-      {
-        "env": "BYPASS_CORS"
       },
       {
         "env": "CI_KEYCHAIN_NAME"
@@ -96,24 +93,6 @@
       },
       {
         "env": "MATCH_PASSWORD"
-      },
-      {
-        "env": "SENTRY_AUTH_TOKEN"
-      },
-      {
-        "env": "SENTRY_ENVIRONMENT"
-      },
-      {
-        "env": "SENTRY_PROJECT"
-      },
-      {
-        "env": "SENTRY_DISABLE_AUTO_UPLOAD"
-      },
-      {
-        "env": "SENTRY_ALLOW_FAILURE"
-      },
-      {
-        "env": "SENTRY_DSN"
       }
     ],
     "mobileEnv": [
@@ -198,6 +177,27 @@
         "env": "ANALYTICS_TOKEN"
       },
       {
+        "env": "CARD_BAANX_API_URL"
+      },
+      {
+        "env": "CARD_BAANX_CLIENT_KEY"
+      },
+      {
+        "env": "CARD_BAANX_HOSTED_MANIFEST_ID"
+      },
+      {
+        "env": "CARD_BAANX_HOSTED_UI"
+      },
+      {
+        "env": "CARD_BAANX_LOGIN_MANIFEST_ID"
+      },
+      {
+        "env": "CARD_BAANX_US_APP_ID"
+      },
+      {
+        "env": "CARD_OAUTH_REDIRECT_URI"
+      },
+      {
         "env": "DISABLE_TRANSACTION_BROADCAST"
       },
       {
@@ -208,18 +208,6 @@
       },
       {
         "env": "GIT_REPO_USER"
-      },
-      {
-        "env": "LEDGER_AUTH_CLIENT_ID"
-      },
-      {
-        "env": "LEDGER_AUTH_KEYCLOAK_BASE_URL_PROD"
-      },
-      {
-        "env": "LEDGER_AUTH_KEYCLOAK_BASE_URL_STAGING"
-      },
-      {
-        "env": "LEDGER_AUTH_KEYCLOAK_REALM"
       },
       {
         "env": "LEDGER_INTERNAL_ARGS"
@@ -326,26 +314,42 @@
       {
         "env": "UPDATE_CHECK_PUBKEY"
       }
+    ],
+    "formatConfig": [
+      "{workspaceRoot}/oxfmt.config.mts",
+      "{workspaceRoot}/support/fmt/oxfmt.config.mts"
+    ],
+    "lintConfig": [
+      "{workspaceRoot}/support/lint/**/*",
+      "{workspaceRoot}/features/platform/style/tailwind.css",
+      "{workspaceRoot}/features/platform/style/tailwind.config.ts",
+      "{workspaceRoot}/*/oxlint.config.mts",
+      "{workspaceRoot}/*/*/oxlint.config.mts",
+      "{workspaceRoot}/libs/ledger-wallet-framework/src/derivation.ts",
+      "{workspaceRoot}/domain/entity/derivation-mode/src/modes.internals.ts"
     ]
   },
-  "plugins": ["./tools/nx-plugins/project-tags/plugin.js"],
+  "pluginsConfig": {
+    "@nx/js": {
+      "projectsAffectedByDependencyUpdates": "auto",
+      "analyzeSourceFiles": false
+    }
+  },
+  "plugins": [
+    "./tools/nx-plugins/project-tags/plugin.js",
+    "./tools/nx-plugins/enforce-package-structure/plugin.js",
+    "./tools/nx-plugins/enforce-tool-config/plugin.mjs"
+  ],
   "targetDefaults": {
     "build": {
-      "dependsOn": [
-        "^build",
-        {
-          "projects": [
-            "@ledgerhq/errors"
-          ],
-          "target": "build"
-        }
-      ],
+      "dependsOn": ["^build"],
       "outputs": [
         "{projectRoot}/dist/**",
         "{projectRoot}/lib/**",
         "{projectRoot}/lib-es/**",
         "{projectRoot}/build/**"
       ],
+      "inputs": ["default", "^default", "tsConfig", { "externalDependencies": [] }],
       "cache": true
     },
     "lint": {
@@ -353,9 +357,11 @@
       "inputs": [
         "default",
         "^default",
+        "lintConfig",
         {
           "env": "CI_OS"
-        }
+        },
+        { "externalDependencies": [] }
       ]
     },
     "lint:fix": {
@@ -363,175 +369,90 @@
     },
     "format:check": {
       "cache": true,
-      "inputs": [
-        "default",
-        "^default"
-      ]
+      "inputs": ["default", "^default", "formatConfig", { "externalDependencies": [] }]
     },
     "check-export-rules": {
       "cache": false
     },
     "typecheck": {
-      "dependsOn": [
-        "^build"
-      ],
+      "dependsOn": ["^build"],
       "cache": true,
       "inputs": [
         "default",
         "^default",
+        "tsConfig",
         {
           "env": "CI_OS"
-        }
+        },
+        { "externalDependencies": [] }
       ]
     },
     "test": {
-      "dependsOn": [
-        "build"
-      ],
+      "dependsOn": ["build", "^build"],
       "cache": true,
       "inputs": [
         "default",
         "^default",
         {
           "env": "CI_OS"
-        }
+        },
+        { "externalDependencies": [] }
       ]
     },
     "start": {
-      "dependsOn": [
-        "^build"
-      ],
+      "dependsOn": ["^build"],
       "cache": false
     },
     "start:msw": {
-      "dependsOn": [
-        "^build"
-      ],
+      "dependsOn": ["^build"],
       "cache": false
-    },
-    "unimported": {
-      "cache": false
-    },
-    "knip-check": {
-      "cache": false
-    },
-    "prebuild:storybook": {
-      "dependsOn": [
-        "^build"
-      ],
-      "cache": true
-    },
-    "build:storybook": {
-      "dependsOn": [
-        "^build",
-        "prebuild:storybook"
-      ],
-      "outputs": [
-        "{projectRoot}/storybook-static/**"
-      ],
-      "cache": true
     },
     "android:apk:local": {
-      "dependsOn": [
-        "^build"
-      ],
+      "dependsOn": ["^build"],
       "cache": true,
-      "inputs": [
-        "default",
-        "^default",
-        "mobileEnv",
-        "sharedEnv"
-      ]
+      "inputs": ["default", "^default", "mobileEnv", "sharedEnv"]
     },
     "android:apk": {
-      "dependsOn": [
-        "^build"
-      ],
+      "dependsOn": ["^build"],
       "cache": true,
-      "inputs": [
-        "default",
-        "^default",
-        "mobileEnv",
-        "sharedEnv"
-      ]
+      "inputs": ["default", "^default", "mobileEnv", "sharedEnv"]
     },
     "ios:local:ipa": {
-      "dependsOn": [
-        "^build"
-      ],
+      "dependsOn": ["^build"],
       "cache": true,
-      "inputs": [
-        "default",
-        "^default",
-        "mobileEnv",
-        "sharedEnv"
-      ]
+      "inputs": ["default", "^default", "mobileEnv", "sharedEnv"]
     },
     "ios:ci:adhoc": {
-      "dependsOn": [
-        "^build"
-      ],
+      "dependsOn": ["^build"],
       "cache": true,
-      "inputs": [
-        "default",
-        "^default",
-        "mobileEnv",
-        "sharedEnv"
-      ]
+      "inputs": ["default", "^default", "mobileEnv", "sharedEnv"]
     },
     "nightly": {
-      "dependsOn": [
-        "^build"
-      ],
+      "dependsOn": ["^build"],
       "cache": false,
-      "inputs": [
-        "default",
-        "^default",
-        "desktopEnv",
-        "sharedEnv"
-      ]
+      "inputs": ["default", "^default", "desktopEnv", "sharedEnv"]
     },
     "pre-build": {
-      "dependsOn": [
-        "^build"
-      ],
+      "dependsOn": ["^build"],
       "cache": false,
-      "inputs": [
-        "default",
-        "^default",
-        "desktopEnv",
-        "sharedEnv"
-      ]
+      "inputs": ["default", "^default", "desktopEnv", "sharedEnv"]
     },
     "release": {
-      "dependsOn": [
-        "^build"
-      ],
+      "dependsOn": ["^build"],
       "cache": false,
-      "inputs": [
-        "default",
-        "^default",
-        "desktopEnv",
-        "sharedEnv"
-      ]
+      "inputs": ["default", "^default", "desktopEnv", "sharedEnv"]
     },
     "watch": {
-      "dependsOn": [
-        "^build"
-      ],
+      "dependsOn": ["^build"],
       "cache": false
     },
     "watch:es": {
-      "dependsOn": [
-        "^build"
-      ],
+      "dependsOn": ["^build"],
       "cache": false
     },
     "coverage": {
-      "dependsOn": [
-        "^build",
-        "build"
-      ],
+      "dependsOn": ["^build", "build"],
+      "inputs": ["default", "^default", { "externalDependencies": [] }],
       "outputs": [
         "{projectRoot}/coverage/lcov.info",
         "{projectRoot}/coverage/sonar-executionTests-report.xml"

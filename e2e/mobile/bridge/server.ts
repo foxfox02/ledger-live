@@ -2,21 +2,30 @@ import { Server } from "ws";
 import path from "path";
 import fs from "fs";
 import net from "net";
+import type { IncomingMessage } from "node:http";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import merge from "lodash/merge";
 
-import { NavigatorName } from "../../../apps/ledger-live-mobile/src/const";
+import type { Contact } from "@domain/entity-contact";
 import type {
   MessageData,
   OverrideFeatureFlagPayload,
   ServerData,
-} from "../../../apps/ledger-live-mobile/src/e2e/bridge/types";
-import type { OptionalFeatureMap, FeatureId } from "@shared/feature-flags";
+} from "@ledgerhq/live-e2e-shared/bridge/types";
+import type { FeatureId, PartialFeatures } from "@shared/feature-flags";
 import { FeatureIdSchema } from "@shared/feature-flags";
+import type { LiveAppManifest } from "@ledgerhq/live-common/platform/types";
 import { log as detoxLog } from "detox";
 import { getSpeculosModel } from "@ledgerhq/live-e2e-shared/speculosAppVersion";
 import { v4 as uuid } from "uuid";
+import { TIMEOUT } from "@e2e/utils/timeouts";
+import { withTimeout } from "@e2e/utils/withTimeout";
 
-const RESPONSE_TIMEOUT = 10000;
+/** The base navigator name used in the app's navigation structure. Declared here to avoid dependency on app src. */
+const NAVIGATOR_NAME_BASE = "Base";
+
+/** Round-trip to the app over the bridge. Exported so a caller can bound a bridge call from outside. */
+export const BRIDGE_RESPONSE_TIMEOUT = TIMEOUT.medium;
 
 export async function findFreePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -51,8 +60,23 @@ function isFeatureId(key: string): key is FeatureId {
   return FeatureIdSchema.safeParse(key).success;
 }
 
-export function init(port = 8099, onConnection?: () => void) {
-  webSocket.wss = new Server({ port });
+function hasBridgeToken(url: string | undefined, token: string): boolean {
+  const received = Buffer.from(
+    new URL(url ?? "/", "ws://localhost").searchParams.get("token") ?? "",
+  );
+  const expected = Buffer.from(token);
+  return received.length === expected.length && timingSafeEqual(received, expected);
+}
+
+/**
+ * Starts the bridge and returns the secret the app must connect with, passed to it as a launch arg.
+ */
+export function init(port = 8099, onConnection?: () => void): string {
+  const token = randomBytes(32).toString("hex");
+  webSocket.wss = new Server({
+    port,
+    verifyClient: ({ req }: { req: IncomingMessage }) => hasBridgeToken(req.url, token),
+  });
   webSocket.messages = {};
   log(`Start listening on localhost:${port}`);
 
@@ -73,23 +97,39 @@ export function init(port = 8099, onConnection?: () => void) {
       });
     }
   });
+  return token;
 }
 
-export function close() {
+export async function close(): Promise<void> {
   if (webSocket.ws) {
     webSocket.ws.removeAllListeners();
     webSocket.ws.close();
     webSocket.ws = undefined;
   }
 
-  if (webSocket.wss) {
-    webSocket.wss.clients.forEach(client => {
+  const wss = webSocket.wss;
+  if (wss) {
+    wss.clients.forEach(client => {
       client.removeAllListeners();
       client.terminate();
     });
 
-    webSocket.wss.close(() => {
-      webSocket.wss = undefined;
+    await withTimeout({
+      operation: new Promise<void>((resolve, reject) => {
+        wss.close(error => {
+          if (webSocket.wss === wss) {
+            webSocket.wss = undefined;
+          }
+          if (error) {
+            reject(error);
+            return;
+          }
+          resolve();
+        });
+      }),
+      timeoutMs: TIMEOUT.small,
+      label: "closeBridge",
+      rethrow: false,
     });
   }
   webSocket.messages = {};
@@ -112,10 +152,32 @@ export async function loadConfig(fileName: string, agreed: true = true): Promise
   const settings = merge(defaultSettings, data.settings || {});
   postMessage({ type: "importSettings", id: uniqueId(), payload: settings });
 
-  await navigate(NavigatorName.Base);
+  await navigate(NAVIGATOR_NAME_BASE);
 
   if (data.accounts?.length) {
     postMessage({ type: "importAccounts", id: uniqueId(), payload: data.accounts });
+  }
+
+  // Written by LedgerSyncCliHelper.saveTrustchainToUserdata, so the app boots already a member
+  // of the trustchain the CLI created and skips the in-app activation flow.
+  if (data.trustchain) {
+    postMessage({ type: "importTrustchain", id: uniqueId(), payload: data.trustchain });
+  }
+
+  if (data.postOnboarding) {
+    postMessage({ type: "importPostOnboarding", id: uniqueId(), payload: data.postOnboarding });
+  }
+
+  if (data.payCard) {
+    postMessage({ type: "importPayCard", id: uniqueId(), payload: data.payCard });
+  }
+
+  if (data.receiveVerifyHint) {
+    postMessage({
+      type: "importReceiveVerifyHint",
+      id: uniqueId(),
+      payload: data.receiveVerifyHint,
+    });
   }
 
   if (data.featureFlags?.overrides) {
@@ -123,7 +185,7 @@ export async function loadConfig(fileName: string, agreed: true = true): Promise
   }
 }
 
-export async function setFeatureFlags(flags: OptionalFeatureMap) {
+export async function setFeatureFlags(flags: PartialFeatures) {
   for (const id in flags) {
     if (isFeatureId(id)) {
       setFeatureFlag({ id, value: flags[id] });
@@ -132,8 +194,33 @@ export async function setFeatureFlags(flags: OptionalFeatureMap) {
   await getFlags();
 }
 
-export async function setFeatureFlag(flag: OverrideFeatureFlagPayload) {
+export function setFeatureFlag(flag: OverrideFeatureFlagPayload) {
   postMessage({ type: "overrideFeatureFlag", id: uniqueId(), payload: flag });
+}
+
+export async function importContacts(contacts: Contact[]) {
+  await fetchData({ message: { type: "importContacts", id: uniqueId(), payload: contacts } });
+}
+
+/** Replaces the app's coin-config overrides (deep-merged over its default and remote config). */
+export async function overrideLiveConfig(payload: Record<string, unknown>) {
+  await postAndAwaitAck({ type: "overrideLiveConfig", id: uniqueId(), payload });
+}
+
+/** Replaces the user id the app generated on a fresh install, e.g. to share it with a Manager API lookup. */
+export async function overrideUserId(userId: string) {
+  await postAndAwaitAck({ type: "overrideUserId", id: uniqueId(), payload: userId });
+}
+
+export async function importLocalManifests(manifests: LiveAppManifest[]) {
+  const importedIds = await fetchData({
+    message: { type: "importLocalManifests", id: uniqueId(), payload: manifests },
+  });
+  if (!importedIds) {
+    throw new Error(
+      "importLocalManifests: the app did not confirm the import, is the installed e2e build older than this bridge message?",
+    );
+  }
 }
 
 async function navigate(name: string) {
@@ -148,46 +235,88 @@ export async function swapSetup() {
   if (!process.env.SWAP_API_BASE) {
     console.warn("[swapSetup] SWAP_API_BASE env var is not set, will use client-side default");
   }
-  return fetchData({ type: "swapSetup", id: uniqueId(), swapApiBase: process.env.SWAP_API_BASE });
+  return fetchData({
+    message: { type: "swapSetup", id: uniqueId(), swapApiBase: process.env.SWAP_API_BASE },
+  });
 }
 
 export async function waitSwapReady() {
-  return fetchData({ type: "waitSwapReady", id: uniqueId() }, RESPONSE_TIMEOUT * 3);
+  return fetchData({
+    message: { type: "waitSwapReady", id: uniqueId() },
+    timeout: TIMEOUT.xlarge,
+    correlationKey: "waitSwapReady",
+  });
 }
 
 export async function waitEarnReady() {
-  return fetchData({ type: "waitEarnReady", id: uniqueId() }, RESPONSE_TIMEOUT * 3);
+  return fetchData({
+    message: { type: "waitEarnReady", id: uniqueId() },
+    timeout: TIMEOUT.xlarge,
+    correlationKey: "waitEarnReady",
+  });
 }
 
 export async function getLogs() {
-  return fetchData({ type: "getLogs", id: uniqueId() });
+  return fetchData({ message: { type: "getLogs", id: uniqueId() } });
 }
 
 export async function getFlags() {
-  return fetchData({ type: "getFlags", id: uniqueId() });
+  return fetchData({ message: { type: "getFlags", id: uniqueId() } });
 }
 
 export async function getEnvs() {
-  return fetchData({ type: "getEnvs", id: uniqueId() });
+  return fetchData({ message: { type: "getEnvs", id: uniqueId() } });
 }
 
-async function fetchData(message: MessageData, timeout = RESPONSE_TIMEOUT): Promise<string> {
+/** Last Buy/Sell handoff URL (`goToManifest` + `goToURL`) seen by the app, or "" if none yet. */
+export async function getPtxHandoff() {
+  return fetchData({ message: { type: "getPtxHandoff", id: uniqueId() } });
+}
+
+type FetchDataOptions = {
+  message: MessageData;
+  timeout?: number;
+  correlationKey?: string;
+};
+
+async function fetchData(options: FetchDataOptions): Promise<string> {
+  const { message, timeout = BRIDGE_RESPONSE_TIMEOUT, correlationKey = message.id } = options;
   return new Promise<string>(resolve => {
     postMessage(message);
     const timeoutId = setTimeout(() => {
-      global.pendingCallbacks?.delete(message.type);
+      global.pendingCallbacks?.delete(correlationKey);
       delete webSocket.messages[message.id];
       console.warn(`Timeout while waiting for ${message.type}`);
       resolve("");
     }, timeout);
 
-    global.pendingCallbacks.set(message.type, {
+    global.pendingCallbacks.set(correlationKey, {
       callback: (data: string) => {
         clearTimeout(timeoutId);
-        global.pendingCallbacks?.delete(message.type);
+        global.pendingCallbacks?.delete(correlationKey);
         resolve(data);
       },
     });
+  });
+}
+
+const ackKey = (id: string) => `ack:${id}`;
+
+function postAndAwaitAck(message: MessageData, timeout = BRIDGE_RESPONSE_TIMEOUT): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    const timeoutId = setTimeout(() => {
+      global.pendingCallbacks.delete(ackKey(message.id));
+      delete webSocket.messages[message.id];
+      reject(new Error(`The app didn't acknowledge ${message.type} within ${timeout}ms`));
+    }, timeout);
+
+    global.pendingCallbacks.set(ackKey(message.id), {
+      callback: () => {
+        clearTimeout(timeoutId);
+        resolve();
+      },
+    });
+    postMessage(message);
   });
 }
 
@@ -195,12 +324,30 @@ export async function addKnownSpeculos(address: string) {
   postMessage({
     type: "addKnownSpeculos",
     id: uniqueId(),
-    payload: JSON.stringify({ address, model: getSpeculosModel() }),
+    payload: JSON.stringify({
+      address,
+      model: getSpeculosModel(),
+      sessionToken: process.env.SPECULOS_SESSION_TOKEN,
+    }),
   });
 }
 
 export async function removeKnownSpeculos(address: string) {
   postMessage({ type: "removeKnownSpeculos", id: uniqueId(), payload: address });
+}
+
+type ResolvePendingOptions = {
+  key: string;
+  payload: string;
+};
+
+/** Resolve the bridge call waiting on `key`, if any. */
+function resolvePending(options: ResolvePendingOptions) {
+  const { key, payload } = options;
+  const pending = global.pendingCallbacks?.get(key);
+  if (!pending) return;
+  global.pendingCallbacks.delete(key);
+  pending.callback(payload);
 }
 
 function onMessage(messageStr: string) {
@@ -211,58 +358,28 @@ function onMessage(messageStr: string) {
     case "ACK":
       log(`${msg.id}`);
       delete webSocket.messages[msg.id];
+      resolvePending({ key: ackKey(msg.id), payload: "" });
       break;
     case "walletAPIResponse":
       webSocket.e2eBridgeServer.next(msg);
       break;
-    case "appLogs": {
-      const pending = global.pendingCallbacks?.get("getLogs");
-      if (pending) {
-        global.pendingCallbacks.delete("getLogs");
-        pending.callback(msg.payload);
-      }
+    case "appLogs":
+    case "ptxHandoff":
+    case "appFlags":
+    case "appEnvs":
+    case "contactsImported":
+    case "localManifestsImported":
+      resolvePending({ key: msg.id, payload: msg.payload });
       break;
-    }
-    case "appFlags": {
-      const pending = global.pendingCallbacks?.get("getFlags");
-      if (pending) {
-        global.pendingCallbacks.delete("getFlags");
-        pending.callback(msg.payload);
-      }
+    case "swapSetupDone":
+      resolvePending({ key: msg.id, payload: "swapSetup done" });
       break;
-    }
-    case "appEnvs": {
-      const pending = global.pendingCallbacks?.get("getEnvs");
-      if (pending) {
-        global.pendingCallbacks.delete("getEnvs");
-        pending.callback(msg.payload);
-      }
+    case "swapLiveAppReady":
+      resolvePending({ key: "waitSwapReady", payload: "Swap Live App is ready" });
       break;
-    }
-    case "swapSetupDone": {
-      const pending = global.pendingCallbacks?.get("swapSetup");
-      if (pending) {
-        global.pendingCallbacks.delete("swapSetup");
-        pending.callback("swapSetup done");
-      }
+    case "earnLiveAppReady":
+      resolvePending({ key: "waitEarnReady", payload: "Earn Live App is ready" });
       break;
-    }
-    case "swapLiveAppReady": {
-      const pending = global.pendingCallbacks?.get("waitSwapReady");
-      if (pending) {
-        global.pendingCallbacks.delete("waitSwapReady");
-        pending.callback("Swap Live App is ready");
-      }
-      break;
-    }
-    case "earnLiveAppReady": {
-      const pending = global.pendingCallbacks?.get("waitEarnReady");
-      if (pending) {
-        global.pendingCallbacks.delete("waitEarnReady");
-        pending.callback("Earn Live App is ready");
-      }
-      break;
-    }
     case "appFile":
       try {
         const { fileName, fileContent }: { fileName: string; fileContent: string } = JSON.parse(

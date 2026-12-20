@@ -1,53 +1,31 @@
-const sharedConfig = {
-  testEnvironment: "node",
-  transform: {
-    "^.+\\.(ts|tsx)$": [
-      "@swc/jest",
-      {
-        jsc: {
-          target: "esnext",
-        },
-      },
-    ],
-  },
-  testPathIgnorePatterns: ["lib/", "lib-es/", ".*\\.integ\\.test\\.[tj]s"],
-  // `workerThreads: true` is required for validating objects with `bigint` values
-  workerThreads: true,
-};
+const {
+  createLibsCoinJestConfig,
+  createLibsCoinJestProject,
+  libsCoinDefaults,
+} = require("@support/jest/libs-coin");
 
-module.exports = {
-  passWithNoTests: true,
-  collectCoverageFrom: [
-    "src/**/*.ts",
-    "!src/**/*.test.ts",
-    "!src/**/*.msw.test.ts",
-    "!src/**/*.integ.test.ts",
-    "!src/test/**",
-    "!src/index.ts",
-  ],
-  coverageReporters: ["json", ["lcov", { file: "lcov.info", projectRoot: "../../../" }], "text"],
-  coverageDirectory: "coverage",
-  reporters: [
-    "default",
-    ...(process.env.CI ? ["github-actions"] : []),
-    ["jest-sonar", { outputName: "sonar-executionTests-report.xml", reportedFilePath: "absolute" }],
-  ],
+module.exports = createLibsCoinJestConfig({
+  rootDir: __dirname,
+  collectCoverageFrom: [...libsCoinDefaults.collectCoverageFrom, "!src/test/**", "!src/index.ts"],
   projects: [
-    {
-      ...sharedConfig,
+    createLibsCoinJestProject({
       displayName: "unit",
-      testPathIgnorePatterns: [...sharedConfig.testPathIgnorePatterns, ".*\\.msw\\.test\\.[tj]s"],
-      setupFilesAfterEnv: [
-        "@ledgerhq/wallet-framework-test-setup",
-        "@ledgerhq/disable-network-setup",
+      testPathIgnorePatterns: [
+        ...libsCoinDefaults.testPathIgnorePatterns,
+        ".*\\.msw\\.test\\.[tj]s",
       ],
-    },
-    {
-      ...sharedConfig,
+      // `workerThreads: true` is required for validating objects with `bigint` values
+      workerThreads: true,
+    }),
+    createLibsCoinJestProject({
       displayName: "msw",
       testMatch: ["**/*.msw.test.ts"],
-      setupFilesAfterEnv: ["@ledgerhq/wallet-framework-test-setup"],
       setupFiles: ["./src/test/helpers/msw-setup.ts"],
-    },
+      setupFilesAfterEnv: [
+        "@ledgerhq/wallet-framework-test-setup",
+        "@ledgerhq/test-quarantine/jest-retries",
+      ],
+      workerThreads: true,
+    }),
   ],
-};
+});

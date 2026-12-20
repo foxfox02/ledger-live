@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { useTranslation } from "~/context/Locale";
 import type { Account, AccountLike } from "@ledgerhq/types-live";
 import type { Transaction } from "@ledgerhq/live-common/generated/types";
@@ -17,7 +17,8 @@ type UseQuickActionsParams = Readonly<{
   parentAccount: Account | null;
   transaction: Transaction;
   /**
-   * Stable balance reference (spendableBalance or balance, without subtracting fees).
+   * Stable balance reference (selected balance pool, spendableBalance or balance, without
+   * subtracting fees).
    * Using the raw balance—not maxAvailable—ensures percentage buttons always compute
    * against the same base regardless of how estimated fees fluctuate as the transaction
    * amount changes (important for UTXO coins like Bitcoin where fees are amount-dependent).
@@ -62,11 +63,12 @@ export function useQuickActions({
     [account, parentAccount],
   );
   const accountCurrency = useMemo(() => getAccountCurrency(mainAccount), [mainAccount]);
+  const amountCurrency = useMemo(() => getAccountCurrency(account), [account]);
   const accountUnit = useMaybeAccountUnit(mainAccount) ?? accountCurrency.units[0];
 
   const tolerance = useMemo(() => {
     const magnitude = Math.min(Math.max(accountUnit.magnitude, 0), TOLERANCE_MAGNITUDE_CAP);
-    return new BigNumber(1).dividedBy(new BigNumber(10).pow(magnitude));
+    return new BigNumber(1).shiftedBy(-magnitude);
   }, [accountUnit.magnitude]);
 
   const quickActions = useMemo(() => {
@@ -74,9 +76,10 @@ export function useQuickActions({
     const currentAmount = transaction.amount ?? new BigNumber(0);
 
     const actions: QuickActionConfig[] = QUICK_ACTIONS_CONFIG.map(config => {
-      const targetAmount = availableBalance
-        .multipliedBy(config.ratio)
-        .integerValue(BigNumber.ROUND_DOWN);
+      const targetAmount = sendFeatures.roundAmount(
+        amountCurrency,
+        availableBalance.multipliedBy(config.ratio).integerValue(BigNumber.ROUND_DOWN),
+      );
 
       const matchesTarget = areAmountsEqual(currentAmount, targetAmount, tolerance);
       const explicitlySelected =
@@ -99,7 +102,7 @@ export function useQuickActions({
       };
     });
 
-    const canSendMax = sendFeatures.canSendMax(accountCurrency);
+    const canSendMax = sendFeatures.canSendMax(amountCurrency);
     const isMaxActive = transaction.useAllAmount ?? false;
     actions.push({
       id: "max",
@@ -125,7 +128,7 @@ export function useQuickActions({
     transaction.amount,
     transaction.useAllAmount,
     tolerance,
-    accountCurrency,
+    amountCurrency,
   ]);
 
   return quickActions;

@@ -1,41 +1,39 @@
 import { test } from "tests/fixtures/common";
-import { Team } from "@ledgerhq/live-e2e-shared/enum/Team";
-import { addTmsLink } from "tests/utils/allureUtils";
-import { getDescription } from "tests/utils/customJsonReporter";
+import { SendScenario, TestFolder, sendFolder } from "@ledgerhq/live-e2e-shared/enum/TestFolder";
+import { coinTeamOwner } from "@ledgerhq/live-e2e-shared/data/coinTeamOwner";
+import { ownedBy } from "tests/utils/allureUtils";
 import {
   Account,
   TokenAccount,
   getParentAccountName,
+  type AccountType,
 } from "@ledgerhq/live-e2e-shared/enum/Account";
-import { Transaction } from "@ledgerhq/live-e2e-shared/models/Transaction";
-import { Fee } from "@ledgerhq/live-e2e-shared/enum/Fee";
-import invariant from "invariant";
 import { getModularSelector } from "tests/utils/modularSelectorUtils";
-import {
-  liveDataWithParentAddressCommand,
-  liveDataCommand,
-  getAccountAddress,
-} from "@ledgerhq/live-e2e-shared/cliCommandsUtils";
+import { liveDataCommand, getAccountAddress } from "@ledgerhq/live-e2e-shared/cliCommandsUtils";
 import { Addresses } from "@ledgerhq/live-e2e-shared/enum/Addresses";
 import { Currency } from "@ledgerhq/live-e2e-shared/enum/Currency";
-import { FF_NEW_SEND_FLOW_DISABLED } from "tests/utils/featureFlagUtils";
+import {
+  FF_NEW_SEND_FLOW_ENABLED,
+  FF_NEW_SEND_FLOW_FIRST_INTERACTION_BANNER_ENABLED,
+  isNewReceiveFlowEnabled,
+} from "tests/utils/featureFlagUtils";
 import { buildTags } from "tests/utils/tagsUtils";
+import { verifyAddressOnNewReceiveFlow } from "tests/utils/receiveUtils";
 
 const subAccounts: Array<{
   account: TokenAccount;
   xrayTicket1: string;
-  xrayTicket2: string;
+  xrayTicket2?: string;
   notPreSeeded?: boolean;
 }> = [
   {
     account: TokenAccount.ETH_USDT_1,
-    xrayTicket1: "B2CQA-2577, B2CQA-1079",
+    xrayTicket1: "B2CQA-2577",
     xrayTicket2: "B2CQA-2583",
   },
   {
     account: TokenAccount.XLM_USDC,
     xrayTicket1: "B2CQA-2579",
-    xrayTicket2: "B2CQA-2585",
   },
   {
     account: TokenAccount.ALGO_USDT_1,
@@ -46,16 +44,6 @@ const subAccounts: Array<{
     account: TokenAccount.TRX_USDT,
     xrayTicket1: "B2CQA-2580",
     xrayTicket2: "B2CQA-2586",
-  },
-  {
-    account: TokenAccount.BSC_BUSD_1,
-    xrayTicket1: "B2CQA-2576",
-    xrayTicket2: "B2CQA-2582",
-  },
-  {
-    account: TokenAccount.POL_DAI_1,
-    xrayTicket1: "B2CQA-2578",
-    xrayTicket2: "B2CQA-2584",
   },
   {
     account: TokenAccount.SUI_USDC_1,
@@ -82,9 +70,6 @@ const subAccountReceive: Array<{
     shouldSelectReceiveCryptoOption: true,
   },
   { account: TokenAccount.TRX_USDT, xrayTicket: "B2CQA-2496" },
-  { account: TokenAccount.BSC_BUSD_1, xrayTicket: "B2CQA-2489" },
-  { account: TokenAccount.POL_DAI_1, xrayTicket: "B2CQA-2493" },
-  { account: TokenAccount.POL_UNI, xrayTicket: "B2CQA-2494" },
   { account: TokenAccount.SUI_USDC_1, xrayTicket: "B2CQA-3906" },
 ];
 
@@ -94,15 +79,16 @@ const shouldSkipLNS = (account: TokenAccount): boolean => {
 };
 
 for (const token of subAccounts) {
-  test.describe("Add subAccount without parent", () => {
+  const owner = ownedBy(coinTeamOwner(token.account.currency.id), {
+    folder: TestFolder.SUBACCOUNTS,
+  });
+  test.describe("Add sub-account", owner, () => {
     test.use({
-      teamOwner: Team.COIN_INTEGRATION,
-      userdata: "skip-onboarding-with-last-seen-device",
       speculosApp: token.account.parentAccount?.currency.speculosApp,
     });
 
     test(
-      `Add Sub Account without parent (${token.account.currency.speculosApp.name}) - ${token.account.currency.ticker}`,
+      `[${token.account.currency.testLabel}] - Add sub-account - without parent`,
       {
         tag: buildTags({
           currencyId: token.account.currency.id,
@@ -115,8 +101,6 @@ for (const token of subAccounts) {
         },
       },
       async ({ app }) => {
-        await addTmsLink(getDescription(test.info().annotations, "TMS").split(", "));
-
         await app.portfolio.clickAddAccountButton();
 
         const selector = await getModularSelector(app, "ASSET");
@@ -146,15 +130,17 @@ for (const token of subAccounts) {
 }
 
 for (const token of subAccountReceive) {
-  test.describe("Add subAccount when parent exists", () => {
+  const owner = ownedBy(coinTeamOwner(token.account.currency.id), {
+    folder: TestFolder.SUBACCOUNTS,
+  });
+  test.describe("Add sub-account", owner, () => {
     test.use({
-      teamOwner: Team.COIN_INTEGRATION,
-      userdata: "speculos-subAccount",
       speculosApp: token.account.currency.speculosApp,
+      cliCommands: [liveDataCommand(token.account.parentAccount!)],
     });
 
     test(
-      `[${token.account.currency.speculosApp.name}] Add subAccount when parent exists (${token.account.currency.ticker})`,
+      `[${token.account.currency.testLabel}] - Add sub-account - with parent`,
       {
         tag: buildTags({
           currencyId: token.account.currency.id,
@@ -165,17 +151,24 @@ for (const token of subAccountReceive) {
           description: token.xrayTicket,
         },
       },
-      async ({ app }) => {
-        await addTmsLink(getDescription(test.info().annotations, "TMS").split(", "));
-
+      async ({ app, page, userdataFile }) => {
         await app.mainNavigation.openTargetFromMainNavigation("accounts");
         await app.accounts.navigateToAccountByName(getParentAccountName(token.account));
         await app.account.expectAccountVisibility(getParentAccountName(token.account));
 
-        await app.account.clickAddToken();
+        await app.account.clickAddToken(
+          token.account.parentAccount?.currency ?? token.account.currency,
+        );
         if (token.shouldSelectReceiveCryptoOption) {
-          await app.receive.expectRecieveMenu();
+          await app.receive.expectReceiveMenu();
           await app.receive.clickReceive();
+        }
+        if (await isNewReceiveFlowEnabled(page)) {
+          await app.modularDialog.selectAssetByTicker(token.account.currency);
+          await app.modularDialog.selectNetwork(token.account.currency);
+          await app.modularDialog.selectAccountByName(token.account);
+          await verifyAddressOnNewReceiveFlow(app, { account: token.account, userdataFile });
+          return;
         }
         if (token.shouldSelectTokenOnReceiveFlow) {
           // e.g. for Hedera. This works together with the fact a family activate or not the receiveTokensConfig
@@ -194,15 +187,24 @@ for (const token of subAccountReceive) {
   });
 }
 
-for (const token of subAccounts.filter(subAccount => !subAccount.notPreSeeded)) {
-  test.describe("Token visible in parent account", () => {
+const tokenVisibleSubAccounts = subAccounts.flatMap(({ account, xrayTicket2, notPreSeeded }) =>
+  xrayTicket2 && !notPreSeeded ? [{ account, xrayTicket: xrayTicket2 }] : [],
+);
+
+for (const token of tokenVisibleSubAccounts) {
+  const owner = ownedBy(coinTeamOwner(token.account.currency.id), {
+    folder: TestFolder.SUBACCOUNTS,
+  });
+  test.describe("Add sub-account", owner, () => {
+    const parentAccount = token.account.parentAccount!;
     test.use({
-      teamOwner: Team.COIN_INTEGRATION,
-      userdata: "speculos-subAccount",
+      speculosApp: parentAccount.currency.speculosApp,
+      cliCommands: [liveDataCommand(parentAccount)],
+      speculosForSetupOnly: true,
     });
 
     test(
-      `Token visible in parent account (${token.account.currency.speculosApp.name}) - ${token.account.currency.ticker}`,
+      `[${token.account.currency.testLabel}] - Token visible in parent account`,
       {
         tag: buildTags({
           currencyId: token.account.currency.id,
@@ -211,327 +213,148 @@ for (const token of subAccounts.filter(subAccount => !subAccount.notPreSeeded)) 
         }),
         annotation: {
           type: "TMS",
-          description: token.xrayTicket2,
+          description: token.xrayTicket,
         },
       },
       async ({ app }) => {
-        await addTmsLink(getDescription(test.info().annotations, "TMS").split(", "));
-
+        const parentAccountName = getParentAccountName(token.account);
         await app.mainNavigation.openTargetFromMainNavigation("accounts");
-        await app.layout.waitForSyncButtonToBeEnabled();
-        await app.accounts.navigateToAccountByName(getParentAccountName(token.account));
+        await app.accounts.navigateToAccountByName(parentAccountName);
+        await app.account.expectAccountVisibility(parentAccountName);
+        await app.layout.waitForSyncButtonToBeEnabled({ slowSync: true });
         await app.account.expectTokenToBePresent(token.account);
       },
     );
   });
 }
 
-const transactionE2E: Array<{
-  tx: Transaction;
+type InvalidRecipient = {
+  accountToCredit: AccountType;
+  recipient?: string;
+  expectedErrorMessage: string;
+};
+
+const transactionsAddressInvalid: Array<{
+  accountToDebit: AccountType;
+  recipients: InvalidRecipient[];
+  scenario: string;
   xrayTicket: string;
-  checkInputValidity?: boolean;
-  extraTags?: string[];
 }> = [
   {
-    tx: new Transaction(
-      TokenAccount.SOL_GIGA_1,
-      TokenAccount.SOL_GIGA_2,
-      "0.5",
-      undefined,
-      "noTag",
-    ),
-    xrayTicket: "B2CQA-3055, B2CQA-3057",
-    extraTags: ["@solana", "@family-solana"],
-  },
-  {
-    tx: new Transaction(TokenAccount.ETH_USDT_1, TokenAccount.ETH_USDT_3, "1", Fee.MEDIUM),
-    xrayTicket: "B2CQA-2703, B2CQA-475, B2CQA-3901",
-    checkInputValidity: true,
-    extraTags: ["@ethereum", "@family-evm"],
-  },
-];
-
-for (const transaction of transactionE2E) {
-  test.describe("legacy - Send token - E2E", () => {
-    test.use({
-      teamOwner: Team.COIN_INTEGRATION,
-      userdata: "skip-onboarding-with-last-seen-device",
-      speculosApp: transaction.tx.accountToDebit.currency.speculosApp,
-      cliCommands: [
-        liveDataWithParentAddressCommand(
-          transaction.tx.accountToDebit,
-          transaction.tx.accountToCredit,
-        ),
-      ],
-      featureFlags: {
-        ...FF_NEW_SEND_FLOW_DISABLED,
-      },
-    });
-
-    test(
-      `Send from ${transaction.tx.accountToDebit.accountName} to ${transaction.tx.accountToCredit.accountName} - ${transaction.tx.accountToDebit.currency.name} - E2E test`,
+    accountToDebit: TokenAccount.ALGO_USDT_1,
+    recipients: [
       {
-        tag: buildTags({ skipLNS: true, extraTags: transaction.extraTags ?? [] }),
-        annotation: {
-          type: "TMS",
-          description: transaction.xrayTicket,
-        },
+        accountToCredit: Account.ALGO_3,
+        recipient: undefined,
+        expectedErrorMessage: "Recipient account has not opted in the selected ASA.",
       },
-      async ({ app }) => {
-        await addTmsLink(getDescription(test.info().annotations, "TMS").split(", "));
-
-        await app.mainNavigation.openTargetFromMainNavigation("accounts");
-        await app.accounts.navigateToAccountByName(
-          getParentAccountName(transaction.tx.accountToDebit),
-        );
-        await app.account.navigateToTokenInAccount(transaction.tx.accountToDebit);
-        await app.account.clickSend();
-
-        if (transaction.checkInputValidity) {
-          await app.send.fillRecipient(transaction.tx.accountToCredit.address);
-          await app.send.checkContinueButtonEnable();
-          await app.send.checkInputErrorVisibility("hidden");
-          await app.send.continue();
-          await app.send.fillAmount(transaction.tx.amount);
-          await app.send.checkContinueButtonEnable();
-        } else {
-          await app.send.craftTx(transaction.tx);
-        }
-
-        await app.send.continueAmountModal();
-        await app.send.expectTxInfoValidity(transaction.tx);
-        await app.send.clickContinueToDevice();
-
-        await app.speculos.signSendTransaction(transaction.tx);
-        await app.send.expectTxSent();
-        await app.account.navigateToViewDetails();
-        if (process.env.DISABLE_TRANSACTION_BROADCAST !== "1") {
-          await app.sendDrawer.addressValueIsVisible(
-            transaction.tx.accountToCredit.parentAccount?.address ||
-              transaction.tx.accountToCredit.address,
-          );
-        } else {
-          await app.sendDrawer.addressValueIsVisible(transaction.tx.accountToCredit.address);
-        }
-      },
-    );
-  });
-}
-
-const transactionsAddressInvalid = [
-  {
-    transaction: new Transaction(TokenAccount.ALGO_USDT_1, Account.ALGO_3, "0.1", Fee.MEDIUM),
-    recipient: undefined,
-    expectedErrorMessage: "Recipient account has not opted in the selected ASA.",
+    ],
+    scenario: "recipient not opted in",
     xrayTicket: "B2CQA-2702",
   },
   {
-    transaction: new Transaction(TokenAccount.SOL_GIGA_1, TokenAccount.SOL_WIF_2, "0.1", undefined),
-    recipient: Addresses.SOL_WIF_2_ATA_ADDRESS, //CLI doesn't allow us to get ATA address
-    expectedErrorMessage: "This associated token account holds another token",
+    accountToDebit: TokenAccount.SOL_GIGA_1,
+    recipients: [
+      {
+        accountToCredit: TokenAccount.SOL_WIF_2,
+        recipient: Addresses.SOL_WIF_2_ATA_ADDRESS, //CLI doesn't allow us to get ATA address
+        expectedErrorMessage: "This associated token account holds another token",
+      },
+    ],
+    scenario: "recipient holds another token",
     xrayTicket: "B2CQA-3083",
   },
   {
-    transaction: new Transaction(Account.SOL_1, TokenAccount.SOL_GIGA_2, "0.1", undefined),
-    recipient: Addresses.SOL_GIGA_2_ATA_ADDRESS, //CLI doesn't allow us to get ATA address
-    expectedErrorMessage: "This is a token account. Input a regular wallet address",
-    xrayTicket: "B2CQA-3084",
+    accountToDebit: Account.SOL_1,
+    recipients: [
+      {
+        accountToCredit: TokenAccount.SOL_GIGA_2,
+        recipient: Addresses.SOL_GIGA_2_ATA_ADDRESS, //CLI doesn't allow us to get ATA address
+        expectedErrorMessage: "This is a token account. Input a regular wallet address",
+      },
+      {
+        accountToCredit: TokenAccount.SOL_WIF_2,
+        recipient: TokenAccount.SOL_WIF_2.currency.contractAddress,
+        expectedErrorMessage: "This is a token address. Input a regular wallet address",
+      },
+    ],
+    scenario: "token account and token address",
+    xrayTicket: "B2CQA-3084, B2CQA-3087",
   },
   {
-    transaction: new Transaction(TokenAccount.SOL_WIF_1, TokenAccount.SOL_WIF_2, "0.1", undefined),
-    recipient: TokenAccount.SOL_WIF_2.currency.contractAddress,
-    expectedErrorMessage: "This is a token address. Input a regular wallet address",
-    xrayTicket: "B2CQA-3085",
-  },
-  {
-    transaction: new Transaction(TokenAccount.SOL_WIF_1, TokenAccount.SOL_GIGA_2, "0.1", undefined),
-    recipient: TokenAccount.SOL_GIGA_2.currency.contractAddress,
-    expectedErrorMessage: "This is a token address. Input a regular wallet address",
-    xrayTicket: "B2CQA-3086",
-  },
-  {
-    transaction: new Transaction(Account.SOL_1, TokenAccount.SOL_WIF_2, "0.1", undefined),
-    recipient: TokenAccount.SOL_WIF_2.currency.contractAddress,
-    expectedErrorMessage: "This is a token address. Input a regular wallet address",
-    xrayTicket: "B2CQA-3087",
+    accountToDebit: TokenAccount.SOL_WIF_1,
+    recipients: [
+      {
+        accountToCredit: TokenAccount.SOL_WIF_2,
+        recipient: TokenAccount.SOL_WIF_2.currency.contractAddress,
+        expectedErrorMessage: "This is a token address. Input a regular wallet address",
+      },
+      {
+        accountToCredit: TokenAccount.SOL_GIGA_2,
+        recipient: TokenAccount.SOL_GIGA_2.currency.contractAddress,
+        expectedErrorMessage: "This is a token address. Input a regular wallet address",
+      },
+    ],
+    scenario: "token address",
+    xrayTicket: "B2CQA-3085, B2CQA-3086",
   },
 ];
 
 for (const transaction of transactionsAddressInvalid) {
-  test.describe("legacy - Send token - invalid address input", () => {
+  const { accountToDebit, recipients } = transaction;
+  const creditLabels = recipients
+    .map(({ accountToCredit }) => accountToCredit.currency.testLabel)
+    .join("/");
+  const owner = ownedBy(coinTeamOwner(accountToDebit.currency.id), {
+    folder: sendFolder(accountToDebit),
+    scenario: SendScenario.INVALID_ADDRESS,
+  });
+  test.describe("Send - new flow - token invalid address", owner, () => {
     test.use({
-      teamOwner: Team.COIN_INTEGRATION,
-      userdata: "skip-onboarding-with-last-seen-device",
-      speculosApp: transaction.transaction.accountToDebit.currency.speculosApp,
+      speculosApp: accountToDebit.currency.speculosApp,
       cliCommands: [
         async (userdataPath?: string) => {
-          await liveDataCommand(transaction.transaction.accountToDebit, {
-            useScheme: false,
-          })(userdataPath);
-          if (transaction.recipient === undefined) {
-            const receiveAddress = await getAccountAddress(transaction.transaction.accountToCredit);
-            transaction.recipient = receiveAddress;
-          }
-          return transaction.recipient;
+          await liveDataCommand(accountToDebit, { useScheme: false })(userdataPath);
+          await Promise.all(
+            recipients
+              .filter(invalidRecipient => invalidRecipient.recipient === undefined)
+              .map(async invalidRecipient => {
+                invalidRecipient.recipient = await getAccountAddress(
+                  invalidRecipient.accountToCredit,
+                );
+              }),
+          );
+          return recipients.map(({ recipient }) => recipient);
         },
       ],
       featureFlags: {
-        ...FF_NEW_SEND_FLOW_DISABLED,
+        ...FF_NEW_SEND_FLOW_FIRST_INTERACTION_BANNER_ENABLED,
+        ...FF_NEW_SEND_FLOW_ENABLED,
       },
     });
 
     test(
-      `Send from ${transaction.transaction.accountToDebit.accountName} to ${transaction.transaction.accountToCredit.accountName} - ${transaction.transaction.accountToCredit.currency.name} - ${transaction.expectedErrorMessage}`,
+      `[${accountToDebit.currency.testLabel}-${creditLabels}] - Send - invalid address - ${transaction.scenario}`,
       {
-        tag: buildTags({ currencyId: transaction.transaction.accountToDebit.currency.id }),
+        tag: buildTags({ currencyId: accountToDebit.currency.id }),
         annotation: {
           type: "TMS",
           description: transaction.xrayTicket,
         },
       },
       async ({ app }) => {
-        await addTmsLink(getDescription(test.info().annotations, "TMS").split(", "));
-
-        await app.portfolio.clickSendButton();
-
-        await app.send.selectDebitCurrency(transaction.transaction);
-        invariant(transaction.recipient, "Recipient address is not defined");
-        await app.send.fillRecipient(transaction.recipient);
-        await app.send.checkContinueButtonDisabled();
-        await app.send.checkErrorMessage(transaction.expectedErrorMessage);
-      },
-    );
-  });
-}
-
-const transactionsAddressValid = [
-  {
-    transaction: new Transaction(
-      TokenAccount.SOL_GIGA_1,
-      TokenAccount.SOL_GIGA_2,
-      "0.1",
-      undefined,
-    ),
-    expectedErrorMessage:
-      "This is not a regular wallet address but an associated token account. Continue only if you know what you are doing",
-    xrayTicket: "B2CQA-3082",
-  },
-];
-
-for (const transaction of transactionsAddressValid) {
-  test.describe("legacy - Send token - valid address input", () => {
-    test.use({
-      teamOwner: Team.COIN_INTEGRATION,
-      userdata: "skip-onboarding-with-last-seen-device",
-      speculosApp: transaction.transaction.accountToDebit.currency.speculosApp,
-      cliCommands: [liveDataCommand(transaction.transaction.accountToDebit)],
-      featureFlags: {
-        ...FF_NEW_SEND_FLOW_DISABLED,
-      },
-    });
-
-    test(
-      `Send from ${transaction.transaction.accountToDebit.accountName} to ${transaction.transaction.accountToCredit.accountName} - ${transaction.transaction.accountToDebit.currency.name} - valid address input`,
-      {
-        tag: buildTags({ currencyId: transaction.transaction.accountToDebit.currency.id }),
-        annotation: {
-          type: "TMS",
-          description: transaction.xrayTicket,
-        },
-      },
-      async ({ app }) => {
-        await addTmsLink(getDescription(test.info().annotations, "TMS").split(", "));
-
-        await app.portfolio.clickSendButton();
-
-        await app.send.selectDebitCurrency(transaction.transaction);
-        //CLI doesn't allow us to get ATA address
-        await app.send.fillRecipient(Addresses.SOL_GIGA_2_ATA_ADDRESS);
-
-        await app.send.checkContinueButtonEnable();
-        await app.send.checkInputWarningMessage(transaction.expectedErrorMessage);
-      },
-    );
-  });
-}
-
-const tokenTransactionInvalid = [
-  {
-    tx: new Transaction(TokenAccount.BSC_BUSD_1, TokenAccount.BSC_BUSD_2, "1", Fee.FAST),
-    expectedWarningMessage: new RegExp(
-      /You need \d+\.\d+ BNB in your account to pay for transaction fees on the BNB Chain network\. .*/,
-    ),
-    xrayTicket: "B2CQA-2700",
-  },
-  {
-    tx: new Transaction(TokenAccount.ETH_USDT_2, TokenAccount.ETH_USDT_1, "1", Fee.FAST),
-    expectedWarningMessage: new RegExp(
-      /You need \d+\.\d+ ETH in your account to pay for transaction fees on the Ethereum network\. .*/,
-    ),
-    xrayTicket: "B2CQA-2701",
-  },
-  {
-    tx: new Transaction(TokenAccount.ETH_USDT_1, TokenAccount.ETH_USDT_2, "10000", Fee.MEDIUM),
-    expectedWarningMessage: "Sorry, insufficient funds",
-    xrayTicket: "B2CQA-3043",
-  },
-  {
-    tx: new Transaction(
-      TokenAccount.SOL_GIGA_3,
-      TokenAccount.SOL_GIGA_1,
-      "0.5",
-      undefined,
-      "noTag",
-    ),
-    expectedWarningMessage: new RegExp(
-      "You need \\d+\\.\\d+ SOL in your account to pay for transaction fees on the Solana" +
-        " network\\. Buy SOL or deposit more into your account\\. Learn more",
-    ),
-    xrayTicket: "B2CQA-3058",
-  },
-];
-
-for (const transaction of tokenTransactionInvalid) {
-  test.describe("legacy - Send token (subAccount) - invalid amount input", () => {
-    test.use({
-      teamOwner: Team.COIN_INTEGRATION,
-      userdata: "skip-onboarding-with-last-seen-device",
-      speculosApp: transaction.tx.accountToDebit.currency.speculosApp,
-      cliCommands: [
-        liveDataWithParentAddressCommand(
-          transaction.tx.accountToDebit,
-          transaction.tx.accountToCredit,
-        ),
-      ],
-      featureFlags: {
-        ...FF_NEW_SEND_FLOW_DISABLED,
-      },
-    });
-
-    test(
-      `Send from ${transaction.tx.accountToDebit.accountName} ${transaction.tx.accountToDebit.index} to ${transaction.tx.accountToCredit.accountName} - invalid amount input`,
-      {
-        tag: buildTags({ currencyId: transaction.tx.accountToDebit.currency.id }),
-        annotation: {
-          type: "TMS",
-          description: transaction.xrayTicket,
-        },
-      },
-      async ({ app }) => {
-        await addTmsLink(getDescription(test.info().annotations, "TMS").split(", "));
-
         await app.mainNavigation.openTargetFromMainNavigation("accounts");
-        await app.accounts.navigateToAccountByName(
-          getParentAccountName(transaction.tx.accountToDebit),
-        );
-        await app.account.navigateToTokenInAccount(transaction.tx.accountToDebit);
-        await app.account.clickSend();
-        await app.send.craftTx(transaction.tx);
-        await app.send.checkContinueButtonDisabled();
-        if (transaction.expectedWarningMessage instanceof RegExp) {
-          await app.send.checkAmountWarningMessage(transaction.expectedWarningMessage);
-        } else {
-          await app.send.checkErrorMessage(transaction.expectedWarningMessage);
+        await app.accounts.navigateToAccountByName(getParentAccountName(accountToDebit));
+        if (accountToDebit instanceof TokenAccount) {
+          await app.account.navigateToTokenInAccount(accountToDebit);
+        }
+        await app.account.clickSend(accountToDebit.currency);
+        await app.newSendFlow.waitForDialog();
+        for (const { recipient, expectedErrorMessage } of recipients) {
+          await app.newSendFlow.clearRecipient();
+          await app.newSendFlow.expectRecipientErrorHidden();
+          await app.newSendFlow.typeAddress(recipient ?? "");
+          await app.newSendFlow.expectRecipientError(expectedErrorMessage);
         }
       },
     );

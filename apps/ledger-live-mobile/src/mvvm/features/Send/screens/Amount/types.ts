@@ -1,4 +1,4 @@
-import type { NetworkFeesViewModel } from "../../types";
+import type { NetworkFeesViewModel, SponsoredFeeEntryViewModel } from "../../types";
 
 export type AmountScreenMessage = Readonly<{
   type: "error" | "warning" | "info";
@@ -24,6 +24,8 @@ export type AmountInputViewModel = Readonly<{
   isTyping: boolean;
   onChangeText: (text: string) => void;
   onToggleMode: () => void;
+  /** Hides the fiat toggle and the fiat secondary value. */
+  isFiatModeAvailable: boolean;
 }>;
 
 export type QuickActionsViewModel = Readonly<{
@@ -43,6 +45,9 @@ type AmountScreenViewModelReady = Readonly<{
   ready: true;
   amountInput: AmountInputViewModel;
   networkFees: NetworkFeesViewModel;
+  /** Set while the sponsored fee is offered for this send. */
+  sponsoredFee: SponsoredFeeEntryViewModel | null;
+  sponsoredRentNotice: string | null;
   quickActions: QuickActionsViewModel;
   reviewButton: ReviewButtonViewModel;
   message: AmountScreenMessage | null;

@@ -1,7 +1,5 @@
 import { test } from "tests/fixtures/common";
 import { Team } from "@ledgerhq/live-e2e-shared/enum/Team";
-import { addTmsLink } from "tests/utils/allureUtils";
-import { getDescription } from "tests/utils/customJsonReporter";
 import {
   Account,
   TokenAccount,
@@ -47,21 +45,20 @@ const assets: Array<{ buySell: BuySell; xrayTicket: string }> = [
 ];
 
 for (const asset of assets) {
-  test.describe("Buy / Sell flow from different entry point", () => {
+  test.describe("Buy and sell", () => {
     setupEnv(true);
 
     const { crypto, fiat, operation, amount } = asset.buySell;
 
     test.use({
       teamOwner: Team.BUY_AND_SELL,
-      userdata: "skip-onboarding-with-last-seen-device",
       speculosApp: crypto.currency.speculosApp,
       cliCommands: [liveDataCommand(crypto)],
       speculosForSetupOnly: true,
     });
 
     test(
-      `Entry Point - Asset Allocation page with [${crypto.currency.name}] asset`,
+      `[${crypto.currency.testLabel}] - Buy entry points from asset and account pages`,
       {
         tag: buildTags({ currencyId: crypto.currency.id }),
         annotation: {
@@ -70,18 +67,30 @@ for (const asset of assets) {
         },
       },
       async ({ app }) => {
-        await addTmsLink(getDescription(test.info().annotations, "TMS").split(", "));
         await app.mainNavigation.openTargetFromMainNavigation("home");
         await app.portfolio.clickAsset(crypto.currency);
         await app.assetPage.startBuyFlow();
         await app.buyAndSell.selectNetworkAndAccountIfShown(crypto);
         await app.buyAndSell.verifyBuySellLandingAndCryptoAssetSelector(crypto, operation);
         await app.buyAndSell.verifyFiatAssetSelector(fiat.currencyTicker);
+
+        await app.mainNavigation.openTargetFromMainNavigation("accounts");
+        await app.accounts.navigateToAccountByName(getParentAccountName(crypto));
+        if (crypto.tokenType) {
+          await app.account.navigateToTokenInAccount(crypto);
+        }
+        await app.account.verifyAccountHeaderNameIsVisible(
+          crypto.tokenType ? crypto.currency.name : crypto.accountName,
+        );
+        await app.account.clickBuy(crypto);
+        await app.buyAndSell.verifyBuySellLandingAndCryptoAssetSelector(crypto, operation);
+        await app.buyAndSell.verifyLiveAppOpenedWithAsset(crypto);
+        await app.buyAndSell.verifyFiatAssetSelector(fiat.currencyTicker);
       },
     );
 
     test(
-      `Entry Point - Market page with [${crypto.currency.name}] asset`,
+      `[${crypto.currency.testLabel}] - Buy entry point from market page`,
       {
         tag: [...DEVICE_TAGS],
         annotation: {
@@ -90,9 +99,7 @@ for (const asset of assets) {
         },
       },
       async ({ app }) => {
-        await addTmsLink(getDescription(test.info().annotations, "TMS").split(", "));
         await app.marketBanner.clickExploreMarketHeader();
-        await app.market.search(crypto.currency.ticker);
         await app.market.openBuyPage(crypto.currency.ticker);
         await app.buyAndSell.selectNetworkAndAccountIfShown(crypto);
         await app.buyAndSell.verifyBuySellLandingAndCryptoAssetSelector(crypto, operation);
@@ -101,37 +108,7 @@ for (const asset of assets) {
     );
 
     test(
-      `Entry Point - Account page with [${crypto.currency.name}] asset`,
-      {
-        tag: buildTags({ currencyId: crypto.currency.id }),
-        annotation: {
-          type: "TMS",
-          description: asset.xrayTicket,
-        },
-      },
-      async ({ app }) => {
-        await addTmsLink(getDescription(test.info().annotations, "TMS").split(", "));
-        await app.mainNavigation.openTargetFromMainNavigation("accounts");
-        await app.accounts.navigateToAccountByName(getParentAccountName(asset.buySell.crypto));
-        if (asset.buySell.crypto.tokenType) {
-          await app.account.navigateToTokenInAccount(asset.buySell.crypto);
-        }
-        await app.account.verifyAccountHeaderNameIsVisible(
-          asset.buySell.crypto.tokenType
-            ? asset.buySell.crypto.currency.name
-            : asset.buySell.crypto.accountName,
-        );
-        await app.account.clickBuy();
-        await app.buyAndSell.verifyBuySellLandingAndCryptoAssetSelector(
-          asset.buySell.crypto,
-          operation,
-        );
-        await app.buyAndSell.verifyFiatAssetSelector(fiat.currencyTicker);
-      },
-    );
-
-    test(
-      `Buy [${crypto.currency.name}] asset from portfolio page`,
+      `[${crypto.currency.testLabel}] - Buy from portfolio page`,
       {
         tag: buildTags({ currencyId: crypto.currency.id }),
         annotation: {
@@ -140,7 +117,6 @@ for (const asset of assets) {
         },
       },
       async ({ app, userdataDestinationPath }) => {
-        await addTmsLink(getDescription(test.info().annotations, "TMS").split(", "));
         await app.portfolio.clickBuyButton();
         await app.buyAndSell.chooseAssetIfNotSelected(crypto);
         await app.buyAndSell.verifyBuySellLandingAndCryptoAssetSelector(crypto, operation);
@@ -184,21 +160,20 @@ const sellAssets: Array<{ buySell: Omit<BuySell, "amount">; xrayTicket: string }
 ];
 
 for (const sellAsset of sellAssets) {
-  test.describe(`Sell flow - [${sellAsset.buySell.crypto.currency.name}]`, () => {
+  test.describe("Buy and sell", () => {
     setupEnv(true);
 
     const { crypto, fiat, operation } = sellAsset.buySell;
 
     test.use({
       teamOwner: Team.BUY_AND_SELL,
-      userdata: "skip-onboarding-with-last-seen-device",
       speculosApp: crypto.currency.speculosApp,
       cliCommands: [liveDataCommand(crypto)],
       speculosForSetupOnly: true,
     });
 
     test(
-      `Sell [${crypto.currency.name}] asset`,
+      `[${crypto.currency.testLabel}] - Sell`,
       {
         tag: buildTags({ currencyId: crypto.currency.id }),
         annotation: {
@@ -207,7 +182,6 @@ for (const sellAsset of sellAssets) {
         },
       },
       async ({ app, userdataDestinationPath }) => {
-        await addTmsLink(getDescription(test.info().annotations, "TMS").split(", "));
         await app.portfolio.clickSellButton();
         await app.buyAndSell.chooseAssetIfNotSelected(crypto);
         await app.buyAndSell.verifyBuySellLandingAndCryptoAssetSelector(crypto, OperationType.Sell);
@@ -215,10 +189,9 @@ for (const sellAsset of sellAssets) {
         await app.buyAndSell.verifySellInfoBox();
         await app.buyAndSell.verifyProviderInfoIsNotVisible();
         await app.buyAndSell.changeRegionAndCurrency(fiat);
-        await app.buyAndSell.verifyFiatAssetSelector(fiat.currencyTicker);
         const amount = await getMinimumSellAmount(crypto.currency.id);
-        const buySell = { ...sellAsset.buySell, amount };
-        await app.buyAndSell.setAmountToPay(amount, operation);
+        const actualAmount = await app.buyAndSell.setAmountToPay(amount, operation);
+        const buySell = { ...sellAsset.buySell, amount: actualAmount };
         const provider = await app.buyAndSell.selectRotatingProvider(operation);
         await app.buyAndSell.selectQuote();
         await app.buyAndSell.verifyProviderUrl(provider, buySell, userdataDestinationPath);

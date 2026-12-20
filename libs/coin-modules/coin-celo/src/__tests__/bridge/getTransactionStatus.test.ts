@@ -9,7 +9,9 @@ import {
   tokenTransactionWithUsdcFeeFixture,
   usdcTokenAccount,
 } from "../../bridge/fixtures";
-import getTransactionStatus from "../../bridge/getTransactionStatus";
+import { makeGetTransactionStatus } from "../../bridge/getTransactionStatus";
+import { CeloInvalidConfigError } from "../../errors";
+import { celoCoinConfig, createMockContext } from "../../fixtures/config";
 
 const mockGetCurrentCeloPreloadData = jest.fn(() => ({
   validatorGroups: [] as CeloValidatorGroup[],
@@ -19,17 +21,30 @@ jest.mock("../../bridge/preload", () => ({
   getCurrentCeloPreloadData: () => mockGetCurrentCeloPreloadData(),
 }));
 
+// readContract is dispatched by functionName: `isBlocked` (the epoch-processing
+// probe) defaults to false; every other read (e.g. getAccountNonvotingLockedGold)
+// returns a balance. Tests override mockReadContract to simulate a blocked epoch.
+const defaultReadContract = async ({ functionName }: { functionName?: string }) =>
+  functionName === "isBlocked" ? false : BigInt(100);
+const mockReadContract = jest.fn<Promise<unknown>, [{ functionName?: string }]>(
+  defaultReadContract,
+);
+
 jest.mock("../../network/client", () => ({
   getCeloClient: jest.fn(() => ({
-    readContract: jest.fn(async () => BigInt(100)),
+    readContract: (args: { functionName?: string }) => mockReadContract(args),
   })),
 }));
 
 jest.mock("../../network/registry", () => ({
-  getRegistryAddressFor: jest.fn(async () => "0x0000000000000000000000000000000000001d00"),
+  getRegistryAddressFor: jest.fn(
+    async (_config: unknown, _name: string) => "0x0000000000000000000000000000000000001d00",
+  ),
 }));
 
 describe("getTransactionStatus", () => {
+  const getTransactionStatus = makeGetTransactionStatus(createMockContext());
+
   it("should return an InvalidAddressBecauseDestinationIsAlsoSource error in case the recipient is also the sender", async () => {
     const transactionStatus = await getTransactionStatus(
       { ...accountFixture, balance: BigNumber(123), spendableBalance: BigNumber(123) },
@@ -157,6 +172,62 @@ describe("getTransactionStatus", () => {
     expect(transactionStatus.errors).not.toHaveProperty("amount");
     expect(transactionStatus.errors).not.toHaveProperty("fees");
     expect(transactionStatus.errors).not.toHaveProperty("recipient");
+  });
+
+  it("uses the configured fees safety buffer for the all funds warning", async () => {
+    const getStatusWithSmallBuffer = makeGetTransactionStatus(
+      createMockContext(() => ({
+        ...celoCoinConfig,
+        fees: { safetyBuffer: "1000" },
+      })),
+    );
+    const account = {
+      ...accountFixture,
+      balance: BigNumber(10000000000000000),
+      spendableBalance: BigNumber(10000000000000000),
+      celoResources: {
+        ...accountFixture.celoResources,
+        lockedBalance: BigNumber(44444),
+      },
+    };
+    const transaction = {
+      ...transactionFixture,
+      recipient: "0x79D5A290D7ba4b99322d91b577589e8d0BF87072",
+      amount: BigNumber(9000000000000000),
+      fees: BigNumber(2),
+    };
+
+    const defaultStatus = await getTransactionStatus(account, transaction);
+    const configuredStatus = await getStatusWithSmallBuffer(account, transaction);
+
+    expect(defaultStatus.warnings).toHaveProperty("amount");
+    expect(configuredStatus.warnings).not.toHaveProperty("amount");
+  });
+
+  it("reads the fees safety buffer only for send and lock", async () => {
+    const context = createMockContext(() => ({
+      ...celoCoinConfig,
+      fees: { safetyBuffer: "invalid" },
+    }));
+    const account = {
+      ...accountFixture,
+      balance: BigNumber(10000000000000000),
+      spendableBalance: BigNumber(10000000000000000),
+      celoResources: { ...accountFixture.celoResources, lockedBalance: BigNumber(44444) },
+    };
+    const transaction = {
+      ...transactionFixture,
+      recipient: "0x79D5A290D7ba4b99322d91b577589e8d0BF87072",
+      fees: BigNumber(2),
+      amount: BigNumber(1),
+    };
+
+    await expect(
+      makeGetTransactionStatus(context)(account, { ...transaction, mode: "vote" }),
+    ).resolves.toBeDefined();
+    await expect(
+      makeGetTransactionStatus(context)(account, { ...transaction, mode: "send" }),
+    ).rejects.toThrow(CeloInvalidConfigError);
   });
 
   it("should not return any error or warning", async () => {
@@ -422,6 +493,26 @@ describe("getTransactionStatus", () => {
     expect(transactionStatus.estimatedFees).toEqual(feeInWei);
   });
 
+  it("should not warn about all funds spent for a token send, even with locked CELO", async () => {
+    const transactionStatus = await getTransactionStatus(
+      {
+        ...accountWithTokenAccountFixture,
+        celoResources: {
+          ...accountWithTokenAccountFixture.celoResources,
+          lockedBalance: BigNumber(44444),
+        },
+      },
+      {
+        ...tokenTransactionFixture,
+        recipient: "0x79D5A290D7ba4b99322d91b577589e8d0BF87072",
+        fees: BigNumber(2),
+        useAllAmount: true,
+      },
+    );
+
+    expect(transactionStatus.warnings).not.toHaveProperty("amount");
+  });
+
   it("should handle token transfer with fees paid in different token (USDC)", async () => {
     const amount = new BigNumber("500000"); // 0.5 USDT in 6 decimals
     const feeInWei = new BigNumber("100000000000000000"); // 0.1 USDC in Wei
@@ -528,6 +619,241 @@ describe("getTransactionStatus", () => {
       const status = await getTransactionStatus(voteAccount, voteTransaction);
 
       expect(status.errors).not.toHaveProperty("recipient");
+    });
+  });
+
+  describe("vote mode - epoch processing block (LIVE-32861)", () => {
+    const voteAccount = {
+      ...accountFixture,
+      balance: BigNumber(10000000000000000),
+      spendableBalance: BigNumber(10000000000000000),
+      celoResources: {
+        ...accountFixture.celoResources,
+        nonvotingLockedBalance: BigNumber(100),
+      },
+    };
+    const voteTransaction = {
+      ...transactionFixture,
+      mode: "vote" as const,
+      recipient: "0x79D5A290D7ba4b99322d91b577589e8d0BF87072",
+      fees: BigNumber(2),
+      amount: BigNumber(50),
+    };
+
+    const blockedReadContract = async ({ functionName }: { functionName?: string }) =>
+      functionName === "isBlocked" ? true : BigInt(100);
+
+    beforeEach(() => {
+      // Recipient is eligible so the votable check stays quiet; the probe reset
+      // guards against a blocked implementation leaking from a previous test.
+      mockGetCurrentCeloPreloadData.mockReturnValue({
+        validatorGroups: [
+          { address: voteTransaction.recipient, name: "Eligible Group", votes: BigNumber(0) },
+        ],
+      });
+      mockReadContract.mockImplementation(defaultReadContract);
+    });
+
+    it("sets CeloEpochProcessingActive on amount when Election.isBlocked() is true", async () => {
+      mockReadContract.mockImplementation(blockedReadContract);
+
+      const status = await getTransactionStatus(voteAccount, voteTransaction);
+
+      expect(status.errors["amount"].name).toEqual("CeloEpochProcessingActive");
+    });
+
+    it("does not set CeloEpochProcessingActive when Election.isBlocked() is false", async () => {
+      const status = await getTransactionStatus(voteAccount, voteTransaction);
+
+      expect(status.errors).not.toHaveProperty("amount");
+    });
+
+    it("takes precedence over NotEnoughBalance when the epoch is blocked", async () => {
+      mockReadContract.mockImplementation(blockedReadContract);
+
+      const status = await getTransactionStatus(voteAccount, {
+        ...voteTransaction,
+        amount: BigNumber(100000), // exceeds the non-voting locked balance (100)
+      });
+
+      expect(status.errors["amount"].name).toEqual("CeloEpochProcessingActive");
+    });
+
+    it("does not block when the isBlocked() probe fails transiently", async () => {
+      mockReadContract.mockImplementation(async ({ functionName }: { functionName?: string }) => {
+        if (functionName === "isBlocked") throw new Error("network error");
+        return BigInt(100);
+      });
+
+      const status = await getTransactionStatus(voteAccount, voteTransaction);
+
+      expect(status.errors).not.toHaveProperty("amount");
+    });
+
+    it("logs the failure of the isBlocked() probe", async () => {
+      const error = new Error("network error");
+      mockReadContract.mockImplementation(async ({ functionName }: { functionName?: string }) => {
+        if (functionName === "isBlocked") throw error;
+        return BigInt(100);
+      });
+      const logger = jest.fn();
+
+      await makeGetTransactionStatus(createMockContext(undefined, logger))(
+        voteAccount,
+        voteTransaction,
+      );
+
+      expect(logger).toHaveBeenCalledWith("celo/getTransactionStatus", "isBlocked probe failed", {
+        error,
+      });
+    });
+  });
+
+  describe("staking modes", () => {
+    const recipient = "0x79D5A290D7ba4b99322d91b577589e8d0BF87072";
+    const account = {
+      ...accountFixture,
+      balance: BigNumber("10000000000000000"),
+      spendableBalance: BigNumber("10000000000000000"),
+      celoResources: {
+        ...accountFixture.celoResources,
+        lockedBalance: BigNumber(44444),
+      },
+    };
+    const accountWithVote = {
+      ...account,
+      celoResources: {
+        ...account.celoResources,
+        votes: [
+          {
+            activatable: true,
+            amount: BigNumber(109),
+            index: 0,
+            revokable: true,
+            type: "active" as const,
+            validatorGroup: recipient,
+          },
+        ],
+      },
+    };
+    const transaction = { ...transactionFixture, recipient, fees: BigNumber(2) };
+
+    beforeEach(() => {
+      mockReadContract.mockImplementation(defaultReadContract);
+    });
+
+    it("returns NotEnoughBalance for an unlock when the amount exceeds the non-voting locked balance", async () => {
+      const status = await getTransactionStatus(account, {
+        ...transaction,
+        mode: "unlock",
+        amount: BigNumber(200),
+      });
+
+      expect(status.errors["amount"].name).toEqual("NotEnoughBalance");
+      expect(status.warnings).toEqual({});
+    });
+
+    it("returns no error for an unlock when the amount is within the non-voting locked balance", async () => {
+      const status = await getTransactionStatus(account, {
+        ...transaction,
+        mode: "unlock",
+        amount: BigNumber(50),
+      });
+
+      expect(status.errors).toEqual({});
+      expect(status.warnings).toEqual({});
+      expect(status.amount).toEqual(BigNumber(50));
+      expect(status.totalSpent).toEqual(BigNumber(52));
+    });
+
+    it("returns AmountRequired for an unlock with a zero amount", async () => {
+      const status = await getTransactionStatus(account, {
+        ...transaction,
+        mode: "unlock",
+        amount: BigNumber(0),
+      });
+
+      expect(status.errors["amount"].name).toEqual("AmountRequired");
+    });
+
+    it("returns no error and the amount for a lock with a valid amount", async () => {
+      const status = await getTransactionStatus(account, {
+        ...transaction,
+        mode: "lock",
+        amount: BigNumber(5000),
+      });
+
+      expect(status.errors).toEqual({});
+      expect(status.amount).toEqual(BigNumber(5000));
+    });
+
+    it("returns AmountRequired for a lock with a zero amount", async () => {
+      const status = await getTransactionStatus(account, {
+        ...transaction,
+        mode: "lock",
+        amount: BigNumber(0),
+      });
+
+      expect(status.errors["amount"].name).toEqual("AmountRequired");
+    });
+
+    it("returns NotEnoughBalance for a revoke when the amount exceeds the vote amount", async () => {
+      const status = await getTransactionStatus(accountWithVote, {
+        ...transaction,
+        mode: "revoke",
+        index: 0,
+        amount: BigNumber(200),
+      });
+
+      expect(status.errors["amount"].name).toEqual("NotEnoughBalance");
+    });
+
+    it("returns no error for a revoke when the amount is within the vote amount", async () => {
+      const status = await getTransactionStatus(accountWithVote, {
+        ...transaction,
+        mode: "revoke",
+        index: 0,
+        amount: BigNumber(100),
+      });
+
+      expect(status.errors).toEqual({});
+      expect(status.amount).toEqual(BigNumber(100));
+    });
+
+    it("uses the voted amount when revoking with useAllAmount", async () => {
+      const status = await getTransactionStatus(accountWithVote, {
+        ...transaction,
+        mode: "revoke",
+        index: 0,
+        useAllAmount: true,
+        amount: BigNumber(0),
+      });
+
+      expect(status.amount).toEqual(BigNumber(109));
+      expect(status.errors).toEqual({});
+    });
+
+    it("matches the revoke vote regardless of the recipient address casing", async () => {
+      const lowercaseVoteAccount = {
+        ...accountWithVote,
+        celoResources: {
+          ...accountWithVote.celoResources,
+          votes: accountWithVote.celoResources.votes.map(vote => ({
+            ...vote,
+            validatorGroup: recipient.toLowerCase(),
+          })),
+        },
+      };
+
+      const status = await getTransactionStatus(lowercaseVoteAccount, {
+        ...transaction,
+        mode: "revoke",
+        index: 0,
+        useAllAmount: true,
+        amount: BigNumber(0),
+      });
+
+      expect(status.amount).toEqual(BigNumber(109));
     });
   });
 });

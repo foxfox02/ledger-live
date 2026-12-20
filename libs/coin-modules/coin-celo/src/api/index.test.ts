@@ -1,4 +1,4 @@
-jest.mock("@ledgerhq/coin-evm/api/index", () => {
+jest.mock("@ledgerhq/coin-evm/api", () => {
   const methods = [
     "broadcast",
     "combine",
@@ -22,9 +22,6 @@ jest.mock("@ledgerhq/coin-evm/api/index", () => {
   const evmApiStub: Record<string, unknown> = Object.fromEntries(
     methods.map(name => [name, jest.fn()]),
   );
-  // coin-evm advertises EVM-staking support for Celo; the Celo api now implements
-  // its own (LockedGold + Election) staking and advertises stakingSupported: true.
-  evmApiStub.stakingSupported = true;
   return { createApi: jest.fn(() => evmApiStub) };
 });
 
@@ -36,14 +33,12 @@ jest.mock("../network/client", () => {
   };
 });
 
-import { createApi as createEvmApi } from "@ledgerhq/coin-evm/api/index";
+import { createApi as createEvmApi } from "@ledgerhq/coin-evm/api";
+import { createMockContext } from "../fixtures/config";
 import { getCeloClient } from "../network/client";
-import { getRewards } from "./getRewards";
-import { getStakes } from "./getStakes";
-import { getValidators } from "./getValidators";
 import { createApi } from "./index";
 
-const config = {} as Parameters<typeof createApi>[0];
+const mockCtx = createMockContext();
 
 const COIN_MODULE_API_METHODS = [
   "broadcast",
@@ -71,24 +66,45 @@ describe("createApi", () => {
   });
 
   it("exposes every CoinModuleApi method as a function", () => {
-    const api = createApi(config) as unknown as Record<string, unknown>;
+    const api = createApi() as unknown as Record<string, unknown>;
     for (const method of COIN_MODULE_API_METHODS) {
       expect(typeof api[method]).toBe("function");
     }
   });
 
   it("delegates the generic EVM methods to the coin-evm api", () => {
-    const api = createApi(config);
+    const api = createApi();
     const evmApi = (createEvmApi as jest.Mock).mock.results[0].value;
 
-    expect(api.listOperations).toBe(evmApi.listOperations);
     expect(api.lastBlock).toBe(evmApi.lastBlock);
     expect(api.getNextSequence).toBe(evmApi.getNextSequence);
     expect(api.validateAddress).toBe(evmApi.validateAddress);
   });
 
+  it("reports GoldToken transfers of listOperations and getBlock as native CELO", async () => {
+    const api = createApi();
+    const evmApi = (createEvmApi as jest.Mock).mock.results[0].value;
+    const celoErc20 = "0x471EcE3750Da237f93B8E339c536989b8978a438";
+    const transfer = { asset: { type: "erc20", assetReference: celoErc20 } };
+    const options = { minHeight: 0 };
+    evmApi.listOperations.mockResolvedValueOnce({ items: [transfer], next: "cursor" });
+    evmApi.getBlock.mockResolvedValueOnce({
+      transactions: [{ operations: [{ type: "transfer", ...transfer }] }],
+    });
+
+    const page = await api.listOperations(mockCtx, "0xabc", options);
+    const block = await api.getBlock(mockCtx, 1);
+
+    expect(evmApi.listOperations).toHaveBeenCalledWith(mockCtx, "0xabc", options);
+    expect(evmApi.getBlock).toHaveBeenCalledWith(mockCtx, 1);
+    expect(page).toEqual({ items: [{ asset: { type: "native" } }], next: "cursor" });
+    expect(block.transactions[0].operations).toEqual([
+      { type: "transfer", asset: { type: "native" } },
+    ]);
+  });
+
   it("overrides the Celo-specific (CIP-64) methods instead of delegating", () => {
-    const api = createApi(config);
+    const api = createApi();
     const evmApi = (createEvmApi as jest.Mock).mock.results[0].value;
 
     expect(api.craftTransaction).not.toBe(evmApi.craftTransaction);
@@ -98,24 +114,23 @@ describe("createApi", () => {
   });
 
   it("advertises staking support and wires the staking read methods", () => {
-    const api = createApi(config);
+    const api = createApi();
     const evmApi = (createEvmApi as jest.Mock).mock.results[0].value;
 
-    expect((api as { stakingSupported?: boolean }).stakingSupported).toBe(true);
-    expect(api.getStakes).toBe(getStakes);
-    expect(api.getValidators).toBe(getValidators);
-    expect(api.getRewards).toBe(getRewards);
+    expect(typeof api.getStakes).toBe("function");
+    expect(typeof api.getValidators).toBe("function");
+    expect(typeof api.getRewards).toBe("function");
     // getBalance is wrapped (not delegated) to surface Celo staking positions via Balance.stake
     expect(api.getBalance).not.toBe(evmApi.getBalance);
   });
 
   it("getRewards rejects with not supported (Celo has no discrete on-chain reward events)", async () => {
-    const api = createApi(config);
-    await expect(api.getRewards("0xabc")).rejects.toThrow(/not supported/);
+    const api = createApi();
+    await expect(api.getRewards(mockCtx, "0xabc")).rejects.toThrow(/not supported/);
   });
 
   it("validates a staking (lock) intent against the native balance", async () => {
-    const api = createApi(config);
+    const api = createApi();
     const intent = {
       intentType: "staking",
       type: "celo.lock",
@@ -132,9 +147,10 @@ describe("createApi", () => {
     };
 
     const res = await api.validateIntent(
-      intent as unknown as Parameters<typeof api.validateIntent>[0],
-      balances as unknown as Parameters<typeof api.validateIntent>[1],
-      customFees as unknown as Parameters<typeof api.validateIntent>[2],
+      mockCtx as unknown as Parameters<typeof api.validateIntent>[0],
+      intent as unknown as Parameters<typeof api.validateIntent>[1],
+      balances as unknown as Parameters<typeof api.validateIntent>[2],
+      { customFees } as unknown as Parameters<typeof api.validateIntent>[3],
     );
 
     expect(res.amount).toBe(100n);
@@ -143,7 +159,7 @@ describe("createApi", () => {
   });
 
   it("delegates non-staking validateIntent to the coin-evm api", async () => {
-    const api = createApi(config);
+    const api = createApi();
     const evmApi = (createEvmApi as jest.Mock).mock.results[0].value;
     const intent = {
       intentType: "transaction",
@@ -157,18 +173,20 @@ describe("createApi", () => {
     const balances: unknown[] = [];
 
     await api.validateIntent(
-      intent as unknown as Parameters<typeof api.validateIntent>[0],
-      balances as unknown as Parameters<typeof api.validateIntent>[1],
+      mockCtx as unknown as Parameters<typeof api.validateIntent>[0],
+      intent as unknown as Parameters<typeof api.validateIntent>[1],
+      balances as unknown as Parameters<typeof api.validateIntent>[2],
     );
 
-    expect(evmApi.validateIntent).toHaveBeenCalledWith(intent, balances, undefined);
+    expect(evmApi.validateIntent).toHaveBeenCalledWith(mockCtx, intent, balances, undefined);
   });
 
   it("broadcasts by forwarding the raw transaction to the node", async () => {
-    const api = createApi(config);
-    const hash = await api.broadcast("0xdeadbeef");
+    const api = createApi();
+    const hash = await api.broadcast(mockCtx, "0xdeadbeef");
 
     const { sendRawTransaction } = (getCeloClient as jest.Mock)();
+    expect(getCeloClient).toHaveBeenCalledWith(await mockCtx.config());
     expect(sendRawTransaction).toHaveBeenCalledWith({ serializedTransaction: "0xdeadbeef" });
     expect(hash).toBe("0xbroadcasthash");
   });

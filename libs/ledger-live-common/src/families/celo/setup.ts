@@ -9,23 +9,21 @@ import { CreateSigner, createResolver, executeWithSigner } from "../../bridge/se
 import type { Resolver } from "../../hw/getAddress/types";
 import { Transaction, CeloAccount } from "./types";
 import { CeloSigner } from "@ledgerhq/coin-celo/signer";
-import { createApi as createEvmApi } from "@ledgerhq/coin-evm/api/index";
-import { getCurrencyConfiguration } from "../../config";
-import type { EvmConfigInfo } from "@ledgerhq/coin-evm/config";
+import type { CeloCoinConfig } from "@ledgerhq/coin-celo/config";
+import { buildContext } from "../../bridge/generic-coin-framework/api/context";
 
 const createSigner: CreateSigner<CeloSigner> = (transport: Transport) =>
   new LegacySignerCelo(transport);
 
-// NOTE Create an unused instance of EVM API with Celo configuration.
-// It has the side effect of initializing the EVM coin config as well as injecting
-// the input Celo config.
-// TODO Remove this hack while deleting the Celo bridge
-const getCurrencyConfig = () => {
-  return { info: getCurrencyConfiguration<EvmConfigInfo>("celo") };
-};
-createEvmApi(getCurrencyConfig, "celo");
-const bridge: Bridge<Transaction, CeloAccount> = createBridges(executeWithSigner(createSigner));
+const context = buildContext<CeloCoinConfig>("celo");
 
-const resolver: Resolver = createResolver(createSigner, CeloResolver);
+const bridge: Bridge<Transaction, CeloAccount> = createBridges(
+  executeWithSigner(createSigner),
+  context,
+);
+
+const resolver: Resolver = createResolver(createSigner, signerContext =>
+  CeloResolver(signerContext, context),
+);
 
 export { bridge, resolver };

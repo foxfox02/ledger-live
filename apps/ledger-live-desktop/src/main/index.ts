@@ -2,8 +2,7 @@ import fs from "fs";
 import path from "path";
 import "./starts-console";
 import "./setup"; // Needs to be imported first
-import { app, Menu, ipcMain, session, type BrowserWindow, dialog, protocol } from "electron";
-import Store from "electron-store";
+import { app, Menu, ipcMain, type BrowserWindow, protocol, session } from "electron";
 import menu from "./menu";
 import {
   createEarlyMainWindow,
@@ -13,33 +12,50 @@ import {
   loadWindow,
 } from "./window-lifecycle";
 import db from "./db";
+import { createKeyAttemptThrottle, type KeyAttemptOutcome } from "./db/keyAttemptThrottle";
+import { assertRendererNamespace } from "./db/rendererNamespaces";
 import { UserDataCleanup } from "./cleanupUserData";
-import debounce from "lodash/debounce";
+import { flushThen, setupFlushOnQuit } from "./flushOnQuit";
+import {
+  createDatadogMainState,
+  initDatadogMain,
+  reportRenderProcessGoneMain,
+  skipDatadogMain,
+  startCrashReporterMain,
+} from "~/datadog/main";
 import type { SettingsState } from "~/renderer/reducers/settings";
 import {
   installExtension,
   REDUX_DEVTOOLS,
   REACT_DEVELOPER_TOOLS,
 } from "electron-devtools-installer";
-import { setupTransportHandlers, cleanupTransports } from "./transportHandler";
 import {
   setupZcashNativeHost,
   cleanupZcashNativeHost,
 } from "@ledgerhq/coin-zcash/network/ipc/main-host";
 import { setupWebviewHandlers } from "./webviewHandlers";
+import { setupExplorerSessionAffinity } from "./explorerSessionAffinity";
+import { allowRendererProfiling } from "./rendererProfiling";
+import { CHANNELS } from "~/bridge/contract";
 // End import timing, start initialization
 console.timeEnd("T-imports");
 console.time("T-init");
 
 setUserDataPath();
 
-Store.initRenderer();
-
 const SUPPORTED_SCHEMES = ["ledgerlive", "ledgerwallet"];
+
+let isQuitting = false;
 
 const gotLock = app.requestSingleInstanceLock();
 const { LEDGER_CONFIG_DIRECTORY } = process.env;
 const userDataDirectory = LEDGER_CONFIG_DIRECTORY || app.getPath("userData");
+
+const datadog = createDatadogMainState(userDataDirectory);
+// Only on a flag persisted by an earlier launch; otherwise no SDK, and no dumps kept.
+// Not in dev, where the SDK's process listeners would swallow main crashes.
+const initDatadogAtBoot = gotLock && !__DEV__ && datadog.consent() === "granted";
+if (initDatadogAtBoot) startCrashReporterMain();
 
 if (!gotLock) {
   app.quit();
@@ -88,6 +104,11 @@ app.on("will-finish-launching", () => {
 app.on("ready", async () => {
   console.timeEnd("T-init");
   app.dirname = __dirname;
+  if (!__DEV__ && datadog.profilesRenderer()) allowRendererProfiling(__dirname);
+
+  app.on("render-process-gone", (_event, webContents, details) => {
+    if (!isQuitting) reportRenderProcessGoneMain(webContents.getType(), details);
+  });
 
   // Measure window creation time
   console.time("T-window");
@@ -100,6 +121,7 @@ app.on("ready", async () => {
   });
   await userDataCleanup.cleanup();
   db.init(userDataDirectory);
+  setupFlushOnQuit(window, db.flush);
 
   // Defer extension installation to not block startup
   if (__DEV__) {
@@ -111,10 +133,19 @@ app.on("ready", async () => {
   // Measure database initialization and first reads
   console.time("T-db");
   const settings = (await db.getKey("app", "settings")) as SettingsState;
+  datadog.setIdentities(await db.getKey("app", "identities"));
   console.timeEnd("T-db");
-
-  // Set up transport handlers for Speculos and HTTP proxy in main process
-  setupTransportHandlers();
+  // The gate may predate an opt-out made in a build without it: the db setting wins.
+  if (typeof settings?.crashReporting === "boolean") {
+    datadog.onAppKeyWritten("settings.crashReporting", settings.crashReporting);
+  }
+  if (initDatadogAtBoot && datadog.consent() === "granted") {
+    void initDatadogMain(datadog.consent, datadog.settings, datadog.user).then(
+      ok => ok || skipDatadogMain(),
+    );
+  } else {
+    skipDatadogMain();
+  }
 
   // Set up ZCash native host: lazy-spawn a UtilityProcess hosting the
   // napi-rs engine, bridged to the renderer via IPC. The engine is the one of
@@ -122,49 +153,60 @@ app.on("ready", async () => {
   // for it (see @ledgerhq/coin-zcash/network/ipc/main-host).
   setupZcashNativeHost();
 
-  /**
-   * Clears the session’s HTTP cache
-   * Used to remove third party cached auth tokens, among other things
-   */
-  ipcMain.handle("clearStorageData", () => {
-    const defaultSession = session.defaultSession;
-    return defaultSession.clearStorageData();
-  });
-  ipcMain.handle("getKey", (event, { ns, keyPath, defaultValue }) => {
+  ipcMain.handle(CHANNELS.getKey, (event, { ns, keyPath, defaultValue }) => {
+    assertRendererNamespace(ns);
     return db.getKey(ns, keyPath, defaultValue);
   });
-  ipcMain.handle("setKey", (event, { ns, keyPath, value }) => {
-    return db.setKey(ns, keyPath, value);
+  ipcMain.handle(CHANNELS.setKey, async (event, { ns, keyPath, value }) => {
+    assertRendererNamespace(ns);
+    await db.setKey(ns, keyPath, value);
+    if (ns === "app") datadog.onAppKeyWritten(keyPath, value);
   });
-  ipcMain.handle("hasEncryptionKey", () => {
+  ipcMain.handle(CHANNELS.hasEncryptionKey, () => {
     return db.hasEncryptionKey();
   });
-  ipcMain.handle("setEncryptionKey", (event, { encryptionKey }) => {
-    return db.setEncryptionKey(encryptionKey);
+  const throttleKeyAttempt = createKeyAttemptThrottle();
+  const checkedOutcome = (checked: boolean): KeyAttemptOutcome =>
+    checked ? "correct" : "unchecked";
+  ipcMain.handle(
+    CHANNELS.setEncryptionKey,
+    async (event, { encryptionKey, currentEncryptionKey }) => {
+      await throttleKeyAttempt(
+        () => db.setEncryptionKey(encryptionKey, currentEncryptionKey),
+        checkedOutcome,
+      );
+    },
+  );
+  ipcMain.handle(CHANNELS.removeEncryptionKey, async (event, { currentEncryptionKey }) => {
+    await throttleKeyAttempt(() => db.removeEncryptionKey(currentEncryptionKey), checkedOutcome);
   });
-  ipcMain.handle("removeEncryptionKey", () => {
-    return db.removeEncryptionKey();
+  ipcMain.handle(CHANNELS.isEncryptionKeyCorrect, (event, { encryptionKey }) => {
+    return throttleKeyAttempt(
+      () => db.isEncryptionKeyCorrect(encryptionKey),
+      correct => (correct ? "correct" : "wrong"),
+    );
   });
-  ipcMain.handle("isEncryptionKeyCorrect", (event, { encryptionKey }) => {
-    return db.isEncryptionKeyCorrect(encryptionKey);
-  });
-  ipcMain.handle("hasBeenDecrypted", () => {
+  ipcMain.handle(CHANNELS.hasBeenDecrypted, () => {
     return db.hasBeenDecrypted();
   });
-  ipcMain.handle("resetAll", () => {
-    return db.resetAll();
+  ipcMain.handle(CHANNELS.resetAll, async () => {
+    await db.resetAll();
+    datadog.setIdentities(undefined);
+    datadog.onAppKeyWritten("lldDatadog", undefined);
   });
-  ipcMain.handle("reload", () => {
-    return db.reload();
+  ipcMain.handle(CHANNELS.reload, async () => {
+    await db.reload();
+    datadog.setIdentities(await db.getKey("app", "identities").catch(() => undefined));
   });
-  ipcMain.handle("cleanCache", () => {
+  ipcMain.handle(CHANNELS.cleanCache, () => {
     return db.cleanCache();
   });
-  ipcMain.handle("reloadRenderer", () => {
+  ipcMain.handle(CHANNELS.reloadRenderer, () => {
     console.log("reloading renderer ...");
-    loadWindow();
+    void flushThen(() => void loadWindow());
   });
   setupWebviewHandlers(SUPPORTED_SCHEMES);
+  setupExplorerSessionAffinity(session.defaultSession);
   Menu.setApplicationMenu(menu);
 
   // Apply window parameters now that we have DB data
@@ -174,28 +216,16 @@ app.on("ready", async () => {
   await applyWindowParams(windowParams, settings);
 
   // Setup window event handlers
-  window.on(
-    "resize",
-    debounce(() => {
-      if (!window || window.isDestroyed()) return;
-      const [width, height] = window.getSize();
-      db.setKey("windowParams", `${window.name}.dimensions`, {
-        width,
-        height,
-      });
-    }, 300),
-  );
-  window.on(
-    "move",
-    debounce(() => {
-      if (!window || window.isDestroyed()) return;
-      const [x, y] = window.getPosition();
-      db.setKey("windowParams", `${window.name}.positions`, {
-        x,
-        y,
-      });
-    }, 300),
-  );
+  window.on("resize", () => {
+    if (!window || window.isDestroyed()) return;
+    const [width, height] = window.getSize();
+    void db.setKey("windowParams", `${window.name}.dimensions`, { width, height });
+  });
+  window.on("move", () => {
+    if (!window || window.isDestroyed()) return;
+    const [x, y] = window.getPosition();
+    void db.setKey("windowParams", `${window.name}.positions`, { x, y });
+  });
 
   if (__DEV__ || process.env.PLAYWRIGHT_RUN) {
     // Catch ledgerlive:// deep-link requests in dev mode from the app or live-apps
@@ -220,56 +250,48 @@ app.on("ready", async () => {
   await clearSessionCache(window.webContents.session);
 });
 
-// Cleanup transports on app shutdown
 app.on("before-quit", () => {
-  console.log("App shutting down, cleaning up transports...");
-  cleanupTransports();
+  isQuitting = true;
 });
 
 app.on("window-all-closed", () => {
-  cleanupTransports();
   cleanupZcashNativeHost();
   app.quit();
 });
 
-ipcMain.on("set-background-color", (_, color) => {
+ipcMain.on(CHANNELS.setBackgroundColor, (_, color: unknown) => {
   const w = getMainWindow();
-  if (w) {
+  if (w && typeof color === "string") {
     w.setBackgroundColor(color);
   }
 });
 
-ipcMain.on("app-quit", () => {
+ipcMain.on(CHANNELS.appQuit, () => {
   app.quit();
 });
 
-ipcMain.once("app-relaunch", () => {
+ipcMain.once(CHANNELS.appRelaunch, () => {
   app.relaunch();
   app.quit();
 });
 
-ipcMain.handle("show-open-dialog", (_, opts) => dialog.showOpenDialog(opts));
-ipcMain.handle("show-save-dialog", (_, opts) => dialog.showSaveDialog(opts));
-
-ipcMain.on("deep-linking", (_, l) => {
+ipcMain.on(CHANNELS.deepLinking, (_, l) => {
   const win = getMainWindow();
   if (win) sendDeepLink(win, l);
 });
 
-ipcMain.on("app-reload", () => {
+ipcMain.on(CHANNELS.appReload, () => {
   const w = getMainWindow();
-  if (w) {
-    w.reload();
-  }
+  if (w) void flushThen(() => w.reload());
 });
-ipcMain.on("show-app", () => {
+ipcMain.on(CHANNELS.showApp, () => {
   const w = getMainWindow();
   if (w) {
     show(w);
   }
 });
 
-ipcMain.on("ready-to-show", () => {
+ipcMain.on(CHANNELS.readyToShow, () => {
   console.timeEnd("T-ready");
   const totalTime = process.uptime() * 1000;
   console.log(`TOTAL BOOT TIME: ${totalTime.toFixed(0)}ms`);
@@ -338,9 +360,9 @@ function sendDeepLink(win: BrowserWindow, url: string) {
 
   if (win.webContents.isLoading()) {
     win.webContents.once("did-finish-load", () => {
-      win.webContents.send("deep-linking", url);
+      win.webContents.send(CHANNELS.deepLinking, url);
     });
   } else {
-    win.webContents.send("deep-linking", url);
+    win.webContents.send(CHANNELS.deepLinking, url);
   }
 }

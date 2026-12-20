@@ -1,5 +1,5 @@
 import { Account } from "@ledgerhq/live-e2e-shared/enum/Account";
-import { runSelectCryptoNetworkTest } from "./deposit";
+import { runSelectCryptoNetworkTest } from "@e2e/specs/deposit/deposit";
 import { assetAvailableNetworks } from "@ledgerhq/live-e2e-shared/data/assetsDrawer";
 
 const testConfig = {
@@ -10,10 +10,4 @@ const testConfig = {
   tags: ["@NanoSP", "@LNS", "@NanoX", "@Stax", "@Flex", "@NanoGen5", `@ethereum`, `@family-evm`],
 };
 
-runSelectCryptoNetworkTest(
-  testConfig.account,
-  testConfig.networks,
-  testConfig.withAccount,
-  testConfig.tmsLinks,
-  testConfig.tags,
-);
+runSelectCryptoNetworkTest(testConfig);

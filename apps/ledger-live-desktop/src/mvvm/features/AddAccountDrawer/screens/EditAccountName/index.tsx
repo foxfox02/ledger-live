@@ -1,12 +1,15 @@
-import { accountNameWithDefaultSelector, setAccountName } from "@ledgerhq/live-wallet/store";
-import { MAX_ACCOUNT_NAME_LENGTH } from "@ledgerhq/live-wallet/accountName";
+import {
+  accountNameWithDefaultSelector,
+  setAccountName,
+  walletSelector,
+} from "~/renderer/reducers/wallet";
+import { MAX_ACCOUNT_NAME_LENGTH } from "@domain/entity-account-name";
 import { Button, Flex, Text } from "@ledgerhq/react-ui/index";
-import { TextInput } from "@ledgerhq/react-ui/pre-ldls/index";
+import { TextInput } from "@ledgerhq/lumen-ui-react";
 import { Account } from "@ledgerhq/types-live";
 import React, { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useDispatch, useSelector } from "LLD/hooks/redux";
-import { walletSelector } from "~/renderer/reducers/wallet";
 import { TrackAddAccountScreen } from "../../analytics/TrackAddAccountScreen";
 import {
   ADD_ACCOUNT_EVENTS_NAME,
@@ -73,13 +76,11 @@ const EditAccountName = ({ account, navigateBack }: Props) => {
       <Flex flex={1} marginBottom={24}>
         <TextInput
           aria-label="account name"
-          defaultValue={name}
+          value={name}
           label={t("modularAssetDrawer.editAccountName.input.name")}
           name="accountName"
           onChange={e => setName(e.target.value)}
-          style={{
-            width: "100%",
-          }}
+          className="w-full"
           maxLength={MAX_ACCOUNT_NAME_LENGTH}
         />
       </Flex>

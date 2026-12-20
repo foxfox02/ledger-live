@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-deprecated */
+import type { SettingsAssetManagementState } from "@domain/entity-settings-asset-management";
 import React, { Fragment, useCallback, useContext, useEffect } from "react";
 import { useNavigate } from "react-router";
 import { connect } from "react-redux";
@@ -6,7 +7,7 @@ import { useDispatch } from "LLD/hooks/redux";
 import { Trans, useTranslation } from "react-i18next";
 import { TFunction } from "i18next";
 import styled from "styled-components";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 
 import { CryptoCurrency } from "@domain/entity-currency-crypto";
 import { TokenCurrency } from "@domain/entity-currency-token";
@@ -33,7 +34,7 @@ import { Device } from "@ledgerhq/live-common/hw/actions/types";
 import { getMainAccount } from "@ledgerhq/live-common/account/index";
 import { isSyncOnboardingSupported } from "@ledgerhq/live-common/device/use-cases/screenSpecs";
 import { isDmkError } from "@ledgerhq/live-common/deviceSDK/tasks/core";
-import { accountNameSelector, WalletState } from "@ledgerhq/live-wallet/store";
+import { accountNameSelector, WalletState } from "~/renderer/reducers/wallet";
 import {
   DmkError,
   isInvalidGetFirmwareMetadataResponseError,
@@ -50,8 +51,8 @@ import { closeAllModal } from "~/renderer/actions/modals";
 import { closePlatformAppDrawer } from "~/renderer/actions/UI";
 import { setShouldResumeAddAccountAfterOnboarding } from "~/renderer/reducers/onboarding";
 import { HOOKS_TRACKING_LOCATIONS } from "~/renderer/analytics/hooks/variables";
-import { track } from "~/renderer/analytics/segment";
-import TrackPage, { setTrackingSource } from "~/renderer/analytics/TrackPage";
+import { TrackScreen } from "@shared/analytics-react";
+import { track, setTrackingSource } from "@shared/analytics";
 import Animation from "~/renderer/animations";
 import Button, { Base as ButtonBase } from "~/renderer/components/Button";
 import TranslatedError from "~/renderer/components/TranslatedError";
@@ -76,7 +77,7 @@ import CrossCircle from "~/renderer/icons/CrossCircle";
 import Nano from "~/renderer/images/nanoS.v4.svg";
 import { openURL } from "~/renderer/linking";
 import Installing from "~/renderer/modals/UpdateFirmwareModal/Installing";
-import { currencySettingsLocaleSelector, SettingsState } from "~/renderer/reducers/settings";
+import { currencySettingsLocaleSelector } from "~/renderer/reducers/settings";
 import { DrawerFooter } from "~/renderer/screens/exchange/Swap2/Form/DrawerFooter";
 import { withV3StyleProvider } from "~/renderer/styles/StyleProviderV3";
 import { useLocalizedUrl } from "~/renderer/hooks/useLocalizedUrls";
@@ -646,9 +647,11 @@ export const renderAllowOpeningApp = ({
 export const renderWarningOutdated = ({
   passWarning,
   appName,
+  onOpenManager,
 }: {
   passWarning: () => void;
   appName: string;
+  onOpenManager?: () => void;
 }) => (
   <Wrapper id={`warning-outdated-app`}>
     <Logo warning>
@@ -664,7 +667,7 @@ export const renderWarningOutdated = ({
       <Button onClick={passWarning}>
         <Trans i18nKey="common.continue" />
       </Button>
-      <OpenManagerButton ml={4} mt={0} appName={appName} updateApp />
+      <OpenManagerButton ml={4} mt={0} appName={appName} updateApp onOpenManager={onOpenManager} />
     </ButtonContainer>
   </Wrapper>
 );
@@ -763,15 +766,11 @@ export const DeviceNotOnboardedErrorComponent = withV3StyleProvider(
       }
       dispatch(closeAllModal());
       setDrawer(undefined);
-      if (!device?.modelId) {
-        navigate("/onboarding");
-      } else {
-        navigate(
-          isSyncOnboardingSupported(device.modelId)
-            ? `/sync-onboarding/${device.modelId}`
-            : "/onboarding",
-        );
+      let onboardingRoute = "/onboarding/select-device";
+      if (device?.modelId && isSyncOnboardingSupported(device.modelId)) {
+        onboardingRoute = `/sync-onboarding/${device.modelId}`;
       }
+      navigate(onboardingRoute);
     }, [device?.modelId, dispatch, location, navigate, setDrawer]);
 
     return (
@@ -874,6 +873,7 @@ export const renderError = ({
   error,
   t,
   withOpenManager,
+  onOpenManager,
   onRetry,
   withExportLogs,
   list,
@@ -896,6 +896,7 @@ export const renderError = ({
   error: Error | ErrorConstructor | DmkError;
   t: TFunction;
   withOpenManager?: boolean;
+  onOpenManager?: () => void;
   onRetry?: (() => void) | null | undefined;
   withExportLogs?: boolean;
   list?: boolean;
@@ -971,7 +972,7 @@ export const renderError = ({
   return (
     <Wrapper id={`error-${isDmkError(error) ? error._tag : error.name}`}>
       {requireFirmwareUpdate ? (
-        <TrackPage category="Firmware Update" name="Error: App Unavailable Update Firmware" />
+        <TrackScreen category="Firmware Update" name="Error: App Unavailable Update Firmware" />
       ) : null}
       <ErrorBody
         Icon={
@@ -1007,6 +1008,7 @@ export const renderError = ({
             appName={managerAppName}
             updateApp={eName === "UpdateYourApp"}
             firmwareUpdate={eName === "LatestFirmwareVersionRequired"}
+            onOpenManager={onOpenManager}
           />
         ) : (
           <>
@@ -1178,7 +1180,7 @@ export const HardwareUpdate = ({
   targetCurrency?: string;
 }) => (
   <Wrapper>
-    <TrackPage
+    <TrackScreen
       category={SWAP_NANO_S_INCOMPATIBILITY_PAGE}
       refreshSource={false}
       {...getSwapNanoSIncompatibilityTrackingProperties(
@@ -1304,7 +1306,7 @@ interface SwapConfirmationProps {
   amountExpectedTo?: string;
   estimatedFees?: string;
   swapDefaultTrack: Record<string, string | boolean>;
-  stateSettings: SettingsState;
+  stateSettings: Pick<SettingsAssetManagementState, "currenciesSettings">;
   walletState: WalletState;
 }
 
@@ -1475,7 +1477,7 @@ const SwapDeviceConfirmation: React.FC<SwapConfirmationProps> = ({
   return (
     <>
       <ConfirmWrapper>
-        <TrackPage
+        <TrackScreen
           category="Swap"
           name={`ModalStep-summary`}
           sourcecurrency={sourceAccountCurrency?.name}

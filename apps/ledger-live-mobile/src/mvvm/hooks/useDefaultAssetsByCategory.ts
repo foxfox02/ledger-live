@@ -1,7 +1,6 @@
 import { useMemo } from "react";
-import { useAssetsData } from "@ledgerhq/live-common/dada-client/hooks/useAssetsData";
-import { selectCurrencyForMetaId } from "@ledgerhq/live-common/dada-client/utils/currencySelection";
-import VersionNumber from "react-native-version-number";
+import { useAssetsData, selectCurrencyForMetaId } from "@features/platform-aggregated-assets";
+import { appVersion as nativeAppVersion } from "LLM/utils/appVersion";
 import { Asset } from "~/types/asset";
 
 interface DefaultAssets {
@@ -23,7 +22,7 @@ export function useDefaultAssetsByCategory(
   maxCryptos: number,
   maxStablecoins: number,
 ): DefaultAssets {
-  const appVersion = VersionNumber.appVersion ?? "";
+  const appVersion = nativeAppVersion;
 
   const {
     data: assetsData,

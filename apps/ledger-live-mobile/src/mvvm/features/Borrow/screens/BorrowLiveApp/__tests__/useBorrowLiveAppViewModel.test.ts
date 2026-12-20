@@ -1,6 +1,5 @@
 import { renderHook } from "@tests/test-renderer";
-import { useNetInfo } from "@react-native-community/netinfo";
-import type { NetInfoState } from "@react-native-community/netinfo";
+import { useNetworkState, type NetworkState } from "@shared/network-status";
 import {
   useRemoteLiveAppContext,
   useRemoteLiveAppManifest,
@@ -9,6 +8,7 @@ import { useLocalLiveAppManifest } from "@ledgerhq/live-common/wallet-api/LocalL
 import type { LiveAppManifest } from "@ledgerhq/live-common/platform/types";
 import { useBorrowLiveConfig } from "LLM/features/Borrow/hooks/useBorrowLiveConfig";
 import { getCountryLocale } from "~/helpers/getStakeLabelLocaleBased";
+import { useBorrowLifecycleMonitoring } from "~/analytics/useBorrowLifecycleMonitoring";
 import { useBorrowLiveAppViewModel } from "../useBorrowLiveAppViewModel";
 
 jest.mock("~/components/Web3AppWebview/helpers", () => ({
@@ -19,11 +19,6 @@ jest.mock("~/components/Web3AppWebview/helpers", () => ({
     title: "",
     loading: false,
   },
-}));
-
-jest.mock("styled-components/native", () => ({
-  ...jest.requireActual("styled-components/native"),
-  useTheme: () => ({ theme: "dark" }),
 }));
 
 jest.mock("@ledgerhq/live-common/platform/providers/RemoteLiveAppProvider/index", () => ({
@@ -43,13 +38,17 @@ jest.mock("~/helpers/getStakeLabelLocaleBased", () => ({
   getCountryLocale: jest.fn(),
 }));
 
+jest.mock("~/analytics/useBorrowLifecycleMonitoring", () => ({
+  useBorrowLifecycleMonitoring: jest.fn(),
+}));
+
 const mockManifest = {
   id: "borrow",
   url: "https://borrow.example.com",
 } as unknown as LiveAppManifest;
 
-const setNetInfoState = (state: { isConnected: boolean | null }) => {
-  jest.mocked(useNetInfo).mockReturnValue(state as NetInfoState);
+const setNetworkState = (state: NetworkState) => {
+  jest.mocked(useNetworkState).mockReturnValue(state);
 };
 
 const setManifests = ({ local, remote }: { local?: LiveAppManifest; remote?: LiveAppManifest }) => {
@@ -66,7 +65,7 @@ const setRemoteLoadingState = (isLoading: boolean) => {
 describe("useBorrowLiveAppViewModel", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    setNetInfoState({ isConnected: true });
+    setNetworkState({ isConnected: true });
     setManifests({ remote: mockManifest });
     setRemoteLoadingState(false);
     jest.mocked(useBorrowLiveConfig).mockReturnValue(null);
@@ -99,10 +98,30 @@ describe("useBorrowLiveAppViewModel", () => {
   });
 
   it("should return error when not connected", () => {
-    setNetInfoState({ isConnected: false });
+    setNetworkState({ isConnected: false });
 
     const { result } = renderHook(() => useBorrowLiveAppViewModel());
     expect(result.current.error).toBeInstanceOf(Error);
+  });
+
+  it("should monitor the Borrow lifecycle while the webview is rendered", () => {
+    renderHook(() => useBorrowLiveAppViewModel());
+    expect(jest.mocked(useBorrowLifecycleMonitoring)).toHaveBeenLastCalledWith("borrow");
+  });
+
+  it("should stop monitoring when connectivity loss replaces the webview", () => {
+    const { rerender } = renderHook(() => useBorrowLiveAppViewModel());
+    setNetworkState({ isConnected: false });
+    rerender({});
+
+    expect(jest.mocked(useBorrowLifecycleMonitoring)).toHaveBeenLastCalledWith(undefined);
+  });
+
+  it("should not monitor when no manifest is found", () => {
+    setManifests({});
+
+    renderHook(() => useBorrowLiveAppViewModel());
+    expect(jest.mocked(useBorrowLifecycleMonitoring)).toHaveBeenLastCalledWith(undefined);
   });
 
   it("should expose isLoading from remote live app state", () => {

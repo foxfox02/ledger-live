@@ -2,8 +2,8 @@ import BigNumber from "bignumber.js";
 import { SetupServerApi, setupServer } from "msw/node";
 import { http, HttpResponse } from "msw";
 import { AbiCoder, ethers } from "ethers";
-import { ERC20_ABI, ERC721_ABI, ERC1155_ABI } from "@ledgerhq/coin-evm/abis/index";
-import { safeEncodeEIP55 } from "@ledgerhq/coin-evm/utils";
+import { ERC20_ABI, ERC721_ABI, ERC1155_ABI } from "@ledgerhq/coin-evm/abis";
+import { safeEncodeEIP55 } from "@ledgerhq/coin-evm/logic-public";
 import { EvmConfigInfo } from "@ledgerhq/coin-evm/config";
 import type {
   EtherscanERC1155Event,
@@ -12,8 +12,9 @@ import type {
   EtherscanInternalTransaction,
   EtherscanOperation,
   LedgerExplorerOperation,
-} from "@ledgerhq/coin-evm/types/index";
+} from "@ledgerhq/coin-evm/types";
 import { promiseAllBatched } from "@ledgerhq/live-common/promise";
+import { contextLogger as logger } from "@ledgerhq/live-common/bridge/generic-coin-framework/api/context";
 
 type TraceTransaction = {
   action: {
@@ -129,7 +130,7 @@ const handleLog = async (log: ethers.Log, provider: ethers.JsonRpcProvider) => {
  *   Most ERC20 contracts implement `name()` / `symbol()` returning a string. But on chains
  *   where the "token" is an EVM-level precompile (e.g. Arc's USDC at 0x36…0000), the
  *   precompile only handles balance/transfer selectors — calls to `name()` / `symbol()`
- *   return `0x` (empty bytes) through anvil's fork. Decoding `0x` as a string would crash
+ *   return `0x` (empty bytes) through the node. Decoding `0x` as a string would crash
  *   with BUFFER_OVERRUN. Switching to a different ABI doesn't help because the underlying
  *   response is truly empty, not malformed.
  */
@@ -178,8 +179,8 @@ const handleERC20Log = async (log: ethers.Log, provider: ethers.JsonRpcProvider)
     provider.getTransactionReceipt(log.transactionHash),
   ]);
 
-  const from = safeEncodeEIP55(abiCoder.decode(["address"], log.topics[1])[0]);
-  const to = safeEncodeEIP55(abiCoder.decode(["address"], log.topics[2])[0]);
+  const from = safeEncodeEIP55(abiCoder.decode(["address"], log.topics[1])[0], logger);
+  const to = safeEncodeEIP55(abiCoder.decode(["address"], log.topics[2])[0], logger);
   const amount = BigInt(log.data === "0x" ? 0 : log.data).toString();
 
   const etherscanErc20Event: EtherscanERC20Event = {
@@ -282,8 +283,8 @@ const handleERC721Log = async (log: ethers.Log, provider: ethers.JsonRpcProvider
     provider.getTransactionReceipt(log.transactionHash),
   ]);
 
-  const from = safeEncodeEIP55(abiCoder.decode(["address"], log.topics[1])[0]);
-  const to = safeEncodeEIP55(abiCoder.decode(["address"], log.topics[2])[0]);
+  const from = safeEncodeEIP55(abiCoder.decode(["address"], log.topics[1])[0], logger);
+  const to = safeEncodeEIP55(abiCoder.decode(["address"], log.topics[2])[0], logger);
   const tokenID = abiCoder.decode(["uint256"], log.topics[3])[0].toString();
 
   const erc721Event: EtherscanERC721Event = {
@@ -387,9 +388,9 @@ const handleERC1155Log = async (log: ethers.Log, provider: ethers.JsonRpcProvide
     provider.getTransactionReceipt(log.transactionHash),
   ]);
 
-  const from = safeEncodeEIP55(abiCoder.decode(["address"], log.topics[2])[0]);
-  const to = safeEncodeEIP55(abiCoder.decode(["address"], log.topics[3])[0]);
-  const operator = safeEncodeEIP55(abiCoder.decode(["address"], log.topics[1])[0]);
+  const from = safeEncodeEIP55(abiCoder.decode(["address"], log.topics[2])[0], logger);
+  const to = safeEncodeEIP55(abiCoder.decode(["address"], log.topics[3])[0], logger);
+  const operator = safeEncodeEIP55(abiCoder.decode(["address"], log.topics[1])[0], logger);
 
   const transfersMap: [string, string][] = abiCoder
     .decode(["uint256", "uint256"], log.data)
@@ -507,8 +508,8 @@ const handleBlock = async (blockNumber: number, provider: ethers.JsonRpcProvider
     ]);
 
     const code = tx?.to ? await provider.getCode(tx?.to) : false;
-    const from = safeEncodeEIP55(tx?.from || "");
-    const to = safeEncodeEIP55(tx?.to || "");
+    const from = safeEncodeEIP55(tx?.from || "", logger);
+    const to = safeEncodeEIP55(tx?.to || "", logger);
     const etherscanOperation: EtherscanOperation = {
       blockNumber: block?.number.toString() || "0",
       timeStamp: block?.timestamp.toString() || "0",
@@ -594,8 +595,8 @@ const handleBlock = async (blockNumber: number, provider: ethers.JsonRpcProvider
        */
       if (!traceAddress.length) continue;
       const code = action.to ? await provider.getCode(action.to) : false;
-      const from = safeEncodeEIP55(action.from || "");
-      const to = safeEncodeEIP55(action.to || "");
+      const from = safeEncodeEIP55(action.from || "", logger);
+      const to = safeEncodeEIP55(action.to || "", logger);
       const etherscanInternalTransaction: EtherscanInternalTransaction = {
         blockNumber: blockNumber.toString(),
         timeStamp: block?.timestamp.toString() || "0",
@@ -771,19 +772,30 @@ export const initMswHandlers = (currencyConfig: EvmConfigInfo) => {
 
       switch (id) {
         case "ethereum":
-        case "sonic":
         case "polygon":
         case "core":
-        case "blast":
         case "base":
-        case "scroll":
         case "bsc":
-        case "robinhood":
-        case "robinhood_testnet":
           response.push({ id, type: "coin" });
       }
 
       return HttpResponse.json(response, { headers: { "X-Ledger-Commit": "hash" } });
+    }),
+    http.get("https://global.api.prd.ledger.com/cal/v1/networks", ({ request }) => {
+      const response: Array<{ id: string; token_list_hash: string }> = [];
+      const url = new URL(request.url);
+      const id = url.searchParams.get("id");
+
+      switch (id) {
+        case "ethereum":
+        case "polygon":
+        case "core":
+        case "base":
+        case "bsc":
+          response.push({ id, token_list_hash: "hash" });
+      }
+
+      return HttpResponse.json(response);
     }),
     http.get("https://global.api.prd.ledger.com/cal/v1/tokens", ({ request }) => {
       const response: Array<{
@@ -822,26 +834,6 @@ export const initMswHandlers = (currencyConfig: EvmConfigInfo) => {
           decimals: 6,
         });
       } else if (
-        id === "sonic/erc20/bridged_usdc_sonic_labs_0x29219dd400f2bf60e5a23d13be72b486d4038894" ||
-        (contractAddress === "0x29219dd400f2Bf60E5a23d13Be72B486D4038894" && network === "sonic")
-      ) {
-        response.push({
-          id: "sonic/erc20/bridged_usdc_sonic_labs_0x29219dd400f2bf60e5a23d13be72b486d4038894",
-          contract_address: "0x29219dd400f2Bf60E5a23d13Be72B486D4038894",
-          ticker: "USDC.e",
-          name: "Bridged USDC (Sonic Labs)",
-          units: [
-            {
-              code: "USDC.e",
-              name: "USDC.e",
-              magnitude: 6,
-            },
-          ],
-          delisted: false,
-          standard: "erc20",
-          decimals: 6,
-        });
-      } else if (
         id === "polygon/erc20/usd_coin_(pos)" ||
         (contractAddress === "0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174" && network === "polygon")
       ) {
@@ -860,46 +852,6 @@ export const initMswHandlers = (currencyConfig: EvmConfigInfo) => {
           delisted: false,
           standard: "erc20",
           decimals: 6,
-        });
-      } else if (
-        id === "scroll/erc20/usd_coin" ||
-        (contractAddress === "0x06eFdBFf2a14a7c8E15944D1F4A48F9F95F663A4" && network === "scroll")
-      ) {
-        response.push({
-          id: "scroll/erc20/usd_coin",
-          contract_address: "0x06eFdBFf2a14a7c8E15944D1F4A48F9F95F663A4",
-          ticker: "USDC",
-          name: "USD Coin",
-          units: [
-            {
-              code: "USDC",
-              name: "USDC",
-              magnitude: 6,
-            },
-          ],
-          delisted: false,
-          standard: "erc20",
-          decimals: 6,
-        });
-      } else if (
-        id === "blast/erc20/magic_internet_money" ||
-        (contractAddress === "0x76DA31D7C9CbEAE102aff34D3398bC450c8374c1" && network === "blast")
-      ) {
-        response.push({
-          id: "blast/erc20/magic_internet_money",
-          contract_address: "0x76DA31D7C9CbEAE102aff34D3398bC450c8374c1",
-          ticker: "MIM",
-          name: "Magic Internet Money",
-          units: [
-            {
-              code: "MIM",
-              name: "MIM",
-              magnitude: 18,
-            },
-          ],
-          delisted: false,
-          standard: "erc20",
-          decimals: 18,
         });
       } else if (
         id === "bsc/bep20/binance-peg_bsc-usd" ||

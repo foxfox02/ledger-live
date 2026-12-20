@@ -1,7 +1,8 @@
+import { track } from "@shared/analytics";
+import { TrackScreen } from "@shared/analytics-react";
 import React, { useMemo, useCallback, useEffect, useState } from "react";
 import { Platform, View } from "react-native";
 import { useTranslation } from "~/context/Locale";
-import Config from "react-native-config";
 import { useSelector, useDispatch } from "~/context/hooks";
 import { discoverDevices } from "@ledgerhq/live-common/hw/index";
 import { CompositeScreenProps, useNavigation, useIsFocused } from "@react-navigation/native";
@@ -9,18 +10,14 @@ import { Text, Flex, IconsLegacy, ScrollContainer } from "@ledgerhq/native-ui";
 import { Device } from "@ledgerhq/live-common/hw/actions/types";
 import { DeviceModelId } from "@ledgerhq/types-devices";
 import { getEnv } from "@shared/env";
-import { TrackScreen, track } from "~/analytics";
 import { NavigatorName, ScreenName } from "~/const";
 import { bleDevicesSelector } from "~/reducers/ble";
 import Touchable from "../Touchable";
-import { saveBleDeviceName, updateKnownBleDevice } from "~/actions/ble";
-import {
-  mapDiscoveredDeviceToKnownDevice,
-  saveKnownDeviceName,
-  updateKnownDevice,
-} from "~/reducers/knownDevices";
-import { setHasConnectedDevice, updateMainNavigatorVisibility } from "~/actions/appstate";
-import { setLastConnectedDevice, setReadOnlyMode } from "~/actions/settings";
+import { saveBleDeviceName } from "~/actions/ble";
+import { mapDiscoveredDeviceToKnownDevice, saveKnownDeviceName } from "~/reducers/knownDevices";
+import { updateMainNavigatorVisibility } from "~/actions/appstate";
+import { setReadOnlyMode } from "~/actions/settings";
+import { useSaveDevice } from "LLM/components/DeviceConnection";
 import { BaseComposite, StackNavigatorProps } from "../RootNavigator/types/helpers";
 import { MyLedgerNavigatorStackParamList } from "../RootNavigator/types/MyLedgerNavigator";
 import { MainNavigatorParamList } from "../RootNavigator/types/MainNavigator";
@@ -40,22 +37,28 @@ import {
   ScannedDevice,
   useBleDevicesScanning,
   useHidDevicesDiscovery,
+  useMockServerDevicesDiscovery,
 } from "@ledgerhq/live-dmk-mobile";
+import { isMockServerCompatDeviceId } from "@ledgerhq/live-dmk-shared";
 import styled from "styled-components/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { DisplayedAvailableDevice, DisplayedDevice } from "./DisplayedDevice";
 import BleDeviceNotAvailableDrawer from "./BleDeviceNotAvailableDrawer";
 import { TAB_BAR_HEIGHT } from "../TabBar/shared";
-import { lastConnectedDeviceSelector } from "~/reducers/settings";
+import {
+  isMockServerEnabledSelector,
+  lastConnectedDeviceSelector,
+  mockServerConfigSelector,
+} from "~/reducers/settings";
 import { useAutoSelectDevice } from "./useAutoSelectDevice";
 import { DeviceLockedCheckDrawer } from "./DeviceLockedCheckDrawer";
-import { useMockBleDevicesScanning } from "~/transport/bleTransport/useMockBle";
-import { useMockHidDevicesDiscovery } from "~/transport/useMockHidDiscovery";
-import { makeMockDiscoveredDevice } from "~/transport/mockDiscoveredDevice";
+import { areRealBleAndUsbDisabled } from "~/transport/areRealBleAndUsbDisabled";
+import { toDiscoveredDevice } from "~/transport/toDiscoveredDevice";
 import {
   mapScannedDeviceToDisplayedAvailableDevice,
   mapHidDeviceToDisplayedAvailableDevice,
   mapDeviceLikeToDisplayedDevice,
+  mapMockServerDeviceToDisplayedAvailableDevice,
 } from "./mappers";
 
 export type { SetHeaderOptionsRequest };
@@ -95,6 +98,8 @@ type Props = {
    *    - "Connect an existing Ledger" switches to the "pairing state" where all scanned BLE devices are shown.
    */
   isChoiceDrawerDisplayedOnAddDevice?: boolean;
+  /** Replaces the add device drawer and pairing. `hasDevices`: the displayed list is not empty. */
+  onAddDevice?: (hasDevices: boolean) => void;
   withMyLedgerTracking?: boolean;
   /**
    * If provided, this component will only display devices of the given model ID.
@@ -114,6 +119,10 @@ type Props = {
    * If the device is locked of if any other error occurs, there will be an error drawer displayed to the user until the device is unlocked, the error is resolved or the user closes the drawer.
    */
   performDeviceLockedCheck?: boolean;
+  /**
+   * If true, selecting a device leaves read-only mode as is, for flows that clear it themselves.
+   */
+  keepReadOnlyMode?: boolean;
 };
 
 /**
@@ -125,18 +134,21 @@ export default function SelectDevice({
   onSelect,
   requestToSetHeaderOptions,
   isChoiceDrawerDisplayedOnAddDevice = true,
+  onAddDevice,
   withMyLedgerTracking,
   filterByDeviceModelId,
   children,
   stopBleScanning,
   autoSelectLastConnectedDevice,
   performDeviceLockedCheck = true,
+  keepReadOnlyMode = false,
 }: Props) {
   const { t } = useTranslation();
   const lastConnectedDevice = useSelector(lastConnectedDeviceSelector);
   const [ProxyDevice, setProxyDevice] = useState<Device | undefined>();
 
   const dispatch = useDispatch();
+  const saveDevice = useSaveDevice();
   const isFocused = useIsFocused();
   const { bottom } = useSafeAreaInsets();
 
@@ -151,26 +163,21 @@ export default function SelectDevice({
 
   const [pairingFlowStep, setPairingFlowStep] = useState<PairingFlowStep | null>(null);
 
-  /**
-   * FIXME: Swapping between mock and real hooks is not ideal.
-   * This is a temporary workaround to keep e2e tests working until transport-level mocking is implemented
-   * directly with the DMK, which will allow real hooks to work transparently with mocked transports.
-   * Previously it was working because the discovery mocks were done directly inside the legacy HID and BLE transports.
-   * We have to progressively remove those legacy transports, hence this temporary workaround.
-   */
-  const isMockMode = Boolean(Config.MOCK || Config.DETOX);
+  const isRealBleAndUsbDisabled = areRealBleAndUsbDisabled();
+  const mockServerConfig = useSelector(mockServerConfigSelector);
+  const isMockServerEnabled = useSelector(isMockServerEnabledSelector);
+  const mockServerDevices = useMockServerDevicesDiscovery(isFocused ? mockServerConfig : null);
 
-  const mockHidState = useMockHidDevicesDiscovery(isMockMode);
-  const realHidState = useHidDevicesDiscovery(!isMockMode);
-  const { hidDevices } = isMockMode ? mockHidState : realHidState;
+  const { hidDevices } = useHidDevicesDiscovery(!isRealBleAndUsbDisabled && !isMockServerEnabled);
 
   const scanningEnabled =
-    isFocused && !stopBleScanning && pairingFlowStep !== "pairing" && !deviceToCheckLockedStatus;
+    isFocused &&
+    !isMockServerEnabled &&
+    !stopBleScanning &&
+    pairingFlowStep !== "pairing" &&
+    !deviceToCheckLockedStatus;
 
-  const mockScanningState = useMockBleDevicesScanning(isMockMode && scanningEnabled);
-  const realScanningState = useBleDevicesScanning(!isMockMode && scanningEnabled);
-
-  const bleScanningState = isMockMode ? mockScanningState : realScanningState;
+  const bleScanningState = useBleDevicesScanning(!isRealBleAndUsbDisabled && scanningEnabled);
 
   const scannedDevices = bleScanningState.scannedDevices;
 
@@ -207,29 +214,27 @@ export default function SelectDevice({
   const notifyDeviceSelected = useCallback(
     (device: Device, discoveredDevice: DiscoveredDevice) => {
       dispatch(updateMainNavigatorVisibility(true));
-      dispatch(setLastConnectedDevice(device));
-      dispatch(setHasConnectedDevice(true));
+      saveDevice({
+        lastConnectedDevice: device,
+        knownDevice: mapDiscoveredDeviceToKnownDevice(discoveredDevice),
+      });
       onSelect(device, discoveredDevice);
-      dispatch(setReadOnlyMode(false));
-      dispatch(updateKnownDevice(mapDiscoveredDeviceToKnownDevice(discoveredDevice)));
-      if (!device.wired) {
-        dispatch(
-          updateKnownBleDevice({
-            id: device.deviceId,
-            name: device.deviceName ?? "",
-            modelId: device.modelId,
-          }),
-        );
-      }
+      if (!keepReadOnlyMode) dispatch(setReadOnlyMode(false));
     },
-    [dispatch, onSelect],
+    [dispatch, keepReadOnlyMode, onSelect, saveDevice],
   );
 
   const checkDeviceStatus = useCallback(
     (displayedDevice: DisplayedAvailableDevice) => {
       const isMockEnv = getEnv("MOCK");
-      const isSpeculos = displayedDevice.device.deviceId.startsWith("speculos|");
-      if (performDeviceLockedCheck && !isMockEnv && !isSpeculos) {
+      const { deviceId } = displayedDevice.device;
+      const isSpeculos = deviceId.startsWith("speculos|");
+      if (
+        performDeviceLockedCheck &&
+        !isMockEnv &&
+        !isSpeculos &&
+        !isMockServerCompatDeviceId(deviceId)
+      ) {
         setDeviceToCheckLockedStatus(displayedDevice);
       } else {
         notifyDeviceSelected(displayedDevice.device, displayedDevice.discoveredDevice);
@@ -266,8 +271,9 @@ export default function SelectDevice({
       });
 
       const isMockEnv = getEnv("MOCK");
+      const isMockServerDevice = isMockServerCompatDeviceId(deviceId);
       const isNonBleDebugDevice =
-        deviceId.includes("httpdebug") || deviceId.startsWith("speculos|");
+        deviceId.includes("httpdebug") || deviceId.startsWith("speculos|") || isMockServerDevice;
       if (!wired && !isMockEnv && !isNonBleDebugDevice) {
         setSelectedBleDevice(displayedDevice);
       } else {
@@ -279,11 +285,12 @@ export default function SelectDevice({
         }
 
         // Non-BLE debug devices can be selected without scan availability.
-        if (isNonBleDebugDevice) {
+        const canSelectWithoutScan = isNonBleDebugDevice && !isMockServerDevice;
+        if (canSelectWithoutScan) {
           checkDeviceStatus({
             device: displayedDevice.device,
             available: true,
-            discoveredDevice: makeMockDiscoveredDevice(displayedDevice.device),
+            discoveredDevice: toDiscoveredDevice(displayedDevice.device),
           });
         }
       }
@@ -366,7 +373,7 @@ export default function SelectDevice({
    * Auto selection of the last connected device
    */
   useAutoSelectDevice({
-    enabled: isFocused,
+    enabled: isFocused && !isMockServerEnabled,
     deviceToAutoSelect: autoSelectLastConnectedDevice ? lastConnectedDevice : null,
     hidDevices,
     onAutoSelect: handleOnSelect,
@@ -374,6 +381,13 @@ export default function SelectDevice({
   });
 
   const deviceList = useMemo(() => {
+    if (isMockServerEnabled) {
+      const devices = mockServerDevices.map(mapMockServerDeviceToDisplayedAvailableDevice);
+      return filterByDeviceModelId
+        ? devices.filter(d => d.device.modelId === filterByDeviceModelId)
+        : devices;
+    }
+
     let devices: DisplayedDevice[] = bleKnownDevices
       .map((knownDevice): DisplayedDevice => {
         const matchingNewDevice = findMatchingNewDevice(
@@ -398,7 +412,7 @@ export default function SelectDevice({
         {
           device: ProxyDevice,
           available: true,
-          discoveredDevice: makeMockDiscoveredDevice(ProxyDevice),
+          discoveredDevice: toDiscoveredDevice(ProxyDevice),
         },
         ...devices,
       ];
@@ -407,7 +421,15 @@ export default function SelectDevice({
     return filterByDeviceModelId
       ? devices.filter(d => d.device.modelId === filterByDeviceModelId)
       : devices;
-  }, [bleKnownDevices, filteredScannedDevices, hidDevices, ProxyDevice, filterByDeviceModelId]);
+  }, [
+    isMockServerEnabled,
+    mockServerDevices,
+    bleKnownDevices,
+    filteredScannedDevices,
+    hidDevices,
+    ProxyDevice,
+    filterByDeviceModelId,
+  ]);
 
   // update device name on store when needed
   useEffect(() => {
@@ -449,6 +471,19 @@ export default function SelectDevice({
     setIsAddNewDrawerOpen(false);
     setIsPairingDevices(true);
   }, [dispatch]);
+
+  const hasDevices = deviceList.length > 0;
+  const onAddDevicePress = useCallback(() => {
+    if (onAddDevice) onAddDevice(hasDevices);
+    else if (isChoiceDrawerDisplayedOnAddDevice) onAddNewPress();
+    else openBlePairingFlow();
+  }, [
+    onAddDevice,
+    hasDevices,
+    isChoiceDrawerDisplayedOnAddDevice,
+    onAddNewPress,
+    openBlePairingFlow,
+  ]);
 
   // Makes sure that on go back/unmount the visibility of the bottom tab bar is reset
   useEffect(() => {
@@ -588,9 +623,8 @@ export default function SelectDevice({
                   </Text>
                   {deviceList.length > 0 && (
                     <Touchable
-                      onPress={
-                        isChoiceDrawerDisplayedOnAddDevice ? onAddNewPress : openBlePairingFlow
-                      }
+                      touchableTestID="select-device-add-new"
+                      onPress={onAddDevicePress}
                       {...addNewButtonEventProps}
                     >
                       <Flex flexDirection="row" alignItems="center">
@@ -615,9 +649,7 @@ export default function SelectDevice({
                   ) : (
                     <Touchable
                       touchableTestID="connect-with-bluetooth"
-                      onPress={
-                        isChoiceDrawerDisplayedOnAddDevice ? onAddNewPress : openBlePairingFlow
-                      }
+                      onPress={onAddDevicePress}
                       {...addNewButtonEventProps}
                     >
                       <Flex

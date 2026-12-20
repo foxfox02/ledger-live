@@ -1,11 +1,16 @@
 import BigNumber from "bignumber.js";
-import { PROGRAM_ID } from "../../constants";
+import { PROGRAM_ID, TRANSACTION_TYPE } from "../../constants";
 import type { DelegatedProvingResponse } from "../../types";
 import {
+  AleoDecryptedRecordResponse,
+  AleoGetTokensResponse,
   AleoPrivateRecord,
   AleoPublicTransaction,
   AleoPublicTransactionDetailsResponse,
   AleoPublicTransactionsResponse,
+  AleoRecordScannerStatusResponse,
+  AleoTokenDetails,
+  AleoTransition,
   EnrichedPrivateRecord,
 } from "../../types";
 
@@ -215,6 +220,9 @@ export const testnetViewKey = "AViewKey1jyaKC65RhaGN3b6h79hLdwTBk3YAMbRL1MMeCArL
 export const testnetAddress = "aleo1uhf67fhy46jvv5hadf586pkdarax6ppuzq8xtpk7jdk9hhujku8sfa39ml";
 export const testnetLedgerAccountId = `js:2:aleo_testnet:${testnetAddress}:`;
 
+export const testnetSponsorAddress =
+  "aleo1xaytw2vtvhz2szhgjzqetadzjd92w2fdx233vq4fq3jdfd9ety8sna28t3";
+
 // Inbound native transfer_public from a third party.
 export const referenceTransferPublicTx = {
   id: "at1tywkrphxmm47ry8zrr30h27ae9st4lnza295mkgu0tgals2qlqpsy797ng",
@@ -225,6 +233,11 @@ export const referenceTransferPublicTx = {
   value: 1000000,
   fee: 2725,
 };
+
+// Bond tx: at12c59u57ehxv6utj0pl66d6a58ca8ml9uptttreqzx2jwv7d04q9qwjue6y
+export const testnetBondedMicrocredits = 10_010_000_000n;
+export const testnetBondedValidator =
+  "aleo1vfukg8ky2mhfprw63s0k0hl4vvd8573s6fkn8cv9y0ca6q27eq8qwdnxls";
 
 // Rejected self-transfer (sender === recipient === testnetAddress on credits.aleo, so it
 // classifies as type "IN" — this account's only 2 Rejected txs are both self-transfers).
@@ -361,6 +374,13 @@ export const testnetInboundPrivateToPublicTx: AleoPublicTransaction = {
 
 export const TEST_TOKEN_PROGRAM_ID = "test_usad_stablecoin.aleo";
 
+export const testnetSpentTokenRecord: AleoDecryptedRecordResponse = {
+  owner: `${testnetAddress}.private`,
+  data: { amount: "1u128.private" },
+  nonce: "1344917106254048670972991786623247617474892323390373138993206886249401722645group",
+  version: 1,
+};
+
 // Outgoing transfer_private_to_public (credits) — testnetAddress converts a private record to
 // a THIRD PARTY's public balance (not itself). Exercises getTokenOutDetails's PRIVATE_TO_PUBLIC
 // branch, which is program-agnostic (reads plaintext public inputs, no token-argument offset).
@@ -430,6 +450,26 @@ export const testnetOutgoingPrivateTokenRecord: AleoPrivateRecord = {
   transition_index: 0,
 };
 
+export const testnetRejectedFeePrivateRecord: AleoPrivateRecord = {
+  block_height: 20656603,
+  block_timestamp: 1792492512,
+  commitment: "4505465134862761021643503653731200046530219367402124313452775573574726492518field",
+  function_name: "fee_private",
+  output_index: 0,
+  owner: "4376890048891554766371961235062563625708746456629390535882860164705933280131field",
+  program_name: "credits.aleo",
+  record_ciphertext:
+    "record1qvqspgt05qckmjxus557tr0ur585cst9ea04lczxgn8e5awagcuew6srqyxx66trwfhkxun9v35hguerqqpqzq9huyq48lw3zs8zgv75xfacyazrpt9q93xpdx2y90723a245lr4q0cecn7m8uanwrdvqhsjze099xrgndjp6kw9cnvhfzsaux5phv33yk3yp6d",
+  record_name: "credits",
+  sender: testnetAddress,
+  spent: false,
+  tag: "2086831152375011096791603408492419483799495439756428028912427032740634880179field",
+  transaction_id: "at1d0ptg5xkeclply3g83mc93f4upqmnq7et3ydwcxdwpy6wzh7kypsn4u8ne    ",
+  transition_id: "au1ka3yp4qcg30tywcczlyxqzyaceg65a2t2psm0ymwjtlgr8svjyxssvfekm    ",
+  transaction_index: 0,
+  transition_index: 0,
+};
+
 export const getMockedRecord = (overrides?: Partial<AleoPrivateRecord>): AleoPrivateRecord => ({
   transaction_id: "tx123",
   block_height: 100,
@@ -447,6 +487,59 @@ export const getMockedRecord = (overrides?: Partial<AleoPrivateRecord>): AleoPri
   tag: "tag123",
   transition_id: "transition123",
   transaction_index: 0,
+  ...overrides,
+});
+
+export const getMockedDecryptedRecord = (
+  overrides?: Partial<AleoDecryptedRecordResponse>,
+): AleoDecryptedRecordResponse => ({
+  owner: "aleo1zcwqycj02lccfuu57dzjhva7w5dpzc7pngl0sxjhp58t6vlnnqxs6lnp6f.private",
+  data: { microcredits: "800000u64.private" },
+  nonce: "7349790946519678882609199286010273702044020144797298963772495833343454197352group",
+  version: 1,
+  ...overrides,
+});
+
+export const getMockedRecordScannerStatus = (
+  overrides?: Partial<AleoRecordScannerStatusResponse>,
+): AleoRecordScannerStatusResponse => ({
+  synced: true,
+  percentage: 100,
+  sync_start_height: 0,
+  synced_up_to: 20985061,
+  ...overrides,
+});
+
+export const getMockedTokenDetails = (overrides?: Partial<AleoTokenDetails>): AleoTokenDetails => ({
+  token_id: "token123field",
+  token_id_datatype: null,
+  token_standard: null,
+  symbol: "TKN",
+  display: "Token",
+  program_name: "token_b.aleo",
+  decimals: 6,
+  total_supply: "1000000000000",
+  verified: true,
+  token_icon_url: "https://example.com/token.png",
+  price: "1.23",
+  price_change_percentage_24h: "0.5",
+  fully_diluted_value: null,
+  total_market_cap: "1230000000",
+  volume_24h: "45000",
+  ...overrides,
+});
+
+export const getMockedGetTokensResponse = (
+  overrides?: Partial<AleoGetTokensResponse>,
+): AleoGetTokensResponse => ({
+  pagination: {
+    limit: 20,
+    offset: 0,
+    total_count: 1,
+    has_next: false,
+    has_previous: false,
+  },
+  data: [getMockedTokenDetails()],
   ...overrides,
 });
 
@@ -612,4 +705,74 @@ export const getMockedDelegatedProvingResponse = (): DelegatedProvingResponse =>
     status: "Accepted",
     status_code: 200,
   },
+});
+
+export const mockedFeePublicBase = 2725n;
+export const mockedFeePrivateBase = 2308n;
+
+export const getMockedFeePublicTransition = ({
+  payer,
+  base = mockedFeePublicBase,
+  priority = 0n,
+}: {
+  payer: string;
+  base?: bigint;
+  priority?: bigint;
+}): AleoTransition => ({
+  id: "au1feepublic",
+  scm: "scm1",
+  tcm: "tcm1",
+  tpk: "tpk1",
+  inputs: [
+    { id: "input1", type: "public", value: `${base}u64` },
+    { id: "input2", type: "public", value: `${priority}u64` },
+    { id: "input3", type: "public", value: "7513216field" },
+  ],
+  outputs: [
+    {
+      id: "output1",
+      type: "future",
+      value: `{\n  program_id: credits.aleo,\n  function_name: fee_public,\n  arguments: [\n    ${payer},\n    ${base + priority}u64\n  ]\n}`,
+    },
+  ],
+  program: PROGRAM_ID.CREDITS,
+  function: "fee_public",
+});
+
+export const getMockedFeePrivateTransition = ({
+  base = mockedFeePrivateBase,
+  priority = 0n,
+}: {
+  base?: bigint;
+  priority?: bigint;
+} = {}): AleoTransition => ({
+  id: "au1feeprivate",
+  scm: "scm1",
+  tcm: "tcm1",
+  tpk: "tpk1",
+  inputs: [
+    { id: "input1", type: "record", tag: "123field" },
+    { id: "input2", type: "public", value: `${base}u64` },
+    { id: "input3", type: "public", value: `${priority}u64` },
+    { id: "input4", type: "public", value: "7513216field" },
+  ],
+  outputs: [{ id: "output1", type: "record", tag: "456field" }],
+  program: PROGRAM_ID.CREDITS,
+  function: "fee_private",
+});
+
+export const getMockedBondTransition = (overrides?: Partial<AleoTransition>): AleoTransition => ({
+  id: "au1bond",
+  scm: "scm1",
+  tcm: "tcm1",
+  tpk: "tpk1",
+  inputs: [
+    { id: "input1", type: "public", value: testnetBondedValidator },
+    { id: "input2", type: "public", value: testnetAddress },
+    { id: "input3", type: "public", value: `${testnetBondedMicrocredits}u64` },
+  ],
+  outputs: [],
+  program: PROGRAM_ID.CREDITS,
+  function: TRANSACTION_TYPE.BOND_PUBLIC,
+  ...overrides,
 });

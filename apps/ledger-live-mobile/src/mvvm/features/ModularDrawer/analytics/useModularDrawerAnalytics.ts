@@ -1,5 +1,6 @@
+import { track } from "@shared/analytics";
+import { toTrackingFlow } from "@features/flow-receive";
 import { useCallback } from "react";
-import { track } from "~/analytics/segment";
 import {
   MODULAR_DRAWER_PAGE_NAME,
   ModularDrawerEventName,
@@ -29,6 +30,7 @@ export const useModularDrawerAnalytics = () => {
         drawerConfig || {};
       const analyticsParams = {
         ...params,
+        flow: toTrackingFlow(params.flow),
         ...(formatAssetConfig && { asset_component_features: formatAssetsConfig(assetsConfig) }),
         ...(formatNetworkConfig && {
           network_component_features: formatNetworksConfig(networksConfig),

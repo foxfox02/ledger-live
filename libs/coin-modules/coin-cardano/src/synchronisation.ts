@@ -29,6 +29,7 @@ import {
   getBipPathString,
   getMemoFromTx,
   getOperationType,
+  isFailedTransaction,
   isHexString,
   mergeTokens,
 } from "./logic";
@@ -43,9 +44,13 @@ import {
   ProtocolParams,
   StakeCredential,
 } from "./types";
+import type { CardanoContext } from "./config";
 
 export const makeGetAccountShape =
-  (signerContext: SignerContext<CardanoSigner>): GetAccountShape<CardanoAccount> =>
+  (
+    signerContext: SignerContext<CardanoSigner>,
+    context: CardanoContext,
+  ): GetAccountShape<CardanoAccount> =>
   async (info, { blacklistedTokenIds }) => {
     const {
       currency,
@@ -95,12 +100,13 @@ export const makeGetAccountShape =
         ? lastBlockHeight - requiredConfirmations
         : 0;
 
+    const config = await context.config(currency.id);
     const {
       transactions: newTransactions,
       blockHeight,
       externalCredentials,
       internalCredentials,
-    } = await getTransactions(xpub, accountIndex, initialAccount, syncFromBlockHeight, currency);
+    } = await getTransactions(config, xpub, accountIndex, initialAccount, syncFromBlockHeight);
 
     const accountCredentialsMap = [...externalCredentials, ...internalCredentials].reduce(
       (finalMap, cred) => {
@@ -147,8 +153,8 @@ export const makeGetAccountShape =
           stakeCred: stakeCredential,
         }).getBech32(),
       }));
-    const cardanoNetworkInfo = await fetchNetworkInfo(currency);
-    const delegationInfo = await getDelegationInfo(currency, stakeCredential.key);
+    const cardanoNetworkInfo = await fetchNetworkInfo(config);
+    const delegationInfo = await getDelegationInfo(config, stakeCredential.key);
 
     const minAdaForTokens = calculateMinAdaForTokens(
       freshAddresses[0].address,
@@ -159,7 +165,6 @@ export const makeGetAccountShape =
       utxosSum,
       minAdaForTokens,
       rewards: delegationInfo?.rewards ?? new BigNumber(0),
-      delegatedToDRep: !!delegationInfo?.dRepHex,
     });
 
     const newOperations = newTransactions.map(t =>
@@ -295,6 +300,7 @@ export function mapTxToAccountOperation(
     subOperations,
     blockHeight: tx.blockHeight,
     date: new Date(tx.timestamp),
+    hasFailed: isFailedTransaction(tx),
     extra: extra,
     blockHash: undefined,
   };

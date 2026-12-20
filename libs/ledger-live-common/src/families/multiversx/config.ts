@@ -1,16 +1,4 @@
-import { ConfigInfo } from "@ledgerhq/live-config/LiveConfig";
+import { multiversxDefaults } from "@ledgerhq/coin-multiversx/config";
+import { currencyDefaultsToLiveConfig } from "../../config";
 
-export const multiversxConfig: Record<string, ConfigInfo> = {
-  config_currency_multiversx: {
-    type: "object",
-    default: {
-      status: {
-        type: "active",
-        features: [
-          { id: "blockchain_txs", status: "active" },
-          { id: "staking_txs", status: "active" },
-        ],
-      },
-    },
-  },
-};
+export const multiversxConfig = currencyDefaultsToLiveConfig(multiversxDefaults);

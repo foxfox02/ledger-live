@@ -6,6 +6,7 @@ import type { MarketCurrencyData } from "@ledgerhq/live-common/market/utils/type
 import { flattenAccounts, isTokenAccount } from "@ledgerhq/live-common/account/index";
 import { getAvailableAccountsById } from "@ledgerhq/live-common/exchange/swap/utils/index";
 import { useRampCatalog } from "@ledgerhq/live-common/platform/providers/RampCatalogProvider/useRampCatalog";
+import { useTradeAvailability } from "@ledgerhq/asset-detail";
 import useEnv from "@features/platform-env";
 import { useFeatureFlaggedCurrencies } from "@features/platform-currencies";
 import {
@@ -14,17 +15,18 @@ import {
   type MarketCurrencyRampLedgerIds,
 } from "LLD/features/Market/utils/rampCatalogAvailability";
 import { accountsSelector } from "~/renderer/reducers/accounts";
-import { openModal } from "~/renderer/actions/modals";
 import { useOpenSendFlow } from "LLD/features/Send/hooks/useOpenSendFlow";
 import { ASSET_DETAIL_TRACKING_PAGE_NAME } from "LLD/features/AssetDetail/constants";
 import { isAssetDetailPageLoading } from "LLD/features/AssetDetail/utils/isAssetDetailPageLoading";
 import { useTranslation } from "react-i18next";
-import { track } from "~/renderer/analytics/segment";
-import { setTrackingSource } from "~/renderer/analytics/TrackPage";
+import { setTrackingSource, track } from "@shared/analytics";
 import { useBuyNavigation } from "LLD/features/Market/hooks/useBuyNavigation";
 import { useSellNavigation } from "LLD/features/Market/hooks/useSellNavigation";
+import { useSwapNavigation } from "LLD/features/Market/hooks/useSwapNavigation";
+import { useSwapConsoleAbtest } from "LLD/features/AssetDetail/hooks/useSwapConsoleAbtest";
 import { resolveRampLedgerIds } from "LLD/features/AssetDetail/utils/resolveRampLedgerIds";
 
+import { openReceiveFlow } from "LLD/features/Receive";
 type UseActionBarViewModelProps = Readonly<{
   distributionItem?: DistributionItem;
   ledgerCurrency?: CryptoOrTokenCurrency;
@@ -35,20 +37,20 @@ type UseActionBarViewModelProps = Readonly<{
   isMarketLoading: boolean;
 }>;
 
+export type ActionBarActionId = "swap" | "receive" | "buy" | "sell" | "send";
+
+export type ActionBarAction = Readonly<{
+  id: ActionBarActionId;
+  label: string;
+  isDisabled: boolean;
+  onClick: () => void;
+  isHighlighted: boolean;
+}>;
+
 export type ActionBarViewModel = Readonly<{
   showSkeleton: boolean;
   isCurrencySupported: boolean;
-  receiveLabel: string;
-  buyLabel: string;
-  sellLabel: string;
-  sendLabel: string;
-  isBuyEnabled: boolean;
-  isSellEnabled: boolean;
-  isSendEnabled: boolean;
-  onBuy: () => void;
-  onSell: () => void;
-  onSend: () => void;
-  onReceive: () => void;
+  actions: readonly ActionBarAction[];
 }>;
 
 function pickPrimaryAccount(accounts: AccountLike[]): AccountLike | undefined {
@@ -95,6 +97,8 @@ export function useActionBarViewModel({
   const openSendFlow = useOpenSendFlow();
   const { navigateToBuy } = useBuyNavigation();
   const { navigateToSell } = useSellNavigation();
+  const { navigateToSwap } = useSwapNavigation();
+  const { isQuickActionEnabled } = useSwapConsoleAbtest();
   const { isCurrencyAvailable } = useRampCatalog();
   const { deactivatedCurrencyIds } = useFeatureFlaggedCurrencies(!!useEnv("MOCK"));
 
@@ -124,6 +128,9 @@ export function useActionBarViewModel({
     [rampMarketCurrencyRef, isCurrencyAvailable],
   );
 
+  const { availableOnSwap } = useTradeAvailability(rampActiveLedgerIds);
+  const isSwapVisible = isQuickActionEnabled && availableOnSwap && ledgerCurrency !== undefined;
+
   const primaryAccount = useMemo(
     () => resolvePrimaryAccount(distributionItem, ledgerCurrency, allAccounts),
     [distributionItem, ledgerCurrency, allAccounts],
@@ -150,20 +157,11 @@ export function useActionBarViewModel({
     Boolean(marketCurrencyData),
   );
 
-  const { isBuyEnabled, isSellEnabled, isSendEnabled } = useMemo(
-    () => ({
-      isBuyEnabled: canBuyOnRamp,
-      isSellEnabled: canSellOnRamp && walletAllowsSellSend,
-      isSendEnabled: walletAllowsSellSend,
-    }),
-    [canBuyOnRamp, canSellOnRamp, walletAllowsSellSend],
-  );
-
   const trackingCurrencyId =
     ledgerCurrency?.id ?? distributionItem?.currency.id ?? rampActiveLedgerIds[0];
   const rampNavigationCurrencyIds =
     rampActiveLedgerIds.length > 1 ? rampActiveLedgerIds : undefined;
-  const sendCurrencyIds = useMemo(() => {
+  const assetCurrencyIds = useMemo(() => {
     if (ledgerIds && ledgerIds.length > 0) return ledgerIds;
     if (trackingCurrencyId) return [trackingCurrencyId];
     return undefined;
@@ -176,7 +174,10 @@ export function useActionBarViewModel({
       page: ASSET_DETAIL_TRACKING_PAGE_NAME,
     });
     setTrackingSource(ASSET_DETAIL_TRACKING_PAGE_NAME);
-    navigateToBuy(ledgerCurrency, tickerHint, { currencyIds: rampNavigationCurrencyIds });
+    navigateToBuy(ledgerCurrency, tickerHint, {
+      currencyIds: rampNavigationCurrencyIds,
+      source: ASSET_DETAIL_TRACKING_PAGE_NAME,
+    });
   }, [ledgerCurrency, tickerHint, navigateToBuy, trackingCurrencyId, rampNavigationCurrencyIds]);
 
   const onSell = useCallback(() => {
@@ -186,7 +187,10 @@ export function useActionBarViewModel({
       page: ASSET_DETAIL_TRACKING_PAGE_NAME,
     });
     setTrackingSource(ASSET_DETAIL_TRACKING_PAGE_NAME);
-    navigateToSell(ledgerCurrency, tickerHint, { currencyIds: rampNavigationCurrencyIds });
+    navigateToSell(ledgerCurrency, tickerHint, {
+      currencyIds: rampNavigationCurrencyIds,
+      source: ASSET_DETAIL_TRACKING_PAGE_NAME,
+    });
   }, [ledgerCurrency, tickerHint, navigateToSell, trackingCurrencyId, rampNavigationCurrencyIds]);
 
   const onSend = useCallback(() => {
@@ -197,37 +201,95 @@ export function useActionBarViewModel({
     });
     openSendFlow({
       source: ASSET_DETAIL_TRACKING_PAGE_NAME,
-      currencyIds: sendCurrencyIds,
+      currencyIds: assetCurrencyIds,
     });
-  }, [openSendFlow, sendCurrencyIds, trackingCurrencyId]);
+  }, [openSendFlow, assetCurrencyIds, trackingCurrencyId]);
 
   const onReceive = useCallback(() => {
     track("button_clicked", {
       button: "receive",
       currency: trackingCurrencyId,
       page: ASSET_DETAIL_TRACKING_PAGE_NAME,
+      flow: "receive",
+      source: ASSET_DETAIL_TRACKING_PAGE_NAME,
     });
     dispatch(
-      openModal("MODAL_RECEIVE", {
+      openReceiveFlow({
         sourcePage: ASSET_DETAIL_TRACKING_PAGE_NAME,
-        ...(primaryAccount ? { account: primaryAccount, parentAccount: primaryParentAccount } : {}),
+        currencyIds: assetCurrencyIds,
+        legacyAccount: primaryAccount
+          ? { account: primaryAccount, parentAccount: primaryParentAccount }
+          : undefined,
       }),
     );
-  }, [dispatch, primaryAccount, primaryParentAccount, trackingCurrencyId]);
+  }, [assetCurrencyIds, dispatch, primaryAccount, primaryParentAccount, trackingCurrencyId]);
+
+  const onSwap = useCallback(() => {
+    if (!ledgerCurrency) return;
+    track("button_clicked", {
+      button: "swap",
+      currency: trackingCurrencyId,
+      page: ASSET_DETAIL_TRACKING_PAGE_NAME,
+    });
+    setTrackingSource(ASSET_DETAIL_TRACKING_PAGE_NAME);
+    void navigateToSwap(ledgerCurrency, { source: ASSET_DETAIL_TRACKING_PAGE_NAME, ledgerIds });
+  }, [ledgerCurrency, ledgerIds, navigateToSwap, trackingCurrencyId]);
+
+  const actions = useMemo(() => {
+    const candidates: Array<ActionBarAction | false> = [
+      isSwapVisible && {
+        id: "swap",
+        label: t("quickActions.swap"),
+        isDisabled: false,
+        onClick: onSwap,
+        isHighlighted: true,
+      },
+      {
+        id: "receive",
+        label: t("quickActions.receive"),
+        isDisabled: false,
+        onClick: onReceive,
+        isHighlighted: !isSwapVisible,
+      },
+      canBuyOnRamp && {
+        id: "buy",
+        label: t("quickActions.buy"),
+        isDisabled: false,
+        onClick: onBuy,
+        isHighlighted: false,
+      },
+      {
+        id: "sell",
+        label: t("quickActions.sell"),
+        isDisabled: !(canSellOnRamp && walletAllowsSellSend),
+        onClick: onSell,
+        isHighlighted: false,
+      },
+      {
+        id: "send",
+        label: t("quickActions.send"),
+        isDisabled: !walletAllowsSellSend,
+        onClick: onSend,
+        isHighlighted: false,
+      },
+    ];
+    return candidates.filter((action): action is ActionBarAction => action !== false);
+  }, [
+    t,
+    isSwapVisible,
+    canBuyOnRamp,
+    canSellOnRamp,
+    walletAllowsSellSend,
+    onSwap,
+    onReceive,
+    onBuy,
+    onSell,
+    onSend,
+  ]);
 
   return {
     showSkeleton: isPageLoading,
     isCurrencySupported: rampActiveLedgerIds.length > 0,
-    receiveLabel: t("quickActions.receive"),
-    buyLabel: t("quickActions.buy"),
-    sellLabel: t("quickActions.sell"),
-    sendLabel: t("quickActions.send"),
-    isBuyEnabled,
-    isSellEnabled,
-    isSendEnabled,
-    onBuy,
-    onSell,
-    onSend,
-    onReceive,
+    actions,
   };
 }

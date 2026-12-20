@@ -9,11 +9,12 @@ import {
 } from "@ledgerhq/live-common/flows/send/hooks/useSendFlowSignatureCore";
 import { useDispatch, useSelector } from "~/context/hooks";
 import { updateAccountWithUpdater } from "~/actions/accounts";
-import { mevProtectionSelector } from "~/reducers/settings";
+import { lastConnectedDeviceSelector, mevProtectionSelector } from "~/reducers/settings";
 import { broadcastLogger } from "~/datadog";
 import { useTransactionDeviceAction } from "~/hooks/deviceActions";
 import { useSendFlowActions, useSendFlowData } from "../../../context/SendFlowContext";
 import { useSendSignature } from "../../../context/SendSignatureContext";
+import { useSignatureTracking } from "./useSignatureTracking";
 
 /**
  * DeviceAction-based signature step view model (used when `useDeviceActionSignatureSend` is enabled).
@@ -24,13 +25,15 @@ export function useSignatureDeviceActionViewModel() {
   const { state } = useSendFlowData();
   const { finishSigning, stopSigning } = useSendSignature();
   const reduxDispatch = useDispatch();
+  const { trackDeviceConfirmation, trackSignatureError } = useSignatureTracking();
 
   const { account, parentAccount, currency } = state.account;
   const transaction = state.transaction.transaction;
   const txStatus = state.transaction.status;
 
   const mevProtected = useSelector(mevProtectionSelector);
-  const [selectedDevice, setSelectedDevice] = useState<Device | null>(null);
+  const lastConnectedDevice = useSelector(lastConnectedDeviceSelector);
+  const [selectedDevice, setSelectedDevice] = useState<Device | null>(lastConnectedDevice ?? null);
   const isSigningCompletedRef = useRef(false);
 
   const action = useTransactionDeviceAction();
@@ -104,10 +107,11 @@ export function useSignatureDeviceActionViewModel() {
 
       if ("signedOperation" in result && result.signedOperation) {
         isSigningCompletedRef.current = true;
+        trackDeviceConfirmation();
         onDeviceActionResult(result);
       }
     },
-    [onDeviceActionResult],
+    [onDeviceActionResult, trackDeviceConfirmation],
   );
 
   // Explicit dismiss of the sheet (close button / backdrop) closes the overlay and leaves the user
@@ -128,6 +132,7 @@ export function useSignatureDeviceActionViewModel() {
     selectedDevice,
     setSelectedDevice,
     onDeviceActionResultCompleted,
+    onSignatureError: trackSignatureError,
     onUserCancel,
   };
 }

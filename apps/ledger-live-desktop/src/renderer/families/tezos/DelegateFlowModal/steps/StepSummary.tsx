@@ -11,7 +11,7 @@ import {
 } from "@ledgerhq/live-common/families/tezos/react";
 import { Baker } from "@ledgerhq/live-common/families/tezos/types";
 import { Trans } from "react-i18next";
-import TrackPage from "~/renderer/analytics/TrackPage";
+import { TrackScreen } from "@shared/analytics-react";
 import { openURL } from "~/renderer/linking";
 import AccountFooter from "~/renderer/modals/Send/AccountFooter";
 import Box from "~/renderer/components/Box";
@@ -82,7 +82,7 @@ const StepSummary = ({ account, transaction, eventType, transitionTo, status }: 
 
   return (
     <Box flow={4} mx={40}>
-      <TrackPage
+      <TrackScreen
         category={`Delegation Flow${eventType ? ` (${eventType})` : ""}`}
         name="Step Summary"
         flow="stake"
@@ -238,6 +238,7 @@ export const StepSummaryFooter = ({
   t,
   account,
   parentAccount,
+  transaction,
   error,
   status,
   bridgePending,
@@ -246,7 +247,8 @@ export const StepSummaryFooter = ({
   if (!account) return null;
 
   const anyError: Error | undefined | null = error || Object.values(status.errors)[0];
-  const canNext = !bridgePending && !anyError;
+  const validatorMissing = transaction?.mode === "delegate" && !transaction.recipient;
+  const canNext = !bridgePending && !anyError && !validatorMissing;
   return (
     <Box horizontal alignItems="center" flow={2} grow>
       {!anyError || anyError === status.errors.sender ? (

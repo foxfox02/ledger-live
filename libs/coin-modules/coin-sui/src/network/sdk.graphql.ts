@@ -1,22 +1,19 @@
-import { log } from "@ledgerhq/logs";
-import { promiseAllBatched } from "@ledgerhq/live-promise";
-import type {
-  CoinBalance,
-  Checkpoint,
-  DelegatedStake,
-  SuiTransactionBlockResponse,
-} from "@mysten/sui/jsonRpc";
+import type { Logger } from "@ledgerhq/coin-module-framework/config";
+import { promiseAllBatched } from "@ledgerhq/coin-module-framework/promises";
 import { normalizeSuiAddress, toBase64 } from "@mysten/sui/utils";
 import { createSuiGraphQLClient, type SuiGraphQLClient } from "./graphql/client";
-import coinConfig from "../config";
-import type { SuiValidator } from "../types";
-import { fetcher } from "./fetcher";
+import type { SuiResolvedContext } from "../config";
+import { getConcurrency, getGraphqlUrl } from "../tuning";
+import type { DelegatedStake, SuiValidator } from "../types";
+import type { MinimalCheckpoint, SuiCoinBalance, SuiTransactionResponse } from "./types";
+import { createConfigFetcher } from "./fetcher";
 import {
   ALL_BALANCES_BY_OWNER,
   BATCH_RATES_15,
   BLOCK_BY_SEQUENCE,
   CHECKPOINT_BY_DIGEST,
   CHECKPOINT_BY_SEQUENCE,
+  CHECKPOINT_DIGESTS_50,
   EXCHANGE_RATE_AT_EPOCH,
   EXECUTE_TRANSACTION,
   LATEST_CHECKPOINT_SEQUENCE,
@@ -28,38 +25,40 @@ import {
   type SuiSystemStateResult,
 } from "./graphql/queries";
 import {
-  graphqlTxToJsonRpcResponse,
+  graphqlTxToSuiTransaction,
   isFinalizedTxNode,
   mapEventNodeContents,
 } from "./graphql/transactions";
 import {
-  assertSystemStateJson,
-  computeApy,
-  computeStakeRewards,
   extractFailureError,
-  fromSystemStateJson,
-  groupStakedSuiByPool,
   parseExchangeRateNode,
-  planActivationRateLookups,
-  poolRefsFromSystemState,
   shortenCoinType,
   unwrapGraphQL,
   validateStakedSuiNodes,
-  type PoolRefs,
   type StakeNode,
+} from "./graphql/utils";
+import {
+  assertSystemStateJson,
+  applyValidatorApy,
+  planValidatorApyLookups,
+  computeStakeRewards,
+  fromSystemStateJson,
+  groupStakedSuiByPool,
+  planActivationRateLookups,
+  poolRefsFromSystemState,
+  type PoolRefs,
   type StakeRatePlans,
   type SuiSystemStateInnerJson,
   type ExchangeRate,
-} from "./graphql/utils";
+} from "./staking";
 import type { VariablesOf } from "./graphql/tada";
 import {
-  APY_LOOKBACK_EPOCHS,
   BLOCK_TXS_PAGE_SIZE,
+  CHECKPOINT_DIGEST_BATCH_SIZE,
   EVENTS_PAGE_SIZE,
   MAX_CURSOR_RETRIES,
   MAX_PAGES,
   RATE_BATCH_CHUNK_SIZE,
-  RATE_CHUNK_CONCURRENCY,
   STAKES_PAGE_SIZE,
 } from "./graphql/constants";
 
@@ -90,97 +89,104 @@ const urlForLog = (u: Inputs[0]): string => {
  * and detects the `200 OK + errors[]` failure shape.
  * @internal Exported for the request-ID logging unit test only.
  */
-export const graphqlFetcher = (url: Inputs[0], options: Inputs[1]): Promise<Response> => {
-  const debug = isGraphqlDebugEnabled();
-  const opts: RequestInit | undefined = debug
-    ? {
-        ...options,
-        headers: {
-          ...options?.headers,
-          "x-sui-rpc-show-usage": "true",
-        },
+export const createGraphqlFetcher =
+  (fetcher: typeof fetch, logger: Logger) =>
+  (url: Inputs[0], options: Inputs[1]): Promise<Response> => {
+    const debug = isGraphqlDebugEnabled();
+    const opts: RequestInit | undefined = debug
+      ? {
+          ...options,
+          headers: {
+            ...options?.headers,
+            "x-sui-rpc-show-usage": "true",
+          },
+        }
+      : options;
+    return fetcher(url, opts).then(async res => {
+      const requestId = res.headers.get("x-sui-rpc-request-id");
+      if (!requestId) return res;
+
+      // HTTP failure: log and pass through. Body may not be JSON.
+      if (!res.ok) {
+        logger("coin:sui", "(network/sdk): GraphQL response", {
+          url: urlForLog(url),
+          status: res.status,
+          requestId,
+        });
+        return res;
       }
-    : options;
-  return fetcher(url, opts).then(async res => {
-    const requestId = res.headers.get("x-sui-rpc-request-id");
-    if (!requestId) return res;
 
-    // HTTP failure: log and pass through. Body may not be JSON.
-    if (!res.ok) {
-      log("coin:sui", "(network/sdk): GraphQL response", {
-        url: urlForLog(url),
-        status: res.status,
-        requestId,
-      });
-      return res;
-    }
-
-    // 200 OK: parse, stamp `__requestId`, re-emit synchronously so the request-ID log can't race a thrown error.
-    const text = await res.text();
-    let body: { errors?: { message?: string }[]; [k: string]: unknown };
-    try {
-      body = JSON.parse(text);
-    } catch {
-      // The body was consumed via `res.text()` so content-encoding/content-length on the
-      // original headers no longer describe what we're emitting — strip them.
-      const cleaned = new Headers(res.headers);
-      cleaned.delete("content-encoding");
-      cleaned.delete("content-length");
-      return new Response(text, {
+      // 200 OK: parse, stamp `__requestId`, re-emit synchronously so the request-ID log can't race a thrown error.
+      const text = await res.text();
+      let body: { errors?: { message?: string }[]; [k: string]: unknown };
+      try {
+        body = JSON.parse(text);
+      } catch {
+        // The body was consumed via `res.text()` so content-encoding/content-length on the
+        // original headers no longer describe what we're emitting — strip them.
+        const cleaned = new Headers(res.headers);
+        cleaned.delete("content-encoding");
+        cleaned.delete("content-length");
+        return new Response(text, {
+          status: res.status,
+          statusText: res.statusText,
+          headers: cleaned,
+        });
+      }
+      if (body?.errors?.length) {
+        logger("coin:sui", "(network/sdk): GraphQL response with errors", {
+          url: urlForLog(url),
+          status: res.status,
+          requestId,
+          errorCount: body.errors.length,
+          firstError: body.errors[0]?.message ?? "",
+        });
+      } else if (debug) {
+        logger("coin:sui", "(network/sdk): GraphQL response", {
+          url: urlForLog(url),
+          status: res.status,
+          requestId,
+        });
+      }
+      body.__requestId = requestId;
+      // Body has been decompressed and re-stringified — drop the upstream
+      // content-encoding/length so middleware doesn't try to re-decode.
+      const headers = new Headers(res.headers);
+      const stripped = headers.get("content-encoding");
+      headers.delete("content-encoding");
+      headers.delete("content-length");
+      if (debug && stripped) {
+        logger("coin:sui", "(network/sdk): GraphQL response stripped content-encoding", {
+          encoding: stripped,
+          requestId,
+        });
+      }
+      return new Response(JSON.stringify(body), {
         status: res.status,
         statusText: res.statusText,
-        headers: cleaned,
+        headers,
       });
-    }
-    if (body?.errors?.length) {
-      log("coin:sui", "(network/sdk): GraphQL response with errors", {
-        url: urlForLog(url),
-        status: res.status,
-        requestId,
-        errorCount: body.errors.length,
-        firstError: body.errors[0]?.message ?? "",
-      });
-    } else if (debug) {
-      log("coin:sui", "(network/sdk): GraphQL response", {
-        url: urlForLog(url),
-        status: res.status,
-        requestId,
-      });
-    }
-    body.__requestId = requestId;
-    // Body has been decompressed and re-stringified — drop the upstream
-    // content-encoding/length so middleware doesn't try to re-decode.
-    const headers = new Headers(res.headers);
-    const stripped = headers.get("content-encoding");
-    headers.delete("content-encoding");
-    headers.delete("content-length");
-    if (debug && stripped) {
-      log("coin:sui", "(network/sdk): GraphQL response stripped content-encoding", {
-        encoding: stripped,
-        requestId,
-      });
-    }
-    return new Response(JSON.stringify(body), {
-      status: res.status,
-      statusText: res.statusText,
-      headers,
     });
-  });
-};
+  };
 
 export async function withGraphQLApi<T>(
+  { config, logger }: SuiResolvedContext,
   execute: AsyncGraphQLApiFunction<T>,
-  currencyId?: string,
 ): Promise<T> {
-  const url = coinConfig.getCoinConfig(currencyId).node.graphqlUrl;
-  const api = createSuiGraphQLClient({ url, fetch: graphqlFetcher });
+  const api = createSuiGraphQLClient({
+    url: getGraphqlUrl(config),
+    fetch: createGraphqlFetcher(createConfigFetcher(config), logger),
+  });
   return execute(api);
 }
 
 /** Centralised so every caller exits with the same narrowed `stateJson` and the drift guard can't be skipped. */
 function unwrapAndValidateSystemState(
   systemRes: Parameters<typeof unwrapGraphQL<SuiSystemStateResult>>[1],
-): { epoch: NonNullable<SuiSystemStateResult["epoch"]>; stateJson: SuiSystemStateInnerJson } {
+): {
+  epoch: NonNullable<SuiSystemStateResult["epoch"]>;
+  stateJson: SuiSystemStateInnerJson;
+} {
   const data = unwrapGraphQL("SystemState", systemRes);
   const epoch = data.epoch;
   if (!epoch?.systemState?.json) {
@@ -238,26 +244,27 @@ async function walkPages<T>(
  * `seed` (a pre-fetched first page) is dropped on retry along with the cursor.
  * Caller validates AFTER return so retry doesn't redo validation for pages it discards.
  */
-async function paginateWithCursorRecovery<T>(config: {
+async function paginateWithCursorRecovery<T>(options: {
   source: string;
+  logger: Logger;
   fetchPage: (cursor: string | null) => Promise<CursorPage<T>>;
   /** Pre-fetched first page. Omit (don't pass `undefined`) under exactOptionalPropertyTypes. */
   seed?: CursorPage<T>;
   maxRetries?: number;
 }): Promise<{ items: T[]; retries: number }> {
-  const maxRetries = config.maxRetries ?? MAX_CURSOR_RETRIES;
+  const maxRetries = options.maxRetries ?? MAX_CURSOR_RETRIES;
 
   // attempt 0 = initial walk; attempt 1..maxRetries = post-cursor-expiry restarts.
   // The seed is consumed on the first walk; expired retries restart from page 1.
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     try {
-      const seed = attempt === 0 ? config.seed : undefined;
-      const items = await walkPages(config.source, config.fetchPage, seed);
+      const seed = attempt === 0 ? options.seed : undefined;
+      const items = await walkPages(options.source, options.fetchPage, seed);
       return { items, retries: attempt };
     } catch (e) {
       if (attempt < maxRetries && isCursorExpired(e)) {
-        log("warn", "sui-graphql:cursor-expired", {
-          source: config.source,
+        options.logger("warn", "sui-graphql:cursor-expired", {
+          source: options.source,
           retry: attempt + 1,
         });
         continue;
@@ -312,14 +319,16 @@ async function fetchSystemStateAndStakesPage(
   };
 }
 
-/** Page size 50 matches server default + JSON-RPC chunking. */
+/** Page size 50 matches the server default. */
 async function paginateRemainingStakes(
   api: SuiGraphQLClient,
   ownerAddr: string,
   seed: CursorPage<StakeNode> | undefined,
+  logger: Logger,
 ): Promise<StakeNode[]> {
   const { items } = await paginateWithCursorRecovery<StakeNode>({
     source: "stakes",
+    logger,
     ...(seed !== undefined && { seed }),
     fetchPage: async cursor => {
       const res = await api.query({
@@ -342,6 +351,8 @@ async function fetchActivationRates(
   api: SuiGraphQLClient,
   plans: StakeRatePlans,
   malformed: number,
+  logger: Logger,
+  concurrency: number,
 ): Promise<Map<string, ExchangeRate | null>> {
   const {
     rates: rateArr,
@@ -349,8 +360,12 @@ async function fetchActivationRates(
     firstError,
   } = await fetchExchangeRatesBatched(
     api,
-    plans.wantedEntries.map(({ table, epoch }) => ({ exchangeRatesId: table, epoch })),
+    plans.wantedEntries.map(({ table, epoch }) => ({
+      exchangeRatesId: table,
+      epoch,
+    })),
     RATE_BATCH_CHUNK_SIZE,
+    concurrency,
   );
   const rates = new Map<string, ExchangeRate | null>();
   let missing = 0;
@@ -360,7 +375,7 @@ async function fetchActivationRates(
     if (rate === null) missing++;
   });
   if (chunksFailed > 0 || missing > 0 || malformed > 0) {
-    log("warn", "sui-graphql:rate-fetch-degraded", {
+    logger("warn", "sui-graphql:rate-fetch-degraded", {
       source: "stakes-reward",
       chunksFailed,
       missing,
@@ -394,7 +409,12 @@ async function fetchExchangeRatesBatched(
   api: SuiGraphQLClient,
   plans: ReadonlyArray<{ exchangeRatesId: string; epoch: number | string }>,
   chunkSize: number,
-): Promise<{ rates: Array<ExchangeRate | null>; chunksFailed: number; firstError?: string }> {
+  concurrency: number,
+): Promise<{
+  rates: Array<ExchangeRate | null>;
+  chunksFailed: number;
+  firstError?: string;
+}> {
   if (plans.length === 0) return { rates: [], chunksFailed: 0 };
   const safeChunk = Math.max(1, Math.floor(chunkSize));
   const chunks: Array<typeof plans> = [];
@@ -402,9 +422,12 @@ async function fetchExchangeRatesBatched(
     chunks.push(plans.slice(i, i + safeChunk));
   }
   // INVARIANT: each chunk's result length matches its input length — null-pad on failure preserves 1:1.
-  const settled = await promiseAllBatched(RATE_CHUNK_CONCURRENCY, chunks, async chunk => {
+  const settled = await promiseAllBatched(concurrency, chunks, async chunk => {
     try {
-      return { ok: true as const, value: await fetchRateChunk(api, chunk, safeChunk) };
+      return {
+        ok: true as const,
+        value: await fetchRateChunk(api, chunk, safeChunk, concurrency),
+      };
     } catch (err) {
       return {
         ok: false as const,
@@ -433,10 +456,11 @@ async function fetchRateChunk(
   api: SuiGraphQLClient,
   plans: ReadonlyArray<{ exchangeRatesId: string; epoch: number | string }>,
   fullChunkSize: number,
+  concurrency: number,
 ): Promise<Array<ExchangeRate | null>> {
   if (plans.length < fullChunkSize) {
     // Same cap applies: tail fan-out can be ~14 single queries; smooth them through the batched runner.
-    return promiseAllBatched(RATE_CHUNK_CONCURRENCY, [...plans], p =>
+    return promiseAllBatched(concurrency, [...plans], p =>
       fetchExchangeRate(api, p.exchangeRatesId, p.epoch),
     );
   }
@@ -459,16 +483,17 @@ async function fetchRateChunk(
 // Public per-function GraphQL handlers (passed to `withTransport` from sdk.ts)
 // ============================================================================
 
-/** Paginates `BalanceConnection`; JSON-RPC-only `coinObjectCount`/`lockedBalance` are stubbed. */
+/** Paginates `BalanceConnection`. */
 export const getAllBalancesCachedGraphQL = async (
   api: SuiGraphQLClient,
   owner: string,
-): Promise<CoinBalance[]> => {
-  // GraphQL's `SuiAddress!` requires the canonical 32-byte form;
-  // JSON-RPC was tolerant. Normalise once at the boundary.
+  logger: Logger,
+): Promise<SuiCoinBalance[]> => {
+  // GraphQL's `SuiAddress!` requires the canonical 32-byte form. Normalise once at the boundary.
   const ownerAddr = normalizeSuiAddress(owner);
-  const { items } = await paginateWithCursorRecovery<CoinBalance>({
+  const { items } = await paginateWithCursorRecovery<SuiCoinBalance>({
     source: "balances",
+    logger,
     fetchPage: async cursor => {
       const res = await api.query({
         query: ALL_BALANCES_BY_OWNER,
@@ -478,8 +503,7 @@ export const getAllBalancesCachedGraphQL = async (
       return {
         // Drop nodes with no `coinType.repr` — the schema marks `Balance.coinType` nullable,
         // and a missing identifier would surface as a malformed entry downstream.
-        // `BigInt`-typed wire fields are nullable; "0" matches the JSON-RPC contract
-        // that downstream stringly-typed maths assumes.
+        // `BigInt`-typed wire fields are nullable; "0" keeps the downstream string maths total.
         items: (conn?.nodes ?? []).flatMap(b => {
           const repr = b.coinType?.repr;
           return repr
@@ -487,9 +511,7 @@ export const getAllBalancesCachedGraphQL = async (
                 {
                   // long → short coin type; consumers compare against `DEFAULT_COIN_TYPE`.
                   coinType: shortenCoinType(repr),
-                  coinObjectCount: 0,
                   totalBalance: b.totalBalance ?? "0",
-                  lockedBalance: {},
                   fundsInAddressBalance: b.addressBalance ?? "0",
                 },
               ]
@@ -507,31 +529,72 @@ export const getAllBalancesCachedGraphQL = async (
 export const getDelegatedStakesGraphQL = async (
   api: SuiGraphQLClient,
   owner: string,
+  context: SuiResolvedContext,
 ): Promise<DelegatedStake[]> => {
   // Canonicalise once — GraphQL `SuiAddress!` rejects short forms.
   const ownerAddr = normalizeSuiAddress(owner);
   const sys = await fetchSystemStateAndStakesPage(api, ownerAddr);
-  const rawNodes = await paginateRemainingStakes(api, ownerAddr, sys.seedPage);
+  const rawNodes = await paginateRemainingStakes(api, ownerAddr, sys.seedPage, context.logger);
   const { items, malformed } = validateStakedSuiNodes(rawNodes);
   const plans = planActivationRateLookups(items, sys.currentEpoch, sys.poolRefs);
-  const rates = await fetchActivationRates(api, plans, malformed);
+  const rates = await fetchActivationRates(
+    api,
+    plans,
+    malformed,
+    context.logger,
+    getConcurrency(context.config),
+  );
   const rewards = computeStakeRewards(plans.activeStakes, sys.poolRefs, rates);
-  return groupStakedSuiByPool(items, sys.epochId, sys.poolToValidator, rewards);
+  return groupStakedSuiByPool(
+    items,
+    sys.epochId,
+    sys.poolToValidator,
+    "graphql",
+    context.logger,
+    rewards,
+  );
 };
 
-/** GraphQL's `Query.checkpoint(sequenceNumber:)` only accepts UInt53; digests must route to JSON-RPC. */
+/**
+ * Checkpoint metadata with the schema's nullable fields resolved, or a throw.
+ *
+ * `Checkpoint.digest` is `String` and `timestamp` is `DateTime` — both nullable — so coercing them
+ * would hand sync an empty block hash or a 1970 timestamp: a silently invalid "block" that gRPC
+ * never produces either. Failing here keeps the transports at parity and makes the fault retryable.
+ *
+ * `sequenceNumber` is `UInt53!`, and `previousCheckpointDigest` is legitimately null at genesis, so
+ * neither is checked.
+ */
+const checkpointMetadata = (
+  cp: { digest?: string | null; sequenceNumber: unknown; timestamp?: string | null },
+  context: string,
+): { digest: string; sequenceNumber: string; timestampMs: string } => {
+  const seq = String(cp.sequenceNumber);
+  if (!cp.digest) throw new Error(`${context}: checkpoint ${seq} has no digest`);
+  if (!cp.timestamp) throw new Error(`${context}: checkpoint ${seq} has no timestamp`);
+  // RFC3339 → epoch-ms string.
+  const timestampMs = new Date(cp.timestamp).getTime();
+  if (!Number.isFinite(timestampMs)) {
+    throw new TypeError(
+      `${context}: checkpoint ${seq} has an unparseable timestamp (${cp.timestamp})`,
+    );
+  }
+  return { digest: cp.digest, sequenceNumber: seq, timestampMs: String(timestampMs) };
+};
+
+/** GraphQL's `Query.checkpoint(sequenceNumber:)` only accepts UInt53; digests must route to gRPC. */
 export const getCheckpointGraphQL = async (
   api: SuiGraphQLClient,
   id: string | number,
-): Promise<Pick<Checkpoint, "digest" | "sequenceNumber" | "timestampMs">> => {
+): Promise<MinimalCheckpoint> => {
   // UInt53 is a JSON number both directions; server rejects quoted strings.
   // `isSafeInteger` rules out NaN, digests, fractions, and out-of-range values
   // that would silently lose precision via `Number(id)`.
   const seq = typeof id === "number" ? id : Number(id);
   if (!Number.isSafeInteger(seq) || seq < 0) {
-    // Defence in depth: the dispatcher in sdk.ts already routes digests to JSON-RPC.
+    // Defence in depth: the dispatcher in sdk.ts already rejects digests on GraphQL.
     throw new TypeError(
-      `getCheckpointGraphQL: not a sequence number (id=${id}); digest lookups must route to JSON-RPC.`,
+      `getCheckpointGraphQL: not a sequence number (id=${id}); digest lookups must route to gRPC.`,
     );
   }
   const res = await api.query({
@@ -542,95 +605,30 @@ export const getCheckpointGraphQL = async (
   if (!cp) {
     throw new Error(`GraphQL CheckpointBySequence failed: not found (id=${id})`);
   }
-  // RFC3339 → epoch-ms string (JSON-RPC convention).
-  const timestampMs = cp.timestamp ? String(new Date(cp.timestamp).getTime()) : "0";
-  return {
-    digest: cp.digest ?? "",
-    sequenceNumber: String(cp.sequenceNumber),
-    timestampMs,
-  };
+  return checkpointMetadata(cp, "GraphQL CheckpointBySequence");
 };
 
-/** Latest checkpoint via `LATEST_CHECKPOINT_SEQUENCE` + `getCheckpointGraphQL`. */
-export const getLastBlockGraphQL = async (
-  api: SuiGraphQLClient,
-): Promise<Pick<Checkpoint, "digest" | "sequenceNumber" | "timestampMs">> => {
+/** Latest checkpoint in one round trip: `LATEST_CHECKPOINT_SEQUENCE` selects the fields directly. */
+export const getLastBlockGraphQL = async (api: SuiGraphQLClient): Promise<MinimalCheckpoint> => {
   const res = await api.query({
     query: LATEST_CHECKPOINT_SEQUENCE,
   });
-  const seq = unwrapGraphQL("LatestCheckpointSequence", res).checkpoint?.sequenceNumber;
-  if (seq === null || seq === undefined) {
+  const cp = unwrapGraphQL("LatestCheckpointSequence", res).checkpoint;
+  if (cp?.sequenceNumber === null || cp?.sequenceNumber === undefined) {
     throw new Error("GraphQL LatestCheckpointSequence failed: no checkpoint");
   }
-  return getCheckpointGraphQL(api, seq);
+  return checkpointMetadata(cp, "GraphQL LatestCheckpointSequence");
 };
-
-type ApyPlan = {
-  suiAddress: string;
-  exchangeRatesId: string;
-  currentRate: ExchangeRate;
-  pastEpoch: number;
-};
-
-/** One historical-rate plan per active validator with a known pool; orphans are skipped. */
-function planValidatorApyLookups(
-  poolRefs: Map<string, PoolRefs>,
-  poolToValidator: Map<string, string>,
-  currentEpoch: number,
-): ApyPlan[] {
-  const plans: ApyPlan[] = [];
-  for (const [stakingPoolId, refs] of poolRefs) {
-    const suiAddress = poolToValidator.get(stakingPoolId);
-    if (!suiAddress) continue;
-    // 30-epoch lookback; clamp to activation epoch for young pools.
-    const desired = currentEpoch - APY_LOOKBACK_EPOCHS;
-    const pastEpoch = Math.max(desired, refs.activationEpoch);
-    plans.push({
-      suiAddress,
-      exchangeRatesId: refs.exchangeRatesId,
-      currentRate: refs.currentRate,
-      pastEpoch,
-    });
-  }
-  return plans;
-}
-
-/** Missing/failed rates degrade to apy=0; aggregate degradation surfaces via telemetry. */
-function applyValidatorApy(
-  plans: ReadonlyArray<ApyPlan>,
-  rates: ReadonlyArray<ExchangeRate | null>,
-  currentEpoch: number,
-  chunksFailed: number,
-  firstError?: string,
-): Map<string, number> {
-  const apyByAddress = new Map<string, number>();
-  let rateMissing = 0;
-  plans.forEach((p, idx) => {
-    const rate = rates[idx];
-    if (rate === null || rate === undefined) {
-      rateMissing++;
-      return; // degrade to 0
-    }
-    const epochsBetween = currentEpoch - p.pastEpoch;
-    apyByAddress.set(p.suiAddress, computeApy(p.currentRate, rate, epochsBetween));
-  });
-  if (rateMissing > 0 || chunksFailed > 0) {
-    log("warn", "sui-graphql:rate-fetch-degraded", {
-      source: "validator-apy",
-      missing: rateMissing,
-      chunksFailed,
-      total: plans.length,
-      ...(firstError !== undefined && { firstError }),
-    });
-  }
-  return apyByAddress;
-}
 
 /**
- * Active validator set with client-side APY over {@link APY_LOOKBACK_EPOCHS} (Mysten's formula).
+ * Active validator set with client-side APY over `staking.ts`'s `APY_LOOKBACK_EPOCHS` epochs
+ * (Mysten's formula).
  * Young pools clamp the past epoch to activation; per-rate nulls degrade to apy=0.
  */
-export const getValidatorsGraphQL = async (api: SuiGraphQLClient): Promise<SuiValidator[]> => {
+export const getValidatorsGraphQL = async (
+  api: SuiGraphQLClient,
+  { config, logger }: SuiResolvedContext,
+): Promise<SuiValidator[]> => {
   const res = await api.query({
     query: SUI_SYSTEM_STATE,
   });
@@ -641,22 +639,62 @@ export const getValidatorsGraphQL = async (api: SuiGraphQLClient): Promise<SuiVa
   const plans = planValidatorApyLookups(poolRefs, poolToValidator, currentEpoch);
   const { rates, chunksFailed, firstError } = await fetchExchangeRatesBatched(
     api,
-    plans.map(p => ({ exchangeRatesId: p.exchangeRatesId, epoch: p.pastEpoch })),
+    plans.map(p => ({
+      exchangeRatesId: p.exchangeRatesId,
+      epoch: p.pastEpoch,
+    })),
     RATE_BATCH_CHUNK_SIZE,
+    getConcurrency(config),
   );
-  const apyByAddress = applyValidatorApy(plans, rates, currentEpoch, chunksFailed, firstError);
-  return activeValidators.map(v => ({ ...v, apy: apyByAddress.get(v.suiAddress) ?? 0 }));
+  const apyByAddress = applyValidatorApy(
+    plans,
+    rates,
+    currentEpoch,
+    chunksFailed,
+    "graphql",
+    logger,
+    firstError,
+  );
+  return activeValidators.map(v => ({
+    ...v,
+    apy: apyByAddress.get(v.suiAddress) ?? 0,
+  }));
 };
 
 // ============================================================================
 // Transaction history (`getOperations` path)
 // ============================================================================
 
+type ConnectionPageInfo = {
+  hasNextPage: boolean;
+  hasPreviousPage: boolean;
+  startCursor: string | null;
+  endCursor: string | null;
+};
+
+/** Connection arguments for the direction travelled. */
+const pageWindow = (ascending: boolean, pageSize: number, cursor: string | null) =>
+  ascending ? { first: pageSize, after: cursor } : { last: pageSize, before: cursor };
+
+/** Continuation state for the direction travelled. */
+const pageStep = (ascending: boolean, pageInfo: ConnectionPageInfo) =>
+  ascending
+    ? { hasMore: pageInfo.hasNextPage, nextCursor: pageInfo.endCursor }
+    : { hasMore: pageInfo.hasPreviousPage, nextCursor: pageInfo.startCursor };
+
 /**
- * Paginated transaction history via the `affectedAddress` filter — covers
- * sender, sponsor, and recipient in one query. Backward pagination
- * (`last`/`before`) yields newest-first order. `beforeCheckpoint`/
- * `afterCheckpoint` translate alpaca-style cursors to a server-side filter.
+ * Paginated transaction history via the `affectedAddress` filter — covers sender, sponsor, and
+ * recipient in one query. `beforeCheckpoint`/`afterCheckpoint` translate alpaca-style cursors to a
+ * server-side filter.
+ *
+ * `order` decides which end of the range `limit` cuts off. `desc` reads backwards (`last`/`before`)
+ * from the newest, which a first sync wants. `asc` reads forwards (`first`/`after`) from
+ * `afterCheckpoint`, which a resumed sync needs: the caller stores the newest operation it received
+ * as the next resume point, so a descending walk stopping at `limit` strands everything between the
+ * old cursor and the oldest transaction it reached, and the next sync starts above the gap.
+ *
+ * Returns the continuation cursor for the direction travelled, or `null` once the connection is
+ * exhausted.
  */
 export const getTransactionsByAddressGraphQL = async (
   api: SuiGraphQLClient,
@@ -665,54 +703,62 @@ export const getTransactionsByAddressGraphQL = async (
   pageSize: number,
   cursor: string | null = null,
   filter?: { beforeCheckpoint?: number; afterCheckpoint?: number },
-): Promise<{ items: SuiTransactionBlockResponse[]; startCursor: string | null }> => {
+  order: "asc" | "desc" = "desc",
+): Promise<{
+  items: SuiTransactionResponse[];
+  startCursor: string | null;
+}> => {
   const ownerAddr = normalizeSuiAddress(address);
-  const accumulated: SuiTransactionBlockResponse[] = [];
-  let nextBefore: string | null = cursor;
+  const ascending = order === "asc";
+  const accumulated: SuiTransactionResponse[] = [];
+  let pageCursor: string | null = cursor;
   let pages = 0;
 
   while (accumulated.length < limit) {
     if (pages >= MAX_PAGES) {
       throw new Error(
-        `getTransactionsByAddressGraphQL: exceeded ${MAX_PAGES} pages — server hasPreviousPage may be misreporting.`,
+        `getTransactionsByAddressGraphQL: exceeded ${MAX_PAGES} pages — server pageInfo may be misreporting.`,
       );
     }
     const res = await api.query({
       query: TRANSACTIONS_BY_AFFECTED_ADDRESS,
       variables: {
         address: ownerAddr,
-        last: pageSize,
-        before: nextBefore,
+        ...pageWindow(ascending, pageSize, pageCursor),
         eventsFirst: EVENTS_PAGE_SIZE,
         ...(filter?.beforeCheckpoint !== undefined && {
           beforeCheckpoint: filter.beforeCheckpoint,
         }),
-        ...(filter?.afterCheckpoint !== undefined && { afterCheckpoint: filter.afterCheckpoint }),
+        ...(filter?.afterCheckpoint !== undefined && {
+          afterCheckpoint: filter.afterCheckpoint,
+        }),
       },
     });
     const conn = unwrapGraphQL("TransactionsByAffectedAddress", res).transactions;
     if (!conn) break;
-    // `last/before` returns ascending-within-page; reverse so the accumulated array stays
-    // newest-first across pages, matching the JSON-RPC contract. Skip not-yet-finalized nodes
-    // (indexing lag right after broadcast) — mapping them yields bogus Failed/1970 ops; they
-    // reappear, complete, on a later sync. Then cap the accumulator at `limit`.
+    // A page arrives oldest-first either way, so a descending walk reverses it to keep the
+    // accumulated array newest-first across pages; an ascending walk keeps it as delivered. Skip
+    // not-yet-finalized nodes (indexing lag right after broadcast) — mapping them yields bogus
+    // Failed/1970 ops; they reappear, complete, on a later sync. Then cap the accumulator at
+    // `limit`.
+    const nodes = conn.nodes ?? [];
     accumulated.push(
-      ...(conn.nodes ?? [])
-        .slice()
-        .reverse()
+      ...(ascending ? nodes.slice() : nodes.slice().reverse())
         .filter(isFinalizedTxNode)
-        .map(graphqlTxToJsonRpcResponse),
+        .map(graphqlTxToSuiTransaction),
     );
     if (accumulated.length > limit) accumulated.length = limit;
-    if (!conn.pageInfo.hasPreviousPage || !conn.pageInfo.startCursor) {
-      nextBefore = null;
+
+    const { hasMore, nextCursor } = pageStep(ascending, conn.pageInfo);
+    if (!hasMore || !nextCursor) {
+      pageCursor = null;
       break;
     }
-    nextBefore = conn.pageInfo.startCursor;
+    pageCursor = nextCursor;
     pages++;
   }
 
-  return { items: accumulated, startCursor: nextBefore };
+  return { items: accumulated, startCursor: pageCursor };
 };
 
 /**
@@ -738,10 +784,9 @@ export const resolveCheckpointSequenceForDigestGraphQL = async (
 };
 
 /**
- * Fetch just the events for a single digest, projected to the JSON-RPC event
- * shape (`{ type, parsedJson }`) that `stakingExtraFromEvents` consumes. Backs
- * the legacy `getStakingExtraByDigest` backfill path — operations synced before
- * staking extras were persisted on `op.extra`.
+ * Fetch just the events for a single digest, projected to the `{ type, parsedJson }` shape that
+ * `stakingExtraFromEvents` consumes. Backs the legacy `getStakingExtraByDigest` backfill path —
+ * operations synced before staking extras were persisted on `op.extra`.
  */
 export const getStakingEventsByDigestGraphQL = async (
   api: SuiGraphQLClient,
@@ -756,37 +801,146 @@ export const getStakingEventsByDigestGraphQL = async (
   return nodes.map(mapEventNodeContents);
 };
 
-/**
- * Per-page transaction history with the per-tx checkpoint digest exposed
- * alongside (which `transactionToCoinFrameworkOperation` needs as a synthetic blockHash).
- * Cheaper than the JSON-RPC version's separate per-checkpoint lookup —
- * `checkpoint.digest` is fetched in the same `transactions` round-trip.
- */
-export const getTransactionsWithCheckpointDigestsGraphQL = async (
+/** One page of transaction history, newest first for a `desc` walk and oldest first for an `asc` one. */
+export const getTransactionsPageGraphQL = async (
   api: SuiGraphQLClient,
   address: string,
   pageSize: number,
   filter?: { beforeCheckpoint?: number; afterCheckpoint?: number },
-): Promise<{ tx: SuiTransactionBlockResponse; checkpointDigest: string | undefined }[]> => {
+  /**
+   * Direction of travel, which picks the pagination window (see
+   * `TRANSACTIONS_BY_AFFECTED_ADDRESS`). Passing the wrong one does not reorder a page — it returns
+   * the wrong page entirely.
+   */
+  order: "asc" | "desc" = "desc",
+): Promise<{
+  transactions: SuiTransactionResponse[];
+  /** Older transactions exist beyond this page — the "more to come" signal for a `desc` walk. */
+  hasPreviousPage: boolean;
+  /** Newer transactions exist beyond this page — the same signal for an `asc` walk. */
+  hasNextPage: boolean;
+}> => {
   const ownerAddr = normalizeSuiAddress(address);
+  // Only one pair may be non-null; the other is sent as null.
+  const window =
+    order === "desc"
+      ? { last: pageSize, before: null, first: null, after: null }
+      : { first: pageSize, after: null, last: null, before: null };
   const res = await api.query({
     query: TRANSACTIONS_BY_AFFECTED_ADDRESS,
     variables: {
       address: ownerAddr,
-      last: pageSize,
-      before: null,
+      ...window,
       eventsFirst: EVENTS_PAGE_SIZE,
-      ...(filter?.beforeCheckpoint !== undefined && { beforeCheckpoint: filter.beforeCheckpoint }),
-      ...(filter?.afterCheckpoint !== undefined && { afterCheckpoint: filter.afterCheckpoint }),
+      ...(filter?.beforeCheckpoint !== undefined && {
+        beforeCheckpoint: filter.beforeCheckpoint,
+      }),
+      ...(filter?.afterCheckpoint !== undefined && {
+        afterCheckpoint: filter.afterCheckpoint,
+      }),
     },
   });
   const conn = unwrapGraphQL("TransactionsByAffectedAddress", res).transactions;
-  const nodes = (conn?.nodes ?? []).slice().reverse(); // newest-first across the page
-  // Skip not-yet-finalized nodes (indexing lag) — they'd map to bogus Failed/1970 ops.
-  return nodes.filter(isFinalizedTxNode).map(node => ({
-    tx: graphqlTxToJsonRpcResponse(node),
-    checkpointDigest: node.effects?.checkpoint?.digest ?? undefined,
-  }));
+  // Nodes arrive in connection (ascending) order either way, and callers re-sort, so this only keeps
+  // the returned page self-consistent with the requested direction.
+  const inConnectionOrder = conn?.nodes ?? [];
+  const nodes = order === "desc" ? inConnectionOrder.slice().reverse() : inConnectionOrder;
+  return {
+    // Skip not-yet-finalized nodes (indexing lag) — they'd map to bogus Failed/1970 ops.
+    transactions: nodes.filter(isFinalizedTxNode).map(graphqlTxToSuiTransaction),
+    // Surfaced so the caller can ask the server whether more history exists rather than inferring it
+    // from how many nodes survived filtering here and cursor-dropping downstream.
+    hasPreviousPage: conn?.pageInfo?.hasPreviousPage ?? false,
+    hasNextPage: conn?.pageInfo?.hasNextPage ?? false,
+  };
+};
+
+const toCheckpointDigestVariables = (sequences: number[]) =>
+  Object.fromEntries(
+    Array.from({ length: CHECKPOINT_DIGEST_BATCH_SIZE }, (_, i) => [
+      `s${i}`,
+      sequences[i] ?? sequences[0],
+    ]),
+  ) as VariablesOf<typeof CHECKPOINT_DIGESTS_50>;
+
+const withDeadline = <T>(work: Promise<T>, ms: number): Promise<T> => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expiry = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`timed out after ${ms} ms`)), ms);
+  });
+  return Promise.race([work, expiry]).finally(() => clearTimeout(timer));
+};
+
+type DigestChunkResult = {
+  found: [string, string][];
+  missing: number;
+  error: string | undefined;
+};
+
+const fetchCheckpointDigestChunk = async (
+  api: SuiGraphQLClient,
+  chunk: number[],
+  timeoutMs: number,
+): Promise<DigestChunkResult> => {
+  try {
+    const res = await withDeadline(
+      api.query({
+        query: CHECKPOINT_DIGESTS_50,
+        variables: toCheckpointDigestVariables(chunk),
+      }),
+      timeoutMs,
+    );
+    const aliases: Partial<Record<string, { digest?: string | null } | null>> = res.data ?? {};
+    const found = chunk.flatMap((sequence, i): [string, string][] => {
+      const digest = aliases[`c${i}`]?.digest;
+      return digest ? [[String(sequence), digest]] : [];
+    });
+    const missing = chunk.length - found.length;
+    return { found, missing, error: missing > 0 ? res.errors?.[0]?.message : undefined };
+  } catch (error) {
+    return {
+      found: [],
+      missing: chunk.length,
+      error: error instanceof Error ? error.message : String(error),
+    };
+  }
+};
+
+/**
+ * Best-effort checkpoint digests by sequence (string key), like `fetchCheckpointDigestsGrpc`: never
+ * throws, and a miss keeps the synthetic hash. Sequence 0 is skipped: the server cannot serve the
+ * genesis checkpoint's contents, and that error nulls every alias of the request.
+ *
+ * The requests run concurrently and `timeoutMs` bounds each of them, so it bounds the whole lookup.
+ * The shared fetcher stops timing a request once the response headers arrive, so a stalled body
+ * would otherwise hold the page that already has its history.
+ */
+export const getCheckpointDigestsGraphQL = async (
+  api: SuiGraphQLClient,
+  sequences: number[],
+  logger: Logger,
+  timeoutMs: number,
+): Promise<Map<string, string>> => {
+  const wanted = [...new Set(sequences.filter(seq => Number.isSafeInteger(seq) && seq > 0))];
+  const chunks = Array.from(
+    { length: Math.ceil(wanted.length / CHECKPOINT_DIGEST_BATCH_SIZE) },
+    (_, i) =>
+      wanted.slice(i * CHECKPOINT_DIGEST_BATCH_SIZE, (i + 1) * CHECKPOINT_DIGEST_BATCH_SIZE),
+  );
+  const results = await Promise.all(
+    chunks.map(chunk => fetchCheckpointDigestChunk(api, chunk, timeoutMs)),
+  );
+
+  const missing = results.reduce((total, result) => total + result.missing, 0);
+  if (missing > 0) {
+    const firstError = results.find(result => result.error !== undefined)?.error;
+    logger("warn", "sui-graphql:checkpoint-digests-failed", {
+      missing,
+      total: wanted.length,
+      ...(firstError !== undefined && { firstError }),
+    });
+  }
+  return new Map(results.flatMap(result => result.found));
 };
 
 /**
@@ -809,16 +963,14 @@ export const getBlockInfoFieldsGraphQL = async (
   const cp = unwrapGraphQL("CheckpointBySequence", res).checkpoint;
   if (!cp) return null;
   return {
-    digest: cp.digest ?? "",
-    sequenceNumber: String(cp.sequenceNumber),
-    timestampMs: cp.timestamp ? String(new Date(cp.timestamp).getTime()) : "0",
+    ...checkpointMetadata(cp, "GraphQL CheckpointBySequence"),
     previousDigest: cp.previousCheckpointDigest ?? null,
   };
 };
 
 /**
  * Checkpoint + every transaction in the block. Each tx is run through the
- * shared `graphqlTxToJsonRpcResponse` adapter so `toBlockTransaction` works
+ * shared `graphqlTxToSuiTransaction` adapter so `toBlockTransaction` works
  * unchanged. Paginates `transactions` until `hasNextPage` is false, bounded by
  * `MAX_PAGES`; the block's metadata is taken from the first page.
  */
@@ -832,9 +984,9 @@ export const getBlockGraphQL = async (
     timestampMs: string;
     previousDigest: string | null;
   };
-  transactions: SuiTransactionBlockResponse[];
+  transactions: SuiTransactionResponse[];
 } | null> => {
-  const transactions: SuiTransactionBlockResponse[] = [];
+  const transactions: SuiTransactionResponse[] = [];
   let info: {
     digest: string;
     sequenceNumber: string;
@@ -856,19 +1008,19 @@ export const getBlockGraphQL = async (
     const cp = unwrapGraphQL("BlockBySequence", res).checkpoint;
     if (!cp) return null;
     info ??= {
-      digest: cp.digest ?? "",
-      sequenceNumber: String(cp.sequenceNumber),
-      timestampMs: cp.timestamp ? String(new Date(cp.timestamp).getTime()) : "0",
+      ...checkpointMetadata(cp, "GraphQL BlockBySequence"),
       previousDigest: cp.previousCheckpointDigest ?? null,
     };
-    transactions.push(...(cp.transactions?.nodes ?? []).map(graphqlTxToJsonRpcResponse));
+    transactions.push(...(cp.transactions?.nodes ?? []).map(graphqlTxToSuiTransaction));
     const pageInfo = cp.transactions?.pageInfo;
     if (!pageInfo?.hasNextPage || !pageInfo.endCursor) break;
     after = pageInfo.endCursor;
     // Fail loudly rather than silently truncating: the caller (`getBlock`) contract is "all txs in the block".
     if (page === MAX_PAGES - 1) {
       throw new Error(
-        `getBlockGraphQL: checkpoint ${sequenceNumber} has more than ${MAX_PAGES * BLOCK_TXS_PAGE_SIZE} transactions — pagination cap hit.`,
+        `getBlockGraphQL: checkpoint ${sequenceNumber} has more than ${
+          MAX_PAGES * BLOCK_TXS_PAGE_SIZE
+        } transactions — pagination cap hit.`,
       );
     }
   }
@@ -885,7 +1037,7 @@ function bcsToBase64(transactionBlock: Uint8Array | string): string {
   return typeof transactionBlock === "string" ? transactionBlock : toBase64(transactionBlock);
 }
 
-/** Dry-run via `simulateTransaction`; returns the gas summary in the shape `paymentInfo` consumes from JSON-RPC. */
+/** Dry-run via `simulateTransaction`; returns the gas summary in the shape `paymentInfo` consumes. */
 export const simulateTransactionGraphQL = async (
   api: SuiGraphQLClient,
   transactionBlock: Uint8Array | string,
@@ -897,7 +1049,9 @@ export const simulateTransactionGraphQL = async (
 }> => {
   const res = await api.query({
     query: SIMULATE_TRANSACTION,
-    variables: { transaction: { bcs: { value: bcsToBase64(transactionBlock) } } },
+    variables: {
+      transaction: { bcs: { value: bcsToBase64(transactionBlock) } },
+    },
   });
   const sim = unwrapGraphQL("SimulateTransaction", res).simulateTransaction;
   const gas = sim.effects?.gasEffects?.gasSummary;
@@ -919,10 +1073,17 @@ export const executeTransactionGraphQL = async (
   api: SuiGraphQLClient,
   transactionBlock: Uint8Array | string,
   signatures: string[],
-): Promise<{ digest: string; status: "SUCCESS" | "FAILURE" | null; error?: string }> => {
+): Promise<{
+  digest: string;
+  status: "SUCCESS" | "FAILURE" | null;
+  error?: string;
+}> => {
   const res = await api.query({
     query: EXECUTE_TRANSACTION,
-    variables: { transactionDataBcs: bcsToBase64(transactionBlock), signatures },
+    variables: {
+      transactionDataBcs: bcsToBase64(transactionBlock),
+      signatures,
+    },
   });
   const eff = unwrapGraphQL("ExecuteTransaction", res).executeTransaction.effects;
   const status = (eff?.status ?? null) as "SUCCESS" | "FAILURE" | null;

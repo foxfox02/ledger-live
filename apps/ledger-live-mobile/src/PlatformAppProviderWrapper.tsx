@@ -1,17 +1,15 @@
 import React, { ReactNode } from "react";
-import VersionNumber from "react-native-version-number";
+import { appVersion } from "LLM/utils/appVersion";
 import { RemoteLiveAppProvider } from "@ledgerhq/live-common/platform/providers/RemoteLiveAppProvider/index";
 import { LocalLiveAppProvider } from "@ledgerhq/live-common/wallet-api/LocalLiveAppProvider/index";
 import { RampCatalogProvider } from "@ledgerhq/live-common/platform/providers/RampCatalogProvider/index";
 import useEnv from "@features/platform-env";
 import { Platform } from "react-native";
+import Config from "react-native-config";
 import { useLocale } from "~/context/Locale";
-import {
-  DISCOVER_STORE_KEY,
-  INITIAL_PLATFORM_STATE,
-} from "@ledgerhq/live-common/wallet-api/constants";
+import { LocalManifestsImporter } from "~/e2e/LocalManifestsImporter";
 import { DiscoverDB } from "@ledgerhq/live-common/wallet-api/types";
-import { useDB } from "./db";
+import { useDiscoverDB } from "./discoverDB";
 
 type PlatformAppProviderWrapperProps = {
   children: ReactNode;
@@ -35,11 +33,12 @@ export default function PlatformAppProviderWrapper({ children }: PlatformAppProv
         platform: PLATFORM,
         allowDebugApps: isDebugAppEnabled,
         allowExperimentalApps: isExperimentalAppEnabled,
-        llVersion: VersionNumber.appVersion,
+        llVersion: appVersion,
         lang,
       }}
     >
       <LocalLiveAppProvider db={localLiveAppDB}>
+        {Config.DETOX ? <LocalManifestsImporter /> : null}
         <RampCatalogProvider updateFrequency={AUTO_UPDATE_DEFAULT_DELAY}>
           {children}
         </RampCatalogProvider>
@@ -53,9 +52,5 @@ function selectLocalLiveAppDB(state: DiscoverDB) {
 }
 
 function useLocalLiveAppDB() {
-  return useDB<DiscoverDB, DiscoverDB["localLiveApp"]>(
-    DISCOVER_STORE_KEY,
-    INITIAL_PLATFORM_STATE,
-    selectLocalLiveAppDB,
-  );
+  return useDiscoverDB(selectLocalLiveAppDB);
 }

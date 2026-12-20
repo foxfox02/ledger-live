@@ -9,7 +9,7 @@ import type { StepProps } from "../types";
 
 const updateTransactionMock = jest.fn((tx, patch) => ({ ...tx, ...patch }));
 
-const bakersMock = jest.fn(() => [
+const bakersMock = jest.fn((_options: unknown) => [
   {
     address: "tz1baker-a",
     name: "Baker A",
@@ -28,7 +28,7 @@ const bakersMock = jest.fn(() => [
 
 jest.mock("@ledgerhq/live-common/families/tezos/react", () => ({
   __esModule: true,
-  useBakers: () => bakersMock(),
+  useBakers: (options: unknown) => bakersMock(options),
 }));
 
 jest.mock("@ledgerhq/live-common/bridge/useAccountBridge", () => ({
@@ -40,7 +40,10 @@ jest.mock("@ledgerhq/live-common/bridge/useAccountBridge", () => ({
   }),
 }));
 
-jest.mock("~/renderer/analytics/TrackPage", () => ({ __esModule: true, default: () => null }));
+jest.mock("@shared/analytics-react", () => ({
+  ...jest.requireActual("@shared/analytics-react"),
+  TrackScreen: () => null,
+}));
 jest.mock("~/renderer/components/Modal/ModalContent", () => ({
   __esModule: true,
   default: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
@@ -109,6 +112,13 @@ describe("StakeFlowModal/StepValidator", () => {
     });
     expect(screen.getByText("Baker A")).toBeInTheDocument();
     expect(screen.getByText("Baker B")).toBeInTheDocument();
+  });
+
+  it("asks for the bakers that accept staking", () => {
+    act(() => {
+      render(<StepValidator {...makeProps()} />);
+    });
+    expect(bakersMock).toHaveBeenCalledWith({ forStaking: true });
   });
 
   it("clicking a baker sets the recipient without advancing (the gate lives in the footer)", () => {

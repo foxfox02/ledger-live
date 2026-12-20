@@ -1,5 +1,6 @@
 {
   "$schema": "../../node_modules/oxlint/configuration_schema.json",
+  "extends": ["../../support/lint/restricted-imports/lodash.json"],
   "env": {
     "browser": true,
     "es6": true,
@@ -22,10 +23,6 @@
     "dist",
     "coverage",
     "scripts",
-    "react",
-    "native",
-    "reactLegacy",
-    "nativeLegacy",
     "examples"
   ],
   "categories": {
@@ -34,12 +31,6 @@
     "pedantic": "off"
   },
   "rules": {
-    "eslint/no-restricted-imports": [
-      "error",
-      {
-        "paths": ["lodash"]
-      }
-    ],
     "eslint/no-unused-vars": "off",
 
     "typescript/consistent-type-assertions": ["warn", { "assertionStyle": "never" }],
@@ -69,7 +60,6 @@
     "import/no-named-as-default": "off",
 
     "react/display-name": "off",
-    "react/prop-types": "off",
     "react/jsx-key": "warn",
 
     "react-hooks/rules-of-hooks": "error",
@@ -78,12 +68,6 @@
     "jsx-a11y/no-autofocus": "off"
   },
   "overrides": [
-    {
-      "files": ["**/*.stories.{ts,tsx,js,jsx}", "**/storybook/**"],
-      "rules": {
-        "react-hooks/rules-of-hooks": "off"
-      }
-    },
     {
       "files": ["**/*.test.{ts,tsx}", "**/__tests__/**"],
       "env": { "jest": true },

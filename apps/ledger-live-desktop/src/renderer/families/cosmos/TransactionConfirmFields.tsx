@@ -7,9 +7,12 @@ import TransactionConfirmField from "~/renderer/components/TransactionConfirm/Tr
 import Text from "~/renderer/components/Text";
 import WarnBox from "~/renderer/components/WarnBox";
 import Box from "~/renderer/components/Box";
-import { useCosmosFamilyPreloadData } from "@ledgerhq/live-common/families/cosmos/react";
-import { mapDelegationInfo } from "@ledgerhq/live-common/families/cosmos/logic";
-import { getDefaultExplorerView, getAddressExplorer } from "@ledgerhq/live-common/explorers";
+import { accountValidators, mapDelegationInfo } from "@ledgerhq/live-common/families/cosmos/logic";
+import {
+  resolveSourceValidator,
+  resolveTransactionValidators,
+} from "@ledgerhq/live-common/families/cosmos/buildTransaction";
+import { getDefaultExplorerView, getAddressExplorer } from "@domain/entity-currency-crypto";
 import { openURL } from "~/renderer/linking";
 import {
   OpDetailsData,
@@ -70,9 +73,8 @@ export const CosmosDelegateValidatorsField = ({
 }: CosmosFieldComponentProps) => {
   const mainAccount = getMainAccount(account, parentAccount);
   const unit = useAccountUnit(mainAccount);
-  const { validators } = transaction;
-  const currencyId = mainAccount.currency.id;
-  const { validators: cosmosValidators } = useCosmosFamilyPreloadData(currencyId);
+  const validators = resolveTransactionValidators(transaction);
+  const cosmosValidators = accountValidators(mainAccount);
   const mappedValidators = mapDelegationInfo(validators || [], cosmosValidators, unit, transaction);
   return mappedValidators && mappedValidators.length > 0 ? (
     <Box justifyContent="space-between" mb={2}>
@@ -112,9 +114,8 @@ export const CosmosValidatorNameField = ({
 }: CosmosFieldComponentProps) => {
   invariant(transaction.family === "cosmos", "not a cosmos family transaction");
   const mainAccount = getMainAccount(account, parentAccount);
-  const { validators } = transaction;
-  const currencyId = mainAccount.currency.id;
-  const { validators: cosmosValidators } = useCosmosFamilyPreloadData(currencyId);
+  const validators = resolveTransactionValidators(transaction);
+  const cosmosValidators = accountValidators(mainAccount);
   const address = validators && validators.length > 0 ? validators[0].address : null;
   const formattedValidator = useMemo(
     () => (address ? cosmosValidators.find(v => v.validatorAddress === address) : null),
@@ -147,7 +148,7 @@ export const CosmosValidatorAmountField = ({
   const mainAccount = getMainAccount(account, parentAccount);
   invariant(transaction.family === "cosmos", "not a cosmos family transaction");
   const unit = useAccountUnit(mainAccount);
-  const { validators } = transaction;
+  const validators = resolveTransactionValidators(transaction);
   return validators && validators.length > 0 ? (
     <TransactionConfirmField label={field.label}>
       <FieldText>
@@ -170,9 +171,8 @@ export const CosmosSourceValidatorField = ({
 }: CosmosFieldComponentProps) => {
   invariant(transaction.family === "cosmos", "not a cosmos family transaction");
   const mainAccount = getMainAccount(account, parentAccount);
-  const { sourceValidator } = transaction;
-  const currencyId = mainAccount.currency.id;
-  const { validators: cosmosValidators } = useCosmosFamilyPreloadData(currencyId);
+  const sourceValidator = resolveSourceValidator(transaction);
+  const cosmosValidators = accountValidators(mainAccount);
   const formattedValidator = useMemo(
     () => cosmosValidators.find(v => v.validatorAddress === sourceValidator),
     [cosmosValidators, sourceValidator],
@@ -197,10 +197,10 @@ export const CosmosSourceValidatorField = ({
 };
 const CosmosMemoField = ({ transaction, field }: CosmosFieldComponentProps) => {
   invariant(transaction.family === "cosmos", "cosmos transaction");
-  const { memo } = transaction;
-  return memo ? (
+  const { memoValue } = transaction;
+  return memoValue ? (
     <TransactionConfirmField label={field.label}>
-      <FieldText>{memo}</FieldText>
+      <FieldText>{memoValue}</FieldText>
     </TransactionConfirmField>
   ) : null;
 };
@@ -218,6 +218,7 @@ export const Warning = ({
     case "redelegate":
     case "claimReward":
     case "claimRewardCompound":
+    case "compoundReward":
       return null;
     default:
       return (

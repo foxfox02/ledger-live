@@ -1,18 +1,22 @@
-import { makeLRUCache, hours } from "@ledgerhq/live-network/cache";
 import network from "@ledgerhq/live-network";
 import { hexToBn } from "@polkadot/util";
-import { log } from "@ledgerhq/logs";
-import { CryptoCurrency } from "@ledgerhq/ledger-wallet-framework/types";
+import type { Logger } from "@ledgerhq/coin-module-framework/config";
 import { TypeRegistry } from "@polkadot/types";
 import { Extrinsics } from "@polkadot/types/metadata/decorate/types";
-import { BigNumber } from "bignumber.js";
-import coinConfig from "../config";
+import BigNumber from "bignumber.js";
+import { type PolkadotCoinConfig } from "../config";
+import {
+  DEFAULT_CHAIN_CONSTANTS_CACHE_TTL_MS,
+  DEFAULT_ELECTION_STATUS_THRESHOLD,
+  DEFAULT_TRANSACTION_MATERIAL_CACHE_TTL_MS,
+} from "../constants";
 import type {
   PolkadotValidator,
   PolkadotStakingProgress,
   PolkadotUnlocking,
   PolkadotNomination,
 } from "../types";
+import { makeConfigurableLRUCache } from "./cache";
 import { createRegistryAndExtrinsics } from "./common";
 import node from "./node";
 import type {
@@ -27,7 +31,8 @@ import type {
   SidecarTransactionBroadcast,
   SidecarPaymentInfo,
   SidecarRuntimeSpec,
-  BlockInfo,
+  SidecarBlock,
+  SidecarExtrinsic,
 } from "./types";
 
 /**
@@ -37,18 +42,17 @@ import type {
  *
  * @returns {string}
  */
-const getSidecarUrl = (route: string, currency?: CryptoCurrency): string => {
-  const config = coinConfig.getCoinConfig(currency?.id);
+const getSidecarUrl = (config: PolkadotCoinConfig, route: string, currencyId?: string): string => {
   let sidecarUrl = config.sidecar.url;
 
   if (
-    currency?.id === "assethub_polkadot" &&
+    currencyId === "assethub_polkadot" &&
     route.startsWith("/pallets/staking") &&
     !config.hasBeenMigrated
   ) {
     route = `/rc${route}`;
   } else if (
-    currency?.id === "westend" &&
+    currencyId === "westend" &&
     (route.startsWith("/pallets/staking") || route.startsWith("/transaction"))
   ) {
     // Fetch Staking Info from Westend AssetHub (remove /rc)
@@ -57,12 +61,28 @@ const getSidecarUrl = (route: string, currency?: CryptoCurrency): string => {
   return `${sidecarUrl}${route || ""}`;
 };
 
-const getElectionOptimisticThreshold = (currency?: CryptoCurrency): number => {
-  return coinConfig.getCoinConfig(currency?.id).staking?.electionStatusThreshold || 25;
+const getElectionOptimisticThreshold = (config: PolkadotCoinConfig): number => {
+  return config.staking?.electionStatusThreshold ?? DEFAULT_ELECTION_STATUS_THRESHOLD;
 };
 
 const VALIDATOR_COMISSION_RATIO = 1000000000;
-const UNSUPPORTED_STAKING_NETWORKS = ["polkadot", "westend"];
+
+const isStakingSupported = (config: PolkadotCoinConfig): boolean => {
+  return (
+    config.status.type === "active" &&
+    (config.status.features ?? []).some(
+      feature => feature.id === "staking_txs" && feature.status === "active",
+    )
+  );
+};
+
+/** Safe default used when staking progress can't be fetched (unsupported network or error). */
+export const DEFAULT_STAKING_PROGRESS: PolkadotStakingProgress = {
+  electionClosed: true,
+  activeEra: 0,
+  maxNominatorRewardedPerValidator: 128,
+  bondingDuration: 28,
+};
 
 // Fallback values used when Sidecar const endpoints are unreachable.
 const DEFAULT_CONSTANTS = {
@@ -80,14 +100,17 @@ type SidecarPalletConstsResponse = {
 };
 
 async function fetchPalletConsts(
+  logger: Logger,
+  config: PolkadotCoinConfig,
   palletId: string,
-  currency?: CryptoCurrency,
+  currencyId?: string,
 ): Promise<Map<string, number>> {
   const result = new Map<string, number>();
   try {
     const { data } = await callSidecar<SidecarPalletConstsResponse>(
+      config,
       `/pallets/${palletId}/consts`,
-      currency,
+      currencyId,
     );
     for (const item of data.items) {
       const parsed = hexToBn(item.value, { isLe: true }).toNumber();
@@ -96,14 +119,18 @@ async function fetchPalletConsts(
       }
     }
   } catch (e) {
-    log("polkadot/sidecar", `failed to fetch ${palletId} consts, using fallbacks`, { error: e });
+    logger("polkadot/sidecar", `failed to fetch ${palletId} consts, using fallbacks`, { error: e });
   }
   return result;
 }
 
-const getChainConstants = makeLRUCache(
-  async (currency: CryptoCurrency | undefined): Promise<ChainConstants> => {
-    const stakingConsts = await fetchPalletConsts("staking", currency);
+const getChainConstants = makeConfigurableLRUCache(
+  async (
+    logger: Logger,
+    config: PolkadotCoinConfig,
+    currencyId?: string,
+  ): Promise<ChainConstants> => {
+    const stakingConsts = await fetchPalletConsts(logger, config, "staking", currencyId);
     return {
       expectedBlockTime: DEFAULT_CONSTANTS.expectedBlockTime,
       epochDuration: DEFAULT_CONSTANTS.epochDuration,
@@ -114,24 +141,27 @@ const getChainConstants = makeLRUCache(
       bondingDuration: stakingConsts.get("BondingDuration") ?? DEFAULT_CONSTANTS.bondingDuration,
     };
   },
-  currency => currency?.id || "polkadot",
-  hours(1, 1),
+  (_logger, _config, currencyId) => currencyId || "polkadot",
+  (_logger, config) =>
+    config.sidecar.chainConstantsCacheTtlMs ?? DEFAULT_CHAIN_CONSTANTS_CACHE_TTL_MS,
+  1,
 );
 
 // blocks = 2 minutes 30
 
-async function callSidecar<T>(
+function callSidecar<T>(
+  config: PolkadotCoinConfig,
   route: string,
-  currency?: CryptoCurrency,
+  currencyId?: string,
   method: "GET" | "POST" = "GET",
   data?: unknown,
 ) {
-  const credentials = coinConfig.getCoinConfig(currency?.id).sidecar.credentials;
+  const credentials = config.sidecar.credentials;
   const headers = credentials ? { Authorization: "Basic " + credentials } : {};
   return network<T>({
     headers,
     method,
-    url: getSidecarUrl(route, currency),
+    url: getSidecarUrl(config, route, currencyId),
     data,
   });
 }
@@ -145,12 +175,14 @@ async function callSidecar<T>(
  * @returns {SidecarAccountBalanceInfo}
  */
 const fetchBalanceInfo = async (
+  config: PolkadotCoinConfig,
   addr: string,
-  currency?: CryptoCurrency,
+  currencyId?: string,
 ): Promise<SidecarAccountBalanceInfo> => {
   const { data } = await callSidecar<SidecarAccountBalanceInfo>(
+    config,
     `/accounts/${addr}/balance-info`,
-    currency,
+    currencyId,
   );
   return data;
 };
@@ -163,12 +195,16 @@ const fetchBalanceInfo = async (
  *
  * @returns {string}
  */
-const fetchStashAddr = async (addr: string, currency?: CryptoCurrency): Promise<string | null> => {
+const fetchStashAddr = async (
+  config: PolkadotCoinConfig,
+  addr: string,
+  currencyId?: string,
+): Promise<string | null> => {
   const {
     data,
   }: {
     data: SidecarPalletStorageItem;
-  } = await callSidecar(`/pallets/staking/storage/ledger?keys[]=${addr}`, currency);
+  } = await callSidecar(config, `/pallets/staking/storage/ledger?keys[]=${addr}`, currencyId);
   return data.value?.stash ?? null;
 };
 
@@ -181,14 +217,15 @@ const fetchStashAddr = async (addr: string, currency?: CryptoCurrency): Promise<
  * @returns {string}
  */
 const fetchControllerAddr = async (
+  config: PolkadotCoinConfig,
   addr: string,
-  currency?: CryptoCurrency,
+  currencyId?: string,
 ): Promise<string | null> => {
   const {
     data,
   }: {
     data: SidecarPalletStorageItem;
-  } = await callSidecar(`/pallets/staking/storage/bonded?keys[]=${addr}`, currency);
+  } = await callSidecar(config, `/pallets/staking/storage/bonded?keys[]=${addr}`, currencyId);
   return data.value ?? null;
 };
 
@@ -201,10 +238,11 @@ const fetchControllerAddr = async (
  * @returns {SidecarStakingInfo}
  */
 const fetchStakingInfo = async (
+  config: PolkadotCoinConfig,
   addr: string,
-  currency?: CryptoCurrency,
+  currencyId?: string,
 ): Promise<SidecarStakingInfo> => {
-  return node.fetchStakingInfo(addr, currency);
+  return node.fetchStakingInfo(config, addr, currencyId);
 };
 
 /**
@@ -214,12 +252,15 @@ const fetchStakingInfo = async (
  *
  * @returns {SidecarPalletStorageItem}
  */
-const fetchActiveEra = async (currency?: CryptoCurrency): Promise<SidecarPalletStorageItem> => {
+const fetchActiveEra = async (
+  config: PolkadotCoinConfig,
+  currencyId?: string,
+): Promise<SidecarPalletStorageItem> => {
   const {
     data,
   }: {
     data: SidecarPalletStorageItem;
-  } = await callSidecar("/pallets/staking/storage/activeEra", currency);
+  } = await callSidecar(config, "/pallets/staking/storage/activeEra", currencyId);
   return data;
 };
 
@@ -231,10 +272,14 @@ const fetchActiveEra = async (currency?: CryptoCurrency): Promise<SidecarPalletS
  *
  * @returns {string}
  */
-export const getMinimumBondBalance = async (currency?: CryptoCurrency): Promise<BigNumber> => {
+export const getMinimumBondBalance = async (
+  config: PolkadotCoinConfig,
+  currencyId?: string,
+): Promise<BigNumber> => {
   const { data }: { data: SidecarPalletStorageItem } = await callSidecar(
+    config,
     `/pallets/staking/storage/minNominatorBond`,
-    currency,
+    currencyId,
   );
 
   return (data.value && new BigNumber(data.value)) || new BigNumber(0);
@@ -252,11 +297,11 @@ export const getMinimumBondBalance = async (currency?: CryptoCurrency): Promise<
  * @returns {SidecarValidators}
  */
 const fetchValidators = async (
+  config: PolkadotCoinConfig,
   status: SidecarValidatorsParamStatus = "all",
-  currency?: CryptoCurrency,
   addresses?: SidecarValidatorsParamAddresses,
 ): Promise<SidecarValidators> => {
-  return await node.fetchValidators(status, addresses, currency);
+  return await node.fetchValidators(config, status, addresses);
 };
 
 /**
@@ -267,13 +312,14 @@ const fetchValidators = async (
  * @returns {SidecarPalletStakingProgress}
  */
 const fetchStakingProgress = async (
-  currency?: CryptoCurrency,
+  config: PolkadotCoinConfig,
+  currencyId?: string,
 ): Promise<SidecarPalletStakingProgress> => {
   const {
     data,
   }: {
     data: SidecarPalletStakingProgress;
-  } = await callSidecar("/pallets/staking/progress", currency);
+  } = await callSidecar(config, "/pallets/staking/progress", currencyId);
   return data;
 };
 
@@ -285,8 +331,9 @@ const fetchStakingProgress = async (
  * @returns {SidecarTransactionMaterial}
  */
 const fetchTransactionMaterial = async (
+  config: PolkadotCoinConfig,
   // By default we don't want any metadata.
-  currency?: CryptoCurrency,
+  currencyId?: string,
   withMetadata = false,
 ): Promise<SidecarTransactionMaterial> => {
   const params = withMetadata ? "?metadata=scale" : "?noMeta=true";
@@ -294,7 +341,7 @@ const fetchTransactionMaterial = async (
     data,
   }: {
     data: SidecarTransactionMaterial;
-  } = await callSidecar(`/transaction/material${params}`, currency);
+  } = await callSidecar(config, `/transaction/material${params}`, currencyId);
   return data;
 };
 
@@ -305,12 +352,12 @@ const fetchTransactionMaterial = async (
  *
  * @returns {SidecarRuntimeSpec}
  */
-export const fetchChainSpec = async (currency?: CryptoCurrency) => {
+export const fetchChainSpec = async (config: PolkadotCoinConfig, currencyId?: string) => {
   const {
     data,
   }: {
     data: SidecarRuntimeSpec;
-  } = await callSidecar("/runtime/spec", currency);
+  } = await callSidecar(config, "/runtime/spec", currencyId);
   return data;
 };
 
@@ -322,10 +369,13 @@ export const fetchChainSpec = async (currency?: CryptoCurrency) => {
  *
  * @returns {boolean}
  */
-export const isElectionClosed = async (currency: CryptoCurrency): Promise<boolean> => {
-  if (UNSUPPORTED_STAKING_NETWORKS.includes(currency.id)) return true;
+export const isElectionClosed = async (
+  config: PolkadotCoinConfig,
+  currencyId: string,
+): Promise<boolean> => {
+  if (!isStakingSupported(config)) return true;
 
-  const progress = await fetchStakingProgress(currency);
+  const progress = await fetchStakingProgress(config, currencyId);
   return !progress.electionStatus?.status?.Open;
 };
 
@@ -337,8 +387,12 @@ export const isElectionClosed = async (currency: CryptoCurrency): Promise<boolea
  *
  * @returns {boolean}
  */
-export const isNewAccount = async (addr: string, currency?: CryptoCurrency): Promise<boolean> => {
-  const { nonce, free } = await fetchBalanceInfo(addr, currency);
+export const isNewAccount = async (
+  config: PolkadotCoinConfig,
+  addr: string,
+  currencyId?: string,
+): Promise<boolean> => {
+  const { nonce, free } = await fetchBalanceInfo(config, addr, currencyId);
   return new BigNumber(0).isEqualTo(nonce) && new BigNumber(0).isEqualTo(free);
 };
 
@@ -351,10 +405,11 @@ export const isNewAccount = async (addr: string, currency?: CryptoCurrency): Pro
  * @returns {boolean}
  */
 export const isControllerAddress = async (
+  config: PolkadotCoinConfig,
   addr: string,
-  currency?: CryptoCurrency,
+  currencyId?: string,
 ): Promise<boolean> => {
-  const stash = await fetchStashAddr(addr, currency);
+  const stash = await fetchStashAddr(config, addr, currencyId);
   return !!stash;
 };
 
@@ -363,16 +418,22 @@ export const isControllerAddress = async (
  *
  * @async
  * @param {string[]} - address to verify
+ * @param {string[]} - addresses already nominated, still accepted when blocked
  *
  * @returns {string[]} - addresses that are not validators
  */
 export const verifyValidatorAddresses = async (
+  config: PolkadotCoinConfig,
   validators: string[],
-  currency?: CryptoCurrency,
+  currentNominations: string[] = [],
 ): Promise<string[]> => {
-  const existingValidators = await fetchValidators("all", currency, validators);
-  const existingIds = existingValidators.map(v => v.accountId);
-  return validators.filter(v => !existingIds.includes(v));
+  const existingValidators = await fetchValidators(config, "all", validators);
+  const nominableIds = new Set(
+    existingValidators
+      .filter(v => !v.isBlocked || currentNominations.includes(v.accountId))
+      .map(v => v.accountId),
+  );
+  return validators.filter(v => !nominableIds.has(v));
 };
 
 /**
@@ -381,10 +442,15 @@ export const verifyValidatorAddresses = async (
  * @async
  * @param {*} addr
  */
-export const getAccount = async (addr: string, currency: CryptoCurrency) => {
-  const balances = await getBalances(addr, currency);
-  const stakingInfo = await getStakingInfo(addr, currency);
-  const nominations = await getNominations(addr);
+export const getAccount = async (
+  logger: Logger,
+  config: PolkadotCoinConfig,
+  addr: string,
+  currencyId: string,
+) => {
+  const balances = await getBalances(config, addr, currencyId);
+  const stakingInfo = await getStakingInfo(logger, config, addr, currencyId);
+  const nominations = await getNominations(logger, config, addr);
 
   const account = { ...balances, ...stakingInfo, nominations };
   account.balance = account.balance
@@ -400,8 +466,12 @@ export const getAccount = async (addr: string, currency: CryptoCurrency) => {
  * @async
  * @param {*} addr - the account address
  */
-export const getBalances = async (addr: string, currency?: CryptoCurrency) => {
-  const balanceInfo = await fetchBalanceInfo(addr, currency);
+export const getBalances = async (
+  config: PolkadotCoinConfig,
+  addr: string,
+  currencyId?: string,
+) => {
+  const balanceInfo = await fetchBalanceInfo(config, addr, currencyId);
 
   return {
     blockHeight: Number(balanceInfo.at.height),
@@ -418,13 +488,18 @@ export const getBalances = async (addr: string, currency?: CryptoCurrency) => {
  * @async
  * @param {*} addr
  */
-export const getStakingInfo = async (addr: string, currency: CryptoCurrency) => {
+export const getStakingInfo = async (
+  logger: Logger,
+  config: PolkadotCoinConfig,
+  addr: string,
+  currencyId: string,
+) => {
   const [stash, controller] = await Promise.all([
-    fetchStashAddr(addr, currency),
-    fetchControllerAddr(addr, currency),
+    fetchStashAddr(config, addr, currencyId),
+    fetchControllerAddr(config, addr, currencyId),
   ]);
   // If account is not a stash, no need to fetch staking-info (it would return an error)
-  if (!controller || UNSUPPORTED_STAKING_NETWORKS.includes(currency.id)) {
+  if (!controller || !isStakingSupported(config)) {
     return {
       controller: null,
       stash: stash || null,
@@ -435,9 +510,9 @@ export const getStakingInfo = async (addr: string, currency: CryptoCurrency) => 
   }
 
   const [stakingInfo, activeEra, chainConsts] = await Promise.all([
-    fetchStakingInfo(addr, currency),
-    fetchActiveEra(currency),
-    getChainConstants(currency),
+    fetchStakingInfo(config, addr, currencyId),
+    fetchActiveEra(config, currencyId),
+    getChainConstants(logger, config, currencyId),
   ]);
 
   const activeEraIndex = Number(activeEra.value?.index || 0);
@@ -484,9 +559,13 @@ export const getStakingInfo = async (addr: string, currency: CryptoCurrency) => 
  *
  * @returns {PolkadotNomination[}
  */
-const getNominations = async (addr: string): Promise<PolkadotNomination[]> => {
+const getNominations = async (
+  logger: Logger,
+  config: PolkadotCoinConfig,
+  addr: string,
+): Promise<PolkadotNomination[]> => {
   try {
-    const nominations = await node.fetchNominations(addr);
+    const nominations = await node.fetchNominations(config, addr);
 
     if (!nominations) {
       return [];
@@ -495,9 +574,10 @@ const getNominations = async (addr: string): Promise<PolkadotNomination[]> => {
       address: nomination.address,
       value: new BigNumber(nomination.value || 0),
       status: nomination.status,
+      isRegistered: nomination.isRegistered,
     }));
   } catch (error) {
-    log("polkadot", `failed to fetch nominations ${addr}`, {
+    logger("polkadot", `failed to fetch nominations ${addr}`, {
       error,
     });
     return [];
@@ -509,8 +589,8 @@ const getNominations = async (addr: string): Promise<PolkadotNomination[]> => {
  *
  * @async
  */
-export const getTransactionParams = async (currency?: CryptoCurrency) => {
-  const material = await fetchTransactionMaterial(currency);
+export const getTransactionParams = async (config: PolkadotCoinConfig, currencyId?: string) => {
+  const material = await fetchTransactionMaterial(config, currencyId, false);
   return {
     blockHash: material.at.hash,
     blockNumber: material.at.height,
@@ -539,17 +619,19 @@ type SubmitExtrinsicDryRunResponse = {
  * We run a dry run of the extrinsic to check if the transaction is valid and eventually get a precise error or what is wrong with transaction
  */
 export const submitExtrinsicDryRun = async (
+  config: PolkadotCoinConfig,
+  registry: TypeRegistry,
   extrinsic: string,
-  currency?: CryptoCurrency,
+  currencyId?: string,
 ): Promise<SubmitExtrinsicDryRunResponse> => {
-  const { registry } = await getRegistry(currency);
   const decoded = registry.createType("Extrinsic", extrinsic);
   const callHex = decoded.method.toHex();
   const senderAddress = decoded.signer.toString();
 
   const { data } = await callSidecar<SubmitExtrinsicDryRunResponse>(
+    config,
     "/transaction/dry-run",
-    currency,
+    currencyId,
     "POST",
     {
       tx: callHex,
@@ -576,14 +658,15 @@ export const submitExtrinsicDryRun = async (
  * @returns {string>} - the broadcasted transaction's hah
  */
 export const submitExtrinsic = async (
+  config: PolkadotCoinConfig,
   extrinsic: string,
-  currency?: CryptoCurrency,
+  currencyId?: string,
 ): Promise<string> => {
   const {
     data,
   }: {
     data: SidecarTransactionBroadcast;
-  } = await callSidecar("/transaction", currency, "POST", {
+  } = await callSidecar(config, "/transaction", currencyId, "POST", {
     tx: extrinsic,
   });
 
@@ -600,14 +683,15 @@ export const submitExtrinsic = async (
  * @returns {SidecarPaymentInfo}
  */
 export const paymentInfo = async (
+  config: PolkadotCoinConfig,
   extrinsic: string,
-  currency?: CryptoCurrency,
+  currencyId?: string,
 ): Promise<SidecarPaymentInfo> => {
   const {
     data,
   }: {
     data: SidecarPaymentInfo;
-  } = await callSidecar("/transaction/fee-estimate", currency, "POST", {
+  } = await callSidecar(config, "/transaction/fee-estimate", currencyId, "POST", {
     tx: extrinsic,
   });
   return data;
@@ -622,15 +706,15 @@ export const paymentInfo = async (
  * @returns {PolkadotValidator[]}
  */
 export const getValidators = async (
+  config: PolkadotCoinConfig,
   stashes: SidecarValidatorsParamStatus | SidecarValidatorsParamAddresses = "elected",
-  currency?: CryptoCurrency,
 ): Promise<PolkadotValidator[]> => {
   let validators;
 
   if (Array.isArray(stashes)) {
-    validators = await fetchValidators("all", currency, stashes);
+    validators = await fetchValidators(config, "all", stashes);
   } else {
-    validators = await fetchValidators(stashes, currency);
+    validators = await fetchValidators(config, stashes);
   }
 
   return validators.map(v => ({
@@ -645,6 +729,7 @@ export const getValidators = async (
     selfBonded: new BigNumber(v.own),
     isElected: v.isElected,
     isOversubscribed: v.isOversubscribed,
+    isBlocked: v.isBlocked,
   }));
 };
 
@@ -656,20 +741,17 @@ export const getValidators = async (
  * @returns {PolkadotStakingProgress}
  */
 export const getStakingProgress = async (
-  currency: CryptoCurrency,
+  logger: Logger,
+  config: PolkadotCoinConfig,
+  currencyId: string,
 ): Promise<PolkadotStakingProgress> => {
-  if (UNSUPPORTED_STAKING_NETWORKS.includes(currency.id)) {
-    return {
-      electionClosed: true,
-      activeEra: 0,
-      maxNominatorRewardedPerValidator: 128,
-      bondingDuration: 28,
-    };
+  if (!isStakingSupported(config)) {
+    return DEFAULT_STAKING_PROGRESS;
   }
 
   const [progress, chainConsts] = await Promise.all([
-    fetchStakingProgress(currency),
-    getChainConstants(currency),
+    fetchStakingProgress(config, currencyId),
+    getChainConstants(logger, config, currencyId),
   ]);
 
   const activeEra = Number(progress.activeEra);
@@ -684,7 +766,7 @@ export const getStakingProgress = async (
     activeEra &&
     currentBlock &&
     toggleEstimate &&
-    currentBlock >= toggleEstimate - getElectionOptimisticThreshold(currency)
+    currentBlock >= toggleEstimate - getElectionOptimisticThreshold(config)
       ? false
       : electionClosed;
   return {
@@ -703,26 +785,29 @@ export const getStakingProgress = async (
  * @returns {Object} - { registry, extrinsics }
  */
 export const getRegistry = async (
-  currency?: CryptoCurrency,
+  config: PolkadotCoinConfig,
+  currencyId?: string,
 ): Promise<{
   registry: TypeRegistry;
   extrinsics: Extrinsics;
 }> => {
   const [material, spec] = await Promise.all([
-    getTransactionMaterialWithMetadata(currency),
-    fetchChainSpec(currency),
+    getTransactionMaterialWithMetadata(config, currencyId),
+    fetchChainSpec(config, currencyId),
   ]);
   return createRegistryAndExtrinsics(material, spec);
 };
 export const getMetadata = async (
+  config: PolkadotCoinConfig,
   callData: string,
   includedInExtrinsic: string,
   includedInSignedData: string,
-  currency?: CryptoCurrency,
+  currencyId?: string,
 ): Promise<{ metadataBlob: string; metadataHash: string }> => {
   const { data } = await callSidecar<{ metadataBlob: string; metadataHash: string }>(
+    config,
     "/transaction/metadata-blob",
-    currency,
+    currencyId,
     "POST",
     {
       callData,
@@ -738,10 +823,40 @@ export const getMetadata = async (
  * Get lastest block info
  */
 export const getLastBlock = async (
-  currency?: CryptoCurrency,
+  config: PolkadotCoinConfig,
+  currencyId?: string,
 ): Promise<{ hash: string; height: number; time: Date }> => {
-  const { data } = await callSidecar<BlockInfo>("/blocks/head", currency);
+  const { data } = await callSidecar<SidecarBlock>(config, "/blocks/head", currencyId);
   return { hash: data.hash, height: parseInt(data.number), time: new Date() };
+};
+
+/**
+ * Get a block, with its extrinsics and their events, by height or hash
+ */
+export const getBlock = async (
+  config: PolkadotCoinConfig,
+  blockId: number | string,
+  currencyId?: string,
+): Promise<SidecarBlock> => {
+  const { data } = await callSidecar<SidecarBlock>(config, `/blocks/${blockId}`, currencyId);
+  return data;
+};
+
+/**
+ * Get one extrinsic of a block, with its events
+ */
+export const getExtrinsic = async (
+  config: PolkadotCoinConfig,
+  blockId: number | string,
+  extrinsicIndex: number,
+  currencyId?: string,
+): Promise<SidecarExtrinsic> => {
+  const { data } = await callSidecar<{ extrinsics: SidecarExtrinsic }>(
+    config,
+    `/blocks/${blockId}/extrinsics/${extrinsicIndex}?noFees=true`,
+    currencyId,
+  );
+  return data.extrinsics;
 };
 
 /*
@@ -755,9 +870,13 @@ export const getLastBlock = async (
  *
  * @returns {Promise<Object>} consts
  */
-export const getTransactionMaterialWithMetadata = makeLRUCache(
-  async (currency?: CryptoCurrency): Promise<SidecarTransactionMaterial> =>
-    fetchTransactionMaterial(currency, true),
-  currency => (currency ? currency.id : "polkadot"),
-  hours(1),
+export const getTransactionMaterialWithMetadata = makeConfigurableLRUCache(
+  async (config: PolkadotCoinConfig, currencyId?: string): Promise<SidecarTransactionMaterial> =>
+    fetchTransactionMaterial(config, currencyId, true),
+  // `config` is deterministic per currency, so it isn't part of the cache key — but it must be in
+  // the key extractor's parameter list so `makeLRUCache` infers the full `(config, currencyId?)`
+  // argument tuple; otherwise the cached wrapper is typed to accept only `config`.
+  (_config, currencyId) => currencyId || "polkadot",
+  (config: PolkadotCoinConfig) =>
+    config.sidecar.transactionMaterialCacheTtlMs ?? DEFAULT_TRANSACTION_MATERIAL_CACHE_TTL_MS,
 );

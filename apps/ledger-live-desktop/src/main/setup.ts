@@ -1,98 +1,15 @@
-import { getEnv, setEnvUnsafe } from "@shared/env";
+import { setEnvUnsafe } from "@shared/env";
 import "./env";
-import "~/live-common-setup-base";
-import { app, ipcMain, powerSaveBlocker, shell } from "electron";
+import "./live-common-setup-main";
+import "./bootstrap";
+import "./saveHandlers";
+import "./systemHandlers";
 import contextMenu from "electron-context-menu";
-import fs from "fs/promises";
-import updater from "./updater";
-import { mergeAllLogsJSON } from "./mergeAllLogs";
-import { InMemoryLogger } from "./logger";
+import { bufferUncaughtErrorMain } from "~/datadog/main";
 
-/**
- * Sets env variables for the main process.
- *
- * The renderer process will also set some env variables via the `setEnv` IPC channel
- * but we might need some envs before the renderer process is spawned.
- */
 for (const k in process.env) {
   setEnvUnsafe(k, process.env[k]);
 }
-
-ipcMain.on("updater", (e, type) => {
-  updater(type);
-});
-
-/**
- * Saves logs from the renderer process to a file.
- */
-ipcMain.handle(
-  "save-logs",
-  async (_event, path: Electron.SaveDialogReturnValue, rendererLogsStr: string) => {
-    if (!path.canceled && path.filePath) {
-      const inMemoryLogger = InMemoryLogger.getLogger();
-      const internalLogsChronological = inMemoryLogger.getLogs().reverse(); // The logs are in reverse order.
-
-      // The deserialization would have been done internally by electron if `rendererLogs` was passed directly as a JS object/array.
-      // But it avoids certain issues with the serialization/deserialization done by electron.
-      let rendererLogsChronological: Array<{ timestamp: string }> = [];
-      try {
-        rendererLogsChronological = JSON.parse(rendererLogsStr).reverse(); // The logs are in reverse order.
-      } catch (e) {
-        console.warn("Error while parsing logs from the renderer process", e);
-        return;
-      }
-
-      fs.writeFile(
-        path.filePath,
-        mergeAllLogsJSON(
-          rendererLogsChronological,
-          internalLogsChronological,
-          getEnv("EXPORT_MAX_LOGS"),
-        ),
-      );
-    } else {
-      console.warn("No path given to save logs");
-    }
-  },
-);
-
-ipcMain.handle("openUserDataDirectory", () => shell.openPath(app.getPath("userData")));
-
-ipcMain.handle("getPathUserData", () => app.getPath("userData"));
-
-ipcMain.handle("getPathHome", () => app.getPath("home"));
-
-ipcMain.handle(
-  "export-operations",
-  async (
-    event,
-    path: {
-      canceled: boolean;
-      filePath: string;
-    },
-    csv: string,
-  ): Promise<boolean> => {
-    try {
-      if (!path.canceled && path.filePath && csv) {
-        await fs.writeFile(path.filePath, csv);
-        return true;
-      }
-    } catch {
-      // ignore
-    }
-    return false;
-  },
-);
-
-ipcMain.handle("activate-keep-screen-awake", () => {
-  return powerSaveBlocker.start("prevent-display-sleep");
-});
-
-ipcMain.handle("deactivate-keep-screen-awake", (_ev, id?: number) => {
-  if (id !== undefined && !Number.isNaN(id)) {
-    powerSaveBlocker.stop(id as number);
-  }
-});
 
 process.setMaxListeners(0);
 
@@ -102,6 +19,13 @@ if (!__DEV__) {
     const stack = error.stack ? error.stack : `${error.name}: ${error.message}`;
     const message = "Uncaught Exception:\n" + stack;
     console.error(message);
+    bufferUncaughtErrorMain(error);
+  });
+
+  process.on("unhandledRejection", function (reason) {
+    const stack = reason instanceof Error ? (reason.stack ?? reason.message) : String(reason);
+    console.error("Unhandled Rejection:\n" + stack);
+    bufferUncaughtErrorMain(reason);
   });
 }
 

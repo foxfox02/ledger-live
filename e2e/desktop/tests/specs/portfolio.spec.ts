@@ -1,20 +1,19 @@
 import { test } from "tests/fixtures/common";
 import { Team } from "@ledgerhq/live-e2e-shared/enum/Team";
-import { addTmsLink } from "tests/utils/allureUtils";
-import { getDescription } from "tests/utils/customJsonReporter";
 import { Currency } from "@ledgerhq/live-e2e-shared/enum/Currency";
 import { getModularSelector } from "tests/utils/modularSelectorUtils";
-import { FF_LWD_WALLET_40_Q2 } from "tests/utils/featureFlagUtils";
 import { DEVICE_TAGS } from "tests/utils/tagsUtils";
+import { NO_LAST_SEEN_DEVICE_SETTINGS } from "tests/utils/userdata";
+import { Account } from "@ledgerhq/live-e2e-shared/enum/Account";
+import { liveDataOnEachApp, emptyAccountOnEachApp } from "tests/utils/cliFixtureUtils";
 
-test.describe("Portfolio Wallet 4.0 - Zero balance state", () => {
+test.describe("Portfolio", () => {
   test.use({
     teamOwner: Team.WALLET_XP,
-    userdata: "skip-onboarding-with-last-seen-device",
   });
 
   test(
-    "Portfolio happy path: zero balance state, then verify balance and analytics",
+    "Portfolio zero balance state shows quick actions",
     {
       tag: [...DEVICE_TAGS],
       annotation: {
@@ -23,8 +22,6 @@ test.describe("Portfolio Wallet 4.0 - Zero balance state", () => {
       },
     },
     async ({ app }) => {
-      await addTmsLink(getDescription(test.info().annotations, "TMS").split(", "));
-
       await app.portfolio.checkNoBalanceTitleVisibility();
       await app.portfolio.expectPortfolioTotalBalanceNotVisible();
       await app.portfolio.expectOneDayPerformanceIndicatorNotVisible();
@@ -39,19 +36,18 @@ test.describe("Portfolio Wallet 4.0 - Zero balance state", () => {
   );
 });
 
-test.describe("Portfolio Wallet 4.0 - With Account", () => {
+test.describe("Portfolio", () => {
   // With the Asset Section OFF, a single zero-balance account's countervalue is not resolved,
   // so the Wallet 4.0 balance view stays in its loading state and never renders the "$0.00"
   // total nor the performance pill. Every assertion below depends on that resolved balance,
   // so this scenario opts into the Q2 feature-flag set (Asset Section ON).
   test.use({
     teamOwner: Team.WALLET_XP,
-    userdata: "1AccountSOL0Balance",
-    featureFlags: FF_LWD_WALLET_40_Q2,
+    cliCommandsOnApp: emptyAccountOnEachApp([Account.SOL_EMPTY]),
   });
 
   test(
-    "Portfolio happy path: with zero-balance account, then verify balance and analytics",
+    "Portfolio with a zero-balance account shows balance and analytics",
     {
       tag: [...DEVICE_TAGS],
       annotation: {
@@ -60,8 +56,6 @@ test.describe("Portfolio Wallet 4.0 - With Account", () => {
       },
     },
     async ({ app }) => {
-      await addTmsLink(getDescription(test.info().annotations, "TMS").split(", "));
-
       await app.portfolio.checkReceiveButtonVisibility();
       await app.portfolio.checkBuyButtonVisibility();
       await app.portfolio.checkSellButtonDisabled();
@@ -76,14 +70,14 @@ test.describe("Portfolio Wallet 4.0 - With Account", () => {
   );
 });
 
-test.describe("Portfolio Wallet 4.0 - With Funds", () => {
+test.describe("Portfolio", () => {
   test.use({
     teamOwner: Team.WALLET_XP,
-    userdata: "1AccountBTC1AccountETH",
+    cliCommandsOnApp: liveDataOnEachApp([Account.BTC_NATIVE_SEGWIT_1, Account.ETH_1]),
   });
 
   test(
-    "Portfolio happy path: with funds, then verify balance and quick actions",
+    "Portfolio with funds shows balance and quick actions",
     {
       tag: [...DEVICE_TAGS],
       annotation: {
@@ -92,8 +86,6 @@ test.describe("Portfolio Wallet 4.0 - With Funds", () => {
       },
     },
     async ({ app }) => {
-      await addTmsLink(getDescription(test.info().annotations, "TMS").split(", "));
-
       await app.portfolio.checkSellButtonEnabled();
       await app.portfolio.checkSendButtonEnabled();
       await app.portfolio.expectBalanceVisibility();
@@ -102,14 +94,14 @@ test.describe("Portfolio Wallet 4.0 - With Funds", () => {
   );
 });
 
-test.describe("Portfolio Wallet 4.0 - No seen device (Reborn mode)", () => {
+test.describe("Portfolio", () => {
   test.use({
     teamOwner: Team.WALLET_XP,
-    userdata: "skip-onboarding",
+    settings: NO_LAST_SEEN_DEVICE_SETTINGS,
   });
 
   test(
-    "Portfolio no seen device: verify reborn quick actions are displayed",
+    "Portfolio without a seen device shows reborn quick actions",
     {
       tag: [...DEVICE_TAGS],
       annotation: {
@@ -125,16 +117,16 @@ test.describe("Portfolio Wallet 4.0 - No seen device (Reborn mode)", () => {
   );
 });
 
-test.describe("Portfolio Wallet 4.0 - add funded account", () => {
+test.describe("Portfolio", () => {
   const currency = Currency.BTC;
   test.use({
     teamOwner: Team.WALLET_XP,
-    userdata: "1AccountSOL0Balance",
+    cliCommandsOnApp: emptyAccountOnEachApp([Account.SOL_EMPTY]),
     speculosApp: currency.speculosApp,
   });
 
   test(
-    "Portfolio: with zero-balance account, then add funded account and verify balance and quick actions",
+    `[${currency.testLabel}] - Portfolio adds a funded account and updates balance and quick actions`,
     {
       tag: [...DEVICE_TAGS],
       annotation: {
@@ -143,8 +135,6 @@ test.describe("Portfolio Wallet 4.0 - add funded account", () => {
       },
     },
     async ({ app }) => {
-      await addTmsLink(getDescription(test.info().annotations, "TMS").split(", "));
-
       await app.portfolio.checkReceiveButtonVisibility();
       await app.portfolio.checkBuyButtonVisibility();
       await app.portfolio.checkSellButtonDisabled();

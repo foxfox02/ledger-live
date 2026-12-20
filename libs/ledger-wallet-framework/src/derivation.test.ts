@@ -6,6 +6,7 @@ import {
   asDerivationMode,
   getDefaultPreferredNewAccountScheme,
   getDerivationModesForCurrency,
+  getMandatoryEmptyAccountSkip,
   getPreferredNewAccountScheme,
   getSeedIdentifierDerivation,
   isInvalidDerivationMode,
@@ -81,10 +82,14 @@ describe("getDerivationModesForCurrency", () => {
     ["ethereum_classic", ["ethM", "ethMM", "etcM", ""]], // test for fixing missing legacy derivation
     ["polygon", [""]], // test absence of impact on other EVMs
     ["bitcoin", ["native_segwit", "taproot", "segwit", ""]], // supportsSegwit + supportsNativeSegwit + taproot + segwit
+    ["bitcoin_testnet", ["native_segwit", "taproot", "segwit", ""]],
+    ["bitcoin_signet", ["native_segwit", "taproot", "segwit", ""]], // same modes as bitcoin_testnet
     ["bitcoin_cash", ["unsplit", ""]], // forkedFrom
     ["bitcoin_gold", ["unsplit", "segwit_unsplit", "segwit", ""]], // forkedFrom + supportsSegwit
     ["tezos", ["galleonL", "tezboxL", "tezosSecp256k1", "tezosbip44h", "tezbox"]], // disableBIP44
     ["solana", ["solanaMain", "solanaBip44Change", "solanaSub"]], // backward compatible change in getDerivationModesForCurrency
+    ["solana_testnet", ["solanaMain", "solanaSub"]], // disableBIP44 - no generic "" mode, all components hardened
+    ["solana_devnet", ["solanaMain", "solanaSub"]], // disableBIP44 - no generic "" mode, all components hardened
     ["celo", ["celo", "celoMM", "celoEvm"]], // backward compatible change in getDerivationModesForCurrency
     ["bittensor", ["polkadotbip44"]], // disableBIP44 ⇒ no default "" mode
   ];
@@ -149,6 +154,26 @@ describe("getSeedIdentifierDerivation", () => {
     {
       currencyId: "solana",
       mode: asDerivationMode("solanaBip44Change"),
+      expectedSeedPath: `44'/501'`,
+    },
+    {
+      currencyId: "solana_testnet",
+      mode: asDerivationMode("solanaMain"),
+      expectedSeedPath: `44'/501'`,
+    },
+    {
+      currencyId: "solana_testnet",
+      mode: asDerivationMode("solanaSub"),
+      expectedSeedPath: `44'/501'`,
+    },
+    {
+      currencyId: "solana_devnet",
+      mode: asDerivationMode("solanaMain"),
+      expectedSeedPath: `44'/501'`,
+    },
+    {
+      currencyId: "solana_devnet",
+      mode: asDerivationMode("solanaSub"),
       expectedSeedPath: `44'/501'`,
     },
     {
@@ -244,5 +269,22 @@ describe("getSeedIdentifierDerivation", () => {
     );
 
     expect(fun).toEqual(expectedSeedPath);
+  });
+});
+
+describe("getMandatoryEmptyAccountSkip", () => {
+  const currency = (id: string) => getCryptoCurrencyById(id) as unknown as CryptoCurrency;
+
+  it("uses the hypercore gap limit on the default derivation mode", () => {
+    expect(getMandatoryEmptyAccountSkip("", currency("hypercore"))).toBe(10);
+  });
+
+  it("keeps a gap limit of 0 on the default mode for other currencies", () => {
+    expect(getMandatoryEmptyAccountSkip("", currency("arbitrum"))).toBe(0);
+    expect(getMandatoryEmptyAccountSkip("", currency("ethereum"))).toBe(0);
+  });
+
+  it("keeps the derivation mode gap limit", () => {
+    expect(getMandatoryEmptyAccountSkip("ethM", currency("ethereum"))).toBe(10);
   });
 });

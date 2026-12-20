@@ -43,13 +43,8 @@ export interface DeeplinkHandlerContext {
   currentSearch: string;
   /** Current React Router location state (used to preserve fields when forcing Recover navigation). */
   currentLocationState: unknown;
-  /** Feature-flag-aware path to the accounts list screen (`/cryptos` or `/accounts`). */
+  /** Path to the accounts list screen (`/cryptos`). */
   accountsPath: string;
-  /**
-   * Wallet 4.0 aggregated-assets routing prefix: `/asset` when enabled, `/market` when off.
-   * Used by market and asset deeplink handlers to pick Asset Detail vs legacy Market Detail.
-   */
-  assetsPath: "/asset" | "/market";
   /** Default Ledger Recover app id (from feature flag) for recover deeplink when no path is given */
   recoverAppId?: string;
   /** `lwdProductTour` — Product Tour dialog is only mounted on Portfolio when enabled; avoid opening dialog Redux state when false. */
@@ -58,6 +53,12 @@ export interface DeeplinkHandlerContext {
   isGenericAwarenessModalEnabled: boolean;
   /** `lwdPayTab` — deeplink navigates to `/paytab` only when this flag is enabled; otherwise falls back to the default handler. */
   isPayTabEnabled: boolean;
+  /** `lwdContacts` — deeplink navigates to `/contacts` only when this flag is enabled; otherwise falls back to the default handler. */
+  isContactsEnabled: boolean;
+  /** `ptxPredictionsLiveAppDesktop` enabled and its manifest found, or the live app catalog still loading so a cold-start deeplink is not dropped. */
+  isPredictionsAvailable: boolean;
+  hasLedgerSyncTrustchain: boolean;
+  isLedgerSyncFaked: boolean;
 }
 
 export interface ParsedDeeplink {
@@ -117,6 +118,7 @@ export interface EarnRoute {
 export interface BorrowRoute {
   type: "borrow";
   path: string;
+  query: Record<string, string>;
   search: string;
 }
 
@@ -136,6 +138,8 @@ export interface SwapRoute {
   toCurrency?: string;
   fromCurrency?: string;
   toAccountId?: string;
+  history?: boolean;
+  swapId?: string;
 }
 
 export interface BridgeRoute {
@@ -219,8 +223,32 @@ export interface PerpsRoute {
   type: "perps";
 }
 
+export interface PredictionsRoute {
+  type: "predictions";
+  query: Record<string, string>;
+}
+
 export interface PayTabRoute {
   type: "paytab";
+  /**
+   * The OAuth authorization code, when the Card login redirect brought one. The provider redirects to
+   * `go.ledger.com`, which sends the browser on to `ledgerlive://paytab?code=…`.
+   */
+  code?: string;
+  /**
+   * The login attempt this code answers, echoed back by the provider. Lets the flow tell a stray
+   * redirect from an abandoned attempt apart from the one it is currently waiting on.
+   */
+  state?: string;
+  /**
+   * The provider app the holder belongs to. The provider runs one app per region, and the Card API
+   * routes on it.
+   */
+  appId?: string;
+}
+
+export interface ContactsRoute {
+  type: "contacts";
 }
 
 export interface LedgerSyncRoute {
@@ -262,7 +290,9 @@ export type DeeplinkRoute =
   | RecoverRoute
   | RecoverRestoreFlowRoute
   | PerpsRoute
+  | PredictionsRoute
   | PayTabRoute
+  | ContactsRoute
   | PostOnboardingRoute
   | LedgerSyncRoute
   | ProductTourRoute

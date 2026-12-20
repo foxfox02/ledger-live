@@ -4,14 +4,9 @@ import { Account, TokenAccount } from "@ledgerhq/live-e2e-shared/enum/Account";
 import { AppInfos } from "@ledgerhq/live-e2e-shared/enum/AppInfos";
 import { setExchangeDependencies } from "@ledgerhq/live-e2e-shared/speculos";
 import { Swap } from "@ledgerhq/live-e2e-shared/models/Swap";
-import { addTmsLink } from "tests/utils/allureUtils";
-import { getDescription } from "tests/utils/customJsonReporter";
-import {
-  setupEnv,
-  performSwapUntilQuoteSelectionStep,
-  ensureTokenApproval,
-} from "tests/utils/swapUtils";
+import { setupEnv, performSwapUntilQuoteSelectionStep } from "tests/utils/swapUtils";
 import { liveDataWithAddressCommand } from "@ledgerhq/live-e2e-shared/cliCommandsUtils";
+import { shareViewKeyCommand } from "@ledgerhq/live-e2e-shared/families/aleo";
 import { DEVICE_TAGS, deviceTagsWithoutLNS } from "tests/utils/tagsUtils";
 
 const exchangeApp: AppInfos = AppInfos.EXCHANGE;
@@ -26,7 +21,8 @@ const swaps = [
   {
     fromAccount: Account.BTC_NATIVE_SEGWIT_1,
     toAccount: Account.ETH_1,
-    xrayTicket: "B2CQA-2744, B2CQA-2432, B2CQA-3450",
+    xrayTicket: "B2CQA-2744, B2CQA-2432, B2CQA-3450, B2CQA-3389, B2CQA-2370",
+    checkFeedbackLink: true,
     tag: [...DEVICE_TAGS, "@swapSmoke", "@ethereum", "@family-evm", "@bitcoin", "@family-bitcoin"],
   },
   {
@@ -36,8 +32,8 @@ const swaps = [
     tag: [...DEVICE_TAGS, "@swapSmoke", "@ethereum", "@family-evm"],
   },
   {
-    fromAccount: TokenAccount.ETH_USDT_1,
-    toAccount: Account.ETH_1,
+    fromAccount: TokenAccount.ETH_USDT_5,
+    toAccount: Account.ETH_5,
     xrayTicket: "B2CQA-2752, B2CQA-2048",
     tag: [...DEVICE_TAGS, "@swapSmoke", "@ethereum", "@family-evm"],
   },
@@ -48,13 +44,13 @@ const swaps = [
     tag: [...DEVICE_TAGS, "@bitcoin", "@family-bitcoin", "@ethereum", "@family-evm"],
   },
   {
-    fromAccount: TokenAccount.ETH_USDT_1,
+    fromAccount: TokenAccount.ETH_USDT_5,
     toAccount: Account.BTC_NATIVE_SEGWIT_1,
     xrayTicket: "B2CQA-2753",
     tag: [...DEVICE_TAGS, "@swapSmoke", "@ethereum", "@family-evm", "@bitcoin", "@family-bitcoin"],
   },
   {
-    fromAccount: TokenAccount.ETH_USDT_1,
+    fromAccount: TokenAccount.ETH_USDT_5,
     toAccount: Account.SOL_1,
     xrayTicket: "B2CQA-2751",
     tag: [...DEVICE_TAGS, "@swapSmoke", "@ethereum", "@family-evm", "@solana", "@family-solana"],
@@ -110,14 +106,14 @@ const swaps = [
     ],
   },
   {
-    fromAccount: TokenAccount.ETH_USDC_1,
+    fromAccount: TokenAccount.ETH_USDC_5,
     toAccount: Account.BTC_NATIVE_SEGWIT_1,
     xrayTicket: "B2CQA-2832, B2CQA-3281",
     tag: [...DEVICE_TAGS, "@ethereum", "@family-evm", "@family-bitcoin", "@bitcoin"],
   },
   {
-    fromAccount: TokenAccount.ETH_USDC_1,
-    toAccount: Account.ETH_1,
+    fromAccount: TokenAccount.ETH_USDC_5,
+    toAccount: Account.ETH_5,
     xrayTicket: "B2CQA-2830, B2CQA-3281",
     tag: [...DEVICE_TAGS, "@swapSmoke", "@ethereum", "@family-evm"],
   },
@@ -169,10 +165,29 @@ const swaps = [
   //     "@family-celo",
   //   ],
   // },
+  {
+    fromAccount: Account.ALEO_1,
+    toAccount: Account.ETH_1,
+    xrayTicket: "B2CQA-6592",
+    tag: [...deviceTagsWithoutLNS(), "@aleo", "@family-aleo", "@ethereum", "@family-evm"],
+    postSeedHook: shareViewKeyCommand(Account.ALEO_1),
+    // TODO: remove once NEAR quotes are stable or Changelly is re-enabled
+    skipReason: "For now NEAR is the only available provider and its quotes are flaky",
+  },
 ];
 
-for (const { fromAccount, toAccount, xrayTicket, tag } of swaps) {
-  test.describe("Swap - Accepted (without tx broadcast)", () => {
+for (const {
+  fromAccount,
+  toAccount,
+  xrayTicket,
+  tag,
+  postSeedHook,
+  skipReason,
+  checkFeedbackLink,
+} of swaps) {
+  test.describe("Swap - accepted", () => {
+    test.skip(!!skipReason, skipReason);
+
     setupEnv(true);
 
     const accPair: string[] = [fromAccount, toAccount].map(acc =>
@@ -189,14 +204,13 @@ for (const { fromAccount, toAccount, xrayTicket, tag } of swaps) {
 
     test.use({
       teamOwner: Team.SWAP,
-      userdata: "skip-onboarding-with-last-seen-device",
       speculosApp: exchangeApp,
 
       cliCommandsOnApp: [
         [
           {
             app: fromAccount.currency.speculosApp,
-            cmd: liveDataWithAddressCommand(fromAccount),
+            cmd: liveDataWithAddressCommand(fromAccount, { postSeedHook }),
           },
           {
             app: toAccount.currency.speculosApp,
@@ -208,7 +222,7 @@ for (const { fromAccount, toAccount, xrayTicket, tag } of swaps) {
     });
 
     test(
-      `Swap ${fromAccount.currency.name} to ${toAccount.currency.name}`,
+      `[${fromAccount.currency.testLabel}-${toAccount.currency.testLabel}] - Swap`,
       {
         tag: tag,
         annotation: {
@@ -217,15 +231,17 @@ for (const { fromAccount, toAccount, xrayTicket, tag } of swaps) {
         },
       },
       async ({ app, speculos }) => {
-        await addTmsLink(getDescription(test.info().annotations, "TMS").split(", "));
-
         const minAmount = await app.swap.getMinimumAmount(fromAccount, toAccount);
-        const swap = new Swap(fromAccount, toAccount, minAmount);
+        const swap = new Swap({
+          accountToDebit: fromAccount,
+          accountToCredit: toAccount,
+          amount: minAmount,
+        });
 
-        await performSwapUntilQuoteSelectionStep(app, swap, minAmount);
+        await performSwapUntilQuoteSelectionStep({ app, swap, minAmount });
         const provider = await app.swap.selectExchangeWithoutKyc(swap);
         swap.setProvider(provider);
-        await ensureTokenApproval(fromAccount, provider, minAmount);
+        await app.swap.checkQuoteCardCtaPresence(provider.uiName);
 
         if (provider.app) {
           if (provider.app !== exchangeApp) {
@@ -242,6 +258,9 @@ for (const { fromAccount, toAccount, xrayTicket, tag } of swaps) {
           await app.swapDrawer.verifyExchangeCompletedTextContent(
             swap.accountToCredit.currency.name,
           );
+          if (checkFeedbackLink) {
+            await app.swapDrawer.checkShareYourFeedbackLinkVisible();
+          }
           await app.swapDrawer.closeDrawer();
           await app.swapDrawer.waitForDrawerToBeHidden();
           await app.swap.expectSelectedAssetDisplayed(fromAccount.currency.ticker);

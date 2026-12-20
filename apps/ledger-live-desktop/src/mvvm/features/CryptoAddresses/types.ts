@@ -1,7 +1,9 @@
 import type { Account, AccountLike } from "@ledgerhq/types-live";
-import type { AssetTableItem } from "LLD/features/Assets/types";
+import type { AssetTableItem } from "@features/platform-assets-table";
 
 export type CryptoAddressesViewModel = {
+  readonly showBackButton: boolean;
+  readonly navigateBack: () => void;
   readonly searchValue: string;
   readonly setSearchValue: (value: string) => void;
   readonly emptyTableMessage: string;

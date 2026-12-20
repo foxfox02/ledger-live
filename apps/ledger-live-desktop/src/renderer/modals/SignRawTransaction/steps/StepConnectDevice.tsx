@@ -1,9 +1,9 @@
 import React, { useMemo } from "react";
-import TrackPage from "~/renderer/analytics/TrackPage";
+import { TrackScreen } from "@shared/analytics-react";
 import { getMainAccount } from "@ledgerhq/live-common/account/index";
 import GenericStepConnectDevice from "./GenericStepConnectDevice";
 import { StepProps } from "../types";
-import { dependenciesToAppRequests } from "@ledgerhq/live-common/hw/actions/app";
+import { getConnectAppDependencies } from "./connectAppDependencies";
 
 export default function StepConnectDevice({
   account,
@@ -19,19 +19,19 @@ export default function StepConnectDevice({
   manifestName,
   location,
 }: StepProps) {
-  const connectDependencies = useMemo(() => {
-    const appRequests = dependenciesToAppRequests(dependencies);
-
-    if (account) {
-      // Nb setting the mainAccount as a dependency will ensure latest versions of plugins.
-      return [{ currency: getMainAccount(account, parentAccount).currency }, ...appRequests];
-    }
-    return appRequests;
-  }, [account, dependencies, parentAccount]);
+  const connectDependencies = useMemo(
+    () =>
+      getConnectAppDependencies(
+        account ? getMainAccount(account, parentAccount).currency : undefined,
+        useApp,
+        dependencies,
+      ),
+    [account, useApp, dependencies, parentAccount],
+  );
 
   return (
     <>
-      <TrackPage category="Sign Raw Transaction Flow" name="Step ConnectDevice" />
+      <TrackScreen category="Sign Raw Transaction Flow" name="Step ConnectDevice" />
       <GenericStepConnectDevice
         account={account}
         useApp={useApp}

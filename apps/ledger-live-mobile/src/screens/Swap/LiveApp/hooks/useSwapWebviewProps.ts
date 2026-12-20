@@ -1,6 +1,8 @@
+import { getCurrentTrackingPage } from "@shared/analytics";
 import { useMemo } from "react";
 import { Platform } from "react-native";
 import useEnv from "@features/platform-env";
+import { getSwapAPIEnv } from "@ledgerhq/live-common/exchange/swap/index";
 import { LiveAppManifest } from "@ledgerhq/live-common/platform/types";
 import { useFeature } from "@features/platform-feature-flags";
 import { WalletAPICustomHandlers } from "@ledgerhq/live-common/wallet-api/types";
@@ -18,9 +20,10 @@ import {
   lastSeenDeviceSelector,
 } from "~/reducers/settings";
 import { flattenAccountsSelector } from "~/reducers/accounts";
+import { useDeviceIntentSignAssignment } from "LLM/features/WalletApiSignature/hooks/useDeviceIntentSignEnabled";
+import { useDeviceIntentExchangeAssignment } from "LLM/features/WalletApiExchange/hooks/useDeviceIntentExchangeEnabled";
 import { useSwapCustomHandlers } from "../customHandlers";
 import { useDeeplinkCustomHandlers } from "~/components/WebPlatformPlayer/CustomHandlers";
-import { currentRouteNameRef } from "~/analytics/screenRefs";
 import { useTranslateToSwapAccount } from "./useTranslateToSwapAccount";
 import { DefaultAccountSwapParamList } from "../../types";
 
@@ -60,16 +63,19 @@ export function useSwapWebviewProps({ manifest, params, resetWebview }: UseSwapW
 
   const isLlmModularDrawer = llmModularDrawerFF?.enabled && llmModularDrawerFF?.params?.live_app;
 
+  const deviceIntentSign = useDeviceIntentSignAssignment(manifest.id);
+  const deviceIntentExchange = useDeviceIntentExchangeAssignment(manifest.id);
+
   const insets = useAdjustedSafeAreaInsets();
 
   // Capture the initial source to prevent webview refreshes.
-  // currentRouteNameRef.current updates when going back and forth inside the navigation stack and returning to the webview
-  const initialSource = useMemo(() => currentRouteNameRef.current || "", []);
+  // The tracking page updates when going back and forth inside the navigation stack and returning to the webview.
+  const initialSource = useMemo(() => getCurrentTrackingPage(), []);
 
   const inputs = useMemo(
     () => ({
       source: initialSource,
-      swapApiBase: SWAP_API_BASE,
+      swapApiEnv: getSwapAPIEnv(SWAP_API_BASE),
       swapUserIp: SWAP_USER_IP,
       devMode,
       theme,
@@ -83,6 +89,10 @@ export function useSwapWebviewProps({ manifest, params, resetWebview }: UseSwapW
       shareAnalytics,
       hasSeenAnalyticsOptInPrompt,
       isModularDrawer: isLlmModularDrawer ? "true" : "false",
+      llmWalletApiDeviceIntentSignVariant: deviceIntentSign.variantId,
+      llmWalletApiDeviceIntentSignEnabled: deviceIntentSign.enabled ? "true" : "false",
+      llmWalletApiDeviceIntentExchangeVariant: deviceIntentExchange.variantId,
+      llmWalletApiDeviceIntentExchangeEnabled: deviceIntentExchange.active ? "true" : "false",
       discreetMode: discreetMode ? "true" : "false",
       lwm40enabled: "true",
       safeAreaTop: insets.top.toString(),
@@ -104,6 +114,9 @@ export function useSwapWebviewProps({ manifest, params, resetWebview }: UseSwapW
       shareAnalytics,
       hasSeenAnalyticsOptInPrompt,
       isLlmModularDrawer,
+      deviceIntentSign,
+      deviceIntentExchange.variantId,
+      deviceIntentExchange.active,
       discreetMode,
       insets.top,
       insets.bottom,

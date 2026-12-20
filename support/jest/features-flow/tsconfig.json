@@ -1,0 +1,12 @@
+{
+  "extends": "@support/tsconfig/node",
+  "compilerOptions": {
+    "types": ["node"]
+  },
+  "include": [
+    "index.ts",
+    "resolver.native.ts",
+    "setup/**/*.cts",
+    "setup/**/*.ts"
+  ]
+}

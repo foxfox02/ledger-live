@@ -1,6 +1,5 @@
 import BigNumber from "bignumber.js";
-import { calculate } from "@ledgerhq/live-countervalues/logic";
-import type { CounterValuesState } from "@ledgerhq/live-countervalues/types";
+import { calculate, type CounterValuesState } from "@domain/entity-market-countervalues";
 import { getAccountCurrency } from "../account";
 import { getFiatCurrencyByTicker } from "@domain/entity-currency-fiat";
 import { formatCurrencyUnit } from "../currencies";
@@ -35,7 +34,7 @@ export const floorThresholdToCurrencyMinorUnit = (
 export const convertThresholdMinorUnitToMajor = (
   thresholdMinorUnit: BigNumber,
   currency: Currency,
-) => thresholdMinorUnit.div(getMagnitudeFactor(currency));
+) => thresholdMinorUnit.shiftedBy(-currency.units[0].magnitude);
 
 export const formatThresholdMinorUnitForInput = (
   thresholdMinorUnit: BigNumber,
@@ -174,7 +173,7 @@ export function convertThresholdFromCountervalueMinorUnitToUsd({
   }
 
   return new BigNumber(rawUsdMinorUnit)
-    .div(getMagnitudeFactor(SMALL_VALUE_OPERATIONS_THRESHOLD_REFERENCE_CURRENCY))
+    .shiftedBy(-SMALL_VALUE_OPERATIONS_THRESHOLD_REFERENCE_CURRENCY.units[0].magnitude)
     .toNumber();
 }
 
@@ -225,6 +224,7 @@ export function isSmallValueOperation({
     to: userCounterValueCurrency,
     value: operation.value.toNumber(),
     disableRounding: true,
+    date: operation.date,
   });
 
   if (typeof rawOpFiatValue !== "number" || !Number.isFinite(rawOpFiatValue)) return false;

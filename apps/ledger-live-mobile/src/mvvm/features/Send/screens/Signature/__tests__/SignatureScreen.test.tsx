@@ -39,25 +39,37 @@ const mockSignatureIntent = {
   input: mockRequest,
 } satisfies SignTransactionIntent;
 
-const mockDeviceIntentExecutorLWM = jest.fn();
+const mockDeviceIntentExecutor = jest.fn();
 const mockSignatureDeviceActionView = jest.fn();
 
 jest.mock("@ledgerhq/live-common/firebase/featureFlags", () => ({
   getFeature: jest.fn(),
 }));
 
-jest.mock("@features/platform-feature-flags", () => ({
+jest.mock("@features/platform-feature-flags-firebase", () => ({
   formatToFirebaseFeatureId: (featureId: string) => featureId,
+}));
+
+jest.mock("@features/platform-feature-flags", () => ({
   useFeature: jest.fn(),
   useFeatureFlags: jest.fn(() => ({})),
 }));
 
 jest.mock("LLM/components/DeviceIntentExecutor", () => ({
   __esModule: true,
-  DeviceIntentExecutorLWM: (props: unknown) => {
-    mockDeviceIntentExecutorLWM(props);
+  DeviceIntentExecutor: (props: unknown) => {
+    mockDeviceIntentExecutor(props);
     return null;
   },
+}));
+
+jest.mock("../../../hooks/useSendFlowTrackingProperties", () => ({
+  useSendFlowTrackingProperties: jest.fn(() => ({ flow: "send" })),
+}));
+
+let mockSponsoredPhase = "IDLE";
+jest.mock("../../../context/SponsoredSendContext", () => ({
+  useSponsoredSend: () => ({ state: { phase: mockSponsoredPhase } }),
 }));
 
 jest.mock("../hooks/useSignatureViewModel", () => ({
@@ -88,6 +100,7 @@ function buildViewModel(overrides: Partial<SignatureViewModel> = {}): SignatureV
     request: mockRequest,
     deviceInitializationInput: mockDeviceInitializationInput,
     signatureIntent: mockSignatureIntent,
+    intentExtraProps: { sponsoredTransfer: false },
     isSigningCompleted: false,
     onIntentJobStateChanged: jest.fn(),
     onIntentJobError: jest.fn(),
@@ -111,6 +124,7 @@ function buildDeviceActionViewModel(
     selectedDevice: null,
     setSelectedDevice: jest.fn(),
     onDeviceActionResultCompleted: jest.fn(),
+    onSignatureError: jest.fn(),
     onUserCancel: jest.fn(),
     ...overrides,
   };
@@ -119,6 +133,7 @@ function buildDeviceActionViewModel(
 describe("SignatureScreen", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockSponsoredPhase = "IDLE";
     jest.mocked(useFeature).mockReturnValue({ enabled: false });
     jest
       .mocked(UseSignatureViewModelModule.useSignatureViewModel)
@@ -162,7 +177,7 @@ describe("SignatureScreen", () => {
     });
   });
 
-  it("should render DeviceIntentExecutorLWM when useDeviceActionSignatureSend is disabled", () => {
+  it("should render DeviceIntentExecutor when useDeviceActionSignatureSend is disabled", () => {
     const viewModel = buildViewModel();
     jest.mocked(UseSignatureViewModelModule.useSignatureViewModel).mockReturnValue(viewModel);
 
@@ -171,14 +186,14 @@ describe("SignatureScreen", () => {
     expect(useFeature).toHaveBeenCalledWith("useDeviceActionSignatureSend");
     expect(screen.getByTestId("send-signature-step")).toBeOnTheScreen();
     expect(mockSignatureDeviceActionView).not.toHaveBeenCalled();
-    expect(mockDeviceIntentExecutorLWM).toHaveBeenCalledWith(
+    expect(mockDeviceIntentExecutor).toHaveBeenCalledWith(
       expect.objectContaining({
         enabled: true,
         sourceFlow: "send",
         deviceConnectionParams: { acceptedDeviceModelIds: [] },
         deviceInitializationInput: viewModel.deviceInitializationInput,
         intent: viewModel.signatureIntent,
-        intentComponentExtraProps: undefined,
+        intentComponentExtraProps: viewModel.intentExtraProps,
         onIntentJobStateChanged: viewModel.onIntentJobStateChanged,
         onIntentJobError: viewModel.onIntentJobError,
         onUserCancel: viewModel.onUserCancel,
@@ -197,7 +212,7 @@ describe("SignatureScreen", () => {
 
     expect(useFeature).toHaveBeenCalledWith("useDeviceActionSignatureSend");
     expect(screen.getByTestId("send-signature-device-action-step")).toBeOnTheScreen();
-    expect(mockDeviceIntentExecutorLWM).not.toHaveBeenCalled();
+    expect(mockDeviceIntentExecutor).not.toHaveBeenCalled();
     expect(mockSignatureDeviceActionView).toHaveBeenCalledWith(
       expect.objectContaining({
         account: viewModel.account,
@@ -207,8 +222,23 @@ describe("SignatureScreen", () => {
         selectedDevice: viewModel.selectedDevice,
         setSelectedDevice: viewModel.setSelectedDevice,
         onDeviceActionResultCompleted: viewModel.onDeviceActionResultCompleted,
+        onSignatureError: viewModel.onSignatureError,
         onUserCancel: viewModel.onUserCancel,
       }),
     );
+  });
+
+  // Only the executor path reports the transfer's outcome to the sponsored orchestration.
+  it("should keep a sponsored transfer on DeviceIntentExecutor even with the flag on", () => {
+    mockSponsoredPhase = "TRANSFER";
+    jest.mocked(useFeature).mockReturnValue({ enabled: true });
+    jest
+      .mocked(UseSignatureViewModelModule.useSignatureViewModel)
+      .mockReturnValue(buildViewModel());
+
+    render(<SignatureScreen />);
+
+    expect(screen.getByTestId("send-signature-step")).toBeOnTheScreen();
+    expect(mockSignatureDeviceActionView).not.toHaveBeenCalled();
   });
 });

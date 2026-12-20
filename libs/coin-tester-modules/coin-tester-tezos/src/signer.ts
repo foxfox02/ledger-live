@@ -1,5 +1,5 @@
-import { ed25519 } from "@noble/curves/ed25519";
-import { secp256k1 } from "@noble/curves/secp256k1";
+import { ed25519 } from "@noble/curves/ed25519.js";
+import { secp256k1 } from "@noble/curves/secp256k1.js";
 import bs58 from "bs58";
 import { blake2b } from "@noble/hashes/blake2b";
 import { sha256 } from "@noble/hashes/sha2";
@@ -51,7 +51,7 @@ const TZ2_PREFIX = new Uint8Array([0x06, 0xa1, 0xa1]);
  * Key derivation deliberately skips SLIP-10 path derivation: the first 32
  * bytes of the BIP39 seed are used directly as the Ed25519 private key.
  * For testing purposes this is sufficient — the address is always valid and
- * the key can sign transactions that the local Flextesa node will accept.
+ * the key can sign transactions that the sandbox node will accept.
  *
  * `signTransaction` receives `rawTxHex` from `rawEncode`, which already
  * includes the `0x03` manager watermark prefix. We must NOT add it again.
@@ -125,8 +125,8 @@ export async function buildTz2Signer(): Promise<TezosTestSigner> {
     async signTransaction(_path: string, rawTxHex: string) {
       const txBytes = Buffer.from(rawTxHex.replace(/^0x/, ""), "hex");
       const hash = blake2b(txBytes, { dkLen: 32 });
-      const sig = secp256k1.sign(hash, privateKey);
-      return Buffer.from(sig.toCompactRawBytes()).toString("hex");
+      const sig = secp256k1.sign(hash, privateKey, { prehash: false });
+      return Buffer.from(sig).toString("hex");
     },
   };
 }

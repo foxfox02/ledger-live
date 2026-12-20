@@ -6,10 +6,9 @@ import {
   getParentAccountName,
 } from "@ledgerhq/live-e2e-shared/enum/Account";
 import { AppInfos } from "@ledgerhq/live-e2e-shared/enum/AppInfos";
+import { Currency } from "@ledgerhq/live-e2e-shared/enum/Currency";
 import { setExchangeDependencies } from "@ledgerhq/live-e2e-shared/speculos";
 import { Swap } from "@ledgerhq/live-e2e-shared/models/Swap";
-import { addTmsLink } from "tests/utils/allureUtils";
-import { getDescription } from "tests/utils/customJsonReporter";
 import { SwapProvider } from "@ledgerhq/live-e2e-shared/enum/Provider";
 import { setupEnv, performSwapUntilQuoteSelectionStep } from "tests/utils/swapUtils";
 import { getEnv } from "@shared/env";
@@ -17,23 +16,25 @@ import { overrideNetworkPayload } from "tests/utils/networkUtils";
 import { getModularSelector } from "tests/utils/modularSelectorUtils";
 import { liveDataWithAddressCommand } from "@ledgerhq/live-e2e-shared/cliCommandsUtils";
 import { Addresses } from "@ledgerhq/live-e2e-shared/enum/Addresses";
-import { isAggregatedAssetsEnabled } from "tests/utils/featureFlagUtils";
 import { DEVICE_TAGS } from "tests/utils/tagsUtils";
 
 const app: AppInfos = AppInfos.EXCHANGE;
 
 const swapEntryPoint = {
-  swap: new Swap(Account.BTC_NATIVE_SEGWIT_1, Account.ETH_1, "0.0006"),
+  swap: new Swap({
+    accountToDebit: Account.BTC_NATIVE_SEGWIT_1,
+    accountToCredit: Account.ETH_1,
+    amount: "0.0006",
+  }),
 };
 
-test.describe("Swap flow from different entry point", () => {
+test.describe("Swap - entry points", () => {
   setupEnv(true);
 
   const { accountToDebit, accountToCredit } = swapEntryPoint.swap;
 
   test.use({
     teamOwner: Team.SWAP,
-    userdata: "skip-onboarding-with-last-seen-device",
     speculosApp: app,
 
     cliCommandsOnApp: [
@@ -51,118 +52,88 @@ test.describe("Swap flow from different entry point", () => {
     ],
   });
 
-  test(
-    "Entry Point - Asset Allocation",
-    {
-      tag: [...DEVICE_TAGS, "@ethereum", "@family-evm", "@bitcoin", "@family-bitcoin"],
-      annotation: {
-        type: "TMS",
-        description: "B2CQA-2986",
-      },
-    },
-    async ({ app }) => {
-      await addTmsLink(getDescription(test.info().annotations, "TMS").split(", "));
-      await app.mainNavigation.openTargetFromMainNavigation("home");
-      await app.portfolio.clickAsset(swapEntryPoint.swap.accountToDebit.currency);
-      if (await isAggregatedAssetsEnabled(app.getPage())) {
-        await app
-          .assetDetail(swapEntryPoint.swap.accountToDebit.currency.id)
-          .swapContainer.expectSwapContainerVisible();
-      } else {
-        await app.swap.goAndWaitForSwapToBeReady(() => app.assetPage.startSwapFlow());
-      }
-      await app.swap.checkAssetToContains(swapEntryPoint.swap.accountToDebit.currency.ticker);
-    },
-  );
+  test.beforeEach(async () => {
+    setExchangeDependencies(
+      [accountToDebit, accountToCredit].map(acc => ({
+        name: acc.currency.speculosApp.name.replace(/ /g, "_"),
+      })),
+    );
+  });
 
   test(
-    "Entry Point - Market page - Click on swap for any coin",
+    `[${accountToDebit.currency.testLabel}] - Swap entry points and blacklisted address`,
     {
       tag: [...DEVICE_TAGS, "@ethereum", "@family-evm", "@bitcoin", "@family-bitcoin"],
       annotation: {
         type: "TMS",
-        description: "B2CQA-2987",
+        description:
+          "B2CQA-2986, B2CQA-2987, B2CQA-2988, B2CQA-2989, B2CQA-2990, B2CQA-523, B2CQA-3655",
       },
     },
     async ({ app }) => {
-      await addTmsLink(getDescription(test.info().annotations, "TMS").split(", "));
-      await app.marketBanner.clickExploreMarketHeader();
-      await app.swap.goAndWaitForSwapToBeReady(() =>
-        app.market.startSwapForSelectedTicker(swapEntryPoint.swap.accountToDebit.currency.ticker),
+      const { currency, accountName } = accountToDebit;
+      // Registered first: the app caches the sanctioned list on its first fetch.
+      await overrideNetworkPayload(
+        app,
+        getEnv("SANCTIONED_ADDRESSES_URL"),
+        (json: Record<string, string[]>) => ({
+          ...json,
+          bannedAddresses: [accountToCredit.address],
+        }),
       );
-      await app.swap.checkAssetToContains(swapEntryPoint.swap.accountToDebit.currency.ticker);
-      await app.swap.checkAssetToAccountNameContains(
-        swapEntryPoint.swap.accountToDebit.accountName,
-      );
-    },
-  );
-
-  test(
-    "Entry Point - Market page - More than one account for an asset",
-    {
-      tag: [...DEVICE_TAGS, "@ethereum", "@family-evm", "@bitcoin", "@family-bitcoin"],
-      annotation: {
-        type: "TMS",
-        description: "B2CQA-2988",
-      },
-    },
-    async ({ app }) => {
-      await addTmsLink(getDescription(test.info().annotations, "TMS").split(", "));
-      await app.marketBanner.clickExploreMarketHeader();
-      await app.market.clickCoinRow(swapEntryPoint.swap.accountToDebit.currency.ticker);
-      if (await isAggregatedAssetsEnabled(app.getPage())) {
-        await app
-          .assetDetail(swapEntryPoint.swap.accountToDebit.currency.id)
-          .swapContainer.expectSwapContainerVisible();
-      } else {
-        await app.marketCoin.expectMarketCoinPageToBeVisible(
-          swapEntryPoint.swap.accountToDebit.currency.id,
-        );
-        await app.swap.goAndWaitForSwapToBeReady(() => app.marketCoin.clickSwapButton());
-      }
-      await app.swap.checkAssetToContains(swapEntryPoint.swap.accountToDebit.currency.ticker);
-    },
-  );
-
-  test(
-    "Entry Point - Account page",
-    {
-      tag: [...DEVICE_TAGS, "@ethereum", "@family-evm", "@bitcoin", "@family-bitcoin"],
-      annotation: {
-        type: "TMS",
-        description: "B2CQA-2989",
-      },
-    },
-    async ({ app }) => {
-      await addTmsLink(getDescription(test.info().annotations, "TMS").split(", "));
-      await app.mainNavigation.openTargetFromMainNavigation("accounts");
-      await app.accounts.navigateToAccountByName(
-        getParentAccountName(swapEntryPoint.swap.accountToDebit),
-      );
-      await app.swap.goAndWaitForSwapToBeReady(() => app.account.navigateToSwap());
-      await app.swap.checkAssetToContains(swapEntryPoint.swap.accountToDebit.currency.ticker);
-      await app.swap.checkAssetToAccountNameContains(
-        swapEntryPoint.swap.accountToDebit.accountName,
-      );
-    },
-  );
-
-  test(
-    "Entry Point - left menu",
-    {
-      tag: [...DEVICE_TAGS, "@ethereum", "@family-evm", "@bitcoin", "@family-bitcoin"],
-      annotation: {
-        type: "TMS",
-        description: "B2CQA-2990, B2CQA-523",
-      },
-    },
-    async ({ app }) => {
-      await addTmsLink(getDescription(test.info().annotations, "TMS").split(", "));
 
       await app.swap.goAndWaitForSwapToBeReady(() =>
         app.mainNavigation.openTargetFromMainNavigation("swap"),
       );
-      await app.swap.expectSelectedAssetDisplayed("BTC");
+      await app.swap.expectSelectedAssetDisplayed(Currency.BTC.ticker);
+      await app.swap.clearSwapState();
+
+      await app.mainNavigation.openTargetFromMainNavigation("home");
+      await app.portfolio.clickAsset(currency);
+      await app.assetDetail(currency.id).swapContainer.expectSwapContainerVisible();
+      await app.swap.checkAssetToContains(currency.ticker);
+      await app.swap.clearSwapState();
+
+      await app.mainNavigation.openTargetFromMainNavigation("home");
+      await app.marketBanner.clickExploreMarketHeader();
+      await app.swap.goAndWaitForSwapToBeReady(() =>
+        app.market.startSwapForSelectedTicker(currency.ticker),
+      );
+      await app.swap.checkAssetToContains(currency.ticker);
+      await app.swap.checkAssetToAccountNameContains(accountName);
+      await app.swap.clearSwapState();
+
+      await app.mainNavigation.openTargetFromMainNavigation("home");
+      await app.marketBanner.clickExploreMarketHeader();
+      await app.market.clickCoinRow(currency.ticker);
+      await app.assetDetail(currency.id).swapContainer.expectSwapContainerVisible();
+      await app.swap.checkAssetToContains(currency.ticker);
+      await app.swap.clearSwapState();
+
+      await app.mainNavigation.openTargetFromMainNavigation("accounts");
+      await app.accounts.navigateToAccountByName(getParentAccountName(accountToDebit));
+      await app.swap.goAndWaitForSwapToBeReady(
+        () => app.account.navigateToSwap(),
+        await app.account.swapSurface(),
+      );
+      await app.swap.checkAssetToContains(currency.ticker);
+      await app.swap.checkAssetToAccountNameContains(accountName);
+      await app.swap.clearSwapState();
+
+      await app.mainNavigation.openTargetFromMainNavigation("home");
+      const minAmount = await app.swap.getMinimumAmount(accountToCredit, accountToDebit);
+      const blacklistedSwap = new Swap({
+        accountToDebit: accountToCredit,
+        accountToCredit: accountToDebit,
+        amount: minAmount,
+      });
+      await performSwapUntilQuoteSelectionStep({ app, swap: blacklistedSwap, minAmount });
+      const provider = await app.swap.selectExchangeWithoutKyc();
+      await app.swap.checkQuoteCardCtaPresence(provider.uiName);
+      await app.swap.clickExchangeButton(provider.name);
+      await app.swapDrawer.checkErrorMessage(
+        `This transaction involves a sanctioned wallet address and cannot be processed.\n-- ${accountToCredit.address}`,
+      );
     },
   );
 });
@@ -181,7 +152,7 @@ const swapMax = [
 ];
 
 for (const { fromAccount, toAccount, xrayTicket } of swapMax) {
-  test.describe("Swap - Send Max", () => {
+  test.describe("Swap - send max", () => {
     setupEnv(true);
 
     const accPair: string[] = [fromAccount, toAccount].map(acc =>
@@ -198,7 +169,6 @@ for (const { fromAccount, toAccount, xrayTicket } of swapMax) {
 
     test.use({
       teamOwner: Team.SWAP,
-      userdata: "skip-onboarding-with-last-seen-device",
       speculosApp: app,
 
       cliCommandsOnApp: [
@@ -217,7 +187,7 @@ for (const { fromAccount, toAccount, xrayTicket } of swapMax) {
     });
 
     test(
-      `Swap max amount from ${fromAccount.currency.name} to ${toAccount.currency.name}`,
+      `[${fromAccount.currency.testLabel}-${toAccount.currency.testLabel}] - Swap max amount`,
       {
         tag: [...DEVICE_TAGS, "@ethereum", "@family-evm", "@bitcoin", "@family-bitcoin"],
         annotation: {
@@ -226,7 +196,7 @@ for (const { fromAccount, toAccount, xrayTicket } of swapMax) {
         },
       },
       async ({ app }) => {
-        await addTmsLink(getDescription(test.info().annotations, "TMS").split(", "));
+        await app.layout.waitForSyncButtonToBeEnabled({ slowSync: true });
         await app.swap.goAndWaitForSwapToBeReady(() =>
           app.mainNavigation.openTargetFromMainNavigation("swap"),
         );
@@ -255,8 +225,13 @@ for (const { fromAccount, toAccount, xrayTicket } of swapMax) {
 
         const amountToSend = await app.swap.getAmountToSend();
         const provider = await app.swap.selectExchangeWithoutKyc();
-        const swap = new Swap(fromAccount, toAccount, amountToSend);
+        const swap = new Swap({
+          accountToDebit: fromAccount,
+          accountToCredit: toAccount,
+          amount: amountToSend,
+        });
 
+        await app.swap.checkQuoteCardCtaPresence(provider.uiName);
         await app.swap.clickExchangeButton(provider.name);
         await app.speculos.verifyAmountsAndAcceptSwap(swap, amountToSend);
         await app.swapDrawer.verifyExchangeCompletedTextContent(swap.accountToCredit.currency.name);
@@ -265,16 +240,20 @@ for (const { fromAccount, toAccount, xrayTicket } of swapMax) {
   });
 }
 
-test.describe("Swap history", () => {
+test.describe("Swap - history", () => {
   const swapHistory = {
-    swap: new Swap(Account.SOL_1, Account.ETH_1, "0.07"),
-    xrayTicket: "B2CQA-604",
+    swap: new Swap({
+      accountToDebit: Account.SOL_1,
+      accountToCredit: Account.ETH_1,
+      amount: "0.07",
+    }),
+    xrayTicket: "B2CQA-602, B2CQA-604",
     provider: SwapProvider.EXODUS,
     swapId: "wQ90NrWdvJz5dA4",
     addressFrom: Addresses.SWAP_HISTORY_SOL_FROM,
     addressTo: Addresses.SWAP_HISTORY_ETH_TO,
     details: {
-      date: "July 15, 2025",
+      date: "December 31, 2025",
       sentAmount: "0.07 SOL",
       receivedAmount: "751.0672 ETH",
       networkFees: "0.000005 SOL",
@@ -300,14 +279,12 @@ test.describe("Swap history", () => {
   });
 
   test(
-    `User can export all history operations`,
+    `[${swapHistory.swap.accountToDebit.currency.testLabel}-${swapHistory.swap.accountToCredit.currency.testLabel}] - Swap history details and export`,
     {
       tag: [...DEVICE_TAGS, "@solana", "@family-solana", "@ethereum", "@family-evm"],
-      annotation: { type: "TMS", description: "B2CQA-604" },
+      annotation: { type: "TMS", description: swapHistory.xrayTicket },
     },
     async ({ app }) => {
-      await addTmsLink(getDescription(test.info().annotations, "TMS").split(", "));
-
       swapHistory.swap.accountToDebit.address = swapHistory.addressFrom;
       swapHistory.swap.accountToCredit.address = swapHistory.addressTo;
 
@@ -315,6 +292,7 @@ test.describe("Swap history", () => {
         app.mainNavigation.openTargetFromMainNavigation("swap"),
       );
       await app.swap.goToSwapHistory();
+      await app.swap.checkSwapOperation(swapHistory.swapId, swapHistory.provider, swapHistory.swap);
 
       await app.swap.clickExportOperations();
       await app.swap.checkExportedFileContents(
@@ -322,90 +300,12 @@ test.describe("Swap history", () => {
         swapHistory.provider,
         swapHistory.swapId,
       );
-    },
-  );
 
-  test(
-    `User should be able to see their swap history from the swap history page`,
-    {
-      tag: [...DEVICE_TAGS, "@solana", "@family-solana", "@ethereum", "@family-evm"],
-      annotation: { type: "TMS", description: "B2CQA-602" },
-    },
-    async ({ app }) => {
-      await addTmsLink(getDescription(test.info().annotations, "TMS").split(", "));
-
-      await app.mainNavigation.openTargetFromMainNavigation("swap");
-      await app.swap.goToSwapHistory();
-      await app.swap.checkSwapOperation(swapHistory.swapId, swapHistory.provider, swapHistory.swap);
       await app.swap.openSelectedOperation(swapHistory.swapId);
       await app.swapTransactionStatusDialog.expectSwapTransactionStatusDialogInfos(
         swapHistory.swapId.slice(0, 6),
         swapHistory.provider,
         swapHistory.details,
-      );
-    },
-  );
-});
-
-test.describe("Swap - Block blacklisted addresses", () => {
-  const fromAccount = Account.ETH_1;
-  const toAccount = Account.BTC_NATIVE_SEGWIT_1;
-  setupEnv(true);
-
-  test.beforeEach(async () => {
-    const accountPair: string[] = [fromAccount, toAccount].map(acc =>
-      acc.currency.speculosApp.name.replace(/ /g, "_"),
-    );
-    setExchangeDependencies(accountPair.map(name => ({ name })));
-  });
-
-  test.use({
-    teamOwner: Team.SWAP,
-    userdata: "skip-onboarding-with-last-seen-device",
-    speculosApp: app,
-
-    cliCommandsOnApp: [
-      [
-        {
-          app: fromAccount.currency.speculosApp,
-          cmd: liveDataWithAddressCommand(fromAccount),
-        },
-        {
-          app: toAccount.currency.speculosApp,
-          cmd: liveDataWithAddressCommand(toAccount),
-        },
-      ],
-      { scope: "test" },
-    ],
-  });
-
-  test(
-    `Swap ${fromAccount.currency.name} to ${toAccount.currency.name}`,
-    {
-      tag: [...DEVICE_TAGS, "@ethereum", "@family-evm", "@bitcoin", "@family-bitcoin"],
-      annotation: {
-        type: "TMS",
-        description: "B2CQA-3655",
-      },
-    },
-    async ({ app }) => {
-      await addTmsLink(getDescription(test.info().annotations, "TMS").split(", "));
-
-      const sanctionedAddressUrl = getEnv("SANCTIONED_ADDRESSES_URL");
-      await overrideNetworkPayload(app, sanctionedAddressUrl, (json: any) => {
-        json.bannedAddresses = [fromAccount.address];
-        return json;
-      });
-
-      const minAmount = await app.swap.getMinimumAmount(fromAccount, toAccount);
-      const swap = new Swap(fromAccount, toAccount, minAmount);
-
-      await performSwapUntilQuoteSelectionStep(app, swap, minAmount);
-      const provider = await app.swap.selectExchangeWithoutKyc();
-      await app.swap.clickExchangeButton(provider.name);
-
-      await app.swapDrawer.checkErrorMessage(
-        `This transaction involves a sanctioned wallet address and cannot be processed.\n-- ${fromAccount.address}`,
       );
     },
   );

@@ -1,15 +1,18 @@
+import { track } from "@shared/analytics";
 import { renderHook, act } from "@tests/test-renderer";
 import BigNumber from "bignumber.js";
 import { genAccount, genTokenAccount } from "@ledgerhq/ledger-wallet-framework/mocks/account";
 import { getCryptoCurrencyById } from "@domain/entity-currency-crypto";
-import type { Account, DistributionItem } from "@ledgerhq/types-live";
+import type { Account, DerivationMode, DistributionItem } from "@ledgerhq/types-live";
 import { TokenCurrencyIdSchema, type TokenCurrency } from "@domain/entity-currency-token";
 import {
   mockBtcCryptoCurrency,
   mockEthCryptoCurrency,
   usdcToken,
 } from "@ledgerhq/live-common/modularDrawer/__mocks__/currencies.mock";
-import { track } from "~/analytics";
+import { buildCV } from "@domain/entity-market-countervalues/mock";
+import { getFiatCurrencyByTicker } from "@domain/entity-currency-fiat";
+import { countervaluesInitialState } from "@features/platform-market-countervalues";
 import { NavigatorName, ScreenName } from "~/const";
 import type { State } from "~/reducers/types";
 import { useAddressesViewModel } from "../useAddressesViewModel";
@@ -74,6 +77,48 @@ const usdtAlgoToken: TokenCurrency = {
 describe("useAddressesViewModel", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  describe("ordering", () => {
+    it("shows the 5 highest-balance accounts first, even when the setting orders by name", () => {
+      const usd = getFiatCurrencyByTicker("USD");
+      const oneBtc = new BigNumber(10).pow(getCryptoCurrencyById("bitcoin").units[0].magnitude);
+      const accounts = [2, 6, 1, 5, 3, 4].map(amount => ({
+        ...genAccount(`account-holding-${amount}-btc`, {
+          currency: mockBtcCryptoCurrency,
+          operationsSize: 0,
+        }),
+        balance: oneBtc.times(amount),
+      }));
+
+      const { result } = renderHook(
+        () =>
+          useAddressesViewModel(
+            mockBtcCryptoCurrency,
+            buildDistributionItem(mockBtcCryptoCurrency, accounts),
+          ),
+        {
+          overrideInitialState: (state: State): State => ({
+            ...state,
+            accounts: { ...state.accounts, active: accounts },
+            settings: { ...state.settings, orderAccounts: "name|asc", counterValue: usd.ticker },
+            countervalues: {
+              ...countervaluesInitialState,
+              rates: buildCV({
+                pair: { from: getCryptoCurrencyById("bitcoin"), to: usd },
+                latest: 30_000,
+              }),
+            },
+          }),
+        },
+      );
+
+      const displayedBtc = result.current.displayedAccounts.map(a =>
+        a.balanceAccount.balance.div(oneBtc).toNumber(),
+      );
+      // Preview: 6, 5, 4, 3, 2 BTC. The 1 BTC account is the only one left out.
+      expect(displayedBtc).toEqual([6, 5, 4, 3, 2]);
+    });
   });
 
   describe("displayedAccounts", () => {
@@ -392,6 +437,7 @@ describe("useAddressesViewModel", () => {
           account: btcAccount,
           balanceAccount: btcAccount,
           name: "name",
+          tag: undefined,
           truncatedAddress: "addr",
         }),
       );
@@ -478,5 +524,48 @@ describe("useAddressesViewModel", () => {
       expect(mockOpenDrawer).not.toHaveBeenCalled();
       expect(track).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe("useAddressesViewModel tag", () => {
+  const btcAccount = (derivationMode: DerivationMode): Account => ({
+    ...genAccount(`tag-account-${derivationMode}`, {
+      currency: mockBtcCryptoCurrency,
+      operationsSize: 0,
+    }),
+    derivationMode,
+  });
+
+  const tagsOf = (accounts: Account[]) =>
+    renderHook(
+      () =>
+        useAddressesViewModel(
+          mockBtcCryptoCurrency,
+          buildDistributionItem(mockBtcCryptoCurrency, accounts),
+        ),
+      withRawAccounts(accounts),
+    ).result.current.displayedAccounts.map(({ tag }) => tag);
+
+  it("tags each account with its address type", () => {
+    expect(tagsOf([btcAccount("native_segwit")])).toEqual(["Native segwit"]);
+    expect(tagsOf([btcAccount("taproot")])).toEqual(["Taproot"]);
+  });
+
+  it("has no tag for an account without a notable address type", () => {
+    const ethAccount = genAccount("tag-account-eth", {
+      currency: mockEthCryptoCurrency,
+      operationsSize: 0,
+    });
+
+    const { result } = renderHook(
+      () =>
+        useAddressesViewModel(
+          mockEthCryptoCurrency,
+          buildDistributionItem(mockEthCryptoCurrency, [ethAccount]),
+        ),
+      withRawAccounts([ethAccount]),
+    );
+
+    expect(result.current.displayedAccounts.map(({ tag }) => tag)).toEqual([undefined]);
   });
 });

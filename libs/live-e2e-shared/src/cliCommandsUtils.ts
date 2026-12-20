@@ -10,19 +10,25 @@ import {
   runCliGetAddress,
   runCliGetTokenAllowance,
   runCliLiveData,
-  runCliTokenApproval,
+  runCliCommand,
+  tokenApprovalCommand,
   isRetryableError,
 } from "./runCli";
 import type { TokenApprovalOpts } from "./runCli";
 import { sleep } from "./index";
-import { runWithCrossProcessLock } from "./crossProcessLock";
+import { setEnv } from "@shared/env";
+import { runWithExclusiveLock } from "./exclusiveLock";
 import { getCcdAccountAddress } from "./families/concordium";
 import { approveToken } from "./families/evm";
+import { enableBlindSigningOnNanoS } from "./speculos";
+import { ZCASH_TEST_PRIVATE_INFO } from "./families/zcash";
+import type { ZcashPrivateInfoRaw } from "@ledgerhq/coin-zcash/network/types";
 import { getCryptoCurrencyById } from "@domain/entity-currency-crypto";
 import { parseCurrencyUnit } from "@ledgerhq/live-common/currencies/index";
 import {
   applyGeneratedUserdata,
   getGeneratedAddress,
+  getGeneratedSeedIdentifier,
   hasGeneratedUserdata,
 } from "./generatedUserdata";
 import { getCachedAddress, isUtxoBasedCurrency } from "./addressCache";
@@ -31,7 +37,17 @@ import { getCachedUtxoAddress } from "./utxoAddressCache";
 export type LiveDataCommandOptions = {
   readonly useScheme?: boolean;
   readonly currency?: string;
+  readonly postSeedHook?: (userdataPath?: string) => Promise<void>;
 };
+
+/**
+ * Tag a CLI command with a stable, human-readable name so Allure attachment titles read
+ * `CLI liveDataCommand — result` instead of `CLI cmd` / `CLI anonymous` (QAA-1433).
+ */
+function named<T extends (...args: never[]) => unknown>(name: string, cmd: T): T {
+  Object.defineProperty(cmd, "name", { value: name, configurable: true });
+  return cmd;
+}
 
 export const getAccountAddress = async (account: Account | TokenAccount): Promise<string> => {
   if (account.currency.id === Currency.HBAR.id) {
@@ -69,22 +85,30 @@ export const getAccountAddress = async (account: Account | TokenAccount): Promis
   return address;
 };
 
+export const accountAddressCommand = (account: Account | TokenAccount) =>
+  named("accountAddressCommand", async () => getAccountAddress(account));
+
 export const liveDataCommand = (
   account: Account | TokenAccount,
   options?: LiveDataCommandOptions,
 ) => {
   const cmd = async (userdataPath?: string) => {
-    if (applyGeneratedUserdata(account, userdataPath)) return;
-    await runCliLiveData({
-      currency: options?.currency ?? account.currency.speculosApp.name,
-      index: account.index,
-      ...(options?.useScheme && account.derivationMode ? { scheme: account.derivationMode } : {}),
-      add: true,
-      appjson: userdataPath,
-    });
+    if (!applyGeneratedUserdata(account, userdataPath)) {
+      await runCliLiveData({
+        currency: options?.currency ?? account.currency.cliKeyword,
+        index: account.index,
+        ...(options?.useScheme && account.derivationMode !== undefined
+          ? { scheme: account.derivationMode }
+          : {}),
+        add: true,
+        appjson: userdataPath,
+      });
+    }
+
+    await options?.postSeedHook?.(userdataPath);
   };
-  cmd.canUseGeneratedUserdata = () => hasGeneratedUserdata(account);
-  return cmd;
+  cmd.canUseGeneratedUserdata = () => !options?.postSeedHook && hasGeneratedUserdata(account);
+  return named("liveDataCommand", cmd);
 };
 
 /**
@@ -108,6 +132,8 @@ function emptyFamilyExtras(family: string): Record<string, unknown> {
           cacheTransactionInfoById: {},
         },
       };
+    case "solana":
+      return { solanaResources: { stakes: "[]", unstakeReserve: "0" } };
     default:
       return {};
   }
@@ -123,15 +149,16 @@ function emptyFamilyExtras(family: string): Record<string, unknown> {
  * is never emitted when TRX_2 is also empty.
  *
  * This helper:
- *  1. Derives the receive address via Speculos at `account.accountPath`.
- *  2. Derives the device's `seedIdentifier` via Speculos at the currency's
- *     seed-identifier path.
+ *  1. Takes the receive address from the generated address cache, else derives it
+ *     via Speculos at `account.accountPath`.
+ *  2. Takes the `seedIdentifier` from a generated account of the same currency, else
+ *     derives it via Speculos at the currency's seed-identifier path.
  *  3. Writes a minimal `AccountRaw` stub into `data.accounts` of `app.json`.
  *
  * The stub is idempotent (no-op if an account with the same id already exists).
  */
-export const addEmptyAccountCommand =
-  (account: Account, options?: LiveDataCommandOptions) => async (userdataPath?: string) => {
+export const addEmptyAccountCommand = (account: Account, options?: LiveDataCommandOptions) => {
+  const cmd = async (userdataPath?: string) => {
     if (!userdataPath) {
       throw new Error("addEmptyAccountCommand requires a userdataPath");
     }
@@ -142,21 +169,25 @@ export const addEmptyAccountCommand =
 
     // seedIdentifier = pubkey returned by getAddress at the currency-specific seed-id path
     // (matches `seedIdentifier = result.publicKey` in makeScanAccounts).
-    const seedIdPath = getSeedIdentifierDerivation(
-      cryptoCurrency,
-      derivationMode as DerivationMode,
-    );
-    const { publicKey: seedIdentifier } = await runCliGetAddress({
-      currency: speculosCurrency,
-      path: seedIdPath,
-      derivationMode,
-    });
+    const seedIdentifier =
+      getGeneratedSeedIdentifier(account) ??
+      (
+        await runCliGetAddress({
+          currency: speculosCurrency,
+          path: getSeedIdentifierDerivation(cryptoCurrency, derivationMode as DerivationMode),
+          derivationMode,
+        })
+      ).publicKey;
 
-    const { address } = await runCliGetAddress({
-      currency: speculosCurrency,
-      path: account.accountPath,
-      derivationMode,
-    });
+    const address =
+      getCachedAddress(account) ??
+      (
+        await runCliGetAddress({
+          currency: speculosCurrency,
+          path: account.accountPath,
+          derivationMode,
+        })
+      ).address;
 
     const id = encodeAccountId({
       type: "js",
@@ -170,7 +201,6 @@ export const addEmptyAccountCommand =
       id,
       seedIdentifier,
       name: account.accountName,
-      starred: false,
       used: false,
       derivationMode,
       index: account.index,
@@ -206,6 +236,48 @@ export const addEmptyAccountCommand =
       fs.writeFileSync(userdataPath, JSON.stringify(raw), "utf-8");
     }
   };
+  cmd.canUseGeneratedUserdata = () =>
+    getCachedAddress(account) !== null && getGeneratedSeedIdentifier(account) !== null;
+  return named("addEmptyAccountCommand", cmd);
+};
+
+/**
+ * Seeds an already-activated Zcash private balance onto the account
+ * liveDataCommand just added. Pass as a postSeedHook:
+ * liveDataCommand(account, { postSeedHook: seedZcashPrivateInfo(account, shieldedAddress) }).
+ *
+ * Matches on (currencyId, index) rather than a currencyId substring -- Zcash
+ * test accounts (ZEC_1, ZEC_2) share the same currencyId, so a substring
+ * match can silently seed the wrong one.
+ */
+export function seedZcashPrivateInfo(account: Account, shieldedAddress: string) {
+  return async (userdataPath?: string): Promise<void> => {
+    if (!userdataPath) {
+      throw new Error("seedZcashPrivateInfo requires a userdataPath");
+    }
+    const raw = JSON.parse(fs.readFileSync(userdataPath, "utf-8"));
+    if (typeof raw?.data?.accounts === "string") {
+      throw new TypeError("encrypted ledger live data is not supported");
+    }
+    if (!Array.isArray(raw?.data?.accounts)) {
+      throw new TypeError(
+        `seedZcashPrivateInfo: expected raw.data.accounts to be an array in ${userdataPath}, got ${JSON.stringify(raw?.data)}`,
+      );
+    }
+    const entry = raw.data.accounts.find(
+      (a: { data?: { currencyId?: string; index?: number } }) =>
+        a?.data?.currencyId === account.currency.id && a?.data?.index === account.index,
+    );
+    if (!entry) {
+      throw new Error(
+        `seedZcashPrivateInfo: no account matching currencyId "${account.currency.id}" and index ${account.index} in ${userdataPath}. Did liveDataCommand run first?`,
+      );
+    }
+    const privateInfo: ZcashPrivateInfoRaw = { ...ZCASH_TEST_PRIVATE_INFO, shieldedAddress };
+    entry.data.privateInfo = privateInfo;
+    fs.writeFileSync(userdataPath, JSON.stringify(raw), "utf-8");
+  };
+}
 
 export const liveDataWithAddressCommand = (
   account: Account | TokenAccount,
@@ -224,51 +296,22 @@ export const liveDataWithAddressCommand = (
     return address;
   };
   cmd.canUseGeneratedUserdata = () =>
-    hasGeneratedUserdata(account) && !isUtxoBasedCurrency(account.currency.id);
-  return cmd;
-};
-
-export const liveDataWithParentAddressCommand = (
-  liveDataAccount: Account | TokenAccount,
-  accountToAssign: TokenAccount,
-) => {
-  const cmd = async (userdataPath?: string) => {
-    if (!applyGeneratedUserdata(liveDataAccount, userdataPath)) {
-      await runCliLiveData({
-        currency: liveDataAccount.currency.speculosApp.name,
-        index: liveDataAccount.index,
-        add: true,
-        appjson: userdataPath,
-      });
-    }
-
-    if (!accountToAssign.parentAccount) {
-      throw new Error("Parent account is required");
-    }
-
-    const address = await getAccountAddress(accountToAssign.parentAccount);
-
-    accountToAssign.address = address;
-    return address;
-  };
-  cmd.canUseGeneratedUserdata = () =>
-    hasGeneratedUserdata(liveDataAccount) &&
-    !!accountToAssign.parentAccount &&
-    hasGeneratedUserdata(accountToAssign.parentAccount) &&
-    !isUtxoBasedCurrency(accountToAssign.parentAccount.currency.id);
-  return cmd;
+    !options?.postSeedHook &&
+    hasGeneratedUserdata(account) &&
+    !isUtxoBasedCurrency(account.currency.id);
+  return named("liveDataWithAddressCommand", cmd);
 };
 
 export const liveDataWithRecipientAddressCommand = (
   tx: Transaction,
   options?: LiveDataCommandOptions,
 ) => {
-  return async (userdataPath?: string) => {
+  return named("liveDataWithRecipientAddressCommand", async (userdataPath?: string) => {
     if (!applyGeneratedUserdata(tx.accountToDebit, userdataPath)) {
       await runCliLiveData({
         currency: tx.accountToDebit.currency.speculosApp.name,
         index: tx.accountToDebit.index,
-        ...(options?.useScheme && tx.accountToDebit.derivationMode
+        ...(options?.useScheme && tx.accountToDebit.derivationMode !== undefined
           ? { scheme: tx.accountToDebit.derivationMode }
           : {}),
         add: true,
@@ -276,13 +319,15 @@ export const liveDataWithRecipientAddressCommand = (
       });
     }
 
+    await options?.postSeedHook?.(userdataPath);
+
     const address = await getAccountAddress(tx.accountToCredit);
 
     tx.accountToCredit.address = address;
     tx.recipientAddress = address;
 
     return address;
-  };
+  });
 };
 
 export function parseTokenAllowanceCliOutput(output: string): {
@@ -320,15 +365,18 @@ export function parseTokenAllowanceCliOutput(output: string): {
   return { allowanceStr, unitMagnitude: magnitudeField };
 }
 
+type TokenAllowanceCheckOptions = {
+  account: TokenAccount;
+  spenderAddress: string;
+  minAmount: string;
+};
+
 /**
- * Returns current allowance as a decimal string if {@link minAmount}
+ * Returns current allowance as a decimal string if `minAmount`
  * is covered, otherwise `0`.
  */
-export const isTokenAllowanceSufficientCommand = async (
-  account: TokenAccount,
-  spenderAddress: string,
-  minAmount: string,
-) => {
+export const isTokenAllowanceSufficientCommand = async (options: TokenAllowanceCheckOptions) => {
+  const { account, spenderAddress, minAmount } = options;
   const ownerAddress = account.parentAccount?.address ?? account.address;
   if (!ownerAddress) throw new Error("Token allowance check requires the main account address");
 
@@ -384,36 +432,44 @@ const BROADCAST_RETRY_DELAY_MS = 5_000;
 
 /**
  * Broadcasts one token approve/revoke and retries transient nonce/broadcast
- * failures (underpriced, nonce too low, not confirmed). The CLI runs with
- * `retries: 1` because each re-broadcast re-presents the device prompt, which we
+ * failures (underpriced, nonce too low, not confirmed). The CLI runs once per
+ * attempt because each re-broadcast re-presents the device prompt, which we
  * must drive again via {@link approveToken} — so the retry lives here, not inside
  * the CLI helper. `DISABLE_TRANSACTION_BROADCAST` is forced to "0" per attempt.
  */
 async function runTokenApprovalWithRetry(opts: TokenApprovalOpts): Promise<string> {
   for (let attempt = 1; attempt <= MAX_BROADCAST_ATTEMPTS; attempt++) {
     const original = setDisableTransactionBroadcastEnv("0");
-    const result = runCliTokenApproval(opts, 1);
+    const cli = new AbortController();
+    const result = runCliCommand(tokenApprovalCommand(opts), cli.signal);
     // The CLI child has already spawned and inherited the env, so restore it now:
     // holding the flag set across the awaits below could leak it into unrelated
     // work in the same worker process. The finally is kept as a safety net.
     setDisableTransactionBroadcastEnv(original);
+
+    const cliSpeculosPort = process.env.SPECULOS_API_PORT;
+    if (cliSpeculosPort) setEnv("SPECULOS_API_PORT", Number(cliSpeculosPort));
+
     const cliSettled = result.catch(() => undefined);
 
     try {
       await approveToken();
       return await result;
     } catch (err) {
-      // Retry only once the previous CLI has actually exited. Its child has no
-      // timeout/kill (see runCliCommand), so cap the wait; if it's still running
-      // we must NOT spawn a second CLI on the same device — bail instead of looping.
+      // Retry only once the previous CLI has actually exited, so two never drive the
+      // same device. One still running after the cap is killed, and the error rethrown
+      // only once it has exited: the account's lock is then released only when the CLI
+      // can no longer broadcast, and its settle window covers a transaction already sent.
       const cliDidSettle = await Promise.race([
         cliSettled.then(() => true),
         sleep(BROADCAST_RETRY_DELAY_MS).then(() => false),
       ]);
       const message = err instanceof Error ? err.message : String(err);
       if (!cliDidSettle) {
+        cli.abort();
+        await cliSettled;
         console.warn(
-          `⚠️ Token ${opts.mode}: previous CLI still running after ${BROADCAST_RETRY_DELAY_MS}ms – aborting retry`,
+          `⚠️ Token ${opts.mode}: previous CLI still running after ${BROADCAST_RETRY_DELAY_MS}ms – killed it, aborting retry`,
           message,
         );
         throw err;
@@ -433,21 +489,33 @@ async function runTokenApprovalWithRetry(opts: TokenApprovalOpts): Promise<strin
 }
 
 /**
- * Serializes the broadcast under a cross-worker lock on the parent EOA so two
- * Playwright workers never grab the same nonce (QAA-1323).
+ * Serializes the broadcast on the parent EOA, until it is confirmed, with every other
+ * worker and CI machine broadcasting from it (QAA-1323).
  */
 async function broadcastTokenApproval(
   account: TokenAccount,
   opts: TokenApprovalOpts,
 ): Promise<string> {
-  const owner = account.parentAccount ?? account;
-  const eoa = (owner.address ?? (await getAccountAddress(owner))).toLowerCase();
-  const lockKey = `${owner.currency.id}:${eoa}`;
-  // Prevent nonce races across workers (QAA-1323).
-  return runWithCrossProcessLock(lockKey, () => runTokenApprovalWithRetry(opts));
+  // Before the CLI starts: once its approve reaches the device, the setting can no longer change.
+  await enableBlindSigningOnNanoS();
+  return runWithExclusiveLock(
+    {
+      targets: [account],
+      label: `token ${opts.mode}`,
+      waitsForConfirmation: opts.waitConfirmation === true,
+    },
+    () => runTokenApprovalWithRetry(opts),
+  );
 }
 
-export function approveTokenCommand(account: TokenAccount, spender: string, approveAmount: string) {
+type TokenApproveOptions = {
+  account: TokenAccount;
+  spender: string;
+  approveAmount: string;
+};
+
+export function approveTokenCommand(options: TokenApproveOptions) {
+  const { account, spender, approveAmount } = options;
   return broadcastTokenApproval(account, {
     currency: account.currency.speculosApp.name,
     index: account.index,

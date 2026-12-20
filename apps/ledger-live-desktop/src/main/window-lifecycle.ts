@@ -1,15 +1,33 @@
-import { BrowserWindow, screen, app, WebPreferences } from "electron";
+import {
+  BrowserWindow,
+  screen,
+  app,
+  nativeTheme,
+  WebPreferences,
+  OpenDevToolsOptions,
+} from "electron";
 import path from "path";
 import { delay } from "@ledgerhq/live-common/promise";
 import { URL, pathToFileURL } from "url";
 import { ledgerUSBVendorId } from "@ledgerhq/devices";
 import { intFromEnv, MIN_HEIGHT, MIN_WIDTH } from "~/config/windowConstants";
+import { getWindowBackgroundColor } from "~/config/windowBackground";
 import { closeTrackedWebviewDevTools } from "./webviewHandlers";
 
 export const DEFAULT_WINDOW_WIDTH = intFromEnv("LEDGER_DEFAULT_WINDOW_WIDTH", 1024);
 export const DEFAULT_WINDOW_HEIGHT = intFromEnv("LEDGER_DEFAULT_WINDOW_HEIGHT", 768);
 export { MIN_HEIGHT, MIN_WIDTH };
-const { DEV_TOOLS, DISABLE_DEV_TOOLS, BYPASS_CORS, IGNORE_CERTIFICATE_ERRORS } = process.env;
+const { DEV_TOOLS, DEV_TOOLS_MODE, DISABLE_DEV_TOOLS, IGNORE_CERTIFICATE_ERRORS } = process.env;
+
+const DEV_TOOLS_MODES: ReadonlySet<string> = new Set([
+  "detach",
+  "right",
+  "left",
+  "bottom",
+  "undocked",
+]);
+export const isDevToolsMode = (mode?: string): mode is OpenDevToolsOptions["mode"] =>
+  !!mode && DEV_TOOLS_MODES.has(mode);
 
 // Used for minirecover (recover local dev env)
 if (__DEV__ && IGNORE_CERTIFICATE_ERRORS) {
@@ -42,24 +60,27 @@ const getWindowPosition = (width: number, height: number, display = screen.getPr
 };
 
 const webPreferences: WebPreferences = {
-  // https://ledgerhq.atlassian.net/browse/LIVE-6785 : This is a TEMPORARY workaround for some of our backend not yet supporting CORS. we will remove this once it's the case. this is only for develop mode because production don't do strict CORS check at the moment.
-  webSecurity: !(__DEV__ && BYPASS_CORS === "1"),
   // required for Live Apps integration (usage of <webview> in PlatformAPIWebview.tsx)
   webviewTag: true,
   // allow devtools to exists in development mode or when explicitly enabled with DEV_TOOLS env var
   devTools: !!(__DEV__ || DEV_TOOLS),
-  // Allow to use nodejs in renderer thread.
-  nodeIntegration: true, // FIXME https://ledgerhq.atlassian.net/browse/LIVE-10304
-  // disable the context isolation in order to be able to use "electron" on preloader/renderer side
-  contextIsolation: false,
+  // Change these three together: nodeIntegration alone also toggles the default sandbox,
+  // which strips Node from the preload and breaks the bridge. See LIVE-32057.
+  nodeIntegration: false,
+  contextIsolation: true,
+  sandbox: true,
   // globally disable spellchecks which aren't useful to us & problematic for crypto address fields & so on
   spellcheck: false, // FIXME we should overrides this directly on the input fields instead of globally disabling it
 };
 
 const defaultWindowOptions = {
   icon: path.join(__dirname, "/build/icons/icon.png"),
-  backgroundColor: "#fff",
   webPreferences,
+};
+
+const getColorScheme = (savedTheme: typeof theme) => {
+  if (savedTheme === "light" || savedTheme === "dark") return savedTheme;
+  return nativeTheme.shouldUseDarkColors ? "dark" : "light";
 };
 
 export const loadWindow = async () => {
@@ -70,7 +91,6 @@ export const loadWindow = async () => {
      * - appLocale, cf. https://www.electronjs.org/fr/docs/latest/api/app#appgetlocale
      * */
     const fullUrl = new URL(url);
-    fullUrl.searchParams.append("appDirname", app.dirname || "");
     fullUrl.searchParams.append("theme", theme || "");
     fullUrl.searchParams.append("appLocale", app.getLocale());
     fullUrl.searchParams.append("systemLocale", app.getSystemLocale());
@@ -138,6 +158,7 @@ export function createEarlyMainWindow() {
 
   const windowOptions = {
     ...defaultWindowOptions,
+    backgroundColor: getWindowBackgroundColor(getColorScheme(null)),
     // Use default position/dimensions for now
     ...getWindowPosition(DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT),
     width: DEFAULT_WINDOW_WIDTH,
@@ -235,6 +256,7 @@ export async function applyWindowParams(
     settings && settings.theme && ["light", "dark"].includes(settings.theme)
       ? settings.theme
       : "null";
+  mainWindow.setBackgroundColor(getWindowBackgroundColor(getColorScheme(theme)));
 
   // Apply saved position and dimensions
   const { x, y, width, height } = restorePosition(positions, dimensions);
@@ -254,7 +276,9 @@ export async function applyWindowParams(
         mainWindow.webContents.once("devtools-opened", () => {
           if (mainWindow) mainWindow.focus();
         });
-        mainWindow.webContents.openDevTools();
+        mainWindow.webContents.openDevTools(
+          isDevToolsMode(DEV_TOOLS_MODE) ? { mode: DEV_TOOLS_MODE } : undefined,
+        );
       }
     };
 

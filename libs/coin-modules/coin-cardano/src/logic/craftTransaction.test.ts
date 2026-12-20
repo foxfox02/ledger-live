@@ -3,7 +3,7 @@ import type {
   StringMemo,
   TransactionIntent,
 } from "@ledgerhq/coin-module-framework/api/index";
-import { getCryptoCurrencyById } from "@ledgerhq/ledger-wallet-framework/currencies";
+import { cardanoCoinConfig as config } from "../fixtures/config";
 import { types as TyphonTypes } from "@stricahq/typhonjs";
 import BigNumber from "bignumber.js";
 import { APITransaction } from "../api/api-types";
@@ -27,7 +27,6 @@ const mockFetchNetworkInfo = jest.mocked(fetchNetworkInfo);
 // transaction list, so wrap a plain list with a dummy blockHeight in the tests.
 const paged = (transactions: APITransaction[]) => ({ transactions, blockHeight: 1 });
 
-const currency = getCryptoCurrencyById("cardano");
 // Real mainnet base addresses; Typhon parses them for real.
 const SENDER =
   "addr1q8mgw8geggkl2hs0m6rq3pgt69uxttpqcgu6euxje5tt6plxjtjrnskhhtt03g6l3sr98p9t8mtlajr26vmwjzep77pqxn8cms";
@@ -102,7 +101,7 @@ beforeEach(() => {
 
 describe("craftTransaction", () => {
   it("serializes the unsigned tx to a hex payload and reports the resolved fee", async () => {
-    const { transaction, details } = await craftTransaction(currency, sendIntent());
+    const { transaction, details } = await craftTransaction(config, "cardano", sendIntent());
 
     expect(transaction).toMatch(/^[0-9a-f]+$/);
     expect(new BigNumber(details?.fees as string).gt(0)).toBe(true);
@@ -111,16 +110,20 @@ describe("craftTransaction", () => {
 
 describe("buildUnsignedTransaction — native ADA", () => {
   it("adds a recipient output and lets Typhon return change to the sender", async () => {
-    const tx = await buildUnsignedTransaction(currency, sendIntent());
+    const tx = await buildUnsignedTransaction(config, "cardano", sendIntent());
 
-    expect(mockFetchTxs).toHaveBeenCalledWith([PAYMENT_KEY], 0, currency);
+    expect(mockFetchTxs).toHaveBeenCalledWith(config, [PAYMENT_KEY], 0);
     expect(tx.getInputs()).toHaveLength(1);
     expect(tx.getOutputs()).toHaveLength(2); // recipient + change
     expect(tx.getFee().gt(0)).toBe(true);
   });
 
   it("sends the whole balance to the recipient (no change output) when useAllAmount is set", async () => {
-    const tx = await buildUnsignedTransaction(currency, sendIntent({ useAllAmount: true }));
+    const tx = await buildUnsignedTransaction(
+      config,
+      "cardano",
+      sendIntent({ useAllAmount: true }),
+    );
 
     expect(tx.getOutputs()).toHaveLength(1); // recipient is the sole sink
   });
@@ -136,7 +139,11 @@ describe("buildUnsignedTransaction — native ADA", () => {
       ]),
     );
 
-    const tx = await buildUnsignedTransaction(currency, sendIntent({ useAllAmount: true }));
+    const tx = await buildUnsignedTransaction(
+      config,
+      "cardano",
+      sendIntent({ useAllAmount: true }),
+    );
 
     expect(tx.getInputs()).toHaveLength(3); // every UTXO consumed
     const recipientOut = tx.getOutputs()[0];
@@ -156,7 +163,11 @@ describe("buildUnsignedTransaction — native ADA", () => {
       ]),
     );
 
-    const tx = await buildUnsignedTransaction(currency, sendIntent({ useAllAmount: true }));
+    const tx = await buildUnsignedTransaction(
+      config,
+      "cardano",
+      sendIntent({ useAllAmount: true }),
+    );
 
     const tokenOutputs = tx.getOutputs().filter(o => o.tokens.length > 0);
     expect(tokenOutputs).toHaveLength(1);
@@ -173,7 +184,11 @@ describe("buildUnsignedTransaction — native ADA", () => {
     // would fold the leftover into the fee. The recipient must still receive balance − a real fee.
     mockFetchTxs.mockResolvedValue(paged([makeTx({ hash: "a", outputs: [output("1500000")] })]));
 
-    const tx = await buildUnsignedTransaction(currency, sendIntent({ useAllAmount: true }));
+    const tx = await buildUnsignedTransaction(
+      config,
+      "cardano",
+      sendIntent({ useAllAmount: true }),
+    );
 
     expect(tx.getFee().lt(1e6)).toBe(true);
     expect(tx.getOutputs()).toHaveLength(1);
@@ -186,25 +201,25 @@ describe("buildUnsignedTransaction — native ADA", () => {
     mockFetchTxs.mockResolvedValue(paged([makeTx({ hash: "a", outputs: [output("1000000")] })]));
 
     await expect(
-      buildUnsignedTransaction(currency, sendIntent({ useAllAmount: true })),
+      buildUnsignedTransaction(config, "cardano", sendIntent({ useAllAmount: true })),
     ).rejects.toBeInstanceOf(CardanoMinAmountError);
   });
 
   it("rejects a non-positive amount", async () => {
-    await expect(buildUnsignedTransaction(currency, sendIntent({ amount: 0n }))).rejects.toThrow(
-      "Transaction amount must be positive",
-    );
+    await expect(
+      buildUnsignedTransaction(config, "cardano", sendIntent({ amount: 0n })),
+    ).rejects.toThrow("Transaction amount must be positive");
   });
 
   it("rejects an amount below the per-output min-ADA floor", async () => {
     await expect(
-      buildUnsignedTransaction(currency, sendIntent({ amount: 1n })),
+      buildUnsignedTransaction(config, "cardano", sendIntent({ amount: 1n })),
     ).rejects.toBeInstanceOf(CardanoMinAmountError);
   });
 
   it("rejects a sender address with no payment credential without hitting the network", async () => {
     await expect(
-      buildUnsignedTransaction(currency, sendIntent({ sender: "not-an-address" })),
+      buildUnsignedTransaction(config, "cardano", sendIntent({ sender: "not-an-address" })),
     ).rejects.toThrow("Unsupported sender address");
     expect(mockFetchTxs).not.toHaveBeenCalled();
   });
@@ -212,7 +227,7 @@ describe("buildUnsignedTransaction — native ADA", () => {
   it("rejects when the sender has no spendable UTXOs", async () => {
     mockFetchTxs.mockResolvedValue(paged([]));
 
-    await expect(buildUnsignedTransaction(currency, sendIntent())).rejects.toThrow(
+    await expect(buildUnsignedTransaction(config, "cardano", sendIntent())).rejects.toThrow(
       "No spendable UTXOs for sender address",
     );
   });
@@ -230,7 +245,8 @@ describe("buildUnsignedTransaction — token", () => {
     );
 
     const tx = await buildUnsignedTransaction(
-      currency,
+      config,
+      "cardano",
       // Canonical Cardano asset id: policyId (56 hex) concatenated with the asset name, no
       // separator — the same identifier getBalance/listOperations emit.
       sendIntent({ amount: 100n, asset: { type: "token", assetReference: `${POLICY_ID}abcd` } }),
@@ -257,7 +273,8 @@ describe("buildUnsignedTransaction — token", () => {
     );
 
     const tx = await buildUnsignedTransaction(
-      currency,
+      config,
+      "cardano",
       sendIntent({
         useAllAmount: true,
         amount: 0n,
@@ -276,7 +293,8 @@ describe("buildUnsignedTransaction — token", () => {
 
     await expect(
       buildUnsignedTransaction(
-        currency,
+        config,
+        "cardano",
         sendIntent({
           useAllAmount: true,
           amount: 0n,
@@ -297,7 +315,8 @@ describe("buildUnsignedTransaction — token", () => {
     );
 
     const tx = await buildUnsignedTransaction(
-      currency,
+      config,
+      "cardano",
       sendIntent({ amount: 100n, asset: { type: "token", assetReference: POLICY_ID } }),
     );
 
@@ -320,14 +339,14 @@ describe("buildUnsignedTransaction — token", () => {
     ],
   ])("rejects an invalid token asset reference (%s)", async (_label, asset) => {
     await expect(
-      buildUnsignedTransaction(currency, sendIntent({ amount: 100n, asset })),
+      buildUnsignedTransaction(config, "cardano", sendIntent({ amount: 100n, asset })),
     ).rejects.toThrow("Invalid token asset reference");
   });
 });
 
 describe("buildUnsignedTransaction — staking", () => {
   it("registers and delegates when the stake key is not yet registered", async () => {
-    const tx = await buildUnsignedTransaction(currency, stakeIntent());
+    const tx = await buildUnsignedTransaction(config, "cardano", stakeIntent());
 
     const certs = tx.getCertificates();
     expect(certs.map(c => c.type)).toEqual([
@@ -339,7 +358,7 @@ describe("buildUnsignedTransaction — staking", () => {
   it("only delegates when the stake key is already registered", async () => {
     mockGetDelegation.mockResolvedValue(registeredDelegation());
 
-    const tx = await buildUnsignedTransaction(currency, stakeIntent());
+    const tx = await buildUnsignedTransaction(config, "cardano", stakeIntent());
 
     expect(tx.getCertificates().map(c => c.type)).toEqual([
       TyphonTypes.CertificateType.STAKE_DELEGATION,
@@ -350,7 +369,8 @@ describe("buildUnsignedTransaction — staking", () => {
     mockGetDelegation.mockResolvedValue(registeredDelegation());
 
     const tx = await buildUnsignedTransaction(
-      currency,
+      config,
+      "cardano",
       stakeIntent({ type: "undelegate", mode: "undelegate" }),
     );
 
@@ -361,14 +381,19 @@ describe("buildUnsignedTransaction — staking", () => {
 
   it("rejects undelegate when the stake key is not registered", async () => {
     await expect(
-      buildUnsignedTransaction(currency, stakeIntent({ type: "undelegate", mode: "undelegate" })),
+      buildUnsignedTransaction(
+        config,
+        "cardano",
+        stakeIntent({ type: "undelegate", mode: "undelegate" }),
+      ),
     ).rejects.toThrow("Stake key is not registered");
   });
 
   it("rejects an unsupported staking mode", async () => {
     await expect(
       buildUnsignedTransaction(
-        currency,
+        config,
+        "cardano",
         stakeIntent({ type: "redelegate", mode: "redelegate" } as never),
       ),
     ).rejects.toThrow("Unsupported staking mode");
@@ -376,44 +401,77 @@ describe("buildUnsignedTransaction — staking", () => {
 
   it("rejects delegation without a pool id", async () => {
     await expect(
-      buildUnsignedTransaction(currency, stakeIntent({ valAddress: "" })),
+      buildUnsignedTransaction(config, "cardano", stakeIntent({ valAddress: "" })),
     ).rejects.toThrow("Missing pool id for delegation");
   });
 });
 
-describe("buildUnsignedTransaction — account obligations (Conway)", () => {
-  it("sweeps claimable rewards via a withdrawal when delegated to a dRep", async () => {
+describe("buildUnsignedTransaction — account obligations are staking-only (swap-safe)", () => {
+  // The Conway ConwayWdrlNotDelegatedToDRep rule only constrains a tx that withdraws, and the
+  // firmware swap policy denies any certificate or withdrawal on a swap.
+  it("should not sweep rewards on a send even when delegated to a dRep", async () => {
     mockGetDelegation.mockResolvedValue(
       registeredDelegation({ dRepHex: "drep1abc", rewards: new BigNumber("1500000") }),
     );
 
-    const tx = await buildUnsignedTransaction(currency, sendIntent());
+    const tx = await buildUnsignedTransaction(config, "cardano", sendIntent());
+
+    expect(tx.getWithdrawals()).toHaveLength(0);
+    expect(tx.getCertificates()).toHaveLength(0);
+  });
+
+  it("should not add an abstain vote on a send when rewards exist but no dRep is set", async () => {
+    mockGetDelegation.mockResolvedValue(
+      registeredDelegation({ dRepHex: undefined, rewards: new BigNumber("1500000") }),
+    );
+
+    const tx = await buildUnsignedTransaction(config, "cardano", sendIntent());
+
+    expect(tx.getWithdrawals()).toHaveLength(0);
+    expect(tx.getCertificates()).toHaveLength(0);
+  });
+
+  it("should still sweep claimable rewards via a withdrawal on a staking intent when delegated to a dRep", async () => {
+    mockGetDelegation.mockResolvedValue(
+      registeredDelegation({ dRepHex: "drep1abc", rewards: new BigNumber("1500000") }),
+    );
+
+    const tx = await buildUnsignedTransaction(
+      config,
+      "cardano",
+      stakeIntent({ mode: "undelegate", type: "undelegate" }),
+    );
 
     expect(tx.getWithdrawals()).toHaveLength(1);
     expect(tx.getWithdrawals()[0].amount).toEqual(new BigNumber("1500000"));
   });
 
-  it("adds an ABSTAIN vote certificate when rewards exist but no dRep is set", async () => {
+  it("should still add the abstain vote on a staking intent when rewards exist but no dRep is set", async () => {
     mockGetDelegation.mockResolvedValue(
       registeredDelegation({ dRepHex: undefined, rewards: new BigNumber("1500000") }),
     );
 
-    const tx = await buildUnsignedTransaction(currency, sendIntent());
+    const tx = await buildUnsignedTransaction(config, "cardano", stakeIntent());
 
-    expect(tx.getWithdrawals()).toHaveLength(0);
-    expect(tx.getCertificates().map(c => c.type)).toEqual([
-      TyphonTypes.CertificateType.VOTE_DELEGATION,
-    ]);
+    expect(
+      tx
+        .getCertificates()
+        .some(
+          c =>
+            c.type === TyphonTypes.CertificateType.VOTE_DELEGATION &&
+            c.cert.dRep.type === TyphonTypes.DRepType.ABSTAIN,
+        ),
+    ).toBe(true);
   });
 });
 
 describe("buildUnsignedTransaction — custom fees", () => {
   it("overrides the estimated fee and absorbs the difference into the change output", async () => {
-    const estimated = await buildUnsignedTransaction(currency, sendIntent());
+    const estimated = await buildUnsignedTransaction(config, "cardano", sendIntent());
     const estimatedChange = estimated.getOutputs()[1].amount;
     const customFee = estimated.getFee().plus(50_000);
 
-    const tx = await buildUnsignedTransaction(currency, sendIntent(), {
+    const tx = await buildUnsignedTransaction(config, "cardano", sendIntent(), {
       value: BigInt(customFee.toFixed()),
     });
 
@@ -423,14 +481,14 @@ describe("buildUnsignedTransaction — custom fees", () => {
   });
 
   it("rejects a custom fee below the protocol minimum (Typhon's estimate)", async () => {
-    await expect(buildUnsignedTransaction(currency, sendIntent(), { value: 1n })).rejects.toThrow(
-      "Custom fee is below the minimum required fee",
-    );
+    await expect(
+      buildUnsignedTransaction(config, "cardano", sendIntent(), { value: 1n }),
+    ).rejects.toThrow("Custom fee is below the minimum required fee");
   });
 
   it("rejects a custom fee that would push the change below the min-UTXO amount", async () => {
     await expect(
-      buildUnsignedTransaction(currency, sendIntent(), { value: 9_999_000_000n }),
+      buildUnsignedTransaction(config, "cardano", sendIntent(), { value: 9_999_000_000n }),
     ).rejects.toThrow("Custom fee too high");
   });
 });

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import styled from "styled-components";
 import { useDispatch, useSelector } from "LLD/hooks/redux";
 import { useTranslation } from "react-i18next";
@@ -65,6 +65,8 @@ export function isStartExchangeData(data: unknown): data is StartExchangeData {
   return "exchangeType" in data;
 }
 
+type ExchangeStatus = "broadcasting" | "completed" | "cancelled";
+
 class DrawerClosedError extends Error {
   override name = "DrawerClosedError";
 }
@@ -103,7 +105,7 @@ export const LiveAppDrawer = () => {
     }
   }, [dismissDisclaimerChecked, dispatch, payload]);
 
-  const [exchangeCompleted, setExchangeCompleted] = React.useState(false);
+  const exchangeStatusRef = useRef(new WeakMap<CompleteExchangeData, ExchangeStatus>());
   const [shouldRestoreDrawerFocusOnClose, setShouldRestoreDrawerFocusOnClose] = useState(true);
 
   useEffect(() => {
@@ -252,11 +254,21 @@ export const LiveAppDrawer = () => {
                 if (toId) ids.push(toId);
               }
               syncAccountsById(ids);
-              setExchangeCompleted(true);
+              exchangeStatusRef.current.set(data, "completed");
               data.onResult(operation);
             },
           };
-          return <CompleteExchange data={wrappedData} onClose={onCloseExchangeComplete} />;
+          return (
+            <CompleteExchange
+              data={wrappedData}
+              onClose={onCloseExchangeComplete}
+              tryStartBroadcast={() => {
+                if (exchangeStatusRef.current.get(data) === "cancelled") return false;
+                exchangeStatusRef.current.set(data, "broadcasting");
+                return true;
+              }}
+            />
+          );
         }
         return null;
       }
@@ -272,7 +284,6 @@ export const LiveAppDrawer = () => {
     device?.modelId,
     action,
     dispatch,
-    setExchangeCompleted,
     syncAccountsById,
   ]);
 
@@ -281,18 +292,29 @@ export const LiveAppDrawer = () => {
       title={payload ? t(payload.title) : ""}
       isOpen={isOpen}
       onRequestClose={() => {
-        // Only call onCancel if exchange hasn't completed successfully
-        if (!exchangeCompleted) {
-          payload?.data?.onCancel?.({
+        const data = payload?.data;
+        const completeExchangeData = isCompleteExchangeData(data) ? data : undefined;
+        const exchangeStatus =
+          completeExchangeData && exchangeStatusRef.current.get(completeExchangeData);
+        const exchangeCompleted = exchangeStatus === "completed";
+        if (!exchangeStatus) {
+          if (completeExchangeData) {
+            exchangeStatusRef.current.set(completeExchangeData, "cancelled");
+          }
+          data?.onCancel?.({
             error: new DrawerClosedError("User closed the drawer"),
             name: "DrawerClosedError",
             message: "User closed the drawer",
           });
         }
+        // A completed exchange tears down the swap <webview> that had focus before the
+        // drawer opened, so restoring focus to it on close crashes (focus-trap calls
+        // WebViewElement.focus() on a detached guest). Only restore focus when the drawer
+        // is dismissed before completing, where the webview is still alive. Set the flag
+        // before dispatching the close so SideDrawer never reads a stale value on the close
+        // render (mirrors onCloseExchangeComplete's ordering).
+        setShouldRestoreDrawerFocusOnClose(!exchangeCompleted);
         dispatch(closePlatformAppDrawer());
-        setShouldRestoreDrawerFocusOnClose(true);
-        // Reset state for next time
-        setExchangeCompleted(false);
       }}
       direction="left"
       shouldRestoreFocusOnClose={shouldRestoreDrawerFocusOnClose}

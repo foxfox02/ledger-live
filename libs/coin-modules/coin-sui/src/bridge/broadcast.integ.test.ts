@@ -1,27 +1,27 @@
 import { Ed25519Keypair } from "@mysten/sui/keypairs/ed25519";
-import { JsonRpcHTTPTransport, SuiJsonRpcClient } from "@mysten/sui/jsonRpc";
 import { Transaction } from "@mysten/sui/transactions";
-import coinConfig from "../config";
+import { suiDefaults } from "../config";
+import { createConfigFetcher } from "../network/fetcher";
+import { createSuiGrpcClient } from "../network/grpc/client";
+import { withoutBuildSimulation } from "../network/sdk.grpc";
 import { fetchForeignOwnedSuiGasPayment } from "../test/testUtils";
-import { broadcast } from "./broadcast";
+import { makeSuiConfig, makeSuiContext } from "../test/context";
+import { makeBroadcast } from "./broadcast";
+
+const config = makeSuiConfig({
+  ...suiDefaults.sui,
+  status: { type: "active" },
+  features: { transport: "grpc" },
+  ledgerClientVersion: "lld/2.124.0-dev",
+});
+const broadcast = makeBroadcast(makeSuiContext(config));
 
 describe("Broadcast", () => {
-  beforeAll(() => {
-    coinConfig.setCoinConfig(() => ({
-      status: { type: "active" },
-      node: {
-        url: "https://sui.coin.ledger.com",
-        graphqlUrl: "https://graphql.mainnet.sui.io/graphql",
-      },
-      features: { graphql: false },
-    }));
-  });
-
   it("throws when sender does not match gas object owner", async () => {
-    const client = new SuiJsonRpcClient({
-      transport: new JsonRpcHTTPTransport({ url: coinConfig.getCoinConfig().node.url }),
-      network: "mainnet",
-    });
+    // Without the build-time simulation, the ownership failure surfaces at broadcast.
+    const client = withoutBuildSimulation(
+      createSuiGrpcClient({ url: config.node.grpcUrl, fetch: createConfigFetcher(config) }),
+    );
     const keypair = Ed25519Keypair.generate();
     const sender = keypair.toSuiAddress();
 

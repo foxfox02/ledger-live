@@ -1,37 +1,45 @@
+import { track } from "@shared/analytics";
 import { AppManifest, WalletAPIServer } from "@ledgerhq/live-common/wallet-api/types";
 import { getClientHeaders, getInitialURL } from "@ledgerhq/live-common/wallet-api/helpers";
 import { isUrlAllowedByManifestDomains } from "@ledgerhq/live-common/wallet-api/manifestDomainUtils";
-import {
-  safeGetRefValue,
-  ExchangeType,
-  UiHook,
-  useConfig,
-  useWalletAPIServer,
-  SetCurrentAccountHistDb,
-  useCacheBustedLiveApps,
-  useDAppManifestCurrencyIds,
-} from "@ledgerhq/live-common/wallet-api/react";
-import { useDrawerConfiguration } from "@ledgerhq/live-common/dada-client/hooks/useDrawerConfiguration";
-import { useDappCurrentAccount, useDappLogic } from "@ledgerhq/live-common/wallet-api/useDappLogic";
+import { safeGetRefValue } from "@ledgerhq/live-common/wallet-api/react/safeGetRefValue";
+import { ExchangeType, type UiHook } from "@ledgerhq/live-common/wallet-api/handlers/types";
+import { SetCurrentAccountHistDb } from "@ledgerhq/live-common/wallet-api/react/types";
+import { useConfig } from "@ledgerhq/live-common/wallet-api/react/useConfig";
+import { useDappSessionUiHook } from "@ledgerhq/live-common/wallet-api/react/useDappSessionUiHook";
+import { useWalletAPIServer } from "@ledgerhq/live-common/wallet-api/react/useWalletAPIServer";
+import { useCacheBustedLiveApps } from "@ledgerhq/live-common/wallet-api/react/useCacheBustedLiveApps";
+import { useDAppManifestCurrencyIds } from "@ledgerhq/live-common/wallet-api/react/useDAppManifestCurrencyIds";
+import { useDrawerConfiguration } from "@ledgerhq/live-common/wallet-api/ModularDrawer/useDrawerConfiguration";
+import { useDappLogic } from "@ledgerhq/live-common/wallet-api/react/useDappLogic";
+import { useDappCurrentAccount } from "@ledgerhq/live-common/wallet-api/react/useDappCurrentAccount";
 import type { AccountLike, Operation, Account } from "@ledgerhq/types-live";
 import type { Transaction } from "@ledgerhq/live-common/generated/types";
 import trackingWrapper from "@ledgerhq/live-common/wallet-api/tracking";
 import type { Device } from "@ledgerhq/live-common/hw/actions/types";
-import { useSelector } from "~/context/hooks";
-import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { useDispatch, useSelector } from "~/context/hooks";
+import { addPendingOperation } from "@ledgerhq/live-common/account/index";
+import { updateAccountWithUpdater } from "~/actions/accounts";
+import {
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { WebViewProps, WebView, WebViewMessageEvent } from "react-native-webview";
-import VersionNumber from "react-native-version-number";
+import { appVersion } from "LLM/utils/appVersion";
 import { useTheme } from "styled-components/native";
 import { useNavigation } from "@react-navigation/native";
 import { NavigatorName, ScreenName } from "~/const";
 import { flattenAccountsSelector } from "../../reducers/accounts";
 import { WebviewAPI, WebviewProps, WebviewState } from "./types";
 import prepareSignTransaction from "./liveSDKLogic";
-import { StackNavigatorNavigation } from "../RootNavigator/types/helpers";
-import { BaseNavigatorStackParamList } from "../RootNavigator/types/BaseNavigator";
+import { closePlatformExchange } from "./closePlatformExchange";
 import { mevProtectionSelector, trackingEnabledSelector } from "../../reducers/settings";
-import storage from "LLM/storage";
-import { track } from "../../analytics";
+import { getStoreValue, setStoreValue } from "~/store";
 import { userIdSelector } from "@domain/entity-client-identity";
 import { sendWalletAPIResponse } from "~/e2e/bridge/client";
 import Config from "react-native-config";
@@ -40,22 +48,41 @@ import {
   E2E_WEBVIEW_CONSOLE_LOG_TYPE,
   E2E_WEBVIEW_NETWORK_LOG_TYPE,
 } from "../../e2e/webviewNetworkLogCapture";
-import { webviewLogStore } from "../../e2e/webviewLogStore";
-import { currentRouteNameRef } from "../../analytics/screenRefs";
+import {
+  webviewLogStore,
+  type WebviewConsoleLog,
+  type WebviewNetworkLog,
+} from "../../e2e/webviewLogStore";
+import { getTrackingRouteLiveAppSource } from "./analytics";
+import {
+  reportDomainCheckViolation,
+  reportDroppedBridgeMessage,
+  reportIfStrictlyDisallowed,
+} from "./domainCheckReport";
 import { walletSelector } from "~/reducers/wallet";
 import {
   CacheMode,
   ShouldStartLoadRequest,
   WebViewOpenWindowEvent,
 } from "react-native-webview/lib/WebViewTypes";
-import { Linking } from "react-native";
 import { useCacheBustedLiveAppsDB } from "~/screens/Platform/v2/hooks";
 import { useModularDrawerController } from "LLM/features/ModularDrawer";
 import { LiveAppManifest } from "@ledgerhq/live-common/platform/types";
-import { useFeature } from "@features/platform-feature-flags";
 import type { WalletApiDeviceIntentSignRequest } from "LLM/features/WalletApiSignature/components/TransactionSignatureDrawer";
 import type { WalletApiDeviceIntentSignMessageRequest } from "LLM/features/WalletApiSignature/components/MessageSignatureDrawer";
+import type { WalletApiDeviceIntentSignRawRequest } from "LLM/features/WalletApiSignature/components/RawTransactionSignatureDrawer";
+import { useDeviceIntentSignEnabled } from "LLM/features/WalletApiSignature/hooks/useDeviceIntentSignEnabled";
+import { useWalletApiSignatureQueue } from "LLM/features/WalletApiSignature/hooks/useWalletApiSignatureQueue";
+import { handlers as signatureCancelHandlers } from "@features/platform-wallet-api-signature-cancel";
 import { AccountPublicKeyUnavailable } from "@ledgerhq/live-common/errors";
+import type { BridgeSession } from "@ledgerhq/live-common/wallet-api/bridgeSession";
+import {
+  isLedgerDeeplink,
+  isMainFrameUrlBlocked,
+  openWindowExternally,
+  shouldStartLoadWithManifestDomains,
+} from "./manifestDomainGuard";
+import { acceptWebviewMessage, useBridgeAllowedDomains, useWebviewBridgeSession } from "./bridge";
 export function useWebView(
   {
     manifest,
@@ -64,6 +91,8 @@ export function useWebView(
     inputs,
     customHandlers,
     onWalletApiTransactionBroadcast,
+    onAccountRequestCancel,
+    onAccountRequestSuccess,
     manifestDomainCheckEnabled,
   }: Pick<
     WebviewProps,
@@ -73,6 +102,8 @@ export function useWebView(
     | "currentAccountHistDb"
     | "setCurrentAccountHistDb"
     | "onWalletApiTransactionBroadcast"
+    | "onAccountRequestCancel"
+    | "onAccountRequestSuccess"
   > & {
     manifestDomainCheckEnabled?: boolean;
   },
@@ -90,56 +121,73 @@ export function useWebView(
       trackingWrapper((eventName: string, properties?: Record<string, unknown> | null) =>
         track(eventName, {
           ...properties,
-          flowInitiatedFrom:
-            currentRouteNameRef.current === "Platform Catalog"
-              ? "Discover"
-              : currentRouteNameRef.current,
+          flowInitiatedFrom: getTrackingRouteLiveAppSource(),
         }),
       ),
     [],
   );
 
-  const { webviewProps, webviewRef, onShouldStartLoadWithRequest, isBlockedByDomainCheck } =
-    useWebviewState(
-      {
-        manifest: manifest satisfies AppManifest,
-        inputs,
-        manifestDomainCheckEnabled,
-      },
-      ref,
-      onStateChange,
-      serverRef,
-    );
+  const {
+    webviewProps,
+    webviewRef,
+    onShouldStartLoadWithRequest,
+    isBlockedByDomainCheck,
+    retryAfterDomainCheckBlock,
+    mainFrameUrl,
+  } = useWebviewState(
+    {
+      manifest: manifest satisfies AppManifest,
+      inputs,
+      manifestDomainCheckEnabled,
+    },
+    ref,
+    onStateChange,
+    serverRef,
+  );
 
   const accounts = useSelector(flattenAccountsSelector);
   const mevProtected = useSelector(mevProtectionSelector);
 
-  // When the device-intent sign flow is enabled, `transaction.sign` surfaces the request
-  // here instead of navigating, so the Device Intent Executor can be mounted as a
-  // bottom-sheet drawer floating over the live app (see TransactionSignatureDrawer).
-  const [deviceIntentSignRequest, setDeviceIntentSignRequest] =
-    useState<WalletApiDeviceIntentSignRequest | null>(null);
-  const clearDeviceIntentSignRequest = useCallback(() => setDeviceIntentSignRequest(null), []);
-
-  // Same drawer treatment as `transaction.sign`, but for `message.sign`: the request is
-  // surfaced here so the Device Intent Executor can be mounted as a bottom-sheet drawer
-  // (see MessageSignatureDrawer) instead of navigating to the SignMessage stack.
-  const [deviceIntentSignMessageRequest, setDeviceIntentSignMessageRequest] =
-    useState<WalletApiDeviceIntentSignMessageRequest | null>(null);
-  const clearDeviceIntentSignMessageRequest = useCallback(
-    () => setDeviceIntentSignMessageRequest(null),
-    [],
+  // When the device-intent sign flow is enabled, `transaction.sign`, `transaction.signRaw` and
+  // `message.sign` queue their request here instead of navigating, so the Device Intent
+  // Executor is mounted as a bottom-sheet drawer floating over the live app, one request at a
+  // time.
+  const {
+    currentSignature,
+    enqueueTransactionSignature,
+    enqueueRawTransactionSignature,
+    enqueueMessageSignature,
+    closeCurrentSignature,
+    clearSignatures,
+    cancelSignatures,
+  } = useWalletApiSignatureQueue();
+  // A live app cancels the sign requests it tagged with a `requestGroupId`, e.g. Wallet
+  // Connect when the dApp they were made for disconnects. Only the device-intent flow queues
+  // its requests here, so without it the method is not exposed rather than cancelling nothing.
+  const deviceIntentSignEnabled = useDeviceIntentSignEnabled(manifest.id);
+  const customHandlersWithSignatureCancel = useMemo(
+    () =>
+      deviceIntentSignEnabled
+        ? { ...signatureCancelHandlers({ cancelSignatures }), ...customHandlers }
+        : customHandlers,
+    [cancelSignatures, customHandlers, deviceIntentSignEnabled],
   );
   // Set on getPublicKey failure; the consuming component renders it as a native bottom modal.
   const [publicKeyUnavailableError, setPublicKeyUnavailableError] = useState<Error | null>(null);
   const clearPublicKeyUnavailableError = useCallback(() => setPublicKeyUnavailableError(null), []);
 
+  // Read by the UI flows that prepare asynchronously, to not open once their session is closed.
+  const bridgeSessionRef = useRef<BridgeSession | undefined>(undefined);
   const uiHook = useUiHook({
     manifest,
+    bridgeSessionRef,
     onTransactionBroadcast: onWalletApiTransactionBroadcast,
-    requestDeviceIntentSign: setDeviceIntentSignRequest,
-    requestDeviceIntentSignMessage: setDeviceIntentSignMessageRequest,
+    requestDeviceIntentSign: enqueueTransactionSignature,
+    requestDeviceIntentSignRaw: enqueueRawTransactionSignature,
+    requestDeviceIntentSignMessage: enqueueMessageSignature,
     onPublicKeyUnavailable: setPublicKeyUnavailableError,
+    onAccountRequestCancel,
+    onAccountRequestSuccess,
   });
 
   const trackingEnabled = useSelector(trackingEnabledSelector);
@@ -158,37 +206,38 @@ export function useWebView(
         const webview = safeGetRefValue(webviewRef);
         webview.reload();
       },
-      // TODO: wallet-api-server lifecycle is not perfect and will try to send messages before a ref is available. Some additional thinkering is needed here.
-      postMessage: (message: string) => {
-        try {
-          const webview = safeGetRefValue(webviewRef);
-
-          webview.postMessage(message);
-        } catch {
-          console.warn(
-            "wallet-api-server tried to send a message while the webview was not yet initialized.",
-            message,
-          );
-        }
-      },
     };
   }, [webviewRef]);
 
+  // The drawers a Live App opened are closed when its main frame moves to another origin.
+  const { closeDrawer: closeModularDrawer, isOpen: isModularDrawerOpen } =
+    useModularDrawerController();
+  const closeLiveAppDrawers = useCallback(() => {
+    clearSignatures();
+    setPublicKeyUnavailableError(null);
+    if (isModularDrawerOpen) {
+      closeModularDrawer();
+    }
+  }, [clearSignatures, closeModularDrawer, isModularDrawerOpen]);
+
+  const bridge = useWebviewBridgeSession(webviewRef, mainFrameUrl, closeLiveAppDrawers);
+  useLayoutEffect(() => {
+    bridgeSessionRef.current = bridge.session;
+  }, [bridge.session]);
+  const allowedDomains = useBridgeAllowedDomains(manifest.domains, manifestDomainCheckEnabled);
+
   const walletState = useSelector(walletSelector);
 
-  const {
-    onMessage: onMessageRaw,
-    onLoadError,
-    server,
-  } = useWalletAPIServer({
-    walletState,
+  const { onLoadError, server } = useWalletAPIServer({
+    accountNames: walletState.accountNames,
     manifest: manifest satisfies AppManifest,
     accounts,
     tracking,
     config,
     webviewHook,
     uiHook,
-    customHandlers,
+    customHandlers: customHandlersWithSignatureCancel,
+    bridgeSession: bridge.session,
   });
   const [cacheBustedLiveAppsDb, setCacheBustedLiveAppsDbState, cacheBustedLoaded] =
     useCacheBustedLiveAppsDB();
@@ -204,55 +253,83 @@ export function useWebView(
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [server]);
 
+  // A dapp request opens its UI, and is broadcast, only while the session it came from is open.
+  const dappUiHook = useDappSessionUiHook(bridge.session, uiHook);
   const { onDappMessage, noAccounts, isLoadingAccounts } = useDappLogic({
     manifest,
     currentAccountHistDb,
     setCurrentAccountHistDb,
     accounts,
-    uiHook,
-    postMessage: webviewHook.postMessage,
+    uiHook: dappUiHook,
+    postMessage: bridge.session.send,
     tracking,
     initialAccountId: inputs?.accountId?.toString(),
     referrer: inputs?.referrer?.toString(),
     mevProtected,
+    session: bridge.session,
   });
 
+  // A queued dapp message runs once its session is active, with the handler of that session.
+  const onDappMessageRef = useRef(onDappMessage);
+  useLayoutEffect(() => {
+    onDappMessageRef.current = onDappMessage;
+  }, [onDappMessage]);
+
+  const { accept } = bridge;
   const onMessage = useCallback(
     (e: WebViewMessageEvent) => {
-      if (e.nativeEvent?.data) {
-        try {
-          const msg = JSON.parse(e.nativeEvent.data);
+      const data = e.nativeEvent?.data;
+      if (!data) return;
+      reportIfStrictlyDisallowed({
+        manifest,
+        url: e.nativeEvent.url,
+        frameType: "unknown",
+        kind: "bridge",
+      });
 
-          if (Config.DETOX && msg.type === E2E_WEBVIEW_NETWORK_LOG_TYPE) {
-            webviewLogStore.addNetworkLog(msg.payload);
-            return;
-          }
-          if (Config.DETOX && msg.type === E2E_WEBVIEW_CONSOLE_LOG_TYPE) {
-            webviewLogStore.addConsoleLog(msg.payload);
-            return;
-          }
+      let msg: { type?: unknown; payload?: unknown } | null | undefined;
+      try {
+        msg = JSON.parse(data);
+      } catch {
+        msg = undefined;
+      }
 
-          if (Config.MOCK && msg.type === "e2eTest") {
-            sendWalletAPIResponse(msg.payload);
-          } else if (msg.type === "dapp") {
-            onDappMessage(msg);
-          } else {
-            onMessageRaw(e.nativeEvent.data);
-          }
-        } catch {
-          onMessageRaw(e.nativeEvent.data);
-        }
+      if (Config.DETOX && msg?.type === E2E_WEBVIEW_NETWORK_LOG_TYPE) {
+        webviewLogStore.addNetworkLog(msg.payload as WebviewNetworkLog);
+        return;
+      }
+      if (Config.DETOX && msg?.type === E2E_WEBVIEW_CONSOLE_LOG_TYPE) {
+        webviewLogStore.addConsoleLog(msg.payload as WebviewConsoleLog);
+        return;
+      }
+      if (Config.MOCK && msg?.type === "e2eTest") {
+        sendWalletAPIResponse(msg.payload as Record<string, unknown>);
+        return;
+      }
+
+      const session = acceptWebviewMessage(e, allowedDomains, accept, sender =>
+        reportDroppedBridgeMessage(manifest, sender),
+      );
+      if (!session) return;
+
+      if (msg?.type === "dapp") {
+        const dappMessage = msg;
+        session.deliver(() =>
+          onDappMessageRef.current(dappMessage as Parameters<typeof onDappMessage>[0]),
+        );
+      } else {
+        session.receive(data);
       }
     },
-    [onDappMessage, onMessageRaw],
+    [accept, allowedDomains, manifest],
   );
 
-  const onOpenWindow = useCallback((event: WebViewOpenWindowEvent) => {
-    const { targetUrl } = event.nativeEvent;
-    // Don't use canOpenURL as we cannot check unknown apps on the phone
-    // Without listing everything in plist and android manifest
-    Linking.openURL(targetUrl);
-  }, []);
+  const onOpenWindow = useCallback(
+    (event: WebViewOpenWindowEvent) => {
+      openWindowExternally(event.nativeEvent.targetUrl, !!manifestDomainCheckEnabled);
+    },
+    [manifestDomainCheckEnabled],
+  );
 
   useEffect(() => {
     if (webviewRef && webviewRef.current && manifest.cacheBustingId !== undefined) {
@@ -293,15 +370,14 @@ export function useWebView(
     onOpenWindow,
     onShouldStartLoadWithRequest,
     isBlockedByDomainCheck,
+    retryAfterDomainCheckBlock,
     webviewCacheOptions,
     webviewProps,
     webviewRef,
     noAccounts,
     isLoadingAccounts,
-    deviceIntentSignRequest,
-    clearDeviceIntentSignRequest,
-    deviceIntentSignMessageRequest,
-    clearDeviceIntentSignMessageRequest,
+    currentSignature,
+    closeCurrentSignature,
     publicKeyUnavailableError,
     clearPublicKeyUnavailableError,
   };
@@ -317,14 +393,19 @@ export const initialWebviewState: WebviewState = {
 };
 
 export function useWebviewState(
-  params: Pick<WebviewProps, "manifest" | "inputs"> & { manifestDomainCheckEnabled?: boolean },
+  params: Pick<WebviewProps, "manifest" | "inputs"> & {
+    manifestDomainCheckEnabled?: boolean;
+  },
   WebviewAPIRef: React.ForwardedRef<WebviewAPI>,
   onStateChange: WebviewProps["onStateChange"],
   serverRef?: React.RefObject<WalletAPIServer | undefined>,
 ) {
   const webviewRef = useRef<WebView>(null);
   const { manifest, inputs, manifestDomainCheckEnabled } = params;
-  const initialURL = useMemo(() => getInitialURL(inputs, manifest), [manifest, inputs]);
+  const initialURL = useMemo(
+    () => getInitialURL(inputs, manifest, { enforceManifestDomains: manifestDomainCheckEnabled }),
+    [manifest, inputs, manifestDomainCheckEnabled],
+  );
   const [state, setState] = useState<WebviewState>(initialWebviewState);
 
   // Mirror desktop's originWhitelist logic: when the flag is on, validate the initial URL
@@ -346,7 +427,11 @@ export function useWebviewState(
     return "";
   }, [initialURL, manifest.domains, manifest.url, manifestDomainCheckEnabled]);
 
-  const isBlockedByDomainCheck = manifestDomainCheckEnabled && webviewSrc === "";
+  const isInitialUrlBlocked = manifestDomainCheckEnabled && webviewSrc === "";
+  // A main frame committed outside manifest.domains: the WebView is unmounted until a retry.
+  const [blockedMainFrameUrl, setBlockedMainFrameUrl] = useState<string>();
+  const isBlockedByDomainCheck = isInitialUrlBlocked || blockedMainFrameUrl !== undefined;
+  const retryAfterDomainCheckBlock = useCallback(() => setBlockedMainFrameUrl(undefined), []);
 
   useEffect(() => {
     setURI(webviewSrc);
@@ -357,10 +442,17 @@ export function useWebviewState(
   // When blocked, immediately surface isAppUnavailable without waiting for WebView load
   // events (which would hang on an empty URI).
   useEffect(() => {
-    if (isBlockedByDomainCheck) {
+    if (isInitialUrlBlocked) {
       setState(s => ({ ...s, loading: false, isAppUnavailable: true }));
+      reportDomainCheckViolation({
+        manifest,
+        url: initialURL,
+        frameType: "main_frame",
+        kind: "navigation",
+        outcome: "blocked",
+      });
     }
-  }, [isBlockedByDomainCheck]);
+  }, [initialURL, isInitialUrlBlocked, manifest]);
   const { theme } = useTheme();
 
   const source = useMemo(
@@ -431,16 +523,38 @@ export function useWebviewState(
     }));
   }, []);
 
-  const onLoadStart: Required<WebViewProps>["onLoadStart"] = useCallback(({ nativeEvent }) => {
-    setState(oldState => ({
-      title: nativeEvent.title,
-      url: nativeEvent.url,
-      canGoBack: nativeEvent.canGoBack,
-      canGoForward: nativeEvent.canGoForward,
-      loading: nativeEvent.loading,
-      isAppUnavailable: oldState.isAppUnavailable,
-    }));
-  }, []);
+  const blockMainFrameIfDisallowed = useCallback(
+    (url: string) => {
+      if (!manifestDomainCheckEnabled || !isMainFrameUrlBlocked(url, manifest.domains ?? [])) {
+        return;
+      }
+      webviewRef.current?.stopLoading();
+      setBlockedMainFrameUrl(url);
+      reportDomainCheckViolation({
+        manifest,
+        url,
+        frameType: "main_frame",
+        kind: "navigation",
+        outcome: "blocked",
+      });
+    },
+    [manifest, manifestDomainCheckEnabled],
+  );
+
+  const onLoadStart: Required<WebViewProps>["onLoadStart"] = useCallback(
+    ({ nativeEvent }) => {
+      blockMainFrameIfDisallowed(nativeEvent.url);
+      setState(oldState => ({
+        title: nativeEvent.title,
+        url: nativeEvent.url,
+        canGoBack: nativeEvent.canGoBack,
+        canGoForward: nativeEvent.canGoForward,
+        loading: nativeEvent.loading,
+        isAppUnavailable: oldState.isAppUnavailable,
+      }));
+    },
+    [blockMainFrameIfDisallowed],
+  );
 
   const onLoadEnd: Required<WebViewProps>["onLoadEnd"] = useCallback(({ nativeEvent }) => {
     setState(oldState => ({
@@ -455,6 +569,7 @@ export function useWebviewState(
 
   const onNavigationStateChange: Required<WebViewProps>["onNavigationStateChange"] = useCallback(
     event => {
+      blockMainFrameIfDisallowed(event.url);
       setState(oldState => ({
         title: event.title,
         url: event.url,
@@ -464,7 +579,7 @@ export function useWebviewState(
         isAppUnavailable: oldState.isAppUnavailable,
       }));
     },
-    [],
+    [blockMainFrameIfDisallowed],
   );
 
   useEffect(() => {
@@ -473,12 +588,33 @@ export function useWebviewState(
     }
   }, [state, onStateChange]);
 
+  useEffect(() => {
+    reportIfStrictlyDisallowed({
+      manifest,
+      url: state.url,
+      frameType: "main_frame",
+      kind: "navigation",
+    });
+  }, [manifest, state.url]);
+
   const onShouldStartLoadWithRequest = useCallback(
     (request: ShouldStartLoadRequest): boolean => {
       if (!manifestDomainCheckEnabled) return true;
-      return isUrlAllowedByManifestDomains(request.url, manifest.domains ?? []);
+      if (shouldStartLoadWithManifestDomains(request, manifest.domains ?? [])) return true;
+      const isMainFrame = request.isTopFrame !== false;
+      // Main-frame Ledger deeplinks are handed to Linking, not blocked.
+      if (!(isMainFrame && isLedgerDeeplink(request.url))) {
+        reportDomainCheckViolation({
+          manifest,
+          url: request.url,
+          frameType: isMainFrame ? "main_frame" : "sub_frame",
+          kind: "navigation",
+          outcome: "blocked",
+        });
+      }
+      return false;
     },
-    [manifestDomainCheckEnabled, manifest.domains],
+    [manifestDomainCheckEnabled, manifest],
   );
 
   const props: Partial<WebViewProps> = useMemo(
@@ -497,6 +633,10 @@ export function useWebviewState(
     webviewRef,
     onShouldStartLoadWithRequest,
     isBlockedByDomainCheck,
+    /** Clears a block on a main frame committed outside manifest.domains: the WebView reloads */
+    retryAfterDomainCheckBlock,
+    /** Main-frame URL, updated from load start: the bridge session follows its origin */
+    mainFrameUrl: state.url,
   };
 }
 
@@ -511,38 +651,45 @@ export interface Props {
    */
   requestDeviceIntentSign: (request: WalletApiDeviceIntentSignRequest) => void;
   /**
+   * Same as {@link requestDeviceIntentSign} but for `transaction.signRaw` (and so
+   * `bitcoin.signPsbt`), in place of navigating to the SignRawTransaction stack.
+   */
+  requestDeviceIntentSignRaw: (request: WalletApiDeviceIntentSignRawRequest) => void;
+  /**
    * Same as {@link requestDeviceIntentSign} but for `message.sign`, surfacing the request
    * so the Device Intent Executor is mounted as a bottom-sheet drawer instead of navigating
    * to the SignMessage stack.
    */
   requestDeviceIntentSignMessage: (request: WalletApiDeviceIntentSignMessageRequest) => void;
+  onAccountRequestCancel?: () => void;
+  onAccountRequestSuccess?: () => void;
+  /** Session of the Wallet API server the UI flows are opened for */
+  bridgeSessionRef?: React.RefObject<BridgeSession | undefined>;
 }
 
 export function useUiHook({
   manifest,
+  bridgeSessionRef,
   onTransactionBroadcast,
   onPublicKeyUnavailable,
   requestDeviceIntentSign,
+  requestDeviceIntentSignRaw,
   requestDeviceIntentSignMessage,
+  onAccountRequestCancel,
+  onAccountRequestSuccess,
 }: Props): UiHook {
   const navigation = useNavigation();
-  const [device, setDevice] = useState<Device>();
+  const dispatch = useDispatch();
+  // The device of an exchange belongs to the session that started it: the next origin never gets it.
+  const [exchangeDevice, setExchangeDevice] = useState<{
+    device: Device;
+    session: BridgeSession | undefined;
+  }>();
   const { createDrawerConfiguration } = useDrawerConfiguration();
   const { openDrawer: openModularDrawer } = useModularDrawerController();
-  const deviceIntentSignFlag = useFeature("llmWalletApiDeviceIntentSign");
-  const enabledManifestIds = useMemo(
-    () => new Set(deviceIntentSignFlag?.params?.enabledManifestIds ?? []),
-    [deviceIntentSignFlag?.params?.enabledManifestIds],
-  );
-  // The device-intent sign flow is opt-in per live-app: only enabled when the flag is on
-  // and the current manifest id is in the configured allowlist.
-  const deviceIntentSignEnabled =
-    (deviceIntentSignFlag?.enabled ?? false) && enabledManifestIds.has(manifest.id);
+  const deviceIntentSignEnabled = useDeviceIntentSignEnabled(manifest.id);
 
-  const source =
-    currentRouteNameRef.current === "Platform Catalog"
-      ? "Discover"
-      : (currentRouteNameRef.current ?? "Unknown");
+  const source = getTrackingRouteLiveAppSource();
 
   const flow = manifest.name;
 
@@ -551,6 +698,7 @@ export function useUiHook({
       "account.request": async ({
         currencyIds,
         onSuccess,
+        onCancel,
         areCurrenciesFiltered,
         useCase,
         uiUseCase,
@@ -562,13 +710,24 @@ export function useUiHook({
 
         const finalDrawerConfiguration = createDrawerConfiguration(drawerConfiguration, useCase);
 
+        // Closing the drawer of a session that is gone (origin change) must not reach the host,
+        // e.g. leave the screen of the Live App.
+        const session = bridgeSessionRef?.current;
         setOriginFlow(flow);
         openModularDrawer?.({
           source: source,
           flow: flow,
           enableAccountSelection: true,
-          onAccountSelected: (account: AccountLike, parentAccount?: Account | undefined) =>
-            onSuccess(account, parentAccount),
+          onAccountSelected: (account: AccountLike, parentAccount?: Account | undefined) => {
+            if (session && !session.isOpen) return;
+            onAccountRequestSuccess?.();
+            onSuccess(account, parentAccount);
+          },
+          onCancel: () => {
+            if (session && !session.isOpen) return;
+            onCancel?.();
+            onAccountRequestCancel?.();
+          },
           currencies: areCurrenciesFiltered && shouldUseCurrencies ? currencyIds : undefined,
           areCurrenciesFiltered,
           useCase,
@@ -600,7 +759,15 @@ export function useUiHook({
       "account.publicKeyUnavailable": () => {
         onPublicKeyUnavailable?.(new AccountPublicKeyUnavailable());
       },
-      "message.sign": ({ account, message, options, onSuccess, onError, onCancel }) => {
+      "message.sign": ({
+        account,
+        message,
+        options,
+        requestGroupId,
+        onSuccess,
+        onError,
+        onCancel,
+      }) => {
         // When enabled, skip the SignMessage stack and connect to the device directly
         // through the DeviceIntentExecutor, surfaced as a bottom-sheet drawer over the
         // live app (see MessageSignatureDrawer). The message is already prepared
@@ -614,6 +781,7 @@ export function useUiHook({
             dependencies: options?.dependencies,
             manifestId: manifest.id,
             manifestName: manifest.name,
+            requestGroupId,
             onSuccess,
             onError,
             onCancel,
@@ -636,36 +804,37 @@ export function useUiHook({
         });
       },
       "storage.get": async ({ key, storeId }): Promise<string> => {
-        const value = await storage.get(`${storeId}-${key}`);
+        const value = await getStoreValue(key, storeId);
         return typeof value === "string" ? value : "";
       },
-      "storage.set": ({ key, value, storeId }) => {
-        storage.save(`${storeId}-${key}`, value);
-      },
+      "storage.set": ({ key, value, storeId }) => setStoreValue(key, value, storeId),
       "transaction.sign": async ({
         account,
         parentAccount,
-        signFlowInfos: { liveTx },
+        signFlowInfos: { liveTx, canEditFees, hasFeesProvided },
         options,
+        requestGroupId,
         onSuccess,
         onError,
       }) => {
         try {
+          const session = bridgeSessionRef?.current;
           const tx = await prepareSignTransaction(account, parentAccount, liveTx);
+          // The main frame changed origin while the transaction was prepared.
+          if (session && !session.isOpen) return;
 
-          // When enabled, skip the recap/fee "buffer" screen and connect to the device
-          // directly through the DeviceIntentExecutor, surfaced as a bottom-sheet drawer
-          // over the live app (see TransactionSignatureDrawer). Fees are estimated as part
-          // of preparing the transaction there, so no in-app fee editing step is needed.
           if (deviceIntentSignEnabled) {
             requestDeviceIntentSign({
               account,
               parentAccount,
               transaction: tx,
+              canEditFees,
+              hasFeesProvided,
               appName: options?.hwAppId,
               dependencies: options?.dependencies,
               manifestId: manifest.id,
               manifestName: manifest.name,
+              requestGroupId,
               onSuccess,
               onError,
             });
@@ -682,6 +851,8 @@ export function useUiHook({
               parentId: parentAccount ? parentAccount.id : undefined,
               appName: options?.hwAppId,
               dependencies: options?.dependencies,
+              manifestId: manifest.id,
+              manifestName: manifest.name,
               onSuccess,
               onError,
             },
@@ -697,9 +868,29 @@ export function useUiHook({
         transaction,
         broadcast,
         options,
+        requestGroupId,
         onSuccess,
         onError,
       }) => {
+        // When enabled, sign through the DeviceIntentExecutor surfaced as a bottom-sheet
+        // drawer over the live app (see RawTransactionSignatureDrawer).
+        if (deviceIntentSignEnabled) {
+          requestDeviceIntentSignRaw({
+            account,
+            parentAccount,
+            transaction,
+            broadcast,
+            appName: options?.hwAppId,
+            dependencies: options?.dependencies,
+            manifestId: manifest.id,
+            manifestName: manifest.name,
+            requestGroupId,
+            onSuccess,
+            onError,
+          });
+          return;
+        }
+
         navigation.navigate(NavigatorName.SignRawTransaction, {
           screen: ScreenName.SignRawTransactionSelectDevice,
           params: {
@@ -709,13 +900,21 @@ export function useUiHook({
             broadcast,
             appName: options?.hwAppId,
             dependencies: options?.dependencies,
+            manifestId: manifest.id,
+            manifestName: manifest.name,
             onSuccess,
             onError,
           },
           onError,
         });
       },
-      "transaction.broadcast": () => {
+      "transaction.broadcast": (_account, _parentAccount, mainAccount, optimisticOperation) => {
+        dispatch(
+          updateAccountWithUpdater({
+            accountId: mainAccount.id,
+            updater: account => addPendingOperation(account, optimisticOperation),
+          }),
+        );
         onTransactionBroadcast?.();
       },
       "device.transport": ({ appName, onSuccess, onCancel }) => {
@@ -735,6 +934,7 @@ export function useUiHook({
         });
       },
       "exchange.start": ({ exchangeType, onSuccess, onCancel }) => {
+        const session = bridgeSessionRef?.current;
         navigation.navigate(NavigatorName.PlatformExchange, {
           screen: ScreenName.PlatformStartExchange,
           params: {
@@ -742,24 +942,28 @@ export function useUiHook({
               exchangeType: ExchangeType[exchangeType],
             },
             onResult: result => {
+              // A late result of a closed session changes neither the device nor the flows of
+              // the next origin: its own flow is already gone.
+              if (session && !session.isOpen) return;
+
               if (result.startExchangeError) {
                 onCancel(result.startExchangeError.error);
               }
 
               if (result.startExchangeResult) {
-                setDevice(result.device);
+                setExchangeDevice(result.device ? { device: result.device, session } : undefined);
                 onSuccess(result.startExchangeResult.nonce);
               }
 
-              const n =
-                navigation.getParent<StackNavigatorNavigation<BaseNavigatorStackParamList>>() ||
-                navigation;
-              n.pop();
+              closePlatformExchange(navigation);
             },
           },
         });
       },
       "exchange.complete": ({ exchangeParams, onSuccess, onCancel }) => {
+        const session = bridgeSessionRef?.current;
+        const device =
+          exchangeDevice && exchangeDevice.session === session ? exchangeDevice.device : undefined;
         navigation.navigate(NavigatorName.PlatformExchange, {
           screen: ScreenName.PlatformCompleteExchange,
           params: {
@@ -774,17 +978,15 @@ export function useUiHook({
             },
             device,
             onResult: (result: { operation?: Operation; error?: Error }) => {
+              if (session && !session.isOpen) return;
               if (result.error) {
                 onCancel(result.error);
               }
               if (result.operation) {
                 onSuccess(result.operation.hash);
               }
-              setDevice(undefined);
-              const n =
-                navigation.getParent<StackNavigatorNavigation<BaseNavigatorStackParamList>>() ||
-                navigation;
-              n.pop();
+              setExchangeDevice(undefined);
+              closePlatformExchange(navigation);
             },
           },
         });
@@ -795,22 +997,27 @@ export function useUiHook({
       source,
       flow,
       navigation,
-      device,
+      exchangeDevice,
       createDrawerConfiguration,
+      dispatch,
       onTransactionBroadcast,
       deviceIntentSignEnabled,
       requestDeviceIntentSign,
+      requestDeviceIntentSignRaw,
       requestDeviceIntentSignMessage,
       manifest.id,
       manifest.name,
+      onAccountRequestCancel,
+      onAccountRequestSuccess,
       onPublicKeyUnavailable,
+      bridgeSessionRef,
     ],
   );
 }
 
 const wallet = {
   name: "ledger-live-mobile",
-  version: VersionNumber.appVersion,
+  version: appVersion,
 };
 
 function useGetUserId() {
@@ -853,12 +1060,14 @@ export function useSelectAccount({
       enableAccountSelection: true,
       onAccountSelected: onSelectAccountSuccess,
       flow: manifest.name,
-      source:
-        currentRouteNameRef.current === "Platform Catalog"
-          ? "Discover"
-          : (currentRouteNameRef.current ?? "Unknown"),
+      source: getTrackingRouteLiveAppSource(),
     });
   }, [currencyIds, onSelectAccountSuccess, manifest.name]);
 
-  return { handleAddAccountPress, currentAccount, currencyIds, onSelectAccountSuccess };
+  return {
+    handleAddAccountPress,
+    currentAccount,
+    currencyIds,
+    onSelectAccountSuccess,
+  };
 }

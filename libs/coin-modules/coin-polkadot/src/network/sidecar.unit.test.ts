@@ -1,9 +1,19 @@
-import { getCryptoCurrencyById } from "@ledgerhq/ledger-wallet-framework/currencies";
 import BigNumber from "bignumber.js";
 import { HttpResponse, http } from "msw";
-import coinConfig from "../config";
+import type { PolkadotCoinConfig } from "../config";
+import { polkadotMainnetConfigValue, polkadotStakingConfigValue } from "../test/config.fixture";
 import * as node from "./node";
-import { getAccount, getBalances, getRegistry, getMetadata } from "./sidecar";
+import {
+  DEFAULT_STAKING_PROGRESS,
+  getAccount,
+  getBalances,
+  getExtrinsic,
+  getMetadata,
+  getRegistry,
+  getStakingProgress,
+  isElectionClosed,
+  verifyValidatorAddresses,
+} from "./sidecar";
 import mockServer, { SIDECAR_BASE_URL_TEST } from "./sidecar.mock";
 import { SidecarAccountBalanceInfo, SidecarStakingInfo } from "./types";
 
@@ -17,30 +27,18 @@ jest.mock("./node", () => ({
 beforeAll(() => mockServer.listen({ onUnhandledRequest: "error" }));
 afterEach(() => mockServer.resetHandlers());
 afterAll(() => mockServer.close());
-const currency = getCryptoCurrencyById("assethub_polkadot");
+const currencyId = "assethub_polkadot";
+const logger = jest.fn();
+const config: PolkadotCoinConfig = {
+  ...polkadotStakingConfigValue,
+  node: { url: "https://httpbin.org/" },
+  sidecar: { url: SIDECAR_BASE_URL_TEST },
+  indexer: { url: "https://explorers.api.live.ledger.com/blockchain/dot_asset_hub" },
+  hasBeenMigrated: true,
+};
 
 describe("getAccount", () => {
   let balanceResponseStub: Partial<SidecarAccountBalanceInfo> = {};
-
-  beforeAll(() => {
-    coinConfig.setCoinConfig(() => ({
-      status: {
-        type: "active",
-      },
-      node: {
-        url: "https://httpbin.org/",
-      },
-      sidecar: {
-        url: SIDECAR_BASE_URL_TEST,
-      },
-      indexer: {
-        url: "https://explorers.api.live.ledger.com/blockchain/dot_asset_hub",
-      },
-      hasBeenMigrated: true,
-    }));
-
-    mockServer.listen({ onUnhandledRequest: "error" });
-  });
 
   beforeEach(() => {
     mockServer.use(
@@ -71,7 +69,7 @@ describe("getAccount", () => {
     const lockedBalance = new BigNumber(balanceResponseStub.reserved!);
     const computedBalance = new BigNumber(balanceResponseStub.free!).plus(lockedBalance);
 
-    const account = await getAccount("addr", currency);
+    const account = await getAccount(logger, config, "addr", currencyId);
     expect(account).toMatchObject({
       blockHeight: Number(balanceResponseStub.at!.height),
       balance: computedBalance,
@@ -123,7 +121,7 @@ describe("getAccount", () => {
     const lockedBalance = new BigNumber(balanceResponseStub.reserved!);
     const computedBalance = new BigNumber(balanceResponseStub.free!).plus(lockedBalance);
 
-    const account = await getAccount("addr", currency);
+    const account = await getAccount(logger, config, "addr", currencyId);
     expect(account).toMatchObject({
       blockHeight: Number(balanceResponseStub.at!.height),
       balance: computedBalance,
@@ -217,7 +215,7 @@ describe("getAccount", () => {
       .plus(lockedBalance.minus(unlockingBalance))
       .plus(unlockingBalance.minus(unlockedBalance));
 
-    const account = await getAccount("addr", currency);
+    const account = await getAccount(logger, config, "addr", currencyId);
     expect(account).toMatchObject({
       blockHeight: Number(balanceResponseStub.at!.height),
       balance: computedBalance,
@@ -230,28 +228,31 @@ describe("getAccount", () => {
       unlockingBalance: unlockingBalance,
     });
   });
+
+  it("logs through the injected logger when fetching nominations fails", async () => {
+    balanceResponseStub = {
+      at: {
+        height: "0",
+        hash: "",
+      },
+      nonce: "1",
+      transferable: "10000000000",
+      reserved: "220000000000",
+      free: "30000000000",
+    };
+    const error = new Error("node unreachable");
+    jest.mocked(node.default.fetchNominations).mockRejectedValueOnce(error);
+    const nominationsLogger = jest.fn();
+
+    await getAccount(nominationsLogger, config, "addr", currencyId);
+
+    expect(nominationsLogger).toHaveBeenCalledWith("polkadot", "failed to fetch nominations addr", {
+      error,
+    });
+  });
 });
 
 describe("getBalances", () => {
-  beforeAll(() => {
-    coinConfig.setCoinConfig(() => ({
-      status: {
-        type: "active",
-      },
-      node: {
-        url: "https://httpbin.org/",
-      },
-      sidecar: {
-        url: SIDECAR_BASE_URL_TEST,
-      },
-      indexer: {
-        url: "",
-      },
-    }));
-
-    mockServer.listen({ onUnhandledRequest: "error" });
-  });
-
   it("should have no spendable balance nor locked balance when API does not return them", async () => {
     const balanceResponseStub = {
       at: {
@@ -268,7 +269,7 @@ describe("getBalances", () => {
       }),
     );
 
-    const account = await getBalances("addr");
+    const account = await getBalances(config, "addr");
     expect(account).toMatchObject({
       blockHeight: Number(balanceResponseStub.at!.height),
       balance: new BigNumber(balanceResponseStub.free!),
@@ -280,56 +281,59 @@ describe("getBalances", () => {
 });
 
 describe("getRegistry", () => {
-  beforeAll(() => {
-    coinConfig.setCoinConfig(() => ({
-      status: {
-        type: "active",
-      },
-      node: {
-        url: "https://httpbin.org/",
-      },
-      indexer: {
-        url: "https://polkadot.coin.ledger.com",
-      },
-      sidecar: {
-        url: SIDECAR_BASE_URL_TEST,
-      },
-    }));
-
-    mockServer.listen({ onUnhandledRequest: "error" });
-  });
-
   it("works", async () => {
-    const { registry, extrinsics } = await getRegistry(currency);
+    const { registry, extrinsics } = await getRegistry(config, currencyId);
     expect(registry).not.toBeNull();
     expect(extrinsics).not.toBeNull();
   });
 });
 
-describe("getMetadata", () => {
-  beforeAll(() => {
-    coinConfig.setCoinConfig(() => ({
-      status: {
-        type: "active",
-      },
-      node: {
-        url: "https://httpbin.org/",
-      },
-      sidecar: {
-        url: SIDECAR_BASE_URL_TEST,
-      },
-      indexer: {
-        url: "https://polkadot.coin.ledger.com",
-      },
-    }));
-  });
+describe("getExtrinsic", () => {
+  it("returns the extrinsic at the given index of the block, with its events and no fee estimate", async () => {
+    const extrinsic = {
+      hash: "0xe54d",
+      events: [{ method: { pallet: "assets", method: "Withdrawn" }, data: ["1337"] }],
+    };
+    const extrinsicEndpoint = jest.fn(
+      (_blockId: string, _index: string, _noFees: string | null) => ({
+        at: { height: "23922051", hash: "0x9030" },
+        extrinsics: extrinsic,
+      }),
+    );
+    mockServer.use(
+      http.get(
+        `${SIDECAR_BASE_URL_TEST}/blocks/:blockId/extrinsics/:index`,
+        ({ params, request }) =>
+          HttpResponse.json(
+            extrinsicEndpoint(
+              String(params.blockId),
+              String(params.index),
+              new URL(request.url).searchParams.get("noFees"),
+            ),
+          ),
+      ),
+    );
 
+    const result = await getExtrinsic(config, 23922051, 2, currencyId);
+
+    expect(extrinsicEndpoint).toHaveBeenCalledWith("23922051", "2", "true");
+    expect(result).toEqual(extrinsic);
+  });
+});
+
+describe("getMetadata", () => {
   it("should POST callData, includedInExtrinsic, and includedInSignedData to /transaction/metadata-blob", async () => {
     const callData = "0x0a0300abcdef";
     const includedInExtrinsic = "0xf50020000001";
     const includedInSignedData = "0x" + "aa".repeat(105);
 
-    const result = await getMetadata(callData, includedInExtrinsic, includedInSignedData, currency);
+    const result = await getMetadata(
+      config,
+      callData,
+      includedInExtrinsic,
+      includedInSignedData,
+      currencyId,
+    );
 
     expect(result).toEqual({ metadataBlob: "0xdeadbeef", metadataHash: "0x1234" });
   });
@@ -356,12 +360,127 @@ describe("getMetadata", () => {
     const includedInExtrinsic = "0xf50004000001";
     const includedInSignedData = "0x" + "bb".repeat(105);
 
-    await getMetadata(callData, includedInExtrinsic, includedInSignedData, currency);
+    await getMetadata(config, callData, includedInExtrinsic, includedInSignedData, currencyId);
 
     expect(capturedBody).toEqual({
       callData,
       includedInExtrinsic,
       includedInSignedData,
     });
+  });
+});
+
+const progressResponse = (height: string, toggleEstimate: string) =>
+  HttpResponse.json({
+    at: { height, hash: "" },
+    activeEra: "10",
+    forceEra: "NotForcing",
+    nextSessionEstimate: null,
+    unappliedSlashes: null,
+    electionStatus: { status: { Close: null }, toggleEstimate },
+  });
+
+describe("getStakingProgress", () => {
+  it("returns the default progress when the staking feature is not active", async () => {
+    const progress = await getStakingProgress(logger, polkadotMainnetConfigValue, currencyId);
+
+    expect(progress).toEqual(DEFAULT_STAKING_PROGRESS);
+  });
+
+  it("considers the election open within the default threshold of 25 blocks", async () => {
+    mockServer.use(
+      http.get(`${SIDECAR_BASE_URL_TEST}/pallets/staking/progress`, () =>
+        progressResponse("980", "1000"),
+      ),
+    );
+
+    const progress = await getStakingProgress(logger, config, currencyId);
+
+    expect(progress.electionClosed).toEqual(false);
+  });
+
+  it("considers the election closed outside the default threshold of 25 blocks", async () => {
+    mockServer.use(
+      http.get(`${SIDECAR_BASE_URL_TEST}/pallets/staking/progress`, () =>
+        progressResponse("970", "1000"),
+      ),
+    );
+
+    const progress = await getStakingProgress(logger, config, currencyId);
+
+    expect(progress.electionClosed).toEqual(true);
+  });
+
+  it("uses the configured election status threshold", async () => {
+    mockServer.use(
+      http.get(`${SIDECAR_BASE_URL_TEST}/pallets/staking/progress`, () =>
+        progressResponse("980", "1000"),
+      ),
+    );
+
+    const progress = await getStakingProgress(
+      logger,
+      { ...config, staking: { electionStatusThreshold: 5 } },
+      currencyId,
+    );
+
+    expect(progress.electionClosed).toEqual(true);
+  });
+
+  it("logs through the injected logger when the chain constants cannot be fetched", async () => {
+    mockServer.use(
+      http.get(`${SIDECAR_BASE_URL_TEST}/pallets/staking/consts`, () =>
+        HttpResponse.json({}, { status: 404 }),
+      ),
+    );
+    const constsLogger = jest.fn();
+
+    await getStakingProgress(constsLogger, config, "assethub_westend");
+
+    expect(constsLogger).toHaveBeenCalledWith(
+      "polkadot/sidecar",
+      "failed to fetch staking consts, using fallbacks",
+      { error: expect.anything() },
+    );
+  });
+});
+
+describe("isElectionClosed", () => {
+  it("returns true without calling the sidecar when the staking feature is not active", async () => {
+    const isClosed = await isElectionClosed(polkadotMainnetConfigValue, currencyId);
+
+    expect(isClosed).toEqual(true);
+  });
+});
+
+describe("verifyValidatorAddresses", () => {
+  const validatorFields = {
+    identity: null,
+    own: "0",
+    total: "0",
+    nominatorsCount: 0,
+    commission: "0",
+    rewardsPoints: null,
+    isElected: false,
+    isOversubscribed: false,
+  };
+
+  beforeEach(() => {
+    jest.mocked(node.default.fetchValidators).mockResolvedValue([
+      { ...validatorFields, accountId: "open", isBlocked: false },
+      { ...validatorFields, accountId: "blocked", isBlocked: true },
+    ]);
+  });
+
+  it("returns blocked and unknown validators", async () => {
+    const result = await verifyValidatorAddresses(config, ["open", "blocked", "unknown"]);
+
+    expect(result).toEqual(["blocked", "unknown"]);
+  });
+
+  it("accepts a blocked validator that is already nominated", async () => {
+    const result = await verifyValidatorAddresses(config, ["open", "blocked"], ["blocked"]);
+
+    expect(result).toEqual([]);
   });
 });

@@ -2,9 +2,9 @@
 name: remove-feature-flag
 description: >-
   Remove a Ledger Wallet feature flag while preserving its resolved production
-  behavior, then validate, create a draft PR, and watch CI to green. Invoke only
-  through /remove-feature-flag; this command may stash local work, push a new
-  branch, create or update Jira work, and publish a PR.
+  behavior, then validate, create a draft PR, and watch CI to green. Use when the user runs
+  /remove-feature-flag, and only then; it may stash local work, push a new branch, create or update
+  Jira work, and publish a PR.
 disable-model-invocation: true
 ---
 
@@ -59,10 +59,11 @@ Preserve the resolved production behavior whether `enabled` is `true` or
 Record the initial branch/ref and worktree state. If dirty, stash staged,
 unstaged, and untracked files with a unique descriptive message; do not ask.
 
-Fetch the latest remote base and always create a new branch:
+Fetch the latest remote base and always create a new branch, named per
+`git-conventions` (`chore`, never the legacy `support`):
 
 ```text
-support/remove-<feature-id>-flag-<YYYYMMDD-HHmm>
+chore/feature-flags-remove-<feature-id>-flag-<YYYYMMDD-HHmm>
 ```
 
 Create it directly from the freshly fetched `origin/develop`. If the name
@@ -101,11 +102,10 @@ manually.
 
 ## 5. Validate and publish
 
-Use `cleanup` and `run-tests` for the affected packages and files, including
-`@shared/feature-flags` checks when its registry changes. Follow
-`docs/validate-before-finishing.md`. When those skills do not map a `shared/`,
-`features/`, `domain/`, or nested package, read its README and `package.json`
-and run the equivalent scoped commands directly.
+Use `validate-changes` for the affected packages and files, including
+`@shared/feature-flags` checks when its registry changes. When a package has no
+`nx` target for a step, read its README and `package.json` and run the
+equivalent scoped command directly.
 
 Unless `no pr` is set, invoke `create-pr` end-to-end as the single source of
 truth for Git conventions, changesets, commits, push, draft PR content, browser

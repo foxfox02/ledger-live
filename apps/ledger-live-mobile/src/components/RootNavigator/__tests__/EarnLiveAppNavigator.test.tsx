@@ -1,6 +1,9 @@
-import React from "react";
+import React, { useMemo, useState } from "react";
+import { act } from "@testing-library/react-native";
+import { genAccount } from "@ledgerhq/ledger-wallet-framework/mocks/account";
 import { render } from "@tests/test-renderer";
-import { NavigatorName, ScreenName } from "~/const";
+import { BASE_NAVIGATOR_ID, NavigatorName, ScreenName } from "~/const";
+import { addOneAccount, updateAccount } from "~/actions/accounts";
 import { Earn } from "../EarnLiveAppNavigator";
 
 // `Earn` reads `props.route` for the deeplink action and `useRoute()` for the staking-drawer parent
@@ -23,48 +26,149 @@ jest.mock("~/screens/PTX/Earn/EarnInfoBottomSheet", () => ({ EarnInfoBottomSheet
 jest.mock("~/screens/PTX/Earn/ActionConfirmationDialog", () => ({
   ActionConfirmationDialog: () => null,
 }));
-jest.mock("../../Stake/useStakingDrawer", () => ({ useStakingDrawer: () => jest.fn() }));
+const mockOpenStakingDrawer = jest.fn();
+jest.mock("../../Stake/useStakingDrawer", () => ({
+  useStakingDrawer: () => mockOpenStakingDrawer,
+}));
+// Wallet API account ids are mapped to Ledger Wallet ids through a runtime table; use them as-is here.
+jest.mock("@ledgerhq/live-common/wallet-api/converters", () => ({
+  ...jest.requireActual("@ledgerhq/live-common/wallet-api/converters"),
+  getAccountIdFromWalletAccountId: (walletAccountId: string) => walletAccountId,
+}));
 jest.mock("LLM/features/Stake", () => ({
   useOpenStakeDrawer: () => ({ handleOpenStakeDrawer: jest.fn() }),
 }));
 
-function renderEarnWithAction(action?: string) {
+function renderEarnWithAction(action?: string, params: Record<string, string | undefined> = {}) {
+  const baseNavigation = { navigate: jest.fn() };
   const navigation = {
     navigate: jest.fn(),
     setParams: jest.fn(),
     canGoBack: () => false,
-    getParent: () => undefined,
+    getParent: jest.fn((id?: string) => (id === BASE_NAVIGATOR_ID ? baseNavigation : undefined)),
   };
 
   render(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     <Earn
       navigation={navigation as any}
-      route={{ key: "k", name: ScreenName.Earn, params: { action } } as any}
+      route={{ key: "k", name: ScreenName.Earn, params: { action, ...params } } as any}
     />,
   );
 
-  return navigation;
+  return { navigation, baseNavigation };
 }
 
 describe("EarnLiveAppNavigator › Earn deeplink routing", () => {
-  it("routes the `simulate` action full-screen through the Base navigator", () => {
-    const navigation = renderEarnWithAction("simulate");
+  it("pushes the `simulate` action full-screen on the Base navigator", () => {
+    const { navigation, baseNavigation } = renderEarnWithAction("simulate");
 
-    expect(navigation.navigate).toHaveBeenCalledWith(NavigatorName.Base, {
-      screen: NavigatorName.Earn,
+    expect(baseNavigation.navigate).toHaveBeenCalledWith(NavigatorName.Earn, {
+      screen: ScreenName.Earn,
       params: {
-        screen: ScreenName.Earn,
-        params: {
-          intent: "simulate",
-        },
+        intent: "simulate",
       },
     });
+    expect(navigation.navigate).not.toHaveBeenCalled();
+  });
+
+  it("forwards the deposit protocol to the Earn webview route on the Base navigator", () => {
+    const { navigation, baseNavigation } = renderEarnWithAction("deposit", {
+      cryptoAssetId: "ethereum/erc20/usd__coin",
+      accountId: "usdc-account",
+      protocolId: "mtbill",
+    });
+
+    expect(baseNavigation.navigate).toHaveBeenCalledWith(NavigatorName.Earn, {
+      screen: ScreenName.Earn,
+      params: {
+        intent: "deposit",
+        cryptoAssetId: "ethereum/erc20/usd__coin",
+        accountId: "usdc-account",
+        protocolId: "mtbill",
+      },
+    });
+    expect(navigation.navigate).not.toHaveBeenCalled();
   });
 
   it("does not route anywhere when no action is provided", () => {
-    const navigation = renderEarnWithAction(undefined);
+    const { navigation, baseNavigation } = renderEarnWithAction(undefined);
 
     expect(navigation.navigate).not.toHaveBeenCalled();
+    expect(baseNavigation.navigate).not.toHaveBeenCalled();
+  });
+});
+
+// Keeps the route params in state so `setParams` re-renders the screen like a real navigator does.
+function EarnWithLiveParams({ initialParams }: { initialParams: Record<string, string> }) {
+  const [params, setParams] = useState<Record<string, string | undefined>>(initialParams);
+  const navigation = useMemo(
+    () => ({
+      navigate: jest.fn(),
+      canGoBack: () => false,
+      getParent: () => undefined,
+      setParams: (next: Record<string, string | undefined>) =>
+        setParams(previous => ({ ...previous, ...next })),
+    }),
+    [],
+  );
+
+  return (
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    <Earn
+      navigation={navigation as any}
+      route={{ key: "k", name: ScreenName.Earn, params } as any}
+    />
+  );
+}
+
+describe("EarnLiveAppNavigator › stake-account deeplink", () => {
+  beforeEach(() => {
+    mockOpenStakingDrawer.mockClear();
+  });
+
+  it("opens the staking flow once, even when the account is updated afterwards", () => {
+    const account = genAccount("earn-stake-account");
+
+    const { store } = render(
+      <EarnWithLiveParams initialParams={{ action: "stake-account", accountId: account.id }} />,
+      {
+        overrideInitialState: state => ({
+          ...state,
+          accounts: { ...state.accounts, active: [account] },
+        }),
+      },
+    );
+
+    expect(mockOpenStakingDrawer).toHaveBeenCalledTimes(1);
+
+    // A successful stake adds a pending operation, which updates the account in the store.
+    act(() => {
+      store.dispatch(updateAccount({ id: account.id, pendingOperations: [] }));
+    });
+
+    expect(mockOpenStakingDrawer).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops the action when the account is unknown, so adding it later opens nothing", () => {
+    const account = genAccount("earn-stake-account-unknown");
+    jest.spyOn(console, "warn").mockImplementation(() => {});
+
+    const { store } = render(
+      <EarnWithLiveParams initialParams={{ action: "stake-account", accountId: account.id }} />,
+      {
+        overrideInitialState: state => ({
+          ...state,
+          accounts: { ...state.accounts, active: [] },
+        }),
+      },
+    );
+
+    expect(mockOpenStakingDrawer).not.toHaveBeenCalled();
+
+    act(() => {
+      store.dispatch(addOneAccount(account));
+    });
+    expect(mockOpenStakingDrawer).not.toHaveBeenCalled();
   });
 });

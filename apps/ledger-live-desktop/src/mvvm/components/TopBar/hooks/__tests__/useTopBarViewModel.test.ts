@@ -1,20 +1,23 @@
-import { Eye, Experiment, Refresh, Settings, Tools } from "@ledgerhq/lumen-ui-react/symbols";
+import { Code, Devices, Eye, Experiment, Refresh } from "@ledgerhq/lumen-ui-react/symbols";
 import { createElement } from "react";
 import { MemoryRouter } from "react-router";
-import { renderHook, withFlagOverrides } from "tests/testSetup";
+import { renderHook } from "tests/testSetup";
+import { INITIAL_STATE as SETTINGS_INITIAL_STATE } from "~/renderer/reducers/settings";
+import { shouldShowNightlyLayer } from "LLD/components/NightlyLayer/utils/shouldShowNightlyLayer";
 import useTopBarViewModel from "../useTopBarViewModel";
 import { useActivityIndicator } from "../useActivityIndicator";
 import { useDiscreetMode } from "../useDiscreetMode";
 import { useExperimentalFeatures } from "../useExperimentalFeatures";
-import { useFeatureFlags } from "../useFeatureFlags";
-import { useSettings } from "../useSettings";
+import { useDevTools } from "../useDevTools";
+import { useMockServerTransport } from "../useMockServerTransport";
 import type { TopBarSlot } from "../../types";
 
 jest.mock("../useActivityIndicator");
 jest.mock("../useDiscreetMode");
 jest.mock("../useExperimentalFeatures");
-jest.mock("../useFeatureFlags");
-jest.mock("../useSettings");
+jest.mock("../useDevTools");
+jest.mock("../useMockServerTransport");
+jest.mock("LLD/components/NightlyLayer/utils/shouldShowNightlyLayer");
 
 const defaults = {
   discreetMode: { handleDiscreet: jest.fn(), discreetIcon: Eye, tooltip: "Discreet" },
@@ -27,18 +30,25 @@ const defaults = {
     icon: Refresh,
     onTooltipShow: undefined,
   },
-  settings: { handleSettings: jest.fn(), settingsIcon: Settings, tooltip: "Settings" },
   experimental: {
     isVisible: false,
     handleExperimental: jest.fn(),
     icon: Experiment,
     tooltip: "Experimental",
   },
-  featureFlags: {
+  devTools: {
     isVisible: false,
-    handleFeatureFlags: jest.fn(),
-    icon: Tools,
-    tooltip: "Feature flags",
+    handleDevTools: jest.fn(),
+    icon: Code,
+    tooltip: "Dev tools",
+  },
+  mockServer: {
+    isVisible: false,
+    handleMockServer: jest.fn(),
+    handleOpenConfigurationUi: jest.fn(),
+    icon: Devices,
+    tooltip: "Mock server connected",
+    className: "bg-success-strong hover:bg-success-strong active:bg-success-strong",
   },
 };
 
@@ -46,9 +56,10 @@ type SetupOptions = {
   hasAccounts?: boolean;
   isRotating?: boolean;
   experimentalVisible?: boolean;
-  featureFlagsVisible?: boolean;
-  operationsList?: boolean;
-  myWallet?: boolean;
+  devToolsVisible?: boolean;
+  mockServerVisible?: boolean;
+  isNightlyBuild?: boolean;
+  hideNightlyLayer?: boolean;
   route?: string;
 };
 
@@ -56,39 +67,31 @@ const setup = ({
   hasAccounts = true,
   isRotating = false,
   experimentalVisible = false,
-  featureFlagsVisible = false,
-  operationsList = false,
-  myWallet = false,
+  devToolsVisible = false,
+  mockServerVisible = false,
+  isNightlyBuild = false,
+  hideNightlyLayer = false,
   route,
 }: SetupOptions = {}) => {
+  jest.mocked(shouldShowNightlyLayer).mockReturnValue(isNightlyBuild);
   jest.mocked(useDiscreetMode).mockReturnValue(defaults.discreetMode);
   jest.mocked(useActivityIndicator).mockReturnValue({
     ...defaults.activityIndicator,
     hasAccounts,
     isRotating,
   });
-  jest.mocked(useSettings).mockReturnValue(defaults.settings);
   jest.mocked(useExperimentalFeatures).mockReturnValue({
     ...defaults.experimental,
     isVisible: experimentalVisible,
   });
-  jest.mocked(useFeatureFlags).mockReturnValue({
-    ...defaults.featureFlags,
-    isVisible: featureFlagsVisible,
+  jest.mocked(useDevTools).mockReturnValue({
+    ...defaults.devTools,
+    isVisible: devToolsVisible,
   });
-
-  const needsFlags = operationsList || myWallet;
-  const initialState = needsFlags
-    ? withFlagOverrides({
-        lwdWallet40: {
-          enabled: true,
-          params: {
-            ...(operationsList && { operationsList: true }),
-            ...(myWallet && { myWallet: true }),
-          },
-        },
-      })
-    : undefined;
+  jest.mocked(useMockServerTransport).mockReturnValue({
+    ...defaults.mockServer,
+    isVisible: mockServerVisible,
+  });
 
   const routeWrapper = route
     ? ({ children }: { children: React.ReactNode }) =>
@@ -96,7 +99,7 @@ const setup = ({
     : undefined;
 
   return renderHook(() => useTopBarViewModel(), {
-    initialState,
+    initialState: { settings: { ...SETTINGS_INITIAL_STATE, hideNightlyLayer } },
     ...(routeWrapper ? { wrapper: routeWrapper, skipRouter: true } : {}),
   });
 };
@@ -114,34 +117,12 @@ describe("useTopBarViewModel", () => {
 
   describe("slot ordering", () => {
     it.each<[string, SetupOptions, string[]]>([
-      [
-        "default (with accounts)",
-        {},
-        ["synchronize", "notification", "discreet", "settings", "my ledger"],
-      ],
-      [
-        "without accounts",
-        { hasAccounts: false },
-        ["notification", "discreet", "settings", "my ledger"],
-      ],
+      ["default (with accounts)", {}, ["synchronize", "discreet", "history"]],
+      ["without accounts", { hasAccounts: false }, ["discreet", "history"]],
       [
         "all optional slots visible",
-        { experimentalVisible: true, featureFlagsVisible: true, operationsList: true },
-        [
-          "experimental",
-          "feature flags",
-          "synchronize",
-          "notification",
-          "discreet",
-          "history",
-          "settings",
-          "my ledger",
-        ],
-      ],
-      [
-        "myWallet enabled hides settings, my ledger, and notification",
-        { myWallet: true },
-        ["synchronize", "discreet"],
+        { experimentalVisible: true, devToolsVisible: true },
+        ["experimental", "devtools", "synchronize", "discreet", "history"],
       ],
     ])("%s", (_name, options, expectedLabels) => {
       const { result } = setup(options);
@@ -149,13 +130,42 @@ describe("useTopBarViewModel", () => {
     });
   });
 
+  describe("developer shortcuts", () => {
+    const developerShortcuts = { experimentalVisible: true, devToolsVisible: true };
+
+    it("hides them on nightly builds when the pre-release overlay toggle is on", () => {
+      const { result } = setup({
+        ...developerShortcuts,
+        isNightlyBuild: true,
+        hideNightlyLayer: true,
+      });
+
+      expect(getSlotLabels(result.current.topBarSlots)).toEqual([
+        "synchronize",
+        "discreet",
+        "history",
+      ]);
+    });
+
+    it.each<[string, SetupOptions]>([
+      ["the toggle is off", { isNightlyBuild: true, hideNightlyLayer: false }],
+      ["the build is not a nightly", { isNightlyBuild: false, hideNightlyLayer: true }],
+    ])("shows them when %s", (_name, options) => {
+      const { result } = setup({ ...developerShortcuts, ...options });
+
+      expect(getSlotLabels(result.current.topBarSlots)).toEqual(
+        expect.arrayContaining(["experimental", "devtools"]),
+      );
+    });
+  });
+
   describe("slot properties", () => {
-    it("experimental and feature flags slots have accent appearance", () => {
-      const { result } = setup({ experimentalVisible: true, featureFlagsVisible: true });
+    it("experimental and devtools slots have accent appearance", () => {
+      const { result } = setup({ experimentalVisible: true, devToolsVisible: true });
       const slots = result.current.topBarSlots;
 
       expect(findSlot(slots, "experimental")?.action.appearance).toBe("accent");
-      expect(findSlot(slots, "feature flags")?.action.appearance).toBe("accent");
+      expect(findSlot(slots, "devtools")?.action.appearance).toBe("accent");
     });
 
     it("synchronize slot is not interactive when isRotating is true", () => {
@@ -165,7 +175,7 @@ describe("useTopBarViewModel", () => {
     });
 
     it("history slot is a dedicated slot type (not an action)", () => {
-      const { result } = setup({ operationsList: true });
+      const { result } = setup();
       const historySlot = result.current.topBarSlots.find(s => s.type === "history");
 
       expect(historySlot).toBeDefined();

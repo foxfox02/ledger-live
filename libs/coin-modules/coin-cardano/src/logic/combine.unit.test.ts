@@ -1,5 +1,5 @@
 import type { StringMemo, TransactionIntent } from "@ledgerhq/coin-module-framework/api/index";
-import { getCryptoCurrencyById } from "@ledgerhq/ledger-wallet-framework/currencies";
+import { cardanoCoinConfig as config } from "../fixtures/config";
 import * as cbors from "@stricahq/cbors";
 import { crypto } from "@stricahq/typhonjs";
 import { getAllTransactionsByKeys } from "../api/fetchTransactions";
@@ -18,7 +18,6 @@ const mockFetchTxs = jest.mocked(getAllTransactionsByKeys);
 const mockGetDelegation = jest.mocked(getDelegationInfo);
 const mockFetchNetworkInfo = jest.mocked(fetchNetworkInfo);
 
-const currency = getCryptoCurrencyById("cardano");
 const SENDER =
   "addr1q8mgw8geggkl2hs0m6rq3pgt69uxttpqcgu6euxje5tt6plxjtjrnskhhtt03g6l3sr98p9t8mtlajr26vmwjzep77pqxn8cms";
 const RECIPIENT =
@@ -37,9 +36,9 @@ const POOL_HASH = "b".repeat(56);
  * (hence its hash — what the device signed) unchanged through the cbors decode/re-encode.
  */
 async function expectBodyPreserved(intent: TransactionIntent<StringMemo>): Promise<void> {
-  const tx = await buildUnsignedTransaction(currency, intent);
+  const tx = await buildUnsignedTransaction(config, "cardano", intent);
   const { payload, hash } = tx.buildTransaction();
-  const { value } = cbors.Decoder.decode(Buffer.from(combine(payload, SIGNATURE, PUBKEY), "hex"));
+  const { value } = cbors.Decoder.decode(Buffer.from(combine(payload, [SIGNATURE], PUBKEY), "hex"));
   expect(crypto.hash32(cbors.Encoder.encode(value[0])).toString("hex")).toBe(hash);
 }
 
@@ -56,7 +55,7 @@ function sendIntent(): TransactionIntent<StringMemo> {
 
 /** Build a realistic unsigned tx and return its CBOR payload + canonical body hash. */
 async function craftUnsigned(): Promise<{ payload: string; bodyHash: string }> {
-  const tx = await buildUnsignedTransaction(currency, sendIntent());
+  const tx = await buildUnsignedTransaction(config, "cardano", sendIntent());
   const { payload, hash } = tx.buildTransaction();
   return { payload, bodyHash: hash };
 }
@@ -85,7 +84,7 @@ describe("combine", () => {
   it("injects the vkey witness into the unsigned transaction's witness set", async () => {
     const { payload } = await craftUnsigned();
 
-    const signedHex = combine(payload, SIGNATURE, PUBKEY);
+    const signedHex = combine(payload, [SIGNATURE], PUBKEY);
 
     const { value } = cbors.Decoder.decode(Buffer.from(signedHex, "hex"));
     const witnessSet = value[1] as Map<number, [Buffer, Buffer][]>;
@@ -102,8 +101,8 @@ describe("combine", () => {
     const SIGNATURE_2 = "12".repeat(64);
 
     // Combine onto an already-combined (partially-signed) payload — the first witness must survive.
-    const onceSigned = combine(payload, SIGNATURE, PUBKEY);
-    const twiceSigned = combine(onceSigned, SIGNATURE_2, PUBKEY_2);
+    const onceSigned = combine(payload, [SIGNATURE], PUBKEY);
+    const twiceSigned = combine(onceSigned, [SIGNATURE_2], PUBKEY_2);
 
     const { value } = cbors.Decoder.decode(Buffer.from(twiceSigned, "hex"));
     const witnessSet = value[1] as Map<number, [Buffer, Buffer][]>;
@@ -119,7 +118,7 @@ describe("combine", () => {
   it("preserves the transaction body so the signed hash still matches what was signed", async () => {
     const { payload, bodyHash } = await craftUnsigned();
 
-    const signedHex = combine(payload, SIGNATURE, PUBKEY);
+    const signedHex = combine(payload, [SIGNATURE], PUBKEY);
 
     const { value } = cbors.Decoder.decode(Buffer.from(signedHex, "hex"));
     const reencodedBodyHash = crypto.hash32(cbors.Encoder.encode(value[0])).toString("hex");
@@ -170,7 +169,7 @@ describe("combine", () => {
       asset: { type: "native" },
       mode: "delegate",
       valAddress: POOL_HASH,
-    } as TransactionIntent<StringMemo>);
+    } as unknown as TransactionIntent<StringMemo>);
   });
 
   it("preserves the body for a send with a memo (auxiliary data)", async () => {
@@ -218,6 +217,6 @@ describe("combine", () => {
       "vkey witnesses is not a CBOR array",
     ],
   ])("rejects when %s", (_label, tx, signature, pubkey, expected) => {
-    expect(() => combine(tx, signature, pubkey)).toThrow(expected);
+    expect(() => combine(tx, [signature], pubkey)).toThrow(expected);
   });
 });

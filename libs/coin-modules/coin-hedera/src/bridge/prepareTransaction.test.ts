@@ -1,4 +1,5 @@
 import BigNumber from "bignumber.js";
+import hederaCoinConfig from "../config";
 import {
   HEDERA_OPERATION_TYPES,
   HEDERA_TRANSACTION_MODES,
@@ -10,16 +11,10 @@ import {
   getMockedERC20TokenCurrency,
   getMockedHTSTokenCurrency,
 } from "../test/fixtures/currency.fixture";
+import { getMockedConfig } from "../test/fixtures/config.fixture";
 import { getMockedTransaction } from "../test/fixtures/transaction.fixture";
 import type { EstimateFeesResult } from "../types";
 import { prepareTransaction } from "./prepareTransaction";
-
-jest.mock("@ledgerhq/live-env", () => ({
-  getEnv: jest.fn((key: string) => {
-    if (key === "HEDERA_CLAIM_REWARDS_RECIPIENT_ACCOUNT_ID") return "0.0.98";
-    return "";
-  }),
-}));
 
 jest.mock("../logic/estimateFees");
 
@@ -43,11 +38,28 @@ describe("prepareTransaction", () => {
     totalSpent: new BigNumber(100),
   };
 
+  beforeAll(() => {
+    hederaCoinConfig.setCoinConfig(() => getMockedConfig({ claimRewardsRecipient: "0.0.98" }));
+  });
+
   beforeEach(() => {
     jest.clearAllMocks();
 
     (estimateFees as jest.Mock).mockResolvedValue(mockFeeEstimation);
     mockCalculateAmount.mockResolvedValue(mockCalculatedAmount);
+  });
+
+  it("returns the same result when prepared twice or in parallel", async () => {
+    const transaction = getMockedTransaction({ recipient: "0.0.9999" });
+
+    const first = await prepareTransaction(mockAccount, { ...transaction });
+    const second = await prepareTransaction(mockAccount, { ...first });
+    const [parallelA, parallelB] = await Promise.all([
+      prepareTransaction(mockAccount, { ...transaction }),
+      prepareTransaction(mockAccount, { ...first }),
+    ]);
+
+    expect([second, parallelA, parallelB]).toEqual([first, first, first]);
   });
 
   it("should set amount and maxFee from utils", async () => {

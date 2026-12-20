@@ -3,12 +3,9 @@
   "compilerOptions": {
     "noEmit": true,
     "experimentalDecorators": true,
-    "jsx": "react-native",
     "types": ["node", "jest"],
     "paths": {
-      "*": ["./*"],
-      "~/*": ["../../apps/ledger-live-mobile/src/*"],
-      "LLM/*": ["../../apps/ledger-live-mobile/src/mvvm/*"]
+      "@e2e/*": ["./*"]
     }
   },
   "include": ["./types", "./**/*.ts"],

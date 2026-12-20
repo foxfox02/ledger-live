@@ -2,16 +2,16 @@ import { renderHook } from "tests/testSetup";
 import { useCounterValueCellViewModel } from "../useCounterValueCellViewModel";
 import { getCryptoCurrencyById } from "@domain/entity-currency-crypto";
 import { formatCurrencyUnit } from "@ledgerhq/live-common/currencies/index";
-import { BigNumber } from "bignumber.js";
-import { useCalculate } from "@ledgerhq/live-countervalues-react";
+import BigNumber from "bignumber.js";
+import { useCalculate } from "@features/platform-market-countervalues";
 
 jest.mock("@ledgerhq/live-common/currencies/index", () => ({
   ...jest.requireActual("@ledgerhq/live-common/currencies/index"),
   formatCurrencyUnit: jest.fn(),
 }));
 
-jest.mock("@ledgerhq/live-countervalues-react", () => ({
-  ...jest.requireActual("@ledgerhq/live-countervalues-react"),
+jest.mock("@features/platform-market-countervalues", () => ({
+  ...jest.requireActual("@features/platform-market-countervalues"),
   useCalculate: jest.fn(),
 }));
 
@@ -21,7 +21,8 @@ const mockedUseCalculate = jest.mocked(useCalculate);
 const mockCurrency = getCryptoCurrencyById("bitcoin");
 
 const initialState = {
-  settings: { counterValue: "USD", locale: "en-US", discreetMode: false },
+  settings: { counterValue: "USD", locale: "en-US" },
+  settingsSecurity: { hideBalance: false },
 };
 
 describe("useCounterValueCellViewModel", () => {
@@ -69,7 +70,10 @@ describe("useCounterValueCellViewModel", () => {
     mockedFormatCurrencyUnit.mockReturnValue("***");
 
     const { result } = renderHook(() => useCounterValueCellViewModel(mockCurrency, 150000000), {
-      initialState: { settings: { counterValue: "USD", locale: "fr-FR", discreetMode: true } },
+      initialState: {
+        settings: { counterValue: "USD", locale: "fr-FR" },
+        settingsSecurity: { hideBalance: true },
+      },
     });
 
     expect(mockedFormatCurrencyUnit).toHaveBeenCalledWith(

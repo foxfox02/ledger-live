@@ -3,12 +3,14 @@ import type {
   BalanceOptions,
   TransactionIntent,
 } from "@ledgerhq/coin-module-framework/api/types";
+import { capabilityReport } from "@ledgerhq/coin-module-framework/test-utils";
 import { TypeRegistry, type GenericExtrinsic } from "@polkadot/types";
 import type { AnyTuple } from "@polkadot/types/types";
-import type { PolkadotConfig } from "../config";
-import * as logic from "../logic";
 import type { CoreTransaction } from "../types";
+import { createMockPolkadotContext, polkadotMainnetConfigValue } from "../test/config.fixture";
 import { createApi } from ".";
+
+const context = createMockPolkadotContext();
 
 // Module-level mocks for logic functions that need to be spied on
 const mockBroadcast = jest.fn();
@@ -16,6 +18,8 @@ const mockCraftTransaction = jest.fn();
 const mockEstimateFees = jest.fn();
 const mockCraftEstimationTransaction = jest.fn();
 const mockListOperations = jest.fn();
+const mockGetBlock = jest.fn();
+const mockGetBlockInfo = jest.fn();
 
 jest.mock("../logic", () => ({
   ...jest.requireActual("../logic"),
@@ -24,99 +28,51 @@ jest.mock("../logic", () => ({
   estimateFees: (...args: unknown[]) => mockEstimateFees(...args),
   craftEstimationTransaction: (...args: unknown[]) => mockCraftEstimationTransaction(...args),
   listOperations: (...args: unknown[]) => mockListOperations(...args),
+  getBlock: (...args: unknown[]) => mockGetBlock(...args),
+  getBlockInfo: (...args: unknown[]) => mockGetBlockInfo(...args),
 }));
 
 function generateApi() {
-  const config = {} as PolkadotConfig;
-  return createApi(config);
+  return createApi("polkadot");
 }
 
 describe("index", () => {
+  // Absent, raising "<name> is not supported" through the resolver — exhaustive by `toEqual`.
+  it("omits the capabilities the chain has none of", async () => {
+    await expect(capabilityReport(generateApi(), context)).resolves.toEqual({
+      supported: ["getBlock", "getBlockInfo", "validateAddress"],
+      inconsistent: [],
+    });
+  });
   describe("createApi", () => {
     beforeEach(() => {
       jest.clearAllMocks();
     });
 
-    it("should generate an instance of CoinModuleApi", () => {
+    it("declares every method the chain supports", () => {
       const api = generateApi();
       expect(api).toEqual({
         broadcast: expect.any(Function),
-        call: expect.any(Function),
         combine: expect.any(Function),
         craftTransaction: expect.any(Function),
-        craftRawTransaction: expect.any(Function),
         estimateFees: expect.any(Function),
         getBalance: expect.any(Function),
         getBlock: expect.any(Function),
         getBlockInfo: expect.any(Function),
-        getRewards: expect.any(Function),
-        getStakes: expect.any(Function),
-        getValidators: expect.any(Function),
-        lastBlock: logic.lastBlock,
         listOperations: expect.any(Function),
-        validateIntent: expect.any(Function),
         validateAddress: expect.any(Function),
-        getNextSequence: expect.any(Function),
         craftTransactionData: expect.any(Function),
+        lastBlock: expect.any(Function),
       });
-    });
-  });
-
-  describe("call", () => {
-    it("should reject as unsupported", async () => {
-      const api = generateApi();
-      await expect(api.call({})).rejects.toThrow("call is not supported");
     });
   });
 
   describe("combine", () => {
     it.each([undefined, ""])("should throw an error when pubkey is %s", pubkey => {
       const api = generateApi();
-      expect(() => api.combine("", "", pubkey)).toThrow("UnsupportedMethod");
-    });
-  });
-
-  describe("craftRawTransaction", () => {
-    it("should throw an error when pubkey is %s", () => {
-      const api = generateApi();
-      expect(() => api.craftRawTransaction("", "", "", BigInt(0))).toThrow(
-        "craftRawTransaction is not supported",
-      );
-    });
-  });
-
-  describe("getBlock", () => {
-    it("should throw an error", () => {
-      const api = generateApi();
-      expect(() => api.getBlock(0)).toThrow("getBlock is not supported");
-    });
-  });
-
-  describe("getBlockInfo", () => {
-    it("should throw an error", () => {
-      const api = generateApi();
-      expect(() => api.getBlockInfo(0)).toThrow("getBlockInfo is not supported");
-    });
-  });
-
-  describe("getRewards", () => {
-    it.each([undefined, ""])("should throw an error when cursor is %s", cursor => {
-      const api = generateApi();
-      expect(() => api.getRewards("", cursor)).toThrow("getRewards is not supported");
-    });
-  });
-
-  describe("getStakes", () => {
-    it.each([undefined, ""])("should throw an error when cursor is %s", cursor => {
-      const api = generateApi();
-      expect(() => api.getStakes("", cursor)).toThrow("getStakes is not supported");
-    });
-  });
-
-  describe("getValidators", () => {
-    it.each([undefined, ""])("should throw an error when cursor is %s", cursor => {
-      const api = generateApi();
-      expect(() => api.getValidators(cursor)).toThrow("getValidators is not supported");
+      expect(() =>
+        api.combine(context, "", [""], pubkey === undefined ? undefined : { pubkey }),
+      ).toThrow("UnsupportedMethod");
     });
   });
 
@@ -127,10 +83,26 @@ describe("index", () => {
       mockBroadcast.mockResolvedValueOnce("");
 
       const transaction = "some random string";
-      await api.broadcast(transaction);
+      await api.broadcast(context, transaction);
 
       expect(mockBroadcast).toHaveBeenCalledTimes(1);
-      expect(mockBroadcast).toHaveBeenCalledWith(transaction, "polkadot");
+      expect(mockBroadcast).toHaveBeenCalledWith(
+        polkadotMainnetConfigValue,
+        transaction,
+        "polkadot",
+      );
+    });
+
+    it("forwards the currency id the api was created with", async () => {
+      mockBroadcast.mockResolvedValueOnce("");
+
+      await createApi("westend").broadcast(context, "some random string");
+
+      expect(mockBroadcast).toHaveBeenCalledWith(
+        polkadotMainnetConfigValue,
+        "some random string",
+        "westend",
+      );
     });
   });
 
@@ -156,8 +128,26 @@ describe("index", () => {
         registry,
       } as CoreTransaction);
 
-      const tx = await api.craftTransaction(intent);
+      const tx = await api.craftTransaction(context, intent);
       expect(tx).toEqual({ transaction: extrinsic.toHex() });
+    });
+
+    it("forwards the currency id the api was created with", async () => {
+      mockCraftTransaction.mockClear();
+      const registry = new TypeRegistry();
+      jest
+        .spyOn(registry, "createType")
+        .mockReturnValue({ toHex: () => "0x1234" } as unknown as GenericExtrinsic<AnyTuple>);
+      mockCraftTransaction.mockResolvedValue({ unsigned: { version: 0 }, registry });
+
+      await createApi("westend").craftTransaction(context, {
+        amount: 1n,
+        sender: "sender",
+        recipient: "recipient",
+      } as TransactionIntent);
+
+      expect(mockCraftTransaction).toHaveBeenCalledTimes(1);
+      expect(mockCraftTransaction.mock.lastCall?.[4]).toBe("westend");
     });
   });
 
@@ -175,18 +165,80 @@ describe("index", () => {
 
       mockCraftEstimationTransaction.mockResolvedValue({} as CoreTransaction);
 
-      const feeEstimation = await api.estimateFees(intent);
+      const feeEstimation = await api.estimateFees(context, intent);
       expect(feeEstimation.value).toEqual(fees);
+    });
+
+    it("forwards the currency id the api was created with", async () => {
+      const tx = {} as CoreTransaction;
+      mockCraftEstimationTransaction.mockResolvedValue(tx);
+      mockEstimateFees.mockResolvedValue(1n);
+
+      await createApi("westend").estimateFees(context, {
+        amount: 1n,
+        sender: "sender",
+      } as TransactionIntent);
+
+      expect(mockCraftEstimationTransaction).toHaveBeenCalledWith(
+        polkadotMainnetConfigValue,
+        "sender",
+        1n,
+        "westend",
+      );
+      expect(mockEstimateFees).toHaveBeenCalledWith(polkadotMainnetConfigValue, tx, "westend");
     });
   });
 
   describe("listOperations", () => {
-    it("should return operations", async () => {
+    it("returns every operation in a single page", async () => {
       const api = generateApi();
 
       mockListOperations.mockResolvedValue([[], 2]);
-      const result = await api.listOperations("some random address", { minHeight: 0 });
-      expect(result).toEqual({ items: [], next: "2" });
+      const result = await api.listOperations(context, "some random address", { minHeight: 0 });
+      expect(result).toEqual({ items: [] });
+    });
+
+    it("lets the indexer client choose the page size, as the indexer rejects zero", async () => {
+      const api = generateApi();
+      mockListOperations.mockResolvedValue([[], 0]);
+
+      await api.listOperations(context, "some random address", { minHeight: 42, limit: 0 });
+
+      expect(mockListOperations.mock.lastCall[3]).toEqual({ startAt: 42 });
+    });
+
+    it("passes the context logger to the logic layer", async () => {
+      const api = generateApi();
+      const logger = jest.fn();
+      mockListOperations.mockResolvedValue([[], 2]);
+
+      await api.listOperations(
+        createMockPolkadotContext(polkadotMainnetConfigValue, logger),
+        "some random address",
+        { minHeight: 0 },
+      );
+
+      expect(mockListOperations.mock.lastCall[0]).toBe(logger);
+    });
+  });
+
+  describe("getBlock", () => {
+    it("returns the block of the logic layer for the given height", async () => {
+      const block = { info: { height: 42, hash: "0x42", time: new Date(0) }, transactions: [] };
+      mockGetBlock.mockResolvedValueOnce(block);
+
+      await expect(generateApi().getBlock(context, 42)).resolves.toBe(block);
+      expect(mockGetBlock).toHaveBeenCalledWith(polkadotMainnetConfigValue, 42);
+    });
+  });
+
+  describe("getBlockInfo", () => {
+    it("returns the block info of the logic layer for the given height", async () => {
+      const info = { height: 42, hash: "0x42", time: new Date(0) };
+      mockGetBlockInfo.mockResolvedValueOnce(info);
+
+      await expect(generateApi().getBlockInfo(context, 42)).resolves.toBe(info);
+      expect(mockGetBlockInfo).toHaveBeenCalledWith(polkadotMainnetConfigValue, 42);
     });
   });
 
@@ -204,7 +256,7 @@ describe("index", () => {
       },
     ])("should throw an exception when options is provided as $title", async ({ options }) => {
       const api = generateApi();
-      await expect(api.getBalance("random address", options)).rejects.toMatchObject({
+      await expect(api.getBalance(context, "random address", options)).rejects.toMatchObject({
         name: "InvalidParameterError",
       });
     });

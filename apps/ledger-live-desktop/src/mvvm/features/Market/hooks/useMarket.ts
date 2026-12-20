@@ -1,10 +1,10 @@
-import { useFeature, useWalletFeaturesConfig } from "@features/platform-feature-flags";
-import { MarketListRequestParams, Order } from "@ledgerhq/live-common/market/utils/types";
-import { rangeDataTable } from "@ledgerhq/live-common/cg-client/utils/rangeDataTable";
+import { useFeature } from "@features/platform-feature-flags";
+import { MarketListRequestParams } from "@ledgerhq/live-common/market/utils/types";
+import { rangeDataTable } from "@ledgerhq/live-common/market/utils/rangeDataTable";
 import { useMarketData as useMarketDataHook } from "@ledgerhq/live-common/market/hooks/useMarketDataProvider";
-import { useUsdToFiatRate } from "@ledgerhq/live-common/counterValues/hooks/useUsdToFiatRate";
+import { useMarketCounterValueRate } from "@ledgerhq/live-common/market/hooks/useMarketCounterValueRate";
 import { applyUsdRateToMarket } from "@ledgerhq/live-common/market/utils/applyUsdRateToMarket";
-import { useResolveMarketCounterCurrency } from "@ledgerhq/live-common/market/hooks/useResolveMarketCounterCurrency";
+import { resolveMarketListRefreshRate } from "@ledgerhq/live-common/market/utils/timers";
 import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useDispatch, useSelector } from "LLD/hooks/redux";
@@ -15,15 +15,9 @@ import {
   localeSelector,
   starredMarketCoinsSelector,
 } from "~/renderer/reducers/settings";
-import {
-  BASIC_REFETCH,
-  REFETCH_TIME_ONE_MINUTE,
-  getCurrentPage,
-  isDataStale,
-} from "~/renderer/screens/market/utils";
+import { getCurrentPage } from "~/renderer/screens/market/utils";
 import { addStarredMarketCoins, removeStarredMarketCoins } from "~/renderer/actions/settings";
-import { track } from "~/renderer/analytics/segment";
-import { getCurrentTrackingPage } from "~/renderer/analytics/screenRefs";
+import { getCurrentTrackingPage, track } from "@shared/analytics";
 import { useMarketCategories } from "LLD/features/Market/hooks/useMarketCategories";
 import {
   getMarketCategoriesParam,
@@ -31,42 +25,12 @@ import {
   type MarketListCategory,
 } from "@ledgerhq/live-common/market/utils/category";
 
-const MARKET_PAGE_RESET_KEYS = new Set<keyof MarketListRequestParams>([
-  "order",
-  "search",
-  "range",
-  "starred",
-  "liveCompatible",
-  "filter",
-]);
-
-function shouldResetMarketPage(payload: MarketListRequestParams): boolean {
-  for (const key of MARKET_PAGE_RESET_KEYS) {
-    if (key in payload) return true;
-  }
-  return false;
-}
-
-function getDiscoverabilityCategoryFlags(enabled: boolean, selectedCategory: MarketListCategory) {
-  if (!enabled) {
-    return {
-      isStarredCategory: false,
-      isStocksCategory: false,
-      isTrendingCategory: false,
-    };
-  }
+function getCategoryFlags(selectedCategory: MarketListCategory) {
   return {
     isStarredCategory: selectedCategory === "starred",
     isStocksCategory: selectedCategory === "stocks",
     isTrendingCategory: !isBuiltInMarketListCategory(selectedCategory),
   };
-}
-
-function resolveRefreshRate(refreshTimeParam: number | undefined): number {
-  const multiplier = Number(refreshTimeParam);
-  return multiplier > 0
-    ? REFETCH_TIME_ONE_MINUTE * multiplier
-    : REFETCH_TIME_ONE_MINUTE * BASIC_REFETCH;
 }
 
 function getMarketItemCount(
@@ -93,71 +57,42 @@ export function useMarket() {
   const counterValueCurrency = useSelector(counterValueCurrencySelector);
   const settingsCounterValue = counterValueCurrency.ticker.toLowerCase();
 
-  const REFRESH_RATE = resolveRefreshRate(lldRefreshMarketDataFeature?.params?.refreshTime);
+  const REFRESH_RATE = resolveMarketListRefreshRate(
+    lldRefreshMarketDataFeature?.params?.refreshTime,
+  );
 
-  const { range, starred = [], liveCompatible, order, search = "" } = marketParams;
+  const { range, order, search = "" } = marketParams;
 
   const categories = useMarketCategories();
 
+  const { isStarredCategory, isStocksCategory, isTrendingCategory } = getCategoryFlags(
+    categories.selectedCategory,
+  );
+
+  const starFilterOn = isStarredCategory;
+
   const {
-    requestCounterCurrency: resolvedRequestCounterCurrency,
-    displayCounterCurrency: resolvedDisplayCounterCurrency = settingsCounterValue,
-    needsUsdFallback: resolvedNeedsUsdFallback,
+    requestCounterCurrency,
+    displayCounterCurrency = settingsCounterValue,
+    rate,
     isResolutionLoading,
-    supportedCounterCurrencies,
-  } = useResolveMarketCounterCurrency({
+    isLoading: isCounterValueLoading,
+    isError: isCounterValueError,
+  } = useMarketCounterValueRate({
     counterCurrency: settingsCounterValue,
     fallbackForCryptoCountervalues: true,
     isCryptoCountervalue: counterValueCurrency.type === "CryptoCurrency",
   });
-
-  const { shouldDisplayAssetDiscoverability } = useWalletFeaturesConfig("desktop");
-
-  // When asset discoverability is on, the category bar is the source of truth for
-  // the starred / stocks lists; otherwise we keep the legacy `starred` param behaviour.
-  const { isStarredCategory, isStocksCategory, isTrendingCategory } =
-    getDiscoverabilityCategoryFlags(shouldDisplayAssetDiscoverability, categories.selectedCategory);
-
-  const starFilterOn = isStarredCategory || starred.length > 0;
-
-  const shouldDisplayLiveCompatible = marketParams.liveCompatible;
-
-  const needsUsdFallback = shouldDisplayAssetDiscoverability && resolvedNeedsUsdFallback;
-  // Counter value sent to the markets endpoint (usd on fallback so the request succeeds).
-  const requestCounterCurrency = shouldDisplayAssetDiscoverability
-    ? resolvedRequestCounterCurrency
-    : marketParams.counterCurrency;
-  // Counter value used to format the rows. The request may have used usd as a
-  // fallback, but the values are rescaled back into the user's counter value.
-  const displayCounterCurrency = shouldDisplayAssetDiscoverability
-    ? resolvedDisplayCounterCurrency
-    : marketParams.counterCurrency;
-  const shouldFetchMarketData = !shouldDisplayAssetDiscoverability || !isResolutionLoading;
-
-  // Passing "usd" short-circuits the rate hook to 1 without firing a request, so
-  // natively served counter values incur no extra network call.
-  const { rate: usdToCounterValueRate, status: rateStatus } = useUsdToFiatRate(
-    needsUsdFallback ? (displayCounterCurrency ?? "usd") : "usd",
-    { skip: !shouldFetchMarketData },
-  );
-  // Withhold a rate until it resolves so we never render USD numbers formatted with
-  // the counter value's unit. `null` defers the conversion (rows stay empty + loading).
-  const rate = needsUsdFallback ? usdToCounterValueRate : 1;
-
   const resolvedMarketParams = { ...marketParams, counterCurrency: displayCounterCurrency };
 
   const marketResult = useMarketDataHook(
     {
       ...marketParams,
       counterCurrency: requestCounterCurrency,
-      starred: starFilterOn ? starredMarketCoins : starred,
-      liveCompatible: shouldDisplayLiveCompatible,
-      filter: marketParams.filter,
-      categories: shouldDisplayAssetDiscoverability
-        ? getMarketCategoriesParam(categories.selectedCategory)
-        : undefined,
+      starred: isStarredCategory ? starredMarketCoins : [],
+      categories: getMarketCategoriesParam(categories.selectedCategory),
     },
-    { enabled: shouldFetchMarketData },
+    { enabled: !isResolutionLoading, refreshRate: REFRESH_RATE },
   );
 
   const timeRanges = useMemo(
@@ -186,26 +121,19 @@ export function useMarket() {
   const isFavoritesEmpty = isStarredCategory && starredMarketCoins.length === 0;
   const emptyState = isFavoritesEmpty ? ("favorites" as const) : undefined;
 
-  // Rescale USD-fetched rows into the user's counter value. `applyUsdRateToMarket`
-  // is a no-op when `rate === 1`, so natively served data passes through unchanged.
   const rescaledData = useMemo(() => {
     if (isResolutionLoading || rate == null) return [];
     if (rate === 1) return marketResult.data;
-
     return marketResult.data.map(item => applyUsdRateToMarket(item, rate));
   }, [isResolutionLoading, marketResult.data, rate]);
-
   const marketData = isFavoritesEmpty ? [] : rescaledData;
 
-  const isRateLoading = needsUsdFallback && rateStatus === "loading";
-  const isRateError = needsUsdFallback && rateStatus === "error";
   const currenciesLength = marketData.length;
-  const loading =
-    !isFavoritesEmpty && (isResolutionLoading || marketResult.isLoading || isRateLoading);
-  const isError = marketResult.isError || isRateError;
+  const loading = !isFavoritesEmpty && (isCounterValueLoading || marketResult.isLoading);
+  const isError = marketResult.isError || isCounterValueError;
   const freshLoading =
     !isFavoritesEmpty &&
-    (isResolutionLoading || marketResult.isLoading || marketResult.isFetching || isRateLoading) &&
+    (isCounterValueLoading || marketResult.isLoading || marketResult.isFetching) &&
     !currenciesLength;
 
   // Identity of the underlying list (everything but the page cursor). When it changes the user
@@ -216,10 +144,9 @@ export function useMarket() {
     categories.selectedCategory,
     order,
     range,
-    requestCounterCurrency,
+    displayCounterCurrency,
     search,
     marketParams.filter ?? "",
-    String(shouldDisplayLiveCompatible),
     String(starFilterOn),
   ].join("|");
   // The extra row is the "show all" affordance, only relevant for the unfiltered list.
@@ -231,46 +158,23 @@ export function useMarket() {
     search.length,
   );
 
-  const setCounterCurrency = useCallback(
-    (ticker: string) => {
-      dispatch(
-        setMarketOptions({
-          counterCurrency: supportedCounterCurrencies?.includes(ticker.toLowerCase())
-            ? ticker
-            : "usd",
-        }),
-      );
-    },
-    [dispatch, supportedCounterCurrencies],
-  );
-
   const refresh = useCallback(
     (payload: MarketListRequestParams) => {
-      const nextPayload = shouldResetMarketPage(payload) ? { ...payload, page: 1 } : payload;
-      dispatch(setMarketOptions(nextPayload));
+      dispatch(setMarketOptions(payload));
     },
     [dispatch],
   );
 
   const resetSearch = useCallback(() => refresh({ search: "" }), [refresh]);
 
-  const resetMarketPageToInital = (page: number) => {
-    if (page > 1) {
-      dispatch(setMarketOptions({ page: 1 }));
-      dispatch(setMarketCurrentPage(1));
-    }
-  };
+  const { resetToFirstPage, fetchNextPage } = marketResult;
 
-  const onLoadNextPage = useCallback(() => {
-    dispatch(setMarketOptions({ page: (marketParams?.page || 1) + 1 }));
-  }, [dispatch, marketParams?.page]);
+  const resetMarketPage = useCallback(() => {
+    resetToFirstPage();
+    dispatch(setMarketCurrentPage(1));
+  }, [dispatch, resetToFirstPage]);
 
-  const updateSearch = useCallback(
-    (value: string) => {
-      refresh({ search: value });
-    },
-    [refresh],
-  );
+  const onLoadNextPage = fetchNextPage;
 
   const updateTimeRange = useCallback(
     (e: { value: string; label: string } | null) => {
@@ -280,29 +184,6 @@ export function useMarket() {
     },
     [refresh],
   );
-
-  const toggleFilterByStarredAccounts = useCallback(() => {
-    // With the category bar on, the starred shortcut maps to the All/Starred categories.
-    if (shouldDisplayAssetDiscoverability) {
-      categories.onSelectCategory(isStarredCategory ? "all" : "starred");
-      return;
-    }
-    if (starredMarketCoins.length > 0 || starFilterOn) {
-      const starred = starFilterOn ? [] : starredMarketCoins;
-      refresh({ starred, page: 1 });
-    }
-  }, [
-    categories,
-    isStarredCategory,
-    refresh,
-    shouldDisplayAssetDiscoverability,
-    starFilterOn,
-    starredMarketCoins,
-  ]);
-
-  const toggleLiveCompatible = useCallback(() => {
-    refresh({ liveCompatible: !liveCompatible });
-  }, [liveCompatible, refresh]);
 
   const toggleStar = useCallback(
     (id: string, isStarred: boolean) => {
@@ -321,28 +202,6 @@ export function useMarket() {
     [dispatch],
   );
 
-  const toggleSortBy = useCallback(() => {
-    refresh({
-      order: order === Order.MarketCapAsc ? Order.MarketCapDesc : Order.MarketCapAsc,
-    });
-  }, [order, refresh]);
-
-  /**
-   *
-   * Refresh mechanism ----------------------------------------------
-   */
-
-  const refetchData = useCallback(
-    (pageToRefetch: number) => {
-      const page = pageToRefetch - 1 || 0;
-      const elem = marketResult.cachedMetadataMap.get(String(page));
-      if (elem && isDataStale(elem.updatedAt, REFRESH_RATE)) {
-        elem.refetch();
-      }
-    },
-    [marketResult.cachedMetadataMap, REFRESH_RATE],
-  );
-
   const checkIfDataIsStaleAndRefetch = useCallback(
     (scrollPosition: number) => {
       const newCurrentPage = getCurrentPage(scrollPosition, marketParams.limit || 50);
@@ -350,42 +209,24 @@ export function useMarket() {
       if (marketCurrentPage !== newCurrentPage) {
         dispatch(setMarketCurrentPage(newCurrentPage));
       }
-
-      refetchData(newCurrentPage);
     },
-    [marketParams.limit, marketCurrentPage, refetchData, dispatch],
+    [marketParams.limit, marketCurrentPage, dispatch],
   );
-
-  /**
-   *
-   * ----------------------------------------------
-   */
 
   return {
     onLoadNextPage,
-    toggleLiveCompatible,
-    toggleFilterByStarredAccounts,
-    toggleSortBy,
     toggleStar,
-    updateSearch,
     updateTimeRange,
     refresh,
     resetSearch,
-    setCounterCurrency,
     checkIfDataIsStaleAndRefetch,
-    resetMarketPage: resetMarketPageToInital,
-    refetchData,
+    resetMarketPage,
     freshLoading,
-    supportedCounterCurrencies,
     t,
-    liveCompatible,
-    starFilterOn,
     marketData,
     categories,
-    shouldDisplayAssetDiscoverability,
     emptyState,
     starredMarketCoins,
-    timeRanges,
     timeRangeSelectOptions,
     marketParams: resolvedMarketParams,
     marketCurrentPage,

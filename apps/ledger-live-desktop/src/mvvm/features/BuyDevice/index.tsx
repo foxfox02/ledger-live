@@ -1,6 +1,6 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
-import TrackPage from "~/renderer/analytics/TrackPage";
+import { TrackScreen } from "@shared/analytics-react";
 import {
   Button,
   Dialog,
@@ -46,7 +46,7 @@ const View = ({ isOpen, onClose, handleConnect, handleBuy }: BuyDeviceViewProps)
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      {isOpen && <TrackPage category="Modal" name="BuyDevice" />}
+      {isOpen && <TrackScreen category="Modal" name="BuyDevice" />}
 
       <DialogContent className="max-h-[90vh] rounded-xl">
         <DialogHeader onClose={onClose} />
@@ -56,7 +56,7 @@ const View = ({ isOpen, onClose, handleConnect, handleBuy }: BuyDeviceViewProps)
             alt="Ledger devices"
             className="h-[200px] rounded-xl object-cover"
           />
-          <div className="relative right-auto flex flex-col gap-[unset]">
+          <div className="relative end-auto flex flex-col gap-[unset]">
             <span className="heading-2-semi-bold text-base">{t("buyDeviceModal.title")}</span>
             <span className="mb-12 body-2 text-muted">{t("buyDeviceModal.subtitle")}</span>
 

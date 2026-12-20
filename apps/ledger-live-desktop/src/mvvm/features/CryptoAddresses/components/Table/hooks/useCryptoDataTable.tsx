@@ -1,31 +1,30 @@
-import React, { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useLumenDataTable } from "@ledgerhq/lumen-ui-react";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import type { Account, AccountLike } from "@ledgerhq/types-live";
 import { useTranslation } from "react-i18next";
 import { useSelector } from "LLD/hooks/redux";
-import { accountNameWithDefaultSelector } from "@ledgerhq/live-wallet/store";
-import { useWalletFeaturesConfig } from "@features/platform-feature-flags";
+import { accountNameWithDefaultSelector, walletSelector } from "~/renderer/reducers/wallet";
+import { useFeature } from "@features/platform-feature-flags";
+import { isAccountDetailEnabledFor } from "@features/flow-account-detail";
 import { useCalculateCountervalueCallback } from "~/renderer/actions/general";
-import { walletSelector } from "~/renderer/reducers/wallet";
 import { blacklistedTokenIdsSelector } from "~/renderer/reducers/settings";
 import type { ColumnDef, Row, SortingState, Updater } from "@tanstack/react-table";
-import { track } from "~/renderer/analytics/segment";
+import { track } from "@shared/analytics";
 import { CRYPTO_TRACKING_PAGE_NAME } from "../../../constants";
 import { computeAggregatedAccountsData } from "@ledgerhq/asset-aggregation/index";
-import { computeBalanceSortCountervalueByAccountId } from "../../../utils/aggregateAccounts";
-import {
-  AccountAddressCell,
-  AccountAssetsCell,
-  AccountNameCell,
-  AccountRowActionCell,
-  AccountValueCell,
-  AggregatedAccountNameCell,
-  AggregatedAccountValueCell,
-} from "../Cell";
 import { getCryptoAccountAddress } from "LLD/features/CryptoAddresses/utils/getCryptoAccountAddress";
-import { getAccountAssetsCurrencies } from "LLD/features/CryptoAddresses/utils/getAccountAssetsCurrencies";
 import { useSyncPhase } from "LLD/hooks/useSyncPhase";
+import { useAccountSettingsDialog } from "./useAccountSettingsDialog";
+import { useEditNameDialog } from "./useEditNameDialog";
+import {
+  ActionCell,
+  AddressCell,
+  AssetsCell,
+  BalanceCell,
+  NameCell,
+  type CryptoTableCellData,
+} from "../CryptoTableCells";
 
 type UseCryptoDataTableParams = {
   readonly rows: AccountLike[];
@@ -39,31 +38,30 @@ export function useCryptoDataTable({
   onRowClick,
 }: UseCryptoDataTableParams) {
   const { t } = useTranslation();
-  const { shouldDisplayAggregatedAssets } = useWalletFeaturesConfig("desktop");
   const walletState = useSelector(walletSelector);
   const blacklistedTokenIds = useSelector(blacklistedTokenIdsSelector);
   const calculateCountervalue = useCalculateCountervalueCallback();
   const syncPhase = useSyncPhase();
   const isSyncing = syncPhase === "syncing";
-
-  const aggregatedDataByAccountId = useMemo(
-    () =>
-      shouldDisplayAggregatedAssets
-        ? computeAggregatedAccountsData(rows, calculateCountervalue)
-        : null,
-    [shouldDisplayAggregatedAssets, rows, calculateCountervalue],
+  const { openEditName, editNameDialog } = useEditNameDialog(rows);
+  const { openSettings, settingsDialog } = useAccountSettingsDialog(rows);
+  const accountDetailFeature = useFeature("accountDetail");
+  const hasAccountSettings = useCallback(
+    (account: AccountLike) =>
+      account.type === "Account" &&
+      isAccountDetailEnabledFor(accountDetailFeature, account.currency.id),
+    [accountDetailFeature],
   );
 
-  const getSortCountervalue = useMemo(() => {
-    if (aggregatedDataByAccountId) {
-      return (id: string) => aggregatedDataByAccountId.get(id)?.countervalue ?? new BigNumber(0);
-    }
-    const countervalueByAccountId = computeBalanceSortCountervalueByAccountId(
-      rows,
-      calculateCountervalue,
-    );
-    return (id: string) => countervalueByAccountId.get(id) ?? new BigNumber(0);
-  }, [aggregatedDataByAccountId, rows, calculateCountervalue]);
+  const aggregatedDataByAccountId = useMemo(
+    () => computeAggregatedAccountsData(rows, calculateCountervalue),
+    [rows, calculateCountervalue],
+  );
+
+  const getSortCountervalue = useMemo(
+    () => (id: string) => aggregatedDataByAccountId.get(id)?.countervalue ?? new BigNumber(0),
+    [aggregatedDataByAccountId],
+  );
 
   const columns = useMemo<ColumnDef<AccountLike>[]>(
     () => [
@@ -77,18 +75,8 @@ export function useCryptoDataTable({
             { sensitivity: "base" },
           ),
         header: t("cryptoAddresses.table.columns.name"),
-        cell: ({ row }) =>
-          shouldDisplayAggregatedAssets && row.original.type === "Account" ? (
-            <AggregatedAccountNameCell
-              account={row.original}
-              displayName={accountNameWithDefaultSelector(walletState, row.original)}
-            />
-          ) : (
-            <AccountNameCell
-              account={row.original}
-              displayName={accountNameWithDefaultSelector(walletState, row.original)}
-            />
-          ),
+        cell: NameCell,
+        meta: { className: "w-[30%]" },
       },
       {
         id: "address",
@@ -100,67 +88,57 @@ export function useCryptoDataTable({
             { sensitivity: "base" },
           ),
         header: t("cryptoAddresses.table.columns.address"),
-        cell: ({ row }) => (
-          <AccountAddressCell account={row.original} lookupParentAccount={lookupParentAccount} />
-        ),
+        cell: AddressCell,
         meta: { align: "end" },
       },
-      ...(shouldDisplayAggregatedAssets
-        ? [
-            {
-              id: "assets",
-              header: t("cryptoAddresses.table.columns.asset"),
-              enableSorting: false,
-              cell: ({ row }: { row: Row<AccountLike> }) => (
-                <AccountAssetsCell
-                  currencies={getAccountAssetsCurrencies(row.original, blacklistedTokenIds)}
-                />
-              ),
-              meta: { align: "end" },
-            } satisfies ColumnDef<AccountLike>,
-          ]
-        : []),
+      {
+        id: "assets",
+        header: t("cryptoAddresses.table.columns.asset"),
+        enableSorting: false,
+        cell: AssetsCell,
+        meta: { align: "end" },
+      },
       {
         id: "balance",
         accessorKey: "balance",
         sortingFn: (rowA, rowB) =>
-          getSortCountervalue(rowA.original.id).comparedTo(getSortCountervalue(rowB.original.id)),
+          getSortCountervalue(rowA.original.id).comparedTo(getSortCountervalue(rowB.original.id)) ??
+          0,
         header: t("cryptoAddresses.table.columns.value"),
-        cell: ({ row }) => {
-          const entry = aggregatedDataByAccountId?.get(row.original.id);
-          return shouldDisplayAggregatedAssets && aggregatedDataByAccountId ? (
-            <AggregatedAccountValueCell
-              aggregatedCountervalue={entry?.countervalue ?? new BigNumber(0)}
-            />
-          ) : (
-            <AccountValueCell account={row.original} />
-          );
-        },
+        cell: BalanceCell,
         meta: { align: "end" },
       },
       {
         id: "action",
         header: "",
         enableSorting: false,
-        cell: ({ row }) => (
-          <AccountRowActionCell
-            account={row.original}
-            editNameAriaLabel={t("cryptoAddresses.table.editName")}
-            isSyncing={isSyncing}
-          />
-        ),
-        meta: { align: "end" },
+        cell: ActionCell,
+        meta: { align: "end", className: "w-64" },
       },
     ],
-    [
-      t,
+    [t, walletState, lookupParentAccount, getSortCountervalue],
+  );
+
+  const cellData = useMemo<CryptoTableCellData>(
+    () => ({
       walletState,
-      shouldDisplayAggregatedAssets,
       lookupParentAccount,
-      getSortCountervalue,
+      blacklistedTokenIds,
       aggregatedDataByAccountId,
       isSyncing,
+      onEditName: openEditName,
+      hasAccountSettings,
+      onOpenSettings: openSettings,
+    }),
+    [
+      walletState,
+      lookupParentAccount,
       blacklistedTokenIds,
+      aggregatedDataByAccountId,
+      isSyncing,
+      openEditName,
+      hasAccountSettings,
+      openSettings,
     ],
   );
 
@@ -210,5 +188,13 @@ export function useCryptoDataTable({
     [walletState],
   );
 
-  return { table, handleRowClick, getRowTestId };
+  return {
+    table,
+    handleRowClick,
+    getRowTestId,
+    cellData,
+    editNameDialog,
+    settingsDialog,
+    isSyncing,
+  };
 }

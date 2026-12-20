@@ -1,15 +1,16 @@
+import { TrackScreen } from "@shared/analytics-react";
 import React, { ReactNode, useCallback, useEffect } from "react";
 import { getAccountCurrency } from "@ledgerhq/live-common/account/index";
 import useBridgeTransaction from "@ledgerhq/live-common/bridge/useBridgeTransaction";
 import { formatCurrencyUnit, getCurrencyColor } from "@ledgerhq/live-common/currencies/index";
 import { useAccountBridge } from "@ledgerhq/live-common/bridge/useAccountBridge";
-import {
-  getDefaultValidator,
-  isStakingTransaction,
-} from "@ledgerhq/live-common/families/hedera/utils";
+import { getDefaultValidator } from "@ledgerhq/live-common/families/hedera/utils";
 import { useHederaValidators } from "@ledgerhq/live-common/families/hedera/react";
 import { HEDERA_TRANSACTION_MODES } from "@ledgerhq/live-common/families/hedera/constants";
-import type { HederaValidator, Transaction } from "@ledgerhq/live-common/families/hedera/types";
+import type {
+  HederaGenericTransaction,
+  HederaValidator,
+} from "@ledgerhq/live-common/families/hedera/types";
 import type { AccountBridge, AccountLike } from "@ledgerhq/types-live";
 import { Text, Icons } from "@ledgerhq/native-ui";
 import { useTheme } from "@react-navigation/native";
@@ -17,7 +18,7 @@ import invariant from "invariant";
 import { Trans, useTranslation } from "~/context/Locale";
 import { Animated, StyleSheet, View, TextStyle, StyleProp } from "react-native";
 import SafeAreaView from "~/components/SafeAreaView";
-import { TrackScreen } from "~/analytics";
+import Skeleton from "~/components/Skeleton";
 import Button from "~/components/Button";
 import Circle from "~/components/Circle";
 import CurrencyIcon from "~/components/CurrencyIcon";
@@ -45,8 +46,9 @@ export default function DelegationSummary({ navigation, route }: Readonly<Props>
   invariant(account, "account must be defined");
   invariant(account.type === "Account", "account type must be Account");
 
-  const bridge: AccountBridge<Transaction> = useAccountBridge(account);
-  const validators = useHederaValidators(account.currency);
+  const bridge: AccountBridge<HederaGenericTransaction> = useAccountBridge(account);
+  const queryValidators = useHederaValidators(account.currency.id);
+  const validators = queryValidators.validators;
   const defaultValidator = getDefaultValidator(validators);
 
   const { transaction, updateTransaction, status, bridgePending, bridgeError } =
@@ -54,10 +56,8 @@ export default function DelegationSummary({ navigation, route }: Readonly<Props>
       const t = bridge.createTransaction(account);
 
       const transaction = bridge.updateTransaction(t, {
-        mode: HEDERA_TRANSACTION_MODES.Delegate,
-        properties: {
-          stakingNodeId: defaultValidator?.nodeId ?? null,
-        },
+        mode: "delegate",
+        valId: defaultValidator?.id,
       });
 
       return {
@@ -68,7 +68,6 @@ export default function DelegationSummary({ navigation, route }: Readonly<Props>
     });
 
   invariant(transaction, "transaction must be defined");
-  invariant(isStakingTransaction(transaction), "hedera: staking tx expected");
 
   const { rotate, resetRotation } = useChangeValidatorRotateAnim();
 
@@ -89,9 +88,8 @@ export default function DelegationSummary({ navigation, route }: Readonly<Props>
 
   const currency = getAccountCurrency(account);
   const color = getCurrencyColor(currency);
-  const selectedValidatorNodeId = transaction.properties?.stakingNodeId ?? null;
   const selectedValidator =
-    validators.find(v => v.nodeId === selectedValidatorNodeId) ?? defaultValidator ?? undefined;
+    validators.find(v => v.id === transaction.valId) ?? defaultValidator ?? undefined;
   const hasErrors = Object.keys(status.errors).length > 0;
   const error = Object.values(status.errors)[0];
 
@@ -102,10 +100,8 @@ export default function DelegationSummary({ navigation, route }: Readonly<Props>
     updateTransaction(prev => {
       return {
         ...prev,
-        mode: HEDERA_TRANSACTION_MODES.Delegate,
-        properties: {
-          stakingNodeId: validator?.nodeId ?? null,
-        },
+        mode: "delegate",
+        valId: validator?.id,
       };
     });
   }, [updateTransaction, defaultValidator, route.params]);
@@ -132,13 +128,15 @@ export default function DelegationSummary({ navigation, route }: Readonly<Props>
           right={
             <Touchable event="DelegationFlowSummaryChangeCircleBtn" onPress={onChangeDelegator}>
               <Circle size={70} style={[styles.validatorCircle, { borderColor: colors.primary }]}>
-                <Animated.View
-                  style={{
-                    transform: [{ rotate }],
-                  }}
-                >
-                  <ValidatorIcon validator={selectedValidator} />
-                </Animated.View>
+                <Skeleton loading={queryValidators.loading} style={styles.validatorIconSkeleton}>
+                  <Animated.View
+                    style={{
+                      transform: [{ rotate }],
+                    }}
+                  >
+                    <ValidatorIcon validator={selectedValidator} />
+                  </Animated.View>
+                </Skeleton>
                 <ChangeDelegator />
               </Circle>
             </Touchable>
@@ -149,8 +147,16 @@ export default function DelegationSummary({ navigation, route }: Readonly<Props>
             onChangeValidator={onChangeDelegator}
             validator={selectedValidator}
             account={account}
+            isLoadingValidator={queryValidators.loading}
           />
         </View>
+        {!!queryValidators.error && (
+          <View style={styles.fetchError}>
+            <Text color="error.c50" textAlign="center">
+              <TranslatedError error={queryValidators.error} />
+            </Text>
+          </View>
+        )}
         <View style={styles.alert}>
           <Alert
             type="primary"
@@ -186,10 +192,12 @@ function SummaryWords({
   validator,
   account,
   onChangeValidator,
+  isLoadingValidator,
 }: Readonly<{
   validator?: HederaValidator;
   account: AccountLike;
   onChangeValidator: () => void;
+  isLoadingValidator: boolean;
 }>) {
   const { t } = useTranslation();
   const unit = useAccountUnit(account);
@@ -212,14 +220,16 @@ function SummaryWords({
           <Trans i18nKey="hedera.delegation.steps.summary.to" />
         </Words>
         <Touchable onPress={onChangeValidator}>
-          <Selectable
-            name={
-              validator
-                ? t("hedera.delegation.nodeName", { index: validator.nodeId, name: validator.name })
-                : ""
-            }
-            testID="hedera-delegation-summary-validator"
-          />
+          <Skeleton loading={isLoadingValidator} style={styles.validatorNameSkeleton}>
+            <Selectable
+              name={
+                validator
+                  ? t("hedera.delegation.nodeName", { index: validator.id, name: validator.name })
+                  : ""
+              }
+              testID="hedera-delegation-summary-validator"
+            />
+          </Skeleton>
         </Touchable>
       </Line>
     </>
@@ -361,6 +371,19 @@ const styles = StyleSheet.create({
   },
   alert: {
     marginBottom: 16,
+  },
+  fetchError: {
+    marginBottom: 12,
+  },
+  validatorIconSkeleton: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+  },
+  validatorNameSkeleton: {
+    width: 120,
+    height: 40,
+    borderRadius: 4,
   },
   validatorSelection: {
     flexDirection: "row",

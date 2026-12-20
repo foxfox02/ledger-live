@@ -2,6 +2,7 @@ import { getSendUiConfig, DEFAULT_SEND_UI_CONFIG } from "../send/uiConfig";
 import { getSendDescriptor } from "../../bridge/descriptor/registry";
 import { sendFeatures } from "../../bridge/descriptor/send/features";
 import type { CryptoCurrency } from "@domain/entity-currency-crypto";
+import type { TokenCurrency } from "@domain/entity-currency-token";
 
 jest.mock("../../bridge/descriptor/registry", () => ({
   getSendDescriptor: jest.fn(),
@@ -17,6 +18,7 @@ jest.mock("../../bridge/descriptor/send/features", () => ({
     hasCustomFees: jest.fn(),
     hasCoinControl: jest.fn(),
     hasDefaultStrategy: jest.fn(),
+    hasBalanceTypeStep: jest.fn(),
   },
 }));
 
@@ -84,6 +86,7 @@ describe("getSendUiConfig", () => {
       mockedSendFeatures.hasCustomFees.mockReturnValue(true);
       mockedSendFeatures.hasCoinControl.mockReturnValue(true);
       mockedSendFeatures.hasDefaultStrategy.mockReturnValue(false);
+      mockedSendFeatures.hasBalanceTypeStep.mockReturnValue(false);
 
       const result = getSendUiConfig(mockBitcoinCurrency);
 
@@ -98,6 +101,8 @@ describe("getSendUiConfig", () => {
         hasCustomFees: true,
         hasCoinControl: true,
         hasDefaultStrategy: false,
+        hasBalanceTypeStep: false,
+        hasFiatAmountInput: true,
       });
     });
   });
@@ -117,6 +122,7 @@ describe("getSendUiConfig", () => {
       mockedSendFeatures.hasCustomFees.mockReturnValue(true);
       mockedSendFeatures.hasCoinControl.mockReturnValue(false);
       mockedSendFeatures.hasDefaultStrategy.mockReturnValue(false);
+      mockedSendFeatures.hasBalanceTypeStep.mockReturnValue(false);
 
       const result = getSendUiConfig(mockEthereumCurrency);
 
@@ -131,6 +137,8 @@ describe("getSendUiConfig", () => {
         hasCustomFees: true,
         hasCoinControl: false,
         hasDefaultStrategy: false,
+        hasBalanceTypeStep: false,
+        hasFiatAmountInput: true,
       });
     });
   });
@@ -152,6 +160,7 @@ describe("getSendUiConfig", () => {
       mockedSendFeatures.hasCustomFees.mockReturnValue(true);
       mockedSendFeatures.hasCoinControl.mockReturnValue(false);
       mockedSendFeatures.hasDefaultStrategy.mockReturnValue(true);
+      mockedSendFeatures.hasBalanceTypeStep.mockReturnValue(false);
 
       const result = getSendUiConfig(mockSolanaCurrency);
 
@@ -166,12 +175,54 @@ describe("getSendUiConfig", () => {
         hasCustomFees: true,
         hasCoinControl: false,
         hasDefaultStrategy: true,
+        hasBalanceTypeStep: false,
+        hasFiatAmountInput: true,
       });
     });
   });
 
+  describe("for a testnet currency", () => {
+    const mockTestnetCurrency: CryptoCurrency = {
+      ...mockEthereumCurrency,
+      id: "ethereum_sepolia",
+      isTestnetFor: "ethereum",
+    } as unknown as CryptoCurrency;
+
+    it("should disable the fiat amount input", () => {
+      mockedGetSendDescriptor.mockReturnValue({
+        inputs: {},
+        fees: { hasPresets: false, hasCustom: false },
+      });
+
+      expect(getSendUiConfig(mockTestnetCurrency).hasFiatAmountInput).toBe(false);
+    });
+
+    it("should disable the fiat amount input when no descriptor is available", () => {
+      mockedGetSendDescriptor.mockReturnValue(null);
+
+      expect(getSendUiConfig(mockTestnetCurrency)).toEqual({
+        ...DEFAULT_SEND_UI_CONFIG,
+        hasFiatAmountInput: false,
+      });
+    });
+
+    it("should disable the fiat amount input for a token of a testnet", () => {
+      mockedGetSendDescriptor.mockReturnValue({
+        inputs: {},
+        fees: { hasPresets: false, hasCustom: false },
+      });
+      const mockTestnetToken = {
+        type: "TokenCurrency",
+        id: "ethereum_sepolia/erc20/usdc",
+        parentCurrencyId: "ethereum_sepolia",
+      } as unknown as TokenCurrency;
+
+      expect(getSendUiConfig(mockTestnetToken).hasFiatAmountInput).toBe(false);
+    });
+  });
+
   describe("DEFAULT_SEND_UI_CONFIG", () => {
-    it("should have all features disabled by default", () => {
+    it("should have all features disabled and fiat input enabled by default", () => {
       expect(DEFAULT_SEND_UI_CONFIG).toEqual({
         hasMemo: false,
         memoType: undefined,
@@ -183,6 +234,8 @@ describe("getSendUiConfig", () => {
         hasCustomFees: false,
         hasCoinControl: false,
         hasDefaultStrategy: false,
+        hasBalanceTypeStep: false,
+        hasFiatAmountInput: true,
       });
     });
   });

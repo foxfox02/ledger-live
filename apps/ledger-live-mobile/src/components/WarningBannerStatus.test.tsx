@@ -7,9 +7,9 @@ import WarningBannerStatus from "./WarningBannerStatus";
 
 describe("WarningBannerStatus", () => {
   const mockCurrency: CryptoCurrency = {
-    id: CryptoCurrencyIdSchema.parse("fantom"),
-    name: "Fantom",
-    ticker: "FTM",
+    id: CryptoCurrencyIdSchema.parse("sonic"),
+    name: "Sonic",
+    ticker: "S",
     type: "CryptoCurrency",
     managerAppName: "Mock Manager App",
     coinType: 0,
@@ -28,9 +28,11 @@ describe("WarningBannerStatus", () => {
 
   it("renders migration banner correctly", () => {
     const mockCurrencyConfig: CurrencyConfig = {
+      name: "Sonic",
+      unit: { name: "S", code: "S", magnitude: 18 },
       status: {
         type: "migration",
-        chain: "fantom",
+        chain: "sonic",
         from: "OldCoin",
         to: "NewCoin",
         link: "https://migrationsupport.com",
@@ -47,6 +49,8 @@ describe("WarningBannerStatus", () => {
 
   it("renders deprecated banner correctly", () => {
     const mockCurrencyConfig: CurrencyConfig = {
+      name: "Sonic",
+      unit: { name: "S", code: "S", magnitude: 18 },
       status: {
         type: "will_be_deprecated",
         deprecated_date: "2025-01-01",

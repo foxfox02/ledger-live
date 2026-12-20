@@ -1,3 +1,4 @@
+import { track } from "@shared/analytics";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import BigNumber from "bignumber.js";
 import type { AssetDetailCurrencyProps } from "LLM/features/AssetDetail/types";
@@ -9,7 +10,7 @@ import { flattenAccounts } from "@ledgerhq/ledger-wallet-framework/account/helpe
 import { formatCurrencyUnit } from "@ledgerhq/live-common/currencies/index";
 import { useAssetChartDataInCounterValue } from "@ledgerhq/live-common/market/hooks/useAssetChartDataInCounterValue";
 import { buildMarketChartSeries } from "@ledgerhq/live-common/market/utils/buildMarketChartSeries";
-import { calculate } from "@ledgerhq/live-countervalues/logic";
+import { calculate } from "@domain/entity-market-countervalues";
 import {
   formatPrice,
   formatPriceFragment,
@@ -19,9 +20,8 @@ import { useSelector } from "~/context/hooks";
 import { accountsSelector, flattenAccountsSelector } from "~/reducers/accounts";
 import { counterValueCurrencySelector, discreetModeSelector } from "~/reducers/settings";
 import { hideTransactionsOnChartSelector } from "~/reducers/market";
-import { useCountervaluesState } from "~/reducers/countervalues";
+import { useCountervaluesCache } from "@features/platform-market-countervalues";
 import { useOperationsV1 } from "~/screens/Analytics/Operations/useOperationsV1";
-import { track } from "~/analytics";
 import { useTranslation, useLocale } from "~/context/Locale";
 import { useOpenReceiveDrawer } from "LLM/features/Receive";
 import {
@@ -54,6 +54,8 @@ import {
   type TransactionInput,
 } from "@ledgerhq/asset-detail";
 import { buildTransactionPointMarker } from "./utils/buildTransactionPointMarker";
+import { ASSET_DETAIL_CHART_HEIGHT } from "./constants";
+import { RECEIVE_SOURCES } from "@features/flow-receive";
 
 // Upper bound on operations pulled for the chart's transaction dots. The chart only
 // marks operations inside the visible window, so this just caps the lookback; raise it
@@ -67,13 +69,11 @@ const MIN_X_AXIS_TICKS_1D = 8;
 const HOVER_RANGE_WITH_TIME_AND_DATE: ReadonlySet<string> = new Set(["1w", "1m", "6m"]);
 
 /**
- * Asymmetric padding added to the y-axis domain (as a ratio of the value range).
- * Most of it sits at the bottom to lift the lowest point off the x-axis so its
- * "below" label clears the x-axis tick labels, while the top stays nearly tight
- * so the line keeps its amplitude and does not look flat.
+ * Room left in the y-axis domain below the min and above the max, so their labels stay
+ * inside the drawing area and the scrubber overlay covers them whole.
  */
-const Y_AXIS_PADDING_BOTTOM_RATIO = 0.12;
-const Y_AXIS_PADDING_TOP_RATIO = 0.04;
+const Y_AXIS_PADDING_BOTTOM_PX = 32;
+const Y_AXIS_PADDING_TOP_PX = 24;
 
 /**
  * Returns evenly spaced data indices (always including the first and last point)
@@ -205,6 +205,7 @@ export function useBalanceGraphViewModel({
       atl,
       athTime,
       atlTime,
+      latestPrice: price == null ? undefined : { price, timestamp: Date.now() },
     });
     return {
       series: [
@@ -220,7 +221,7 @@ export function useBalanceGraphViewModel({
       timestamps: tsList,
       hasData: prices.length > 0,
     };
-  }, [chartData, range, ath, atl, athTime, atlTime]);
+  }, [chartData, range, ath, atl, athTime, atlTime, price]);
 
   // While the next timeframe loads, keep rendering the previous (non-empty)
   // series so the chart morphs from the old shape (Lumen transition-loading)
@@ -289,7 +290,7 @@ export function useBalanceGraphViewModel({
   const { handleOpenReceiveDrawer } = useOpenReceiveDrawer({
     currency,
     currencyIds: effectiveLedgerIds,
-    sourceScreenName: "Asset Detail",
+    sourceScreenName: RECEIVE_SOURCES.assetDetail,
   });
 
   const onReceivePress = useCallback(() => {
@@ -297,6 +298,8 @@ export function useBalanceGraphViewModel({
       button: "receive",
       page: "Asset Detail",
       currency: currency?.id,
+      flow: "receive",
+      source: RECEIVE_SOURCES.assetDetail,
     });
     handleOpenReceiveDrawer();
   }, [handleOpenReceiveDrawer, currency?.id]);
@@ -430,9 +433,12 @@ export function useBalanceGraphViewModel({
     () => ({
       domain: ({ min, max }) => {
         const valueRange = max - min || Math.abs(max) || 1;
+        const valuePerPx =
+          valueRange /
+          (ASSET_DETAIL_CHART_HEIGHT - Y_AXIS_PADDING_TOP_PX - Y_AXIS_PADDING_BOTTOM_PX);
         return {
-          min: min - valueRange * Y_AXIS_PADDING_BOTTOM_RATIO,
-          max: max + valueRange * Y_AXIS_PADDING_TOP_RATIO,
+          min: min - Y_AXIS_PADDING_BOTTOM_PX * valuePerPx,
+          max: max + Y_AXIS_PADDING_TOP_PX * valuePerPx,
         };
       },
     }),
@@ -448,7 +454,7 @@ export function useBalanceGraphViewModel({
   // every tick) does not invalidate the `transactions` memo and force the memoized
   // chart to re-render. Historical fiat is treated as stable; if rates land after the
   // operation set settles, the dots refresh on the next change to that set.
-  const countervaluesState = useCountervaluesState();
+  const countervaluesState = useCountervaluesCache();
   const countervaluesStateRef = useRef(countervaluesState);
   countervaluesStateRef.current = countervaluesState;
 

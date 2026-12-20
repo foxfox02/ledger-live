@@ -2,28 +2,48 @@ import type { AccountLike } from "@ledgerhq/types-live";
 import BigNumber from "bignumber.js";
 import { useEffect, useMemo, useState } from "react";
 import { log } from "@ledgerhq/logs";
-import { bakers } from "@ledgerhq/coin-tezos/network/index";
+import { bakers } from "@ledgerhq/coin-tezos/network";
+import type { TezosCoinConfig } from "@ledgerhq/coin-tezos/config";
+import { buildContext } from "../../bridge/generic-coin-framework/api/context";
 import {
   isDelegationPosition,
   isFinalizablePosition,
   isStakePosition,
   isUnstakingPosition,
-} from "@ledgerhq/coin-tezos/logic/positionUid";
+} from "./positionUid";
 import { isTezosAccount } from "./types";
 import type { Baker, Delegation, StakingPosition } from "./types";
 import { getAccountDelegationSync, loadAccountDelegation } from "./bakers";
 
 export { isDelegationPosition, isFinalizablePosition, isStakePosition, isUnstakingPosition };
 
-export function useBakers(whitelistAddresses: string[]): Baker[] {
-  const [whitelistedBakers, setWhitelistedBakers] = useState<Baker[]>(() =>
-    bakers.listBakersWithDefault(whitelistAddresses),
-  );
+export function useBakers({ forStaking = false }: { forStaking?: boolean } = {}): Baker[] {
+  const [allBakers, setAllBakers] = useState<Baker[]>(() => bakers.listBakersWithDefault());
   useEffect(() => {
-    bakers.listBakers(whitelistAddresses).then(setWhitelistedBakers);
-  }, [whitelistAddresses]);
+    let cancelled = false;
+    bakers
+      .listBakers(buildContext<TezosCoinConfig>("tezos"))
+      .then(listed => {
+        if (cancelled) return;
+        setAllBakers(listed);
+      })
+      .catch(err => {
+        if (cancelled) return;
+        log("coin:tezos", "useBakers: listBakers failed", { error: err });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
-  return whitelistedBakers;
+  return useMemo(
+    () => (forStaking ? allBakers.filter(baker => baker.stakingEnabled) : allBakers),
+    [allBakers, forStaking],
+  );
+}
+
+export function useLedgerBaker(options?: { forStaking?: boolean }): Baker | undefined {
+  return useBakers(options).find(baker => baker.address === bakers.ledgerValidatorAddress);
 }
 
 export function useDelegation(account: AccountLike): Delegation | null | undefined {
@@ -65,7 +85,7 @@ export function useBaker(addr: string): Baker | undefined {
     }
     let cancelled = false;
     bakers
-      .loadBaker(addr)
+      .loadBaker(buildContext<TezosCoinConfig>("tezos"), addr)
       .then(b => {
         if (cancelled) return;
         setBaker(b);

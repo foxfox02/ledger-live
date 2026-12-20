@@ -1,5 +1,5 @@
 // Encapsulate for LLD et LLM
-export * from "@ledgerhq/coin-stellar/types/index";
+export * from "@ledgerhq/coin-stellar/types";
 
 import { FeeEstimation } from "@ledgerhq/coin-module-framework/api/types";
 import type {
@@ -11,7 +11,7 @@ import type {
   OperationType,
 } from "@ledgerhq/types-live";
 import type { NetworkInfo, NetworkInfoRaw, StellarMemo } from "@ledgerhq/coin-stellar/types";
-import type { BigNumber } from "bignumber.js";
+import type BigNumber from "bignumber.js";
 
 export type StellarTransactionMode = "send" | "changeTrust";
 

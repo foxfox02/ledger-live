@@ -21,7 +21,8 @@ type Props<T, P> = ApiOptions<T> & {
   queryProps?: P;
 };
 
-const apiCache = {};
+const apiCache: Record<string, { data: unknown; timestamp: number }> = {};
+const pendingRequests: Record<string, Promise<unknown>> = {};
 
 export function useAPI<T, P extends Record<PropertyKey, unknown> | undefined>({
   queryFn,
@@ -42,8 +43,11 @@ export function useAPI<T, P extends Record<PropertyKey, unknown> | undefined>({
     setData(undefined);
     setError(undefined);
 
+    const request =
+      (pendingRequests[cacheKey] as Promise<T> | undefined) ?? queryFn({ ...queryProps });
+    pendingRequests[cacheKey] = request;
     try {
-      const res = await queryFn({ ...queryProps });
+      const res = await request;
       setData(res);
       setIsLoading(false);
       apiCache[cacheKey] = { data: res, timestamp: new Date().getTime() };
@@ -54,6 +58,7 @@ export function useAPI<T, P extends Record<PropertyKey, unknown> | undefined>({
         onError?.(e);
       }
     } finally {
+      if (pendingRequests[cacheKey] === request) delete pendingRequests[cacheKey];
       setIsLoading(false);
     }
   };
@@ -63,8 +68,9 @@ export function useAPI<T, P extends Record<PropertyKey, unknown> | undefined>({
       const cachedItem = apiCache[cacheKey];
       if (cachedItem && new Date().getTime() - cachedItem.timestamp < staleTimeout) {
         // The cached item is still fresh, so we use it
-        setData(cachedItem.data);
-        onSuccess?.(cachedItem.data);
+        const cachedData = cachedItem.data as T;
+        setData(cachedData);
+        onSuccess?.(cachedData);
         setIsLoading(false);
       } else {
         // The cached item is stale or doesn't exist, so we fetch fresh data

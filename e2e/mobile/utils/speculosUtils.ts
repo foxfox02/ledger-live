@@ -5,8 +5,9 @@ import {
   stopSpeculos,
   takeScreenshot,
   setExchangeDependencies,
+  describeSpeculosApps,
 } from "@ledgerhq/live-e2e-shared/speculos";
-import { setEnv } from "@shared/env";
+import { getEnv, setEnv } from "@shared/env";
 import { device, log } from "detox";
 import {
   waitForSpeculosReady,
@@ -14,14 +15,18 @@ import {
   fetchSpeculinhoStatus,
   getSpeculinhoRunIdFromError,
 } from "@ledgerhq/live-e2e-shared/speculosCI";
-import { isSpeculosRemote } from "../helpers/commonHelpers";
-import { addKnownSpeculos, getEnvs, removeKnownSpeculos } from "../bridge/server";
-import { CLI } from "./cliUtils";
+import { knownSpeculosAddress } from "@ledgerhq/live-e2e-shared/speculosAddress";
+import { isSpeculosRemote } from "@e2e/helpers/commonHelpers";
+import { addKnownSpeculos, getEnvs, removeKnownSpeculos } from "@e2e/bridge/server";
+import { CLI } from "@e2e/utils/cliUtils";
+import { retryUntilTimeout } from "@e2e/utils/retry";
 import { promises as fs } from "fs";
 import path from "path";
 
 import { sanitizeError } from "@ledgerhq/live-e2e-shared/index";
-import { getCapturedStderr } from "./loggingUtils";
+import { getCapturedStderr } from "@e2e/utils/loggingUtils";
+import { escapeHtml } from "@e2e/helpers/allure/allure-helper";
+import { INTERVAL, TIMEOUT } from "@e2e/utils/timeouts";
 
 const SPECULOS_STDOUT_MARKER = "--- Speculos stdout ---";
 const SPECULOS_STDERR_MARKER = "--- Speculos stderr ---";
@@ -64,14 +69,20 @@ type SpeculosId = { deviceId: string };
 
 export const ARTIFACTS_DIR = path.resolve("artifacts");
 const SPECULOS_TRACKING_FILE = path.join(ARTIFACTS_DIR, `speculos-instances.${process.pid}.json`);
-export const SPECULOS_TRACKING_FILE_PATTERN = /^speculos-instances\.\d+\.json$/;
+export const SPECULOS_TRACKING_FILE_PATTERN = /^speculos-instances\.(?<ownerPid>\d+)\.json$/;
+
+let trackingFileQueue: Promise<void> = Promise.resolve();
+
+function updateTrackingFile(update: (instances: SpeculosId[]) => SpeculosId[]): Promise<void> {
+  const run = trackingFileQueue.then(async () => writeInstances(update(await readInstances())));
+  trackingFileQueue = run.catch(() => {});
+  return run;
+}
 
 // Register in tracking file for cross-process cleanup
 async function writeSpeculosInFile(deviceId: string) {
   try {
-    const instances = await readInstances();
-    instances.push({ deviceId });
-    await writeInstances(instances);
+    await updateTrackingFile(instances => [...instances, { deviceId }]);
   } catch (error) {
     log.warn("E2E", `⚠️ Failed to register Speculos instance ${deviceId}:`, sanitizeError(error));
   }
@@ -79,9 +90,7 @@ async function writeSpeculosInFile(deviceId: string) {
 
 async function removeSpeculosFromFile(deviceId: string) {
   try {
-    const instances = await readInstances();
-    const filtered = instances.filter(inst => inst.deviceId !== deviceId);
-    if (filtered.length !== instances.length) await writeInstances(filtered);
+    await updateTrackingFile(instances => instances.filter(inst => inst.deviceId !== deviceId));
   } catch (error) {
     log.warn("E2E", `⚠️ Failed to unregister Speculos instance ${deviceId}:`, sanitizeError(error));
   }
@@ -105,7 +114,9 @@ export async function launchSpeculos(appName: string) {
   const testName = jestExpect.getState().testPath || "unknown";
   let device;
   try {
-    device = await startSpeculos(testName ?? "cli_speculos", specs[appName.replace(/ /g, "_")]);
+    device = await startSpeculos(testName ?? "cli_speculos", specs[appName.replace(/ /g, "_")], {
+      suite: "mobile-e2e",
+    });
   } catch (e: unknown) {
     const err = e instanceof Error ? e : new Error(String(e));
     globalThis.speculosStartupErrorMessage = err.message;
@@ -113,6 +124,10 @@ export async function launchSpeculos(appName: string) {
     const failedRunId = getSpeculinhoRunIdFromError(e);
     if (failedRunId) {
       (globalThis.speculosFailedRunIds ??= new Set()).add(failedRunId);
+    }
+    const mayHaveStarted = err.name === "SpeculinhoAcquireUnconfirmedError";
+    if (failedRunId && mayHaveStarted) {
+      await writeSpeculosInFile(failedRunId);
     }
     await attachSpeculosOutputToAllure(err.message);
     const message = ["[E2E Setup] Speculos failed to start.", err.message]
@@ -150,20 +165,20 @@ export async function launchSpeculos(appName: string) {
     deviceId: device.id,
   });
 
-  let info = `App: ${device.appName || ""} (${device.appVersion || ""}) `;
-  if (device.dependencies?.length)
-    info += `\nDependencies: ${device.dependencies?.map(dep => dep.name + " (" + dep.appVersion + ")").join(", ") || ""}`;
-
-  allure.description("SPECULOS\n" + info);
+  const info = describeSpeculosApps(device);
+  allure.descriptionHtml(`<p>SPECULOS<br>${escapeHtml(info).replaceAll("\n", "<br>")}</p>`);
 
   return device;
 }
 
-async function findPortByDeviceId(
-  deviceId: string,
-  maxAttempts = 3,
-  delay = 1000,
-): Promise<number | undefined> {
+type FindPortByDeviceIdOptions = {
+  deviceId: string;
+  maxAttempts?: number;
+  delay?: number;
+};
+
+async function findPortByDeviceId(options: FindPortByDeviceIdOptions): Promise<number | undefined> {
+  const { deviceId, maxAttempts = 3, delay = INTERVAL.medium } = options;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     log.info(
       "E2E",
@@ -211,12 +226,15 @@ export async function deleteSpeculos(deviceId?: string): Promise<number | undefi
     return;
   }
 
-  const port = await findPortByDeviceId(deviceId);
+  const port = await findPortByDeviceId({ deviceId });
   let stopped = false;
   try {
-    await stopSpeculos(deviceId);
-    log.info("E2E", `Speculos successfully stopped for device ${deviceId}`);
-    stopped = true;
+    stopped = await stopSpeculos(deviceId);
+    if (stopped) {
+      log.info("E2E", `Speculos successfully stopped for device ${deviceId}`);
+    } else {
+      log.warn("E2E", `Release of Speculos ${deviceId} not confirmed; keeping it for cleanup`);
+    }
   } catch (error) {
     log.error("E2E", `Failed to stop Speculos ${deviceId}: ${sanitizeError(error)}`);
   } finally {
@@ -264,16 +282,17 @@ export async function cleanupAllSpeculos(): Promise<void> {
   if (!orphans.length) return;
 
   log.warn("E2E", `Releasing ${orphans.length} orphan Speculos instance(s) from tracking file`);
-  await Promise.all(
-    orphans.map(async ({ deviceId }) => {
+  const unreleased = await Promise.all(
+    orphans.map(async orphan => {
       try {
-        await stopSpeculos(deviceId);
+        if (await stopSpeculos(orphan.deviceId)) return [];
       } catch (error) {
-        log.warn("E2E", `Orphan release failed for ${deviceId}: ${sanitizeError(error)}`);
+        log.warn("E2E", `Orphan release failed for ${orphan.deviceId}: ${sanitizeError(error)}`);
       }
+      return [orphan];
     }),
   );
-  await writeInstances([]);
+  await writeInstances(unreleased.flat());
 }
 
 export async function takeSpeculosScreenshot() {
@@ -281,8 +300,8 @@ export async function takeSpeculosScreenshot() {
     if (isSpeculosRemote()) {
       try {
         await waitForSpeculosReady(deviceId, {
-          interval: 5_000,
-          timeout: 30_000,
+          interval: INTERVAL.slow,
+          timeout: TIMEOUT.xlarge,
         });
       } catch {
         log.warn("E2E", `Skipping screenshot: Speculos with ${deviceId} unreachable.`);
@@ -299,68 +318,127 @@ export async function takeSpeculosScreenshot() {
 
 export async function registerSpeculos(speculosPort: number) {
   const speculosAddress = process.env.SPECULOS_ADDRESS;
-  await device.reverseTcpPort(speculosPort);
+  if (!isSpeculosRemote()) {
+    await device.reverseTcpPort(speculosPort);
+  }
   process.env.SPECULOS_API_PORT = speculosPort.toString();
   delete process.env.DEVICE_PROXY_URL;
-  CLI.registerSpeculosTransport(speculosPort.toString(), speculosAddress);
+  CLI.registerSpeculosTransport({ apiPort: speculosPort.toString(), speculosAddress });
   setEnv("SPECULOS_API_PORT", speculosPort);
 }
 
-function getKnownSpeculosAddress(speculosPort: number): string {
-  const configuredAddress = process.env.SPECULOS_ADDRESS?.trim();
-  if (!configuredAddress) {
-    return `http://127.0.0.1:${speculosPort}`;
+function restoreProcessEnv(name: string, value: string | undefined) {
+  if (value === undefined) {
+    delete process.env[name];
+  } else {
+    process.env[name] = value;
   }
-
-  const normalizedAddress = configuredAddress.startsWith("http")
-    ? configuredAddress
-    : `http://${configuredAddress}`;
-  const withoutTrailingSlash = normalizedAddress.replace(/\/+$/, "");
-  return /:\d+$/.test(withoutTrailingSlash)
-    ? withoutTrailingSlash
-    : `${withoutTrailingSlash}:${speculosPort}`;
 }
 
-async function waitForBridgeEnv(
-  key: string,
-  expectedValue: string,
-  attempts = 12,
-  delayMs = 500,
-): Promise<void> {
-  for (let attempt = 1; attempt <= attempts; attempt++) {
-    try {
-      const envsRaw = await getEnvs();
-      if (envsRaw) {
-        const envs = JSON.parse(envsRaw) as Record<string, string | undefined>;
-        if ((envs[key] ?? "") === expectedValue) return;
-      }
-    } catch {
-      // retry until timeout
+/**
+ * Runs `work` on a Speculos of its own, then puts the caller's device back.
+ *
+ * `registerSpeculos` restores the port but reads SPECULOS_ADDRESS and SPECULOS_SESSION_TOKEN as it
+ * finds them, so a remote device — identified by URL, not port, and protected by its own token —
+ * needs both restored here too.
+ */
+export async function withTemporarySpeculos<T>(
+  appName: string,
+  work: () => Promise<T>,
+): Promise<T> {
+  const previousPort = getEnv("SPECULOS_API_PORT");
+  const previousAddress = process.env.SPECULOS_ADDRESS;
+  const previousSessionToken = process.env.SPECULOS_SESSION_TOKEN;
+  const speculos = await launchSpeculos(appName);
+  try {
+    // A remote /acquire returns a sentinel port before the pod exists, and the readiness poll is
+    // what publishes this device's SPECULOS_ADDRESS; registering first sends the work to the
+    // caller's device instead.
+    if (isSpeculosRemote()) {
+      await waitForSpeculosReady(speculos.id);
     }
-    if (attempt < attempts) {
-      await new Promise(resolve => setTimeout(resolve, delayMs));
+    await registerSpeculos(speculos.port);
+    return await work();
+  } finally {
+    // deleteSpeculos clears SPECULOS_API_PORT, so the caller's device is restored after it, and a
+    // failed release must neither skip that nor replace the error `work` threw.
+    await deleteSpeculos(speculos.id).catch(error =>
+      log.warn(
+        "E2E",
+        `Could not release temporary Speculos ${speculos.id}: ${sanitizeError(error)}`,
+      ),
+    );
+    restoreProcessEnv("SPECULOS_ADDRESS", previousAddress);
+    restoreProcessEnv("SPECULOS_SESSION_TOKEN", previousSessionToken);
+    if (previousPort > 0) {
+      await registerSpeculos(previousPort);
     }
   }
-  throw new Error(
-    `Bridge env sync failed: expected ${key}="${expectedValue}" after ${attempts} attempts`,
-  );
+}
+
+/** How long the app may take to report an env value the test just pushed over the bridge. */
+const BRIDGE_ENV_SYNC_TIMEOUT = 15_000;
+
+type WaitForBridgeEnvOptions = {
+  key: string;
+  expectedValue: string;
+  timeout?: number;
+  interval?: number;
+};
+
+async function waitForBridgeEnv(options: WaitForBridgeEnvOptions): Promise<void> {
+  const {
+    key,
+    expectedValue,
+    timeout = BRIDGE_ENV_SYNC_TIMEOUT,
+    interval = INTERVAL.short,
+  } = options;
+  try {
+    await retryUntilTimeout({
+      fn: async () => {
+        const envsRaw = await getEnvs();
+        const envs = envsRaw ? (JSON.parse(envsRaw) as Record<string, string | undefined>) : {};
+        if ((envs[key] ?? "") !== expectedValue) {
+          throw new Error(`env ${key} not yet "${expectedValue}"`);
+        }
+      },
+      timeout,
+      interval,
+      cancellable: true,
+    });
+  } catch (cause) {
+    const reason = cause instanceof Error ? cause.message : String(cause);
+    throw new Error(
+      `Bridge env sync failed: expected ${key}="${expectedValue}" after ${timeout}ms — ${reason}`,
+      { cause },
+    );
+  }
 }
 
 export async function registerKnownSpeculos(speculosPort: number) {
-  const address = getKnownSpeculosAddress(speculosPort);
+  const address = knownSpeculosAddress(process.env.SPECULOS_ADDRESS, speculosPort);
   await addKnownSpeculos(address);
-  await waitForBridgeEnv("DEVICE_PROXY_URL", address);
+  await waitForBridgeEnv({ key: "DEVICE_PROXY_URL", expectedValue: address });
 }
 
 export async function removeSpeculosAndDeregisterKnownSpeculos(deviceId?: string) {
+  if (!deviceId) {
+    await Promise.all(
+      Array.from(speculosDevices.keys(), id => removeSpeculosAndDeregisterKnownSpeculos(id)),
+    );
+    return;
+  }
+
   const speculosPort = await deleteSpeculos(deviceId);
   if (speculosPort) {
-    try {
-      await device.unreverseTcpPort(speculosPort);
-    } catch (e) {
-      log.warn(`unreverseTcpPort(${speculosPort}) failed: ${sanitizeError(e)}`);
+    if (!isSpeculosRemote()) {
+      try {
+        await device.unreverseTcpPort(speculosPort);
+      } catch (e) {
+        log.warn(`unreverseTcpPort(${speculosPort}) failed: ${sanitizeError(e)}`);
+      }
     }
-    await removeKnownSpeculos(getKnownSpeculosAddress(speculosPort));
-    await waitForBridgeEnv("DEVICE_PROXY_URL", "");
+    await removeKnownSpeculos(knownSpeculosAddress(process.env.SPECULOS_ADDRESS, speculosPort));
+    await waitForBridgeEnv({ key: "DEVICE_PROXY_URL", expectedValue: "" });
   }
 }

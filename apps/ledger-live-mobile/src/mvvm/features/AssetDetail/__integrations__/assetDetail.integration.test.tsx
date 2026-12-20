@@ -15,8 +15,10 @@ import type { Account } from "@ledgerhq/types-live";
 import type { BaseNavigatorStackParamList } from "~/components/RootNavigator/types/BaseNavigator";
 import { BASE_NAVIGATOR_ID, NavigatorName, ScreenName } from "~/const";
 import type { State } from "~/reducers/types";
-import MarketList from "LLM/features/Market/screens/MarketList";
+import MarketScreen from "LLM/features/Market/screens/MarketScreen";
+import { MARKET_SCREEN_TEST_IDS } from "LLM/features/Market/screens/MarketScreen/testIds";
 import AssetDetailNavigator from "../Navigator";
+import { NotificationsPromptProvider } from "LLM/features/NotificationsPrompt";
 import { ASSET_DETAIL_TEST_IDS } from "../testIds";
 import { QUICK_ACTIONS_TEST_IDS } from "LLM/features/QuickActions/testIds";
 import {
@@ -85,18 +87,20 @@ function AssetDetailTestNavigator({
   params?: NavigatorParams;
 } = {}) {
   return (
-    <Stack.Navigator id={BASE_NAVIGATOR_ID}>
-      <Stack.Screen
-        name={NavigatorName.AssetDetail}
-        component={AssetDetailNavigator}
-        initialParams={{
-          screen: ScreenName.AssetDetail,
-          params,
-        }}
-        options={{ headerShown: false }}
-      />
-      <Stack.Screen name={ScreenName.MarketList} component={MarketList} />
-    </Stack.Navigator>
+    <NotificationsPromptProvider>
+      <Stack.Navigator id={BASE_NAVIGATOR_ID}>
+        <Stack.Screen
+          name={NavigatorName.AssetDetail}
+          component={AssetDetailNavigator}
+          initialParams={{
+            screen: ScreenName.AssetDetail,
+            params,
+          }}
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen name={ScreenName.MarketList} component={MarketScreen} />
+      </Stack.Navigator>
+    </NotificationsPromptProvider>
   );
 }
 
@@ -136,7 +140,7 @@ function withBlacklistedTokens(tokenIds: string[]) {
   return {
     overrideInitialState: (state: State): State => ({
       ...state,
-      settings: { ...state.settings, blacklistedTokenIds: tokenIds },
+      settingsAssetManagement: { ...state.settingsAssetManagement, blacklistedTokenIds: tokenIds },
     }),
   };
 }
@@ -298,7 +302,7 @@ describe("AssetDetail screen layout", () => {
     await waitFor(() =>
       expect(screen.getByTestId(ASSET_DETAIL_TEST_IDS.transactions)).toBeVisible(),
     );
-    expect(screen.getByText("Transactions")).toBeVisible();
+    expect(screen.getByText("Transaction history")).toBeVisible();
   });
 
   describe("floating bar CTAs", () => {
@@ -427,7 +431,7 @@ describe("AssetDetail screen layout", () => {
       await waitFor(() =>
         expect(screen.queryByTestId(ASSET_DETAIL_TEST_IDS.hiddenAssetBanner)).toBeNull(),
       );
-      expect(store.getState().settings.blacklistedTokenIds).not.toContain("bitcoin");
+      expect(store.getState().settingsAssetManagement.blacklistedTokenIds).not.toContain("bitcoin");
     });
   });
 
@@ -532,7 +536,9 @@ describe("AssetDetail screen layout", () => {
           />,
         );
 
-        await waitFor(() => expect(screen.getByTestId("market-list")).toBeVisible());
+        await waitFor(() =>
+          expect(screen.getByTestId(MARKET_SCREEN_TEST_IDS.screen)).toBeVisible(),
+        );
         expect(screen.queryByTestId(ASSET_DETAIL_TEST_IDS.screen)).toBeNull();
       },
     );
@@ -565,7 +571,7 @@ describe("AssetDetail screen layout", () => {
       );
 
       expect(screen.getByTestId(ASSET_DETAIL_TEST_IDS.screen)).toBeVisible();
-      expect(screen.queryByTestId("market-list")).toBeNull();
+      expect(screen.queryByTestId(MARKET_SCREEN_TEST_IDS.screen)).toBeNull();
     });
 
     it("keeps Asset Detail visible while the token lookup is loading", () => {
@@ -587,7 +593,7 @@ describe("AssetDetail screen layout", () => {
       );
 
       expect(screen.getByTestId(ASSET_DETAIL_TEST_IDS.screen)).toBeVisible();
-      expect(screen.queryByTestId("market-list")).toBeNull();
+      expect(screen.queryByTestId(MARKET_SCREEN_TEST_IDS.screen)).toBeNull();
     });
 
     it("keeps the Asset Detail screen on token lookup errors", () => {
@@ -609,7 +615,7 @@ describe("AssetDetail screen layout", () => {
       );
 
       expect(screen.getByTestId(ASSET_DETAIL_TEST_IDS.screen)).toBeVisible();
-      expect(screen.queryByTestId("market-list")).toBeNull();
+      expect(screen.queryByTestId(MARKET_SCREEN_TEST_IDS.screen)).toBeNull();
     });
 
     it("keeps market-only assets on Asset Detail outside deeplinks", () => {
@@ -630,7 +636,7 @@ describe("AssetDetail screen layout", () => {
       );
 
       expect(screen.getByTestId(ASSET_DETAIL_TEST_IDS.screen)).toBeVisible();
-      expect(screen.queryByTestId("market-list")).toBeNull();
+      expect(screen.queryByTestId(MARKET_SCREEN_TEST_IDS.screen)).toBeNull();
     });
   });
 });

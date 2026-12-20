@@ -1,13 +1,16 @@
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { ethers } from "ethers";
 import { Account } from "@ledgerhq/types-live";
 import { Scenario, ScenarioTransaction } from "@ledgerhq/coin-tester/main";
 import { encodeTokenAccountId } from "@ledgerhq/ledger-wallet-framework/account/index";
-import { resetIndexer, setBlock, indexBlocks, initMswHandlers } from "../indexer";
-import { getCoinConfig, setCoinConfig } from "@ledgerhq/coin-evm/config";
+import { forbidRemoteRequests } from "@ledgerhq/coin-tester/localOnly";
+import { startSandbox } from "@ledgerhq/coin-tester/sandbox";
+import type { Sandbox } from "@ledgerhq/coin-tester/sandbox";
+import { sandboxVersions } from "@ledgerhq/coin-tester/versions";
+import type { EvmConfigInfo } from "@ledgerhq/coin-evm/config";
 import { makeAccount } from "../fixtures";
-import { callMyDealer, expectAddressInList, getBridges, bnb, VITALIK } from "../helpers";
-import { killAnvil, spawnAnvil } from "../anvil";
+import { atlasOf, swapTokens } from "../sandboxEvm";
+import { expectAddressInList, getBridges, bnb, VITALIK } from "../helpers";
 import { LiveConfig } from "@ledgerhq/live-config/LiveConfig";
 import { USDT_ON_BNB } from "../tokenFixtures";
 import { buildSigner } from "../signer";
@@ -77,64 +80,65 @@ const makeScenarioTransactions = ({ address }: { address: string }): BnbScenario
   return [scenarioSendBNBTransaction, scenarioSendUSDTTransaction, scenarioSendMaxBNBTransaction];
 };
 
+let sandbox: Sandbox | undefined;
+let closeGuard: (() => void) | null = null;
+// Puts the token store of the other scenarios of the run back
+let restoreTokens: (() => void) | null = null;
+let provider: ethers.JsonRpcProvider;
+let atlas: ReturnType<typeof atlasOf>;
+
+/** Whole units airdropped to the scenario's account: the chain starts with the dealer only. */
+const BNB_AIRDROP = "10000";
+const USDT_AIRDROP = "100";
+
 export const scenarioBnb: Scenario<GenericTransaction, Account> = {
   name: "Ledger Live Basic BNB Transactions",
   setup: async () => {
     const signer = await buildSigner();
-    await spawnAnvil("https://bsc-rpc.publicnode.com", signer.exportMnemonic());
+    sandbox = await startSandbox({ family: "evm", network: "bsc" }, sandboxVersions("bsc"));
+    const { node: rpc, indexer: explorer } = sandbox.endpoints;
+    if (rpc === undefined || explorer === undefined) {
+      throw new Error("the sandbox instance has no node or indexer endpoint");
+    }
+    atlas = atlasOf(explorer, "bnb");
 
-    const provider = new ethers.JsonRpcProvider("http://127.0.0.1:8545");
-
-    const lastBlockNumber = await provider.getBlockNumber();
-    // start indexing at next block
-    setBlock(lastBlockNumber + 1);
-
-    setCoinConfig(() => ({
-      info: {
-        status: {
-          type: "active",
-        },
-        gasTracker: {
-          type: "ledger",
-          explorerId: "bnb",
-        },
-        node: {
-          type: "external",
-          uri: "http://127.0.0.1:8545",
-        },
-        explorer: {
-          type: "ledger",
-          explorerId: "bnb",
-        },
-        showNfts: true,
+    const info: EvmConfigInfo = {
+      status: {
+        type: "active",
       },
-    }));
+      chainId: 56,
+      name: "BNB Smart Chain",
+      unit: { name: "BNB", code: "BNB", magnitude: 18 },
+      gasTracker: {
+        type: "ledger",
+        compatibility: { eip1559: true },
+        explorerId: "bnb",
+      },
+      node: {
+        type: "external",
+        uri: rpc,
+      },
+      explorer: {
+        type: "ledger",
+        explorerId: "bnb",
+      },
+      // The `ledger` explorer and gas tracker are the sandbox's Atlas
+      ledgerExplorerUri: explorer,
+      supportedTokens: ["erc721", "erc1155"],
+    };
     LiveConfig.setConfig({
       config_currency_bsc: {
         type: "object",
-        default: {
-          status: {
-            type: "active",
-          },
-          gasTracker: {
-            type: "ledger",
-            explorerId: "bnb",
-          },
-          node: {
-            type: "external",
-            uri: "http://127.0.0.1:8545",
-          },
-          explorer: {
-            type: "ledger",
-            explorerId: "bnb",
-          },
-          showNfts: true,
-        },
+        default: info,
       },
     });
-    initMswHandlers(getCoinConfig(bnb.id).info);
-    const { currencyBridge, accountBridge, getAddress } = await getBridges(signer);
 
+    // BSC-USD (USDT) is a mainnet token the sandbox preloads at its address
+    restoreTokens = swapTokens(bnb.id, [USDT_ON_BNB]);
+
+    closeGuard = forbidRemoteRequests();
+
+    const { currencyBridge, accountBridge, getAddress } = await getBridges(signer);
     const { address } = await getAddress("", {
       path: "44'/60'/0'/0/0",
       currency: bnb,
@@ -142,12 +146,14 @@ export const scenarioBnb: Scenario<GenericTransaction, Account> = {
     });
     const scenarioAccount = makeAccount(address, bnb);
 
-    await callMyDealer({
-      provider,
-      drug: USDT_ON_BNB,
-      junkie: address,
-      dose: ethers.parseUnits("100", USDT_ON_BNB.units[0].magnitude),
-    });
+    provider = new ethers.JsonRpcProvider(rpc);
+
+    // The chain starts with the dealer only: the account gets its BNB and its USDT by airdrop
+    await sandbox.airdrop(address, BNB_AIRDROP);
+    await sandbox.airdrop(address, USDT_AIRDROP, USDT_ON_BNB.contractAddress);
+    // The first sync must see both airdrops, and the first transaction a gas tracker that has seen them
+    await atlas.waitForBlock(await provider.getBlockNumber());
+    await atlas.waitForGasTracker();
 
     return {
       currencyBridge,
@@ -156,8 +162,10 @@ export const scenarioBnb: Scenario<GenericTransaction, Account> = {
     };
   },
   getTransactions: address => makeScenarioTransactions({ address }),
-  beforeSync: async () => {
-    await indexBlocks(bnb.ethereumLikeInfo?.chainId || 56);
+  mockIndexer: async (_account, optimistic) => {
+    const receipt = await provider.waitForTransaction(optimistic.hash, 1, 60_000);
+    if (receipt === null) throw new Error(`${optimistic.hash} is not in a block after 60 s`);
+    await atlas.waitForBlock(receipt.blockNumber);
   },
   beforeAll: account => {
     expect(account.balance.toFixed()).toBe(ethers.parseEther("10000").toString());
@@ -171,10 +179,15 @@ export const scenarioBnb: Scenario<GenericTransaction, Account> = {
     expect(account.subAccounts?.[0].balance.toFixed()).toBe(
       ethers.parseUnits("20", USDT_ON_BNB.units[0].magnitude).toString(),
     );
-    expect(account.operations.length).toBe(4);
+    // The BNB airdrop (IN), the USDT airdrop (NONE on the parent account), then the three sends
+    expect(account.operations.length).toBe(5);
   },
   teardown: async () => {
-    await killAnvil();
-    resetIndexer();
+    closeGuard?.();
+    closeGuard = null;
+    restoreTokens?.();
+    restoreTokens = null;
+    await sandbox?.down();
+    sandbox = undefined;
   },
 };

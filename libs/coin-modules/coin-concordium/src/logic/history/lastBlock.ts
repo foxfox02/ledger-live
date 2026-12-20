@@ -1,8 +1,9 @@
 import type { BlockInfo } from "@ledgerhq/coin-module-framework/api/index";
 import { getConsensusInfo } from "../../network/proxyClient";
+import type { ConcordiumContext } from "../../types";
 
-export async function lastBlock(currencyId: string): Promise<BlockInfo> {
-  const info = await getConsensusInfo(currencyId);
+export async function lastBlock(context: ConcordiumContext): Promise<BlockInfo> {
+  const info = await getConsensusInfo(context);
 
   return {
     height: info.lastFinalizedBlockHeight,

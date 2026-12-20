@@ -24,7 +24,7 @@ export { getAvailableProviders } from "../providers";
 
 export const operationStatusList: Record<"finishedOK" | "finishedKO", readonly string[]> = {
   finishedOK: [TransactionStatus.Finished],
-  finishedKO: [TransactionStatus.Refunded],
+  finishedKO: [TransactionStatus.Refunded, TransactionStatus.Expired],
 };
 
 // A swap operation is considered pending if it is not in a finishedOK or finishedKO state
@@ -38,6 +38,23 @@ const getSwapUserIP = () => {
   if (SWAP_USER_IP) {
     return { "X-Forwarded-For": SWAP_USER_IP };
   }
+  return undefined;
+};
+
+// Lets the Swap live app follow Wallet's backend. Unknown hosts send nothing,
+// so the live app keeps its own default.
+const getSwapAPIEnv = (swapApiBase: string): "stg" | "prd" | undefined => {
+  let hostname: string;
+  try {
+    hostname = new URL(swapApiBase).hostname;
+  } catch {
+    return undefined;
+  }
+  const labels = new Set(hostname.split("."));
+  const isLdgTech = hostname.endsWith(".ldg-tech.com");
+  if (hostname.endsWith(".ledger-test.com") || (isLdgTech && labels.has("stg"))) return "stg";
+  if (hostname === "ledger.com" || hostname.endsWith(".ledger.com")) return "prd";
+  if (isLdgTech && labels.has("prd")) return "prd";
   return undefined;
 };
 
@@ -110,7 +127,7 @@ const countries = {
   US: "United States",
 };
 
-const swapBackendErrorCodes = {
+const swapBackendErrorCodes: Record<number, new (message?: string) => Error> = {
   "100": JSONRPCResponseError,
   "101": JSONDecodeError,
   "200": NoIPHeaderError,
@@ -135,6 +152,7 @@ export {
   getSwapAPIBaseURL,
   getSwapUserIP,
   getSwapAPIVersion,
+  getSwapAPIEnv,
   getCompleteSwapHistory,
   postSwapAccepted,
   postSwapCancelled,

@@ -1,24 +1,23 @@
-import React, { useEffect, useCallback, useState } from "react";
+import React, { useCallback } from "react";
 import { Trans } from "react-i18next";
 import { EnvName, isEnvDefault } from "@shared/env";
 import { experimentalFeatures, isReadOnlyEnv, Feature } from "~/renderer/experimental";
 import { useDispatch } from "LLD/hooks/redux";
 import { setEnvOnAllThreads } from "~/helpers/env";
 import { openModal } from "~/renderer/actions/modals";
-import TrackPage from "~/renderer/analytics/TrackPage";
+import { TrackScreen } from "@shared/analytics-react";
 import useEnv from "@features/platform-env";
 import Alert from "~/renderer/components/Alert";
 import Button from "~/renderer/components/Button";
 import { setShowClearCacheBanner } from "~/renderer/actions/settings";
+import { ClearCacheBanner } from "LLD/components/ClearCacheBanner";
 import { SettingsSectionBody as Body, SettingsSectionRow as Row } from "../../SettingsSection";
 import ExperimentalSwitch from "./ExperimentalSwitch";
 import ExperimentalInteger from "./ExperimentalInteger";
 import ExperimentalFloat from "./ExperimentalFloat";
 import LottieTester from "../Developer/LottieTester";
 import PostOnboardingHubTester from "../Developer/PostOnboardingHubTester";
-import VaultSigner from "./VaultSigner";
 import { useDeviceManagementKit } from "@ledgerhq/live-dmk-desktop";
-import { useFeature } from "@features/platform-feature-flags";
 
 const experimentalTypesMap = {
   toggle: ExperimentalSwitch,
@@ -82,19 +81,18 @@ const ForceProviderFeatureRow = ({
 }) => {
   const { dirty } = feature;
   const dmk = useDeviceManagementKit();
-  const ldmkFeatureFlag = useFeature("ldmkTransport");
 
   const onChange = useCallback(
     (name: EnvName, value: unknown) => {
       if (dirty) {
         onDirtyChange();
       }
-      if (dmk && ldmkFeatureFlag?.enabled && typeof value === "number") {
+      if (typeof value === "number") {
         dmk.setProvider(value);
       }
       setEnvOnAllThreads(name, value);
     },
-    [dirty, onDirtyChange, dmk, ldmkFeatureFlag],
+    [dirty, onDirtyChange, dmk],
   );
 
   return <BaseExperimentalFeatureRow feature={feature} onChange={onChange} />;
@@ -141,22 +139,14 @@ const PluckProviderFeatureRow = (feature: Feature, onDirtyChange: () => void) =>
 };
 
 const SectionExperimental = () => {
-  const [needsCleanCache, setNeedsCleanCache] = useState(false);
   const dispatch = useDispatch();
-  const onDirtyChange = useCallback(() => setNeedsCleanCache(true), []);
-
-  useEffect(() => {
-    return () => {
-      if (needsCleanCache) {
-        dispatch(setShowClearCacheBanner(true));
-      }
-    };
-  }, [dispatch, needsCleanCache]);
+  const onDirtyChange = useCallback(() => dispatch(setShowClearCacheBanner(true)), [dispatch]);
 
   return (
     <div data-e2e="experimental_section_title">
-      <TrackPage category="Settings" name="Experimental" />
+      <TrackScreen category="Settings" name="Experimental" />
       <Body>
+        <ClearCacheBanner className="mx-16 mt-16 w-auto" />
         <Alert type="security" m={4}>
           <Trans i18nKey="settings.experimental.disclaimer"></Trans>
         </Alert>
@@ -168,7 +158,6 @@ const SectionExperimental = () => {
         {process.env.SHOW_ETHEREUM_BRIDGE ? <EthereumBridgeRow /> : null}
         {process.env.DEBUG_LOTTIE ? <LottieTester /> : null}
         {process.env.DEBUG_POSTONBOARDINGHUB ? <PostOnboardingHubTester /> : null}
-        <VaultSigner />
       </Body>
     </div>
   );

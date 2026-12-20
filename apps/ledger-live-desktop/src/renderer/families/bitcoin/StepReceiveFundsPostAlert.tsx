@@ -10,7 +10,7 @@ const AlertBoxContainer = styled.div`
   margin-top: 20px;
 `;
 
-const StepReceiveFunds = (props: StepProps) => {
+const StepReceiveFundsPostAlert = (props: StepProps) => {
   const { account, parentAccount } = props;
   const mainAccount = account ? getMainAccount(account, parentAccount) : null;
   invariant(account && mainAccount, "No account given");
@@ -34,4 +34,5 @@ const StepReceiveFunds = (props: StepProps) => {
     </>
   );
 };
-export default StepReceiveFunds;
+
+export default StepReceiveFundsPostAlert;

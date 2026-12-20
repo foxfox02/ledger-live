@@ -1,5 +1,5 @@
 import React, { useMemo, useCallback, useState, useEffect } from "react";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { denominate } from "@ledgerhq/live-common/families/multiversx/helpers";
 import Box from "~/renderer/components/Box";
 import FirstLetterIcon from "~/renderer/components/FirstLetterIcon";
@@ -113,12 +113,11 @@ const DelegationSelectorField = (props: DelegationSelectorFieldType) => {
       if (!delegation) {
         return;
       }
-      onUpdateTransaction(
-        (transaction: Transaction): Transaction =>
-          bridge.updateTransaction(transaction, {
-            recipient: delegation.contract,
-            amount: BigNumber(delegation.claimableRewards),
-          }),
+      onUpdateTransaction((transaction: Transaction): Transaction =>
+        bridge.updateTransaction(transaction, {
+          recipient: delegation.contract,
+          amount: BigNumber(delegation.claimableRewards),
+        }),
       );
     }
   }, [options, bridge, transaction, onUpdateTransaction]);

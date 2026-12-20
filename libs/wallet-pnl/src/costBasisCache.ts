@@ -1,31 +1,16 @@
-import type { AccountLike } from "@ledgerhq/types-live";
+import type { AccountLike, Operation } from "@ledgerhq/types-live";
 import type { Currency } from "@domain/entity-currency";
-import { lenseRateMap } from "@ledgerhq/live-countervalues/logic";
-import { formatCounterValueDay, inferCurrencyAPIID } from "@ledgerhq/live-countervalues/helpers";
-import type { CounterValuesState } from "@ledgerhq/live-countervalues/types";
 import { getAccountCurrency } from "@ledgerhq/ledger-wallet-framework/account";
 import { initialCostBasisState, reduceCostBasis } from "./costBasis";
+import { getCostBasisOperations } from "./costBasisOperations";
+import { getRateLookup } from "./rateLookup";
 import type { ComputePnLOptions, CostBasisState } from "./types";
 
-const cache = new Map<string, CostBasisState>();
+type CacheEntry = { internalInflowsSignature: string; state: CostBasisState };
 
-function getHistoryKey(
-  state: CounterValuesState,
-  from: Currency,
-  to: Currency,
-  lastOpDate: Date | null,
-): string {
-  if (inferCurrencyAPIID(from) === inferCurrencyAPIID(to)) return "identity";
-  const pairCache = lenseRateMap(state, { from, to });
-  if (!pairCache) return "noCV";
-  const { oldest, earliest, earliestStableDate } = pairCache.stats;
-  const bucket = lastOpDate ? formatCounterValueDay(lastOpDate) : "0";
-  const earliestRelevant = earliest && earliest <= bucket ? earliest : "";
-  return `${oldest ?? "_"}|${earliestStableDate ?? "_"}|${earliestRelevant}`;
-}
+const cache = new Map<string, CacheEntry>();
 
-function getLastOpBookmark(account: AccountLike): { id: string; date: Date | null } {
-  const ops = account.operations;
+function getLastOpBookmark(ops: Operation[]): { id: string; date: Date | null } {
   if (ops.length === 0) return { id: "_", date: null };
 
   let best = ops[0];
@@ -41,15 +26,16 @@ function getLastOpBookmark(account: AccountLike): { id: string; date: Date | nul
 export function getCostBasis(
   account: AccountLike,
   fiat: Currency,
-  countervalues: CounterValuesState,
+  countervalues: unknown,
   options?: ComputePnLOptions,
 ): CostBasisState {
   const asset = getAccountCurrency(account);
+  const { operations, internalInflowsSignature } = getCostBasisOperations(account);
 
   if (options?.isSpamOperation) {
     return reduceCostBasis(
       initialCostBasisState,
-      account.operations,
+      operations,
       account,
       countervalues,
       fiat,
@@ -57,24 +43,38 @@ export function getCostBasis(
     );
   }
 
-  const { id: lastOpId, date: lastOpDate } = getLastOpBookmark(account);
-  const historyKey = getHistoryKey(countervalues, asset, fiat, lastOpDate);
-  const fiatKey = inferCurrencyAPIID(fiat);
+  const rateLookup = getRateLookup();
+  const { id: lastOpId, date: lastOpDate } = getLastOpBookmark(operations);
+  const historyKey = rateLookup.historyKey(countervalues, asset, fiat, lastOpDate);
+  const fiatKey = rateLookup.currencyApiId(fiat);
   const key = `${account.id}|${fiatKey}|${lastOpId}|${historyKey}`;
 
   const hit = cache.get(key);
-  if (hit) return hit;
+  if (hit?.internalInflowsSignature === internalInflowsSignature) return hit.state;
 
   const fresh = reduceCostBasis(
     initialCostBasisState,
-    account.operations,
+    operations,
     account,
     countervalues,
     fiat,
     options,
   );
-  cache.set(key, fresh);
+  rememberCostBasis(account.id, fiatKey, key, { internalInflowsSignature, state: fresh });
   return fresh;
+}
+
+function rememberCostBasis(
+  accountId: string,
+  fiatKey: string,
+  key: string,
+  entry: CacheEntry,
+): void {
+  const prefix = `${accountId}|${fiatKey}|`;
+  for (const existing of cache.keys()) {
+    if (existing.startsWith(prefix)) cache.delete(existing);
+  }
+  cache.set(key, entry);
 }
 
 export function invalidatePnLCache(accountId?: string): void {

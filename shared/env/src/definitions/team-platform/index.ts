@@ -67,18 +67,13 @@ const teamPlatform = {
     parser: boolParser,
     desc: "Show a performance overlay on the app UI",
   },
-  STORAGE_PERFORMANCE_OVERLAY: {
-    def: false,
-    parser: boolParser,
-    desc: "Show a performance overlay on the app storage",
-  },
   JS_THREAD_MONITOR: {
     def: false,
     parser: boolParser,
     desc: "Show JS thread stall monitor overlay",
   },
   CLOUD_SYNC_API_STAGING: {
-    def: "https://cloud-sync-backend.api.aws.stg.ldg-tech.com",
+    def: "https://cloud-sync-backend.api.ledger-test.com",
     parser: stringParser,
     desc: "wallet sync api staging base url",
   },
@@ -88,7 +83,7 @@ const teamPlatform = {
     desc: "wallet sync api production base url",
   },
   TRUSTCHAIN_API_STAGING: {
-    def: "https://trustchain-backend.api.aws.stg.ldg-tech.com",
+    def: "https://trustchain-backend.api.ledger-test.com",
     parser: stringParser,
     desc: "Trustchain API Staging",
   },
@@ -96,26 +91,6 @@ const teamPlatform = {
     def: "https://trustchain.api.live.ledger.com",
     parser: stringParser,
     desc: "Trustchain API Prod",
-  },
-  LEDGER_AUTH_KEYCLOAK_BASE_URL_STAGING: {
-    def: "https://keycloak.api.live.aws.stg.ldg-tech.com",
-    parser: stringParser,
-    desc: "Keycloak base URL for Ledger authenticated APIs (staging)",
-  },
-  LEDGER_AUTH_KEYCLOAK_BASE_URL_PROD: {
-    def: "https://global.api.prd.ledger.com/keycloak",
-    parser: stringParser,
-    desc: "Keycloak base URL for Ledger authenticated APIs (production)",
-  },
-  LEDGER_AUTH_KEYCLOAK_REALM: {
-    def: "ledger-bc-customers",
-    parser: stringParser,
-    desc: "Keycloak realm for Ledger authenticated APIs",
-  },
-  LEDGER_AUTH_CLIENT_ID: {
-    def: "ledger-keycloak",
-    parser: stringParser,
-    desc: "Keycloak client ID for Ledger authenticated APIs",
   },
 };
 

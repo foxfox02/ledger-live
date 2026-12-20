@@ -1,8 +1,16 @@
 {
   "files": [],
   "references": [
+    { "path": "./env" },
     { "path": "./shell" },
     { "path": "./feature-flags/" },
+    { "path": "./pay-card" },
+    { "path": "./trustchain" },
+    { "path": "./cloud-sync" },
+    { "path": "./device-onboarding" },
+    { "path": "./app-config" },
+    { "path": "./account-detail" },
+    { "path": "./predictions" },
     { "path": "./registry" },
     { "path": "./transport" },
     { "path": "./transport-panel" },

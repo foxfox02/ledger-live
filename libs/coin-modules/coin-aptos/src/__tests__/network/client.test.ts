@@ -1,7 +1,7 @@
-import { ApolloClient } from "@apollo/client";
 import {
   AccountAddress,
   Aptos,
+  AptosApiError,
   ChainId,
   Ed25519PublicKey,
   Hex,
@@ -19,9 +19,7 @@ import { AptosAPI } from "../../network";
 import { AptosBalance, AptosTransaction } from "../../types";
 
 jest.mock("@aptos-labs/ts-sdk");
-jest.mock("@apollo/client");
 let mockedAptos: jest.Mocked<any>;
-let mockedApolloClient: jest.Mocked<any>;
 let mockedPost = jest.fn();
 let mockedHex: jest.Mocked<any>;
 
@@ -32,7 +30,6 @@ describe("Aptos API", () => {
   beforeEach(() => {
     mockedAptos = jest.mocked(Aptos);
     mockedHex = jest.mocked(Hex);
-    mockedApolloClient = jest.mocked(ApolloClient);
     mockedPost = jest.mocked(postAptosFullNode);
   });
 
@@ -85,6 +82,9 @@ describe("Aptos API", () => {
   describe("getAccountInfo", () => {
     it("calls getCoinBalance, fetchTransactions and getHeight", async () => {
       mockedAptos.mockImplementation(() => ({
+        queryIndexer: jest
+          .fn()
+          .mockResolvedValue({ account_transactions: [{ transaction_version: 1 }] }),
         view: jest.fn().mockReturnValue(["123"]),
         getTransactionByVersion: jest.fn().mockReturnValue({
           type: "user_transaction",
@@ -126,16 +126,6 @@ describe("Aptos API", () => {
         }),
       );
 
-      mockedApolloClient.mockImplementation(() => ({
-        query: async () => ({
-          data: {
-            account_transactions: [{ transaction_version: 1 }],
-          },
-          loading: false,
-          networkStatus: 7,
-        }),
-      }));
-
       const api = new AptosAPI("aptos");
       const accountInfo = await api.getAccountInfo("APTOS_1_ADDRESS", "1");
 
@@ -155,6 +145,9 @@ describe("Aptos API", () => {
 
     it("return balance = 0 if it fails to fetch balance", async () => {
       mockedAptos.mockImplementation(() => ({
+        queryIndexer: jest
+          .fn()
+          .mockResolvedValue({ account_transactions: [{ transaction_version: 1 }] }),
         view: jest.fn().mockImplementation(() => {
           throw new Error("error");
         }),
@@ -192,16 +185,6 @@ describe("Aptos API", () => {
         }),
       );
 
-      mockedApolloClient.mockImplementation(() => ({
-        query: async () => ({
-          data: {
-            account_transactions: [{ transaction_version: 1 }],
-          },
-          loading: false,
-          networkStatus: 7,
-        }),
-      }));
-
       const api = new AptosAPI("aptos");
       const accountInfo = await api.getAccountInfo("APTOS_1_ADDRESS", "1");
 
@@ -221,6 +204,9 @@ describe("Aptos API", () => {
 
     it("returns no transactions if it the address is empty", async () => {
       mockedAptos.mockImplementation(() => ({
+        queryIndexer: jest
+          .fn()
+          .mockResolvedValue({ account_transactions: [{ transaction_version: 1 }] }),
         view: jest.fn().mockReturnValue(["123"]),
         getTransactionByVersion: jest.fn().mockReturnValue({
           type: "user_transaction",
@@ -262,16 +248,6 @@ describe("Aptos API", () => {
         }),
       );
 
-      mockedApolloClient.mockImplementation(() => ({
-        query: async () => ({
-          data: {
-            account_transactions: [{ transaction_version: 1 }],
-          },
-          loading: false,
-          networkStatus: 7,
-        }),
-      }));
-
       const api = new AptosAPI("aptos");
       const accountInfo = await api.getAccountInfo("", "1");
 
@@ -282,6 +258,9 @@ describe("Aptos API", () => {
 
     it("returns transaction with amount equals to zero when no account found", async () => {
       mockedAptos.mockImplementation(() => ({
+        queryIndexer: jest
+          .fn()
+          .mockResolvedValue({ account_transactions: [{ transaction_version: 1 }] }),
         view: jest.fn().mockReturnValue(["123"]),
         getTransactionByVersion: jest.fn().mockReturnValue({
           type: "user_transaction",
@@ -318,16 +297,6 @@ describe("Aptos API", () => {
         }),
       );
 
-      mockedApolloClient.mockImplementation(() => ({
-        query: async () => ({
-          data: {
-            account_transactions: [{ transaction_version: 1 }],
-          },
-          loading: false,
-          networkStatus: 7,
-        }),
-      }));
-
       const api = new AptosAPI("aptos");
       const accountInfo = await api.getAccountInfo("", "1");
 
@@ -338,6 +307,9 @@ describe("Aptos API", () => {
 
     it("returns a null transaction if it fails to getTransactionByVersion", async () => {
       mockedAptos.mockImplementation(() => ({
+        queryIndexer: jest
+          .fn()
+          .mockResolvedValue({ account_transactions: [{ transaction_version: 1 }] }),
         view: jest.fn().mockReturnValue(["123"]),
         getTransactionByVersion: jest.fn().mockImplementation(() => {
           throw new Error("error");
@@ -378,22 +350,52 @@ describe("Aptos API", () => {
         }),
       );
 
-      mockedApolloClient.mockImplementation(() => ({
-        query: async () => ({
-          data: {
-            account_transactions: [{ transaction_version: 1 }],
-          },
-          loading: false,
-          networkStatus: 7,
-        }),
-      }));
-
       const api = new AptosAPI("aptos");
       const accountInfo = await api.getAccountInfo(APTOS_ASSET_ID, "1");
       expect(accountInfo.balance).toEqual(new BigNumber(123));
       expect(accountInfo.transactions).toEqual([null]);
       expect(accountInfo.blockHeight).toEqual(999);
     });
+
+    it.each([
+      TransactionResponseType.BlockMetadata,
+      TransactionResponseType.StateCheckpoint,
+      TransactionResponseType.Genesis,
+    ])(
+      "returns a null transaction without fetching its block when the indexed version is a %s",
+      async type => {
+        const getBlockByVersion = jest.fn();
+        mockedAptos.mockImplementation(() => ({
+          queryIndexer: jest
+            .fn()
+            .mockResolvedValue({ account_transactions: [{ transaction_version: 1 }] }),
+          view: jest.fn().mockReturnValue(["123"]),
+          getTransactionByVersion: jest.fn().mockReturnValue({ type, version: "1" }),
+          getBlockByVersion,
+          getCurrentFungibleAssetBalances: jest.fn().mockResolvedValue([
+            {
+              asset_type: APTOS_ASSET_ID,
+              amount: new BigNumber(123),
+            },
+          ]),
+        }));
+
+        mockedNetwork.mockResolvedValue({
+          data: { block_height: "999" },
+          status: 200,
+          headers: {} as any,
+          statusText: "",
+          config: {
+            headers: {} as any,
+          },
+        });
+
+        const api = new AptosAPI("aptos");
+        const accountInfo = await api.getAccountInfo(APTOS_ASSET_ID, "1");
+        expect(accountInfo.transactions).toEqual([null]);
+        expect(getBlockByVersion).not.toHaveBeenCalled();
+      },
+    );
   });
 
   describe("estimateGasPrice", () => {
@@ -1292,6 +1294,60 @@ describe("Aptos API", () => {
 
       expect(ops.items).toHaveLength(2);
       expect(ops.next).toBeUndefined();
+    });
+
+    it("fetches the whole history without a block lookup when minHeight is 0", async () => {
+      const mockGetBlockByHeight = jest.fn();
+      mockedAptos.mockImplementation(() => ({ getBlockByHeight: mockGetBlockByHeight }));
+
+      const api = new AptosAPI("aptos");
+      api.getAccountInfo = jest.fn().mockResolvedValue({ transactions: [] });
+
+      await api.listOperations("0x12345", 0);
+
+      expect(mockGetBlockByHeight).not.toHaveBeenCalled();
+      expect(api.getAccountInfo).toHaveBeenCalledWith(expect.any(String), undefined);
+    });
+
+    it("starts from the first transaction version of the minHeight block, inclusive", async () => {
+      const mockGetBlockByHeight = jest.fn().mockResolvedValue({ first_version: "2788851123" });
+      mockedAptos.mockImplementation(() => ({ getBlockByHeight: mockGetBlockByHeight }));
+
+      const api = new AptosAPI("aptos");
+      api.getAccountInfo = jest.fn().mockResolvedValue({ transactions: [] });
+
+      await api.listOperations("0x12345", 352397553);
+
+      expect(mockGetBlockByHeight).toHaveBeenCalledWith({ blockHeight: 352397553 });
+      expect(api.getAccountInfo).toHaveBeenCalledWith(expect.any(String), "2788851122");
+    });
+
+    it("returns no operations when the minHeight block does not exist yet", async () => {
+      const notFound = Object.assign(Object.create(AptosApiError.prototype), { status: 404 });
+      mockedAptos.mockImplementation(() => ({
+        getBlockByHeight: jest.fn().mockRejectedValue(notFound),
+      }));
+
+      const api = new AptosAPI("aptos");
+      api.getAccountInfo = jest.fn();
+
+      const ops = await api.listOperations("0x12345", 999999999999);
+
+      expect(ops).toEqual({ items: [], next: undefined });
+      expect(api.getAccountInfo).not.toHaveBeenCalled();
+    });
+
+    it("rethrows any other block lookup error", async () => {
+      const serverError = Object.assign(Object.create(AptosApiError.prototype), { status: 500 });
+      mockedAptos.mockImplementation(() => ({
+        getBlockByHeight: jest.fn().mockRejectedValue(serverError),
+      }));
+
+      const api = new AptosAPI("aptos");
+      api.getAccountInfo = jest.fn();
+
+      await expect(api.listOperations("0x12345", 352397553)).rejects.toBe(serverError);
+      expect(api.getAccountInfo).not.toHaveBeenCalled();
     });
   });
 });

@@ -3,15 +3,18 @@ import styled from "styled-components";
 import { useDispatch } from "LLD/hooks/redux";
 import { Trans, useTranslation } from "react-i18next";
 import type { Account } from "@ledgerhq/types-live";
-import { validateNameEdition } from "@ledgerhq/live-wallet/accountName";
-import { setAccountName as actionSetAccountName } from "@ledgerhq/live-wallet/store";
+import { validateNameEdition } from "@domain/entity-account-name";
+import {
+  setAccountName as actionSetAccountName,
+  useMaybeAccountName,
+} from "~/renderer/reducers/wallet";
 import { AccountNameRequiredError } from "~/errors";
 import { getEnv } from "@shared/env";
 import { urls } from "~/config/urls";
 import { setDataModal } from "~/renderer/actions/modals";
 import { removeAccount, updateAccount } from "~/renderer/actions/accounts";
 import ModalBody from "~/renderer/components/Modal/ModalBody";
-import TrackPage from "~/renderer/analytics/TrackPage";
+import { TrackScreen } from "@shared/analytics-react";
 import Box from "~/renderer/components/Box";
 import Alert from "~/renderer/components/Alert";
 import Input from "~/renderer/components/Input";
@@ -20,7 +23,6 @@ import ConfirmModal from "~/renderer/modals/ConfirmModal";
 import Space from "~/renderer/components/Space";
 import Button from "~/renderer/components/Button";
 import { getTagDerivationMode } from "@ledgerhq/ledger-wallet-framework/derivation";
-import { useMaybeAccountName } from "~/renderer/reducers/wallet";
 
 type Props = {
   onClose?: () => void;
@@ -122,7 +124,7 @@ function AccountSettingRenderBody(props: Props) {
       title={t("account.settings.title")}
       render={() => (
         <>
-          <TrackPage category="Modal" name="AccountSettings" />
+          <TrackScreen category="Modal" name="AccountSettings" />
           <Container>
             <Box>
               <OptionRowTitle>{t("account.settings.accountName.title")}</OptionRowTitle>

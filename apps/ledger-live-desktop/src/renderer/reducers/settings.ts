@@ -1,3 +1,18 @@
+import {
+  selectBlacklistedTokenIds,
+  selectCurrenciesSettings,
+  selectDoNotAskAgainSkipMemo,
+  selectFilterTokenOperationsZeroAmount,
+  selectHideEmptyTokenAccounts,
+  selectHideSmallValueTokenOperations,
+  type SettingsAssetManagementState,
+} from "@domain/entity-settings-asset-management";
+import {
+  selectAutoLockTimeout,
+  selectHideBalance,
+  selectMevProtection,
+} from "@domain/entity-settings-security";
+import { restoreDebugSettings, forgetDebugDevices } from "../actions/debugSettings";
 import { DeviceModelId } from "@ledgerhq/devices";
 import { getBrazeCampaignCutoff } from "@ledgerhq/live-common/braze/anonymousUsers";
 import {
@@ -8,10 +23,10 @@ import {
 import {
   getFiatCurrencyByTicker,
   findFiatCurrencyByTicker,
+  isSanctionedFiatTicker,
   selectSupportedFiats,
   type FiatCurrency,
 } from "@domain/entity-currency-fiat";
-import { OFAC_CURRENCIES } from "@ledgerhq/live-common/currencies/index";
 import { getEnv } from "@shared/env";
 import { Currency } from "@domain/entity-currency";
 import { Unit } from "@domain/entity-currency-unit";
@@ -31,40 +46,29 @@ import {
   LanguageIdsNotFeatureFlagged,
   Languages,
   Locale,
-  OFAC_LOCALES,
 } from "~/config/languages";
 import { getAppLocale } from "~/helpers/systemLocale";
-import regionsByKey from "~/renderer/screens/settings/sections/General/regions.json";
+import { isRegionLocale, toAllowedRegionLocale } from "@features/flow-settings-general";
 import { State } from ".";
 import {
   PURGE_EXPIRED_ANONYMOUS_USER_NOTIFICATIONS,
   SET_HAS_DISMISSED_CONTACTS_FEATURE_INTRODUCTION,
   SET_PRODUCT_TOUR_COMPLETED,
   TOGGLE_MEMOTAG_INFO,
-  TOGGLE_MEV,
   UPDATE_ANONYMOUS_USER_NOTIFICATIONS,
 } from "../actions/constants";
 import { OnboardingUseCase } from "../components/Onboarding/OnboardingUseCase";
 import { Handlers } from "./types";
+import type { AnalyticsConsentInfo } from "@domain/entity-analytics-consent";
 import {
-  needsConsentRenewal,
+  getAnalyticsConsentDecision,
   resolveAnalyticsOptInParams,
-} from "@ledgerhq/live-common/analyticsConsent/index";
+} from "@features/flow-analytics-consent";
 import { selectFeature } from "@shared/feature-flags";
 
+export type { AnalyticsConsentInfo };
+
 /* Initial state */
-
-export type VaultSigner = {
-  enabled: boolean;
-  host: string;
-  workspace: string;
-  token: string;
-};
-
-export type AnalyticsConsentInfo = {
-  consentDate: string | null;
-  privacyPolicyVersion: number | null;
-};
 
 export type SettingsState = {
   loaded: boolean;
@@ -83,14 +87,7 @@ export type SettingsState = {
   region: string | undefined | null;
   orderAccounts: string;
   countervalueFirst: boolean;
-  autoLockTimeout: number;
   selectedTimeRange: PortfolioRange;
-  currenciesSettings: {
-    [currencyId: string]: CurrencySettings;
-  };
-  pairExchanges: {
-    [pair: string]: string | undefined | null;
-  };
   developerMode: boolean;
   shareAnalytics: boolean;
   sharePersonalizedRecommandations: boolean;
@@ -99,36 +96,26 @@ export type SettingsState = {
   lastUsedVersion: string;
   dismissedBanners: string[];
   accountsViewMode: "card" | "list";
-  showAccountsHelperBanner: boolean;
-  mevProtection: boolean;
-  hideEmptyTokenAccounts: boolean;
-  filterTokenOperationsZeroAmount: boolean;
-  hideSmallValueTokenOperations: boolean;
   sidebarCollapsed: boolean;
-  discreetMode: boolean;
-  starredAccountIds?: string[];
-  blacklistedTokenIds: string[];
   deepLinkUrl: string | undefined | null;
   lastSeenCustomImage: {
     size: number;
     hash: string;
   };
-  firstTimeLend: boolean;
   showClearCacheBanner: boolean;
   // developer settings
   allowDebugApps: boolean;
   allowReactQueryDebug: boolean;
   allowExperimentalApps: boolean;
   enablePlatformDevTools: boolean;
+  hideNightlyLayer: boolean;
   catalogProvider: string;
   USBTroubleshootingIndex?: number;
-  enableLearnPageStagingUrl?: boolean;
   swap: {
     hasAcceptedIPSharing: boolean;
     selectableCurrencies: string[];
     acceptedProviders: string[];
   };
-  vaultSigner: VaultSigner;
   hasSeenAnalyticsOptInPrompt: boolean;
   dismissedContentCards: { [key: string]: number };
   anonymousBrazeId: string | null;
@@ -139,15 +126,14 @@ export type SettingsState = {
   lastOnboardedDevice: Device | null;
   alwaysShowMemoTagInfo: boolean;
   anonymousUserNotifications: { LNSUpsell?: number } & Record<string, number>;
-  hasSeenWalletV4Tour: boolean;
   hasSeenQ2Tour: boolean;
+  hasSeenQ3Tour: boolean;
   productTourCompleted: boolean;
   hasDismissedContactsFeatureIntroduction: boolean;
   hasClickedRecover: boolean;
-  doNotAskAgainSkipMemo: boolean;
   deprecationDoNotRemind: string[];
   lastAnalyticsConsentDate: string | null;
-  privacyPolicyVersion: number | null;
+  privacyPolicyVersion: number | string | null;
 };
 
 export const getInitialLanguageAndLocale = (): { language: Language; locale: Locale } => {
@@ -174,7 +160,6 @@ export const getInitialLanguageAndLocale = (): { language: Language; locale: Loc
 };
 
 const DEFAULT_COUNTERVALUE_TICKER = "USD";
-const OFAC_CURRENCIES_SET = new Set(OFAC_CURRENCIES);
 
 export const INITIAL_STATE: SettingsState = {
   hasCompletedOnboarding: false,
@@ -184,10 +169,7 @@ export const INITIAL_STATE: SettingsState = {
   region: null,
   orderAccounts: "balance|desc",
   countervalueFirst: false,
-  autoLockTimeout: 10,
   selectedTimeRange: "day",
-  currenciesSettings: {},
-  pairExchanges: {},
   developerMode: !!process.env.__DEV__,
   loaded: false,
   shareAnalytics: false,
@@ -201,41 +183,31 @@ export const INITIAL_STATE: SettingsState = {
   lastUsedVersion: __APP_VERSION__,
   dismissedBanners: [],
   accountsViewMode: "list",
-  showAccountsHelperBanner: true,
-  hideEmptyTokenAccounts: getEnv("HIDE_EMPTY_TOKEN_ACCOUNTS"),
-  filterTokenOperationsZeroAmount: getEnv("FILTER_ZERO_AMOUNT_ERC20_EVENTS"),
-  hideSmallValueTokenOperations: false,
   sidebarCollapsed: false,
-  discreetMode: false,
   preferredDeviceModel: DeviceModelId.nanoS,
   hasInstalledApps: true,
   lastSeenDevice: null,
-  mevProtection: true,
   devicesModelList: [],
   lastSeenCustomImage: {
     size: 0,
     hash: "",
   },
   latestFirmware: null,
-  blacklistedTokenIds: [],
   deepLinkUrl: null,
-  firstTimeLend: false,
   showClearCacheBanner: false,
   // developer settings
   allowDebugApps: false,
   allowReactQueryDebug: false,
   allowExperimentalApps: false,
   enablePlatformDevTools: false,
+  hideNightlyLayer: false,
   catalogProvider: "production",
-  enableLearnPageStagingUrl: false,
   USBTroubleshootingIndex: undefined,
   swap: {
     hasAcceptedIPSharing: false,
     acceptedProviders: [],
     selectableCurrencies: [],
   },
-  // Vault
-  vaultSigner: { enabled: false, host: "", token: "", workspace: "" },
   // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
   dismissedContentCards: {} as Record<string, number>,
   anonymousBrazeId: null,
@@ -249,12 +221,11 @@ export const INITIAL_STATE: SettingsState = {
   lastOnboardedDevice: null,
   alwaysShowMemoTagInfo: true,
   anonymousUserNotifications: {},
-  hasSeenWalletV4Tour: false,
   hasSeenQ2Tour: false,
+  hasSeenQ3Tour: false,
   productTourCompleted: false,
   hasDismissedContactsFeatureIntroduction: false,
   hasClickedRecover: false,
-  doNotAskAgainSkipMemo: false,
   deprecationDoNotRemind: [],
   lastAnalyticsConsentDate: null,
   privacyPolicyVersion: null,
@@ -274,13 +245,13 @@ export const AFTER_ONBOARDING_STATE: SettingsState = {
 /* Handlers */
 
 type HandlersPayloads = {
+  [restoreDebugSettings.type]: undefined;
+  [forgetDebugDevices.type]: undefined;
   SAVE_SETTINGS: Partial<SettingsState>;
   /** Merges into `analyticsConsentInfo` and keeps `lastAnalyticsConsentDate` / `privacyPolicyVersion` in sync. */
   SAVE_ANALYTICS_CONSENT_INFO: Partial<AnalyticsConsentInfo>;
   FETCH_SETTINGS: Partial<SettingsState>;
   SETTINGS_DISMISS_BANNER: string;
-  SHOW_TOKEN: string;
-  BLACKLIST_TOKEN: string;
   LAST_SEEN_DEVICE_INFO: {
     lastSeenDevice: DeviceModelInfo;
     latestFirmware: FirmwareUpdateContext;
@@ -292,7 +263,6 @@ type HandlersPayloads = {
     imageSize: number;
     imageHash: string;
   };
-  SET_VAULT_SIGNER: VaultSigner;
   SET_HAS_SEEN_ANALYTICS_OPT_IN_PROMPT: boolean;
   SET_DISMISSED_CONTENT_CARDS: {
     id: string;
@@ -301,7 +271,6 @@ type HandlersPayloads = {
   REMOVE_DISMISSED_CONTENT_CARDS: { ids: string[] };
   CLEAR_DISMISSED_CONTENT_CARDS: { now: Date };
   SET_ANONYMOUS_BRAZE_ID: string;
-  SET_CURRENCY_SETTINGS: { key: string; value: CurrencySettings };
 
   MARKET_ADD_STARRED_COINS: string;
   MARKET_REMOVE_STARRED_COINS: string;
@@ -313,13 +282,12 @@ type HandlersPayloads = {
   SET_LAST_ONBOARDED_DEVICE: Device | null;
 
   [PURGE_EXPIRED_ANONYMOUS_USER_NOTIFICATIONS]: { now: Date };
-  [TOGGLE_MEV]: boolean;
   [TOGGLE_MEMOTAG_INFO]: boolean;
   [UPDATE_ANONYMOUS_USER_NOTIFICATIONS]: {
     notifications: Record<string, number>;
   };
-  SET_HAS_SEEN_WALLET_V4_TOUR: boolean;
   SET_HAS_SEEN_Q2_TOUR: boolean;
+  SET_HAS_SEEN_Q3_TOUR: boolean;
   [SET_PRODUCT_TOUR_COMPLETED]: boolean;
   [SET_HAS_DISMISSED_CONTACTS_FEATURE_INTRODUCTION]: boolean;
   SET_HAS_CLICKED_RECOVER: boolean;
@@ -347,6 +315,13 @@ export function filterValidSettings(
 }
 
 const handlers: SettingsHandlers = {
+  [restoreDebugSettings.type]: state => ({ ...INITIAL_STATE, loaded: state.loaded }),
+  [forgetDebugDevices.type]: state => ({
+    ...state,
+    lastSeenDevice: null,
+    lastOnboardedDevice: null,
+    devicesModelList: [],
+  }),
   SAVE_SETTINGS: (state, { payload }) => {
     if (!payload) return state;
     const filteredPayload = filterValidSettings(payload);
@@ -390,20 +365,6 @@ const handlers: SettingsHandlers = {
     ...state,
     dismissedBanners: [...state.dismissedBanners, bannerId],
   }),
-  SHOW_TOKEN: (state, { payload: tokenId }) => {
-    const ids = state.blacklistedTokenIds;
-    return {
-      ...state,
-      blacklistedTokenIds: ids.filter(id => id !== tokenId),
-    };
-  },
-  BLACKLIST_TOKEN: (state, { payload: tokenId }) => {
-    const ids = state.blacklistedTokenIds;
-    return {
-      ...state,
-      blacklistedTokenIds: [...new Set([...ids, tokenId])],
-    };
-  },
   LAST_SEEN_DEVICE_INFO: (state, { payload }) => ({
     ...state,
     lastSeenDevice: Object.assign({}, state.lastSeenDevice, payload.lastSeenDevice),
@@ -434,17 +395,6 @@ const handlers: SettingsHandlers = {
       size: payload.imageSize,
       hash: payload.imageHash,
     },
-  }),
-  SET_CURRENCY_SETTINGS: (state: SettingsState, { payload }) => ({
-    ...state,
-    currenciesSettings: {
-      ...state.currenciesSettings,
-      [payload.key]: payload.value,
-    },
-  }),
-  SET_VAULT_SIGNER: (state: SettingsState, { payload }) => ({
-    ...state,
-    vaultSigner: payload,
   }),
   DEPRECATION_DO_NOT_REMIND: (state: SettingsState, { payload }) => {
     return {
@@ -534,10 +484,6 @@ const handlers: SettingsHandlers = {
       ? state
       : { ...state, anonymousUserNotifications: next };
   },
-  [TOGGLE_MEV]: (state: SettingsState, { payload }) => ({
-    ...state,
-    mevProtection: payload,
-  }),
   [TOGGLE_MEMOTAG_INFO]: (state: SettingsState, { payload }) => ({
     ...state,
     alwaysShowMemoTagInfo: payload,
@@ -552,13 +498,13 @@ const handlers: SettingsHandlers = {
       ...notifications,
     },
   }),
-  SET_HAS_SEEN_WALLET_V4_TOUR: (state: SettingsState, { payload }) => ({
-    ...state,
-    hasSeenWalletV4Tour: payload,
-  }),
   SET_HAS_SEEN_Q2_TOUR: (state: SettingsState, { payload }) => ({
     ...state,
     hasSeenQ2Tour: payload,
+  }),
+  SET_HAS_SEEN_Q3_TOUR: (state: SettingsState, { payload }) => ({
+    ...state,
+    hasSeenQ3Tour: payload,
   }),
   [SET_PRODUCT_TOUR_COMPLETED]: (state: SettingsState, { payload }) => ({
     ...state,
@@ -668,11 +614,11 @@ export function getsupportedCountervalues(fiats: FiatCurrency[]): SupportedCount
 // TODO refactor selectors to *Selector naming convention
 
 export const settingsStoreSelector = (state: State): SettingsState => state.settings;
-export const discreetModeSelector = (state: State): boolean => state.settings.discreetMode === true;
+export const discreetModeSelector = (state: State): boolean => selectHideBalance(state);
 export const lastSeenCustomImageSelector = (state: State) => state.settings.lastSeenCustomImage;
 export const deepLinkUrlSelector = (state: State) => state.settings.deepLinkUrl;
 export const counterValueCurrencyLocalSelector = (state: SettingsState): Currency => {
-  if (OFAC_CURRENCIES_SET.has(state.counterValue)) {
+  if (isSanctionedFiatTicker(state.counterValue)) {
     return getFiatCurrencyByTicker(DEFAULT_COUNTERVALUE_TICKER);
   }
   return (
@@ -707,16 +653,13 @@ export const languageSelector = (state: State): Language => {
   return getInitialLanguageAndLocale().language;
 };
 
-const isValidRegionLocale = (locale: string) => {
-  return Object.hasOwn(regionsByKey, locale);
-};
 const localeFallbackToLanguageSelector = (
   state: State,
 ): {
   locale: string;
 } => {
   const { language, locale, region } = state.settings;
-  const localeWithoutOFAC = locale && OFAC_LOCALES.includes(locale) ? "en-US" : locale;
+  const localeWithoutOFAC = locale && toAllowedRegionLocale(locale);
   if (!localeWithoutOFAC && language) {
     /*
       Handle settings data saved with the old logic, where the region settings'
@@ -725,11 +668,11 @@ const localeFallbackToLanguageSelector = (
         e.g: for "fr-BE" we would only save {region: "BE"}
     */
     const potentialLocale = region ? `${language}-${region}` : language;
-    if (isValidRegionLocale(potentialLocale))
+    if (isRegionLocale(potentialLocale))
       return {
         locale: potentialLocale,
       };
-  } else if (localeWithoutOFAC && isValidRegionLocale(localeWithoutOFAC))
+  } else if (localeWithoutOFAC && isRegionLocale(localeWithoutOFAC))
     return {
       locale: localeWithoutOFAC,
     };
@@ -746,7 +689,7 @@ export const localeSelector = createSelector(
 export const getOrderAccounts = (state: State) => state.settings.orderAccounts;
 export const areSettingsLoaded = (state: State) => state.settings.loaded;
 export const currencySettingsLocaleSelector = (
-  settings: SettingsState,
+  settings: Pick<SettingsAssetManagementState, "currenciesSettings">,
   currency: Currency,
 ): CurrencySettings => {
   const currencySettings = Object.keys(settings.currenciesSettings)?.includes(currency.ticker)
@@ -767,8 +710,8 @@ export const confirmationsNbForCurrencySelector = (
     currency: CryptoCurrency;
   },
 ): number => {
-  const obj = state.settings.currenciesSettings[currency.ticker];
-  if (obj) return obj.confirmationsNb;
+  const obj = selectCurrenciesSettings(state)[currency.ticker];
+  if (obj?.confirmationsNb !== undefined) return obj.confirmationsNb;
   const defs = currencySettingsDefaults(currency);
   return defs.confirmationsNb ? defs.confirmationsNb.def : 0;
 };
@@ -781,7 +724,7 @@ export const unitForCurrencySelector = (
     currency: CryptoCurrency;
   },
 ): Unit => {
-  const obj = state.settings.currenciesSettings[currency.ticker];
+  const obj = selectCurrenciesSettings(state)[currency.ticker];
   if (obj?.unit) return obj.unit;
   const defs = currencySettingsDefaults(currency);
   return defs.unit;
@@ -799,7 +742,7 @@ export const preferredDeviceModelSelector = (state: State) => state.settings.pre
 export const sidebarCollapsedSelector = (state: State) => state.settings.sidebarCollapsed;
 export const accountsViewModeSelector = (state: State) => state.settings.accountsViewMode;
 export const crashReportingSelector = (state: State) => state.settings.crashReporting;
-export const autoLockTimeoutSelector = (state: State) => state.settings.autoLockTimeout;
+export const autoLockTimeoutSelector = (state: State) => selectAutoLockTimeout(state);
 export const shareAnalyticsSelector = (state: State) => state.settings.shareAnalytics;
 export const sharePersonalizedRecommendationsSelector = (state: State) =>
   state.settings.sharePersonalizedRecommandations;
@@ -810,18 +753,16 @@ export const analyticsConsentInfoSelector = (state: State): AnalyticsConsentInfo
     privacyPolicyVersion: null,
   };
 
-// Plain selector (not createSelector): wall-clock "now" is not in Redux, so the consent window must be recomputed on every read.
 export const trackingEnabledSelector = (state: State) => {
   const s = state.settings;
   const analyticsOptIn = state.featureFlags?.resolved?.analyticsOptIn;
 
   if (analyticsOptIn?.enabled) {
-    if (!s.lastAnalyticsConsentDate) {
-      return false;
-    }
-
-    const { consentValidityDays } = resolveAnalyticsOptInParams(analyticsOptIn);
-    if (needsConsentRenewal(s.lastAnalyticsConsentDate, consentValidityDays)) {
+    const decision = getAnalyticsConsentDecision(
+      analyticsConsentInfoSelector(state),
+      resolveAnalyticsOptInParams(analyticsOptIn),
+    );
+    if (decision.kind === "renewal") {
       return false;
     }
   }
@@ -840,23 +781,21 @@ export const allowDebugReactQuerySelector = (state: State) => state.settings.all
 export const allowExperimentalAppsSelector = (state: State) => state.settings.allowExperimentalApps;
 export const enablePlatformDevToolsSelector = (state: State) =>
   state.settings.enablePlatformDevTools;
+export const hideNightlyLayerSelector = (state: State) => state.settings.hideNightlyLayer;
 export const catalogProviderSelector = (state: State) => state.settings.catalogProvider;
-export const enableLearnPageStagingUrlSelector = (state: State) =>
-  state.settings.enableLearnPageStagingUrl;
-export const blacklistedTokenIdsSelector = (state: State) => state.settings.blacklistedTokenIds;
+export const blacklistedTokenIdsSelector = (state: State) => selectBlacklistedTokenIds(state);
 export const hasCompletedOnboardingSelector = (state: State) =>
   state.settings.hasCompletedOnboarding || getEnv("SKIP_ONBOARDING");
 const EMPTY_DISMISSED_BANNERS: string[] = [];
 export const dismissedBannersSelector = (state: State) =>
   state.settings.dismissedBanners || EMPTY_DISMISSED_BANNERS;
-export const hideEmptyTokenAccountsSelector = (state: State) =>
-  state.settings.hideEmptyTokenAccounts;
+export const hideEmptyTokenAccountsSelector = (state: State) => selectHideEmptyTokenAccounts(state);
 export const filterTokenOperationsZeroAmountSelector = (state: State) =>
-  state.settings.filterTokenOperationsZeroAmount;
+  selectFilterTokenOperationsZeroAmount(state);
 export const hideSmallValueTokenOperationsSelector = (state: State) =>
-  state.settings.hideSmallValueTokenOperations;
+  selectHideSmallValueTokenOperations(state);
 
-export const doNotAskAgainSkipMemoSelector = (state: State) => state.settings.doNotAskAgainSkipMemo;
+export const doNotAskAgainSkipMemoSelector = (state: State) => selectDoNotAskAgainSkipMemo(state);
 export const lastSeenDeviceSelector = (state: State): DeviceModelInfo | null | undefined => {
   const { lastSeenDevice } = state.settings;
   if (!lastSeenDevice || !Object.values(DeviceModelId).includes(lastSeenDevice.modelId))
@@ -869,9 +808,6 @@ export const latestFirmwareSelector = (state: State) => state.settings.latestFir
 export const swapSelectableCurrenciesSelector = (state: State) =>
   state.settings.swap.selectableCurrencies;
 export const showClearCacheBannerSelector = (state: State) => state.settings.showClearCacheBanner;
-export const overriddenFeatureFlagsSelector = (state: State) => state.featureFlags.overrides;
-export const featureFlagsButtonVisibleSelector = (state: State) => state.featureFlags.bannerVisible;
-export const vaultSignerSelector = (state: State) => state.settings.vaultSigner;
 export const supportedCounterValuesSelector = createSelector(
   selectSupportedFiats,
   getsupportedCountervalues,
@@ -881,19 +817,22 @@ export const hasSeenAnalyticsOptInPromptSelector = (state: State) =>
 export const dismissedContentCardsSelector = (state: State) => state.settings.dismissedContentCards;
 export const anonymousBrazeIdSelector = (state: State) => state.settings.anonymousBrazeId;
 
-export const starredMarketCoinsSelector = (state: State) => state.settings.starredMarketCoins;
+const EMPTY_STARRED_MARKET_COINS: string[] = [];
+
+export const starredMarketCoinsSelector = (state: State): string[] =>
+  state.settings.starredMarketCoins ?? EMPTY_STARRED_MARKET_COINS;
 export const hasBeenUpsoldRecoverSelector = (state: State) => state.settings.hasBeenUpsoldRecover;
 export const onboardingUseCaseSelector = (state: State) => state.settings.onboardingUseCase;
 export const hasBeenRedirectedToPostOnboardingSelector = (state: State) =>
   state.settings.hasBeenRedirectedToPostOnboarding;
 export const lastOnboardedDeviceSelector = (state: State) => state.settings.lastOnboardedDevice;
 
-export const mevProtectionSelector = (state: State) => state.settings.mevProtection;
+export const mevProtectionSelector = (state: State) => selectMevProtection(state);
 export const alwaysShowMemoTagInfoSelector = (state: State) => state.settings.alwaysShowMemoTagInfo;
 export const anonymousUserNotificationsSelector = (state: State) =>
   state.settings.anonymousUserNotifications;
-export const hasSeenWalletV4TourSelector = (state: State) => state.settings.hasSeenWalletV4Tour;
 export const hasSeenQ2TourSelector = (state: State) => state.settings.hasSeenQ2Tour;
+export const hasSeenQ3TourSelector = (state: State) => state.settings.hasSeenQ3Tour;
 export const productTourCompletedSelector = (state: State) => state.settings.productTourCompleted;
 
 export const hasDismissedContactsFeatureIntroductionSelector = (state: State) =>

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@support/jest/devtools/web";
 import userEvent from "@testing-library/user-event";
 import type { FlagDisplayState } from "../../types";
 import { FlagDetailsDialog } from "./FlagDetailsDialog";
@@ -24,6 +24,24 @@ describe("FlagDetailsDialog", () => {
   it("labels the dialog with the selected flag id", () => {
     render(<FlagDetailsDialog {...makeProps()} />);
     expect(screen.getByRole("dialog", { name: "mockFeature" })).toBeInTheDocument();
+  });
+
+  it("lists the params of the resolved value", () => {
+    const display: FlagDisplayState = {
+      ...baseDisplay,
+      resolved: { enabled: true, params: { analyticsBanner: true, excludedCurrencyIds: [] } },
+    };
+    render(<FlagDetailsDialog {...makeProps({ display })} />);
+
+    const params = screen.getByRole("region", { name: "Params" });
+    expect(params).toHaveTextContent("1 active of 2");
+    expect(params).toHaveTextContent("analyticsBanner");
+    expect(params).toHaveTextContent("excludedCurrencyIds");
+  });
+
+  it("shows no params section for a flag without params", () => {
+    render(<FlagDetailsDialog {...makeProps()} />);
+    expect(screen.queryByRole("region", { name: "Params" })).not.toBeInTheDocument();
   });
 
   it("seeds the JSON editor with the resolved value", () => {

@@ -1,8 +1,10 @@
 name: "[CI] - PR Title - Auto Update from Labels"
 run-name: "@PR • Title update triggered by ${{ github.actor }} ${{ format('on branch {0}', github.head_ref) }}"
 
+# pull_request_target is required for fork PR write access (retitle from labels).
+# No PR code is checked out, so the elevated token cannot execute attacker-controlled code.
 on:
-  pull_request_target:
+  pull_request_target: # zizmor: ignore[dangerous-triggers]
     types: [labeled, unlabeled]
 
 jobs:
@@ -14,10 +16,11 @@ jobs:
     steps:
       - name: generate token
         id: generate-token
-        uses: actions/create-github-app-token@29824e69f54612133e76f7eaac726eef6c875baf # 2.2.1
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
-          app-id: ${{ secrets.GH_BOT_APP_ID }}
+          client-id: ${{ secrets.GH_BOT_APP_ID }}
           private-key: ${{ secrets.GH_BOT_PRIVATE_KEY }}
+          permission-pull-requests: write
 
       - name: Update PR Title from Labels
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0

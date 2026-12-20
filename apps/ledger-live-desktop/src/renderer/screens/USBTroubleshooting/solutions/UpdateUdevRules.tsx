@@ -7,12 +7,7 @@ import BulletRow from "~/renderer/components/BulletRow";
 import Text from "~/renderer/components/Text";
 import IconCopy from "~/renderer/icons/Copy";
 import illustration from "~/renderer/images/USBTroubleshooting/illus1.png";
-let clipboard: Electron.Clipboard | null = null;
-if (!process.env.STORYBOOK_ENV) {
-  // eslint-disable-next-line @typescript-eslint/no-var-requires
-  const electron = require("electron");
-  clipboard = electron.clipboard; // eslint-disable-line
-}
+import { copyToClipboard } from "@shared/clipboard";
 
 const Pre = styled(Box).attrs({
   selectable: true,
@@ -35,8 +30,8 @@ const snippet =
   "wget -q -O - https://raw.githubusercontent.com/LedgerHQ/udev-rules/master/add_udev_rules.sh | sudo bash";
 const UpdateUdevRulesSolution = ({ number = 1 }: { number?: number }) => {
   const { t } = useTranslation();
-  const onCopy = useCallback(() => {
-    if (clipboard) clipboard.writeText(snippet);
+  const onCopy = useCallback(async () => {
+    await copyToClipboard(snippet);
   }, []);
   return (
     <Wrapper>

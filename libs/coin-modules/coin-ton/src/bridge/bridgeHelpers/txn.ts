@@ -4,9 +4,15 @@ import {
   encodeTokenAccountId,
 } from "@ledgerhq/ledger-wallet-framework/account/index";
 import { encodeOperationId } from "@ledgerhq/ledger-wallet-framework/operation";
+import { TokenCurrency } from "@ledgerhq/ledger-wallet-framework/types";
 import { Operation } from "@ledgerhq/types-live";
-import { Address, BitReader, BitString, Cell, Slice } from "@ton/core";
+import { Address } from "@ton/core";
 import BigNumber from "bignumber.js";
+import type { TonCoinConfig } from "../../config";
+import { failedSendRecipients } from "../../logic/failedSend";
+import { forwardFees } from "../../logic/forwardFees";
+import { decodeForwardPayload } from "../../logic/forwardPayload";
+import type { RejectedJettonTransfer } from "../../logic/traces";
 import { TonOperation } from "../../types";
 import { addressesAreEqual, isAddressValid } from "../../utils";
 import { fetchJettonTransactions, fetchTransactions } from "./api";
@@ -18,17 +24,18 @@ import {
 } from "./api.types";
 
 export async function getTransactions(
+  config: TonCoinConfig,
   addr: string,
   startLt?: string,
 ): Promise<TonTransactionsList> {
-  const txs = await fetchTransactions(addr, { startLt });
+  const txs = await fetchTransactions(config, addr, { startLt });
   if (txs.transactions.length === 0) return txs;
   let tmpTxs: TonTransactionsList;
   let isUncompletedResult = true;
 
   while (isUncompletedResult) {
     const { lt, hash } = txs.transactions[txs.transactions.length - 1];
-    tmpTxs = await fetchTransactions(addr, { startLt, endLt: lt });
+    tmpTxs = await fetchTransactions(config, addr, { startLt, endLt: lt });
     // we found the last transaction
     if (tmpTxs.transactions.length === 1) {
       isUncompletedResult = false;
@@ -44,17 +51,18 @@ export async function getTransactions(
 }
 
 export async function getJettonTransfers(
+  config: TonCoinConfig,
   addr: string,
   startLt?: string,
 ): Promise<TonJettonTransfer[]> {
-  const txs = await fetchJettonTransactions(addr, { startLt });
+  const txs = await fetchJettonTransactions(config, addr, { startLt });
   if (txs.length === 0) return txs;
   let tmpTxs: TonJettonTransfer[];
   let isUncompletedResult = true;
 
   while (isUncompletedResult) {
     const { transaction_hash, transaction_lt } = txs[txs.length - 1];
-    tmpTxs = await fetchJettonTransactions(addr, { startLt, endLt: transaction_lt });
+    tmpTxs = await fetchJettonTransactions(config, addr, { startLt, endLt: transaction_lt });
     // we found the last transaction
     if (tmpTxs.length === 1) {
       isUncompletedResult = false;
@@ -84,8 +92,6 @@ export function mapTxToOps(
   return (tx: TonTransaction): TonOperation[] => {
     const ops: TonOperation[] = [];
 
-    if (tx.out_msgs.length > 1) throw Error(`[ton] txn with > 1 output not expected ${tx}`);
-
     const accountAddr = Address.parse(tx.account).toString({ urlSafe: true, bounceable: false });
 
     if (accountAddr !== addr) throw Error(`[ton] unexpected address ${accountAddr} ${addr}`);
@@ -98,18 +104,48 @@ export function mapTxToOps(
       tx.in_msg.value !== "0" &&
       tx.account === tx.in_msg.destination;
 
-    const isSending =
-      tx.out_msgs.length !== 0 &&
-      tx.out_msgs[0].source &&
-      tx.out_msgs[0].source !== "" &&
-      tx.out_msgs[0].value &&
-      tx.out_msgs[0].value !== "0" &&
-      tx.account === tx.out_msgs[0].source;
+    // A single TON transaction can emit several outgoing messages (e.g. wallet v4/v5
+    // batch sends, or a main transfer alongside a small secondary message). Collect
+    // every value-bearing message originating from this account and aggregate them
+    // into one OUT operation rather than assuming a single output.
+    const outMsgsFromAccount = tx.out_msgs.filter(
+      msg =>
+        msg.source &&
+        msg.source !== "" &&
+        msg.value &&
+        msg.value !== "0" &&
+        tx.account === msg.source,
+    );
+
+    const isSending = outMsgsFromAccount.length > 0;
 
     const date = new Date(tx.now * 1000); // now is defined in seconds
     const hash = tx.in_msg?.hash ?? tx.hash; // this is the hash we know in signature time
-    const hasFailed =
-      tx.description.compute_ph.success === false && tx.description.compute_ph.exit_code !== 0;
+
+    const failedSendTo = failedSendRecipients(tx);
+    if (failedSendTo) {
+      return [
+        {
+          id: encodeOperationId(accountId, hash, "FEES"),
+          hash,
+          type: "FEES",
+          value: BigNumber(tx.total_fees),
+          fee: BigNumber(tx.total_fees),
+          blockHeight: tx.mc_block_seqno ?? 1,
+          blockHash: null,
+          hasFailed: true,
+          accountId,
+          senders: [accountAddr],
+          recipients: failedSendTo,
+          date,
+          extra: {
+            lt: tx.lt,
+            explorerHash: tx.hash,
+            comment: { isEncrypted: false, text: "" },
+          },
+        },
+      ];
+    }
 
     if (isReceiving) {
       let subOperations: Operation[] | undefined;
@@ -125,7 +161,7 @@ export function mapTxToOps(
             fee: BigNumber(0),
             blockHeight: tx.mc_block_seqno ?? 1,
             blockHash: null,
-            hasFailed,
+            hasFailed: false,
             accountId,
             senders: [accountAddr],
             recipients: [],
@@ -149,7 +185,7 @@ export function mapTxToOps(
         fee: BigNumber(tx.total_fees),
         blockHeight: tx.mc_block_seqno ?? 1,
         blockHash: null,
-        hasFailed,
+        hasFailed: false,
         accountId,
         senders: getFriendlyAddress(addressBook, tx.in_msg?.source),
         recipients: [accountAddr],
@@ -170,27 +206,40 @@ export function mapTxToOps(
     }
 
     if (isSending) {
+      const outValue = outMsgsFromAccount.reduce(
+        (sum, msg) => sum.plus(BigNumber(msg.value ?? 0)),
+        BigNumber(0),
+      );
+      // Dedupe: a batch send may target the same destination in several messages.
+      const recipients = [
+        ...new Set(
+          outMsgsFromAccount.flatMap(msg => getFriendlyAddress(addressBook, msg.destination)),
+        ),
+      ];
+      // The aggregated op sums every out message, but its hash and comment represent
+      // the first (primary) out message of the batch.
+      const [firstOutMsg] = outMsgsFromAccount;
       ops.push({
         id: encodeOperationId(accountId, hash, "OUT"),
-        hash: tx.out_msgs[0].hash,
+        hash: firstOutMsg.hash,
         type: "OUT",
-        value: BigNumber(tx.out_msgs[0].value ?? 0),
-        fee: BigNumber(tx.total_fees),
+        value: outValue,
+        fee: BigNumber(tx.total_fees).plus(forwardFees(tx).toString()),
         blockHeight: tx.mc_block_seqno ?? 1,
         blockHash: null,
-        hasFailed,
+        hasFailed: false,
         accountId,
         senders: [accountAddr],
-        recipients: getFriendlyAddress(addressBook, tx.out_msgs[0].destination),
+        recipients,
         date,
         extra: {
           lt: tx.lt,
           explorerHash: tx.hash,
           comment: {
-            isEncrypted: tx.out_msgs[0].message_content?.decoded?.type === "binary_comment",
+            isEncrypted: firstOutMsg.message_content?.decoded?.type === "binary_comment",
             text:
-              tx.out_msgs[0].message_content?.decoded?.type === "text_comment"
-                ? tx.out_msgs[0].message_content.decoded.comment
+              firstOutMsg.message_content?.decoded?.type === "text_comment"
+                ? firstOutMsg.message_content.decoded.comment
                 : "",
           },
         },
@@ -201,24 +250,29 @@ export function mapTxToOps(
   };
 }
 
+export type JettonDeliveryFailed = (transferTxHash: string) => boolean;
+
+function findJetton(master: string, accountId: string): Promise<TokenCurrency | undefined> {
+  const masterAddr = Address.parse(master).toString({ urlSafe: true, bounceable: true });
+  return getCryptoAssetsStore().findTokenByAddressInCurrency(
+    masterAddr.toLowerCase(),
+    decodeAccountId(accountId).currencyId,
+  );
+}
+
+/** A rejected delivery fails the send, which keeps its amount, and leaves no receipt. */
 export function mapJettonTxToOps(
   accountId: string,
   addr: string,
   addressBook: TonAddressBook,
   jettonTxMessageHashesMap?: Map<string, string>,
+  deliveryFailed: JettonDeliveryFailed = () => false,
 ): (tx: TonJettonTransfer) => Promise<TonOperation[]> {
   return async (tx: TonJettonTransfer): Promise<TonOperation[]> => {
     const accountAddr = Address.parse(addr).toString({ urlSafe: true, bounceable: false });
     if (accountAddr !== addr) throw Error(`[ton] unexpected address ${accountAddr} ${addr}`);
 
-    const jettonMasterAddr = Address.parse(tx.jetton_master).toString({
-      urlSafe: true,
-      bounceable: true,
-    });
-    const tokenCurrency = await getCryptoAssetsStore().findTokenByAddressInCurrency(
-      jettonMasterAddr.toLowerCase(),
-      decodeAccountId(accountId).currencyId,
-    );
+    const tokenCurrency = await findJetton(tx.jetton_master, accountId);
     if (!tokenCurrency) return [];
     const tokenAccountId = encodeTokenAccountId(accountId, tokenCurrency);
 
@@ -236,7 +290,7 @@ export function mapJettonTxToOps(
     const date = new Date(tx.transaction_now * 1000); // now is defined in seconds
     const hash = tx.transaction_hash;
 
-    if (isReceiving) {
+    if (isReceiving && !deliveryFailed(hash)) {
       ops.push({
         id: encodeOperationId(tokenAccountId, hash, "IN"),
         hash,
@@ -274,7 +328,7 @@ export function mapJettonTxToOps(
         fee: BigNumber(0),
         blockHeight: 1, // we don't have block info
         blockHash: null,
-        hasFailed: false,
+        hasFailed: deliveryFailed(hash),
         accountId: tokenAccountId,
         senders: [accountAddr],
         recipients: getFriendlyAddress(addressBook, tx.destination),
@@ -293,57 +347,44 @@ export function mapJettonTxToOps(
   };
 }
 
-// Export these functions for testing
-export function dataToSlice(data: string): Slice | undefined {
-  let buffer: Buffer;
-  if (typeof data === "string") {
-    buffer = Buffer.from(data, "base64");
+export type RejectedJettonSend = {
+  tx: TonTransaction;
+  master: string;
+  transfer: RejectedJettonTransfer;
+};
 
-    try {
-      return Cell.fromBoc(buffer)[0].beginParse();
-    } catch {
-      return new Slice(new BitReader(new BitString(buffer, 0, buffer.length * 8)), []);
-    }
-  }
+/** A send the owner's jetton wallet rejected, under the id and date of the send it signed. */
+export function mapRejectedJettonSendToOps(
+  accountId: string,
+  addr: string,
+  addressBook: TonAddressBook,
+): (send: RejectedJettonSend) => Promise<TonOperation[]> {
+  return async ({ tx, master, transfer }: RejectedJettonSend) => {
+    const tokenCurrency = await findJetton(master, accountId);
+    if (!tokenCurrency) return [];
+    const tokenAccountId = encodeTokenAccountId(accountId, tokenCurrency);
+    const { rejection } = transfer;
 
-  return undefined;
-}
-
-export function loadSnakeBytes(slice: Slice): Buffer {
-  let buffer = Buffer.alloc(0);
-
-  while (slice.remainingBits >= 8) {
-    buffer = Buffer.concat([buffer, slice.loadBuffer(slice.remainingBits / 8)]);
-    if (slice.remainingRefs) {
-      slice = slice.loadRef().beginParse();
-    } else {
-      break;
-    }
-  }
-
-  return buffer;
-}
-
-export function decodeForwardPayload(payload: string | null): string {
-  if (!payload) return "";
-
-  try {
-    const slice = dataToSlice(payload);
-
-    if (!slice) return "";
-
-    const opcode = slice.loadUint(32);
-
-    // Format with opcode 0 followed by text
-    if (opcode !== 0) {
-      return "";
-    }
-    const buffer = loadSnakeBytes(slice);
-    const comment = buffer.toString("utf-8");
-
-    return comment;
-  } catch {
-    // Silent failure, returning empty string
-    return "";
-  }
+    return [
+      {
+        id: encodeOperationId(tokenAccountId, tx.in_msg?.hash ?? tx.hash, "OUT"),
+        hash: rejection.hash,
+        type: "OUT",
+        value: BigNumber(transfer.amount.toString()),
+        fee: BigNumber(0),
+        blockHeight: 1,
+        blockHash: null,
+        hasFailed: true,
+        accountId: tokenAccountId,
+        senders: [addr],
+        recipients: getFriendlyAddress(addressBook, transfer.destination),
+        date: new Date(tx.now * 1000),
+        extra: {
+          lt: rejection.lt,
+          explorerHash: rejection.hash,
+          comment: { isEncrypted: false, text: transfer.comment },
+        },
+      },
+    ];
+  };
 }

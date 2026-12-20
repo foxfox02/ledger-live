@@ -1,5 +1,5 @@
 import invariant from "invariant";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import {
   AmountRequired,
   NotEnoughBalance,
@@ -11,7 +11,7 @@ import {
   NotEnoughSpendableBalance,
 } from "@ledgerhq/ledger-wallet-framework/errors";
 import type { Account, AccountBridge, CurrencyBridge } from "@ledgerhq/types-live";
-import { STELLAR_DUMMY_ADDRESS } from "@ledgerhq/coin-stellar/constants";
+import { STELLAR_DUMMY_ADDRESS } from "../constants";
 import { getSerializedAddressParameters } from "@ledgerhq/ledger-wallet-framework/bridge/jsHelpers";
 import type { Transaction } from "../types";
 import { StellarSourceHasMultiSign, StellarWrongMemoFormat } from "@ledgerhq/coin-stellar/errors";
@@ -62,7 +62,7 @@ const createTransaction = (): Transaction => ({
   assetOwner: "",
 });
 
-const updateTransaction = (t, patch) => {
+const updateTransaction = (t: Transaction, patch: Partial<Transaction>) => {
   return { ...t, ...patch };
 };
 
@@ -115,9 +115,7 @@ const getTransactionStatus = async (a: Account, t: Transaction) => {
   }
 
   if (multiSignAddresses.includes(a.freshAddress)) {
-    errors.recipient = new StellarSourceHasMultiSign("", {
-      currencyName: a.currency.name,
-    });
+    errors.recipient = new StellarSourceHasMultiSign();
   }
 
   if (!t.fees || !t.baseReserve) {
@@ -173,7 +171,7 @@ const getTransactionStatus = async (a: Account, t: Transaction) => {
   });
 };
 
-const prepareTransaction = async (a, t) => {
+const prepareTransaction = async (a: Account, t: any): Promise<Transaction> => {
   const networkInfo = t.networkInfo || {
     family: "stellar",
     fees: new BigNumber("100"),
@@ -190,7 +188,11 @@ const prepareTransaction = async (a, t) => {
   return t;
 };
 
-const estimateMaxSpendable = async ({ account, parentAccount, transaction }) => {
+const estimateMaxSpendable: AccountBridge<Transaction>["estimateMaxSpendable"] = async ({
+  account,
+  parentAccount,
+  transaction,
+}) => {
   const mainAccount = getMainAccount(account, parentAccount);
   const t = await prepareTransaction(mainAccount, {
     ...createTransaction(),

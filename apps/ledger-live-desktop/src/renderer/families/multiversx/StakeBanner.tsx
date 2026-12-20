@@ -6,13 +6,13 @@ import {
 } from "@ledgerhq/live-common/families/multiversx/banner";
 import { AccountBanner } from "~/renderer/screens/account/AccountBanner";
 import React from "react";
-import { StakeAccountBannerParams } from "~/renderer/screens/account/types";
+import { StakeAccountBannerParams } from "./types";
 import { useMultiversXPreloadData } from "@ledgerhq/live-common/families/multiversx/react";
 import {
   MultiversXAccount,
   MultiversXProvider,
 } from "@ledgerhq/live-common/families/multiversx/types";
-import { track } from "~/renderer/analytics/segment";
+import { track } from "@shared/analytics";
 import { stakeDefaultTrack } from "~/renderer/screens/stake/constants";
 import { useDispatch } from "LLD/hooks/redux";
 import { openModal } from "~/renderer/actions/modals";

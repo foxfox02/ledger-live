@@ -11,13 +11,13 @@ import {
   ensureTokenApproval,
 } from "tests/utils/swapUtils";
 import { liveDataWithAddressCommand } from "@ledgerhq/live-e2e-shared/cliCommandsUtils";
-import { addTmsLink } from "tests/utils/allureUtils";
-import { getDescription } from "tests/utils/customJsonReporter";
 import { DEVICE_TAGS } from "tests/utils/tagsUtils";
 import BigNumber from "bignumber.js";
 import { pickRotatingProvider } from "@ledgerhq/live-e2e-shared/swap";
+import { exclusiveLockFor } from "tests/utils/exclusiveLock";
 
 const fromAccount = TokenAccount.ETH_USDT_3;
+const reapprovalLock = exclusiveLockFor({ broadcastAccounts: [fromAccount] });
 const toAccount = Account.ETH_3;
 const eligibleProviders = [
   SwapProvider.THORCHAIN,
@@ -26,8 +26,11 @@ const eligibleProviders = [
   SwapProvider.ONE_INCH,
   SwapProvider.VELORA,
 ];
+// Reapproval broadcasts revoke + approve and waits for each to confirm on mainnet; extend beyond
+// the 400s CI default.
+const REAPPROVAL_TEST_TIMEOUT_MS = 600_000;
 
-test.describe("Token reapproval - flow", () => {
+test.describe("Swap - token reapproval", { lock: reapprovalLock.names }, () => {
   test.skip(
     process.env.DISABLE_TRANSACTION_BROADCAST !== "0",
     "Token re-approval (bigger amount) flow requires broadcast to be enabled — runs on Monday nightly only",
@@ -37,8 +40,8 @@ test.describe("Token reapproval - flow", () => {
 
   test.use({
     teamOwner: Team.SWAP,
-    userdata: "skip-onboarding-with-last-seen-device",
     speculosApp: fromAccount.currency.speculosApp ?? AppInfos.ETHEREUM,
+    ...reapprovalLock.fixtures,
 
     cliCommandsOnApp: [
       [
@@ -56,7 +59,7 @@ test.describe("Token reapproval - flow", () => {
   });
 
   test(
-    "Swap - token reapproval flow",
+    `[${fromAccount.currency.testLabel}-${toAccount.currency.testLabel}] - Swap token reapproval flow`,
     {
       tag: [...DEVICE_TAGS, "@ethereum", "@family-evm"],
       annotation: [
@@ -67,18 +70,27 @@ test.describe("Token reapproval - flow", () => {
       ],
     },
     async ({ app }) => {
-      const provider = await pickRotatingProvider(eligibleProviders, fromAccount, toAccount);
-      // Reapproval broadcasts revoke + approve and waits for each to confirm on mainnet; extend beyond the 400s CI default.
-      test.setTimeout(600_000);
+      const provider = await pickRotatingProvider({
+        eligibleProviders,
+        accountFrom: fromAccount,
+        accountTo: toAccount,
+      });
+      test.setTimeout(REAPPROVAL_TEST_TIMEOUT_MS);
       await app.swap.logSelectedProvider(provider.uiName);
-      await addTmsLink(getDescription(test.info().annotations, "TMS").split(", "));
+      await app.speculos.enableBlindSigningOnNanoS();
       await revokeTokenApproval(fromAccount, provider);
       const minAmount = await app.swap.getMinimumAmount(fromAccount, toAccount);
       const smallAmount = new BigNumber(minAmount).div(4).toFixed(6, BigNumber.ROUND_DOWN);
       await ensureTokenApproval(fromAccount, provider, smallAmount);
-      const swap = new Swap(fromAccount, toAccount, minAmount, provider);
-      await performSwapUntilQuoteSelectionStep(app, swap, minAmount);
+      const swap = new Swap({
+        accountToDebit: fromAccount,
+        accountToCredit: toAccount,
+        amount: minAmount,
+        provider,
+      });
+      await performSwapUntilQuoteSelectionStep({ app, swap, minAmount });
       await app.swap.selectSpecificProvider(provider);
+      await app.swap.checkQuoteCardCtaPresence(provider.uiName);
       await app.swap.clickExchangeButton(provider.name);
       await app.swap.expectResetApprovalScreen();
       await app.swap.clickRevokeApprovalButton();

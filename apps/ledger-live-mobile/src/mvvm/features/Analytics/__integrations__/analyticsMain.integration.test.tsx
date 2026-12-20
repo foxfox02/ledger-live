@@ -1,3 +1,4 @@
+import { track } from "@shared/analytics";
 import React from "react";
 import { render, screen, withFlagOverrides } from "@tests/test-renderer";
 import {
@@ -8,7 +9,6 @@ import {
   mockCardanoCurrency,
 } from "./shared";
 import { State } from "~/reducers/types";
-import { track } from "~/analytics";
 import { NavigatorName, ScreenName } from "~/const";
 import type { Account } from "@ledgerhq/types-live";
 
@@ -45,9 +45,6 @@ describe("AnalyticsMain Integration Tests", () => {
 
     return withFlagOverrides({
       ptxServiceCtaExchangeDrawer: { enabled: isExchangeEnabled },
-      lwmWallet40: {
-        params: { aggregatedAssets: false },
-      },
     })({
       ...state,
       accounts: {
@@ -74,7 +71,7 @@ describe("AnalyticsMain Integration Tests", () => {
       overrideInitialState: mockState,
     });
 
-    expect(screen.getByText(/swap/i)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Swap" })).toBeVisible();
   });
 
   it("should not display swap button if exchange is disabled", () => {
@@ -82,7 +79,7 @@ describe("AnalyticsMain Integration Tests", () => {
       overrideInitialState: state => mockState(state, false),
     });
 
-    expect(screen.queryByText(/swap/i)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Swap" })).toBeNull();
   });
 
   it("should track and navigate to swap tab when swap button is pressed", async () => {
@@ -90,14 +87,14 @@ describe("AnalyticsMain Integration Tests", () => {
       overrideInitialState: mockState,
     });
 
-    await user.press(screen.getByText(/swap/i));
+    await user.press(screen.getByRole("button", { name: "Swap" }));
 
     expect(track).toHaveBeenCalledWith("button_clicked", {
       button: "Swap",
       page: "Analytics",
     });
 
-    expect(mockNavigate).toHaveBeenCalledWith(NavigatorName.Main, swapTabRoute);
+    expect(mockNavigate).toHaveBeenCalledWith(NavigatorName.Main, swapTabRoute, { pop: true });
   });
 
   it("should track and navigate to detailed allocation when allocation component is pressed", async () => {
@@ -105,7 +102,7 @@ describe("AnalyticsMain Integration Tests", () => {
       overrideInitialState: mockState,
     });
 
-    await user.press(screen.getByText(/BTC/i));
+    await user.press(await screen.findByText(/BTC/i));
 
     expect(track).toHaveBeenCalledWith("button_clicked", {
       button: "Detailed Allocation",

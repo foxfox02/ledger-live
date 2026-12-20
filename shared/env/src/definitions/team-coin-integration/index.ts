@@ -1,51 +1,30 @@
-import {
-  intParser,
-  floatParser,
-  boolParser,
-  stringParser,
-  stringArrayParser,
-} from "@ledgerhq/live-env";
+import { intParser, floatParser, boolParser, stringParser } from "@ledgerhq/live-env";
 
 const teamCoinIntegration = {
+  A4_URL_STG: {
+    def: "https://explorers.api.live.stg.ledger-test.com/a4",
+    parser: stringParser,
+    desc: "A4 indexer base URL for staging. No trailing network segment.",
+  },
+  A4_URL_PPR: {
+    def: "https://explorers.api.live.ppr.ledger-test.com/a4",
+    parser: stringParser,
+    desc: "A4 indexer base URL for pre-prod. No trailing network segment.",
+  },
+  A4_URL_PRD: {
+    def: "https://explorers.api.live.ledger.com/a4",
+    parser: stringParser,
+    desc: "A4 indexer base URL for production. No trailing network segment.",
+  },
   API_ALGORAND_BLOCKCHAIN_EXPLORER_API_ENDPOINT: {
     def: "https://algorand.coin.ledger.com",
     parser: stringParser,
     desc: "Node API endpoint for algorand",
   },
-  BITCOIN_STUCK_TRANSACTION_TIMEOUT: {
-    def: 20 * 60 * 1000,
-    parser: intParser,
-    desc: "Time after which an optimistic operation is considered stuck",
-  },
   COSMOS_GAS_AMPLIFIER: {
     def: 1.3, // Same as Keplr
     parser: floatParser,
     desc: "Cosmos gas estimate multiplier",
-  },
-  API_POLKADOT_INDEXER: {
-    parser: stringParser,
-    def: "https://polkadot.coin.ledger.com",
-    desc: "Explorer API for polkadot",
-  },
-  API_POLKADOT_SIDECAR: {
-    parser: stringParser,
-    def: "https://polkadot-mainnet-rest-api.coin.ledger.com/v1/rc",
-    desc: "Polkadot rest-api base URL",
-  },
-  API_POLKADOT_SIDECAR_CREDENTIALS: {
-    parser: stringParser,
-    def: "",
-    desc: "Polkadot Sidecar API credentials",
-  },
-  API_POLKADOT_NODE: {
-    parser: stringParser,
-    def: "https://polkadot-fullnodes.api.live.ledger.com",
-    desc: "Polkadot Node",
-  },
-  POLKADOT_ELECTION_STATUS_THRESHOLD: {
-    def: 25,
-    parser: intParser,
-    desc: "in blocks - number of blocks before Polkadot election effectively opens to consider it as open and disable all staking features",
   },
   MULTIVERSX_API_ENDPOINT: {
     parser: stringParser,
@@ -56,51 +35,6 @@ const teamCoinIntegration = {
     parser: stringParser,
     def: "https://delegations-elrond.coin.ledger.com",
     desc: "MultiversX DELEGATION API url",
-  },
-  API_STELLAR_HORIZON: {
-    parser: stringParser,
-    def: "https://stellar.coin.ledger.com",
-    desc: "Stellar Horizon API url",
-  },
-  API_STELLAR_HORIZON_FETCH_LIMIT: {
-    parser: intParser,
-    def: 100,
-    desc: "Limit of operation that Horizon will fetch per page",
-  },
-  API_STELLAR_HORIZON_STATIC_FEE: {
-    def: false,
-    parser: boolParser,
-    desc: "Static fee for Stellar account",
-  },
-  API_TRONGRID_PROXY: {
-    parser: stringParser,
-    def: "https://tron.coin.ledger.com",
-    desc: "proxy url for trongrid API",
-  },
-  API_SOLANA_PROXY: {
-    parser: stringParser,
-    def: "https://solana.coin.ledger.com",
-    desc: "proxy url for solana API",
-  },
-  SOLANA_VALIDATORS_APP_BASE_URL: {
-    parser: stringParser,
-    def: "https://earn.api.live.ledger.com/v0/network/solana/validator-details",
-    desc: "base url for validators.app validator list",
-  },
-  SOLANA_VALIDATORS_SUMMARY_BASE_URL: {
-    parser: stringParser,
-    def: "https://earn.api.live.ledger.com/figment/solana/validators_summary",
-    desc: "base url for validators.app validator summary",
-  },
-  SOLANA_TESTNET_VALIDATORS_APP_BASE_URL: {
-    parser: stringParser,
-    def: "https://validators-solana.coin.ledger.com/api/v1/validators",
-    desc: "base url for testnet validators.app validator list",
-  },
-  SOLANA_TX_CONFIRMATION_TIMEOUT: {
-    def: 100 * 1000,
-    parser: intParser,
-    desc: "solana transaction broadcast confirmation timeout",
   },
   ICON_NODE_ENDPOINT: {
     parser: stringParser,
@@ -163,7 +97,7 @@ const teamCoinIntegration = {
     desc: "minimum priority fee percents allowed compared to network conditions allowed when EIP1559_MINIMUM_FEES_GATE is activated",
   },
   EIP1559_BASE_FEE_MULTIPLIER: {
-    def: 1.27,
+    def: 1.6,
     parser: floatParser,
     desc: "multiplier for the base fee that is composing the maxFeePerGas property",
   },
@@ -247,16 +181,6 @@ const teamCoinIntegration = {
     parser: boolParser,
     desc: "is walletconnect enabled",
   },
-  WALLETCONNECT_PROJECT_ID: {
-    def: "053f3301d5f72cf59dbab8ebeab71f23",
-    parser: stringParser,
-    desc: "WalletConnect Project ID",
-  },
-  NFT_CURRENCIES: {
-    def: ["avalanche_c_chain", "bsc", "ethereum", "polygon", "solana"],
-    parser: stringArrayParser,
-    desc: "set the currencies where NFT is active",
-  },
   NFT_METADATA_SERVICE: {
     def: "https://nft.api.live.ledger.com",
     parser: stringParser,
@@ -296,11 +220,6 @@ const teamCoinIntegration = {
     def: "https://explorers.api.live.ledger.com",
     parser: stringParser,
     desc: "Ledger generic explorer API",
-  },
-  EXPLORER_REGTEST: {
-    def: "http://localhost:9876",
-    parser: stringParser,
-    desc: "Ledger regtest Bitcoin explorer API",
   },
   LEDGER_REST_API_BASE: {
     def: "https://explorers.api.live.ledger.com",
@@ -436,16 +355,6 @@ const teamCoinIntegration = {
     def: 4,
     parser: intParser,
     desc: "define maximum number of utxos to display in CLI",
-  },
-  INDEXER_BOILERPLATE: {
-    def: "",
-    parser: stringParser,
-    desc: "Indexer endpoint for the boilerplate coin module",
-  },
-  NODE_BOILERPLATE: {
-    def: "",
-    parser: stringParser,
-    desc: "Node endpoint for the boilerplate coin module",
   },
 };
 

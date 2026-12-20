@@ -1,5 +1,5 @@
 import { Account } from "@ledgerhq/live-e2e-shared/enum/Account";
-import { runIceColdStartTest } from "./earnV2";
+import { runIceColdStartTest } from "@e2e/specs/earn/earnV2";
 
 const testConfig = {
   account: Account.ETH_3,
@@ -7,4 +7,4 @@ const testConfig = {
   tags: ["@NanoSP", "@LNS", "@NanoX", "@Stax", "@Flex", "@NanoGen5", "@ethereum", "@family-evm"],
 };
 
-runIceColdStartTest(testConfig.account, testConfig.tmsLinks, testConfig.tags);
+runIceColdStartTest(testConfig);

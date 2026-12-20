@@ -5,12 +5,16 @@ import {
   OperationExtra,
   OperationExtraRaw,
   OperationRaw,
+  StakingDelegation,
+  StakingRedelegation,
+  StakingResourcesRaw,
+  StakingUnbonding,
   TransactionCommon,
   TransactionCommonRaw,
   TransactionStatusCommon,
   TransactionStatusCommonRaw,
 } from "@ledgerhq/types-live";
-import type { BigNumber } from "bignumber.js";
+import type BigNumber from "bignumber.js";
 
 export type CosmosDelegationStatus =
   | "bonded" //  in the active set that generates rewards
@@ -57,19 +61,12 @@ export type CosmosMessage = {
   attributes: { key: string; value: string; index?: boolean }[];
 };
 
-export type CosmosResources = {
-  delegations: CosmosDelegation[];
-  redelegations: CosmosRedelegation[];
-  unbondings: CosmosUnbonding[];
-  delegatedBalance: BigNumber;
-  pendingRewardsBalance: BigNumber;
-  unbondingBalance: BigNumber;
-  withdrawAddress: string;
-  sequence: number;
-  // Compressed secp256k1 public key (hex) of this account, captured at scan from the
-  // device. Optional/empty when unknown (e.g. accounts synced before this was persisted).
+/** Legacy fields persisted inside the resources of accounts saved before the generic adapter. */
+export type LegacyCosmosResourcesFields = {
+  sequence?: number;
   publicKey?: string;
 };
+
 export type CosmosDelegationRaw = {
   validatorAddress: string;
   amount: string;
@@ -94,8 +91,7 @@ export type CosmosResourcesRaw = {
   delegatedBalance: string;
   pendingRewardsBalance: string;
   unbondingBalance: string;
-  withdrawAddress: string;
-  sequence: number;
+  sequence?: number;
   publicKey?: string;
 };
 // NB this must be serializable (no Date, no BigNumber)
@@ -119,7 +115,8 @@ export type CosmosOperationMode =
   | "undelegate"
   | "redelegate"
   | "claimReward"
-  | "claimRewardCompound";
+  | "claimRewardCompound"
+  | "compoundReward";
 
 export type CosmosLikeNetworkInfo = {
   family: string;
@@ -190,16 +187,36 @@ export type CosmosDelegationInfoRaw = {
   amount: string;
 };
 
-export type CosmosLikeTransaction = TransactionCommon & {
+type CosmosLikeTransactionBase = TransactionCommon & {
   family: string;
-  mode: CosmosOperationMode;
   networkInfo: CosmosLikeNetworkInfo | null | undefined;
   fees: BigNumber | null | undefined;
   gas: BigNumber | null | undefined;
-  memo: string | null | undefined;
-  validators: CosmosDelegationInfo[];
-  sourceValidator: string | null | undefined;
+  memoType?: string | null;
+  memoValue?: string | null;
 };
+
+export type CosmosStakingOperationMode = Exclude<CosmosOperationMode, "send" | "redelegate">;
+
+type CosmosSendTransaction = CosmosLikeTransactionBase & {
+  mode: "send";
+};
+
+type CosmosStakingTransaction = CosmosLikeTransactionBase & {
+  mode: CosmosStakingOperationMode;
+  valAddress: string;
+};
+
+type CosmosRedelegateTransaction = CosmosLikeTransactionBase & {
+  mode: "redelegate";
+  valAddress: string;
+  dstValAddress: string;
+};
+
+export type CosmosLikeTransaction =
+  | CosmosSendTransaction
+  | CosmosStakingTransaction
+  | CosmosRedelegateTransaction;
 
 export type Transaction = CosmosLikeTransaction & {
   family: "cosmos";
@@ -212,9 +229,15 @@ export type CosmosLikeTransactionRaw = TransactionCommonRaw & {
   networkInfo: CosmosLikeNetworkInfoRaw | null | undefined;
   fees: string | null | undefined;
   gas: string | null | undefined;
-  memo: string | null | undefined;
-  validators: CosmosDelegationInfoRaw[];
-  sourceValidator: string | null | undefined;
+  memo?: string | null;
+  memoType?: string | null;
+  memoValue?: string | null;
+  valAddress?: string;
+  dstValAddress?: string;
+  /** Legacy: only read to migrate persisted transactions, never written. */
+  validators?: CosmosDelegationInfoRaw[];
+  /** Legacy: only read to migrate persisted transactions, never written. */
+  sourceValidator?: string | null;
 };
 
 export type TransactionRaw = CosmosLikeTransactionRaw & {
@@ -234,17 +257,17 @@ export type StatusErrorMap = {
   feeTooHigh?: Error;
 };
 
-export type CosmosMappedDelegation = CosmosDelegation & {
+export type CosmosMappedDelegation = StakingDelegation & {
   formattedAmount: string;
   formattedPendingRewards: string;
   rank: number;
   validator: CosmosValidatorItem | null | undefined;
 };
-export type CosmosMappedUnbonding = CosmosUnbonding & {
+export type CosmosMappedUnbonding = StakingUnbonding & {
   formattedAmount: string;
   validator: CosmosValidatorItem | null | undefined;
 };
-export type CosmosMappedRedelegation = CosmosRedelegation & {
+export type CosmosMappedRedelegation = StakingRedelegation & {
   formattedAmount: string;
   validatorSrc: CosmosValidatorItem | null | undefined;
   validatorDst: CosmosValidatorItem | null | undefined;
@@ -261,11 +284,20 @@ export type CosmosSearchFilter = (
   query: string,
 ) => (delegation: CosmosMappedDelegation | CosmosMappedValidator) => boolean;
 export function isCosmosAccount(account: Account): account is CosmosAccount {
-  return "cosmosResources" in account;
+  return account.currency.family === "cosmos";
 }
-export type CosmosAccount = Account & { cosmosResources: CosmosResources };
+export type CosmosAccount = Account & {
+  sequence: number;
+};
+
+/**
+ * `cosmosResources` and the `sequence`/`publicKey` inside `stakingResources` are legacy fields:
+ * they are only read to migrate accounts persisted before the generic adapter, never written.
+ */
 export type CosmosAccountRaw = AccountRaw & {
-  cosmosResources: CosmosResourcesRaw;
+  sequence?: number;
+  cosmosResources?: CosmosResourcesRaw;
+  stakingResources?: StakingResourcesRaw & LegacyCosmosResourcesFields;
 };
 export type TransactionStatus = TransactionStatusCommon;
 
@@ -292,6 +324,7 @@ export type CosmosCurrencyConfig = {
   lcd: string;
   minGasPrice: number;
   ledgerValidator?: string;
+  denom: string;
 };
 
 export const RETURN_CODES = {

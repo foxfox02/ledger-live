@@ -4,29 +4,17 @@ import { log } from "detox";
 import { session as detoxSession, config as detoxConfig } from "detox/internals";
 import * as fs from "fs/promises";
 import * as path from "path";
-import { exec } from "child_process";
-import { releaseSpeculosDeviceCI } from "@ledgerhq/live-e2e-shared/speculosCI";
+import { INTERVAL } from "@e2e/utils/timeouts";
 import {
   getDeviceFirmwareVersion,
   getSpeculosModel,
 } from "@ledgerhq/live-e2e-shared/speculosAppVersion";
-import { isSpeculosRemote } from "./helpers/commonHelpers";
-import { ARTIFACTS_DIR, SPECULOS_TRACKING_FILE_PATTERN } from "./utils/speculosUtils";
-import { NANO_APP_CATALOG_PATH } from "./utils/constants";
+import { releaseTrackedSpeculos } from "@e2e/utils/speculosSweep";
+import { NANO_APP_CATALOG_PATH } from "@e2e/utils/constants";
 import { sanitizeError } from "@ledgerhq/live-e2e-shared/index";
 import type { DetoxAllure2AdapterOptions } from "detox-allure2-adapter";
 
 export default async function setup(): Promise<void> {
-  const envFileName = process.env.ENV_FILE || ".env.mock";
-  const envFile = path.join(__dirname, "../../apps/ledger-live-mobile", envFileName);
-  try {
-    await fs.access(envFile, fs.constants.R_OK);
-  } catch (error) {
-    throw Object.assign(new Error(`Mock env file not found or not readable: ${envFile}`), {
-      cause: error,
-    });
-  }
-
   setupSpeculosCleanupHandlers();
   await cleanupPreviousNanoAppJsonFile();
 
@@ -42,6 +30,11 @@ export default async function setup(): Promise<void> {
   const testSessionIndex = detoxSession.testSessionIndex ?? 0;
   const maxRetries = detoxConfig.testRunner?.retries ?? 0;
   const isLastRetry = maxRetries > 0 && testSessionIndex >= maxRetries;
+
+  if (testSessionIndex > 0) {
+    // warn, not info: CI runs detox with `--loglevel warn`, which hides info lines.
+    log.warn(`[globalSetup] Detox retry: attempt ${testSessionIndex + 1}/${maxRetries + 1}`);
+  }
 
   const videoOptions: DetoxAllure2AdapterOptions["deviceVideos"] = {
     android: {
@@ -62,49 +55,6 @@ export default async function setup(): Promise<void> {
   }
 }
 
-async function cleanupAllSpeculos() {
-  // Workers each write their own artifacts/speculos-instances.<pid>.json. From the
-  // controller (this process) we sweep all of them on shutdown so nothing leaks
-  // when workers are killed without running their teardown.
-  try {
-    const files = await fs.readdir(ARTIFACTS_DIR).catch(() => [] as string[]);
-    const trackingFiles = files.filter(f => SPECULOS_TRACKING_FILE_PATTERN.test(f));
-    if (!trackingFiles.length) return;
-
-    const allInstances: { deviceId: string; file: string }[] = [];
-    const parsedFiles = new Set<string>();
-    for (const file of trackingFiles) {
-      const fullPath = path.join(ARTIFACTS_DIR, file);
-      const content = await fs.readFile(fullPath, "utf-8").catch(() => null);
-      if (!content) continue;
-      try {
-        const parsed: { deviceId: string }[] = JSON.parse(content);
-        for (const inst of parsed) allInstances.push({ ...inst, file: fullPath });
-        parsedFiles.add(fullPath);
-      } catch {
-        // ignore malformed tracking file
-        log.error(`Malformed Speculos tracking file ${fullPath}. Keeping file for recovery`);
-      }
-    }
-
-    if (!allInstances.length) return;
-
-    log.info(
-      `Cleaning ${allInstances.length} Speculos instances across ${trackingFiles.length} worker file(s)`,
-    );
-
-    await Promise.allSettled(
-      allInstances.map(({ deviceId }) =>
-        isSpeculosRemote() ? releaseSpeculosDeviceCI(deviceId) : exec(`docker rm -f ${deviceId}`),
-      ),
-    );
-
-    await Promise.all([...parsedFiles].map(fullPath => fs.unlink(fullPath).catch(() => {})));
-  } catch (error) {
-    log.error("Speculos cleanup failed:", sanitizeError(error));
-  }
-}
-
 function setupSpeculosCleanupHandlers() {
   let cleanupInProgress = false;
 
@@ -113,12 +63,12 @@ function setupSpeculosCleanupHandlers() {
     cleanupInProgress = true;
 
     try {
-      await cleanupAllSpeculos();
+      await releaseTrackedSpeculos({ orphansOnly: false });
     } catch (error) {
       log.error(`Cleanup failed (${signal}):`, sanitizeError(error));
     }
 
-    setTimeout(() => process.exit(0), 100);
+    setTimeout(() => process.exit(0), INTERVAL.instant);
   };
 
   const signals: NodeJS.Signals[] = ["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT"];

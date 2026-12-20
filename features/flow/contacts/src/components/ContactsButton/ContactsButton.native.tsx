@@ -1,54 +1,46 @@
 import React from "react";
 import {
-  ListItem,
-  ListItemContent,
-  ListItemDescription,
-  ListItemLeading,
-  ListItemTitle,
-  ListItemTrailing,
+  Card,
+  CardContent,
+  CardContentDescription,
+  CardContentTitle,
+  CardHeader,
+  CardLeading,
+  CardTrailing,
   Spot,
   Tag,
 } from "@ledgerhq/lumen-ui-rnative";
-import { BookOpen, ChevronRight } from "@ledgerhq/lumen-ui-rnative/symbols";
-
-export type ContactsButtonProps = {
-  title: string;
-  description: string;
-  newBadgeLabel?: string;
-  onPress: () => void;
-};
+import { Contact } from "@ledgerhq/lumen-ui-rnative/symbols";
+import type { ContactsButtonProps } from "./ContactsButton.types";
 
 export function ContactsButton({
   title,
   description,
   newBadgeLabel,
-  onPress,
-}: Readonly<ContactsButtonProps>) {
+  onOpenContacts,
+  testID = "my-wallet-contacts-button",
+}: ContactsButtonProps) {
   return (
-    <ListItem
-      onPress={onPress}
-      testID="my-wallet-contacts-button"
-      lx={{ backgroundColor: "surface", borderRadius: "md", paddingVertical: "s4" }}
-    >
-      <ListItemLeading>
-        <Spot appearance="icon" icon={BookOpen} size={48} />
-        <ListItemContent>
-          <ListItemTitle>{title}</ListItemTitle>
-          <ListItemDescription>{description}</ListItemDescription>
-        </ListItemContent>
-      </ListItemLeading>
-      <ListItemTrailing>
+    <Card type="interactive" onPress={onOpenContacts} testID={testID}>
+      <CardHeader>
+        <CardLeading>
+          <Spot icon={Contact} size={48} />
+          <CardContent>
+            <CardContentTitle>{title}</CardContentTitle>
+            <CardContentDescription>{description}</CardContentDescription>
+          </CardContent>
+        </CardLeading>
         {newBadgeLabel ? (
-          <Tag
-            label={newBadgeLabel}
-            appearance="accent"
-            size="md"
-            testID="contacts-button-new-badge"
-          />
-        ) : (
-          <ChevronRight size={24} color="muted" />
-        )}
-      </ListItemTrailing>
-    </ListItem>
+          <CardTrailing>
+            <Tag
+              label={newBadgeLabel}
+              appearance="accent"
+              size="md"
+              testID="contacts-button-new-badge"
+            />
+          </CardTrailing>
+        ) : null}
+      </CardHeader>
+    </Card>
   );
 }

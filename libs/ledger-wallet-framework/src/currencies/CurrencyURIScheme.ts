@@ -1,5 +1,5 @@
-import querystring from "querystring";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
+import { parseFiniteBigNumber } from "../bignumber";
 import { getCurrenciesResolver } from "./resolver";
 import type { CryptoCurrency } from "../types";
 // see https://github.com/bitcoin/bips/blob/master/bip-0021.mediawiki
@@ -12,6 +12,39 @@ type Data = {
   userGasLimit?: BigNumber;
   gasPrice?: BigNumber;
 };
+
+const stringifyValue = (value: unknown): string => {
+  if (typeof value === "string") return value;
+  if (typeof value === "number") return Number.isFinite(value) ? String(value) : "";
+  if (typeof value === "boolean" || typeof value === "bigint") return String(value);
+  return "";
+};
+
+// Same output as node's querystring.stringify: spaces become %20, not + as with URLSearchParams.
+const stringifyQuery = (query: Record<string, unknown>): string =>
+  Object.entries(query)
+    .flatMap(([key, value]) =>
+      (Array.isArray(value) ? value : [value]).map(
+        item => `${encodeURIComponent(key)}=${encodeURIComponent(stringifyValue(item))}`,
+      ),
+    )
+    .join("&");
+
+// querystring.parse's default maxKeys, which also counts empty pairs
+const MAX_QUERY_FIELDS = 1000;
+
+const parseQuery = (queryStr: string): Record<string, string | string[]> => {
+  const query: Record<string, string | string[]> = Object.create(null);
+  const fields = queryStr.split("&", MAX_QUERY_FIELDS).join("&");
+  for (const [key, value] of new URLSearchParams(fields)) {
+    const previous = query[key];
+    if (previous === undefined) query[key] = value;
+    else if (Array.isArray(previous)) previous.push(value);
+    else query[key] = [previous, value];
+  }
+  return query;
+};
+
 export function encodeURIScheme(data: Data): string {
   const { currency, address, amount, ...specificFields } = data;
   const query: Record<string, any> = { ...specificFields };
@@ -19,17 +52,17 @@ export function encodeURIScheme(data: Data): string {
 
   if (amount) {
     const { magnitude } = currency.units[0];
-    query.amount = amount.div(new BigNumber(10).pow(magnitude)).toNumber();
+    query.amount = amount.shiftedBy(-magnitude).toNumber();
   }
 
-  const queryStr = querystring.stringify(query);
+  const queryStr = stringifyQuery(query);
   return currency.scheme + ":" + address + (queryStr ? "?" + queryStr : "");
 }
 
 const convertedValue = (value: any, currency: CryptoCurrency) => {
-  const float = new BigNumber(value);
+  const float = parseFiniteBigNumber(value);
 
-  if (!float.isNaN() && float.gt(0)) {
+  if (float?.gt(0)) {
     const { magnitude } = currency.units[0];
     return float.times(new BigNumber(10).pow(magnitude));
   }
@@ -54,7 +87,7 @@ export function decodeURIScheme(str: string): Data {
   }
 
   const [, , scheme, address, , queryStr] = m;
-  const query: Record<string, any> = queryStr ? querystring.parse(queryStr) : {};
+  const query: Record<string, any> = queryStr ? parseQuery(queryStr) : {};
   const currency = getCurrenciesResolver().findCryptoCurrencyByScheme(scheme);
 
   if (!currency) {
@@ -76,30 +109,30 @@ export function decodeURIScheme(str: string): Data {
 
   if (currency.id === "ethereum") {
     if (specificFields.value) {
-      data.amount = new BigNumber(specificFields.value);
+      const valueBN = parseFiniteBigNumber(specificFields.value, { allowHex: true });
 
-      if (data.amount.isNegative()) {
-        data.amount = new BigNumber(0);
+      if (valueBN) {
+        data.amount = valueBN.isNegative() ? new BigNumber(0) : valueBN;
       }
 
       delete specificFields.value;
     }
 
     if (specificFields.gas) {
-      data.userGasLimit = new BigNumber(specificFields.gas);
+      const gasBN = parseFiniteBigNumber(specificFields.gas, { allowHex: true });
 
-      if (data.userGasLimit.isNegative()) {
-        data.userGasLimit = new BigNumber(0);
+      if (gasBN) {
+        data.userGasLimit = gasBN.isNegative() ? new BigNumber(0) : gasBN;
       }
 
       delete specificFields.gas;
     }
 
     if (specificFields.gasPrice) {
-      data.gasPrice = new BigNumber(specificFields.gasPrice);
+      const gasPriceBN = parseFiniteBigNumber(specificFields.gasPrice, { allowHex: true });
 
-      if (data.gasPrice.isNegative()) {
-        data.gasPrice = new BigNumber(0);
+      if (gasPriceBN) {
+        data.gasPrice = gasPriceBN.isNegative() ? new BigNumber(0) : gasPriceBN;
       }
 
       delete specificFields.gasPrice;

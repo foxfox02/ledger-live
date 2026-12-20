@@ -7,6 +7,8 @@ import {
   Information,
   SpeedFast,
   Planet,
+  Servers,
+  Wallet,
 } from "@ledgerhq/lumen-ui-rnative/symbols";
 import { Category, ValueOf } from "@devtools/registry";
 
@@ -24,4 +26,6 @@ export const CATEGORY_ICONS: Record<ValueOf<typeof Category>, IconComponent> = {
   [Category.INFORMATION]: Information,
   [Category.PERFORMANCE]: SpeedFast,
   [Category.PLAYGROUND]: Planet,
+  [Category.ACCOUNTS]: Wallet,
+  [Category.APIS]: Servers,
 };

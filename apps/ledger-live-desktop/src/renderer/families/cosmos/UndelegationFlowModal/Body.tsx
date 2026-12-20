@@ -1,4 +1,5 @@
 import invariant from "invariant";
+import BigNumber from "bignumber.js";
 import React, { useCallback, useState } from "react";
 import { withTranslation } from "react-i18next";
 import { TFunction } from "i18next";
@@ -10,20 +11,20 @@ import { addPendingOperation } from "@ledgerhq/live-common/account/index";
 import { SyncSkipUnderPriority } from "@ledgerhq/live-common/bridge/react/index";
 import useBridgeTransaction from "@ledgerhq/live-common/bridge/useBridgeTransaction";
 import { useAccountBridge } from "@ledgerhq/live-common/bridge/useAccountBridge";
-import { Account, Operation } from "@ledgerhq/types-live";
+import { Account, isStakingAccount, Operation } from "@ledgerhq/types-live";
 import { StepId, St } from "./types";
 import { Device } from "@ledgerhq/live-common/hw/actions/types";
 import logger from "~/renderer/logger";
 import { updateAccountWithUpdater } from "~/renderer/actions/accounts";
 import { OpenModal, openModal } from "~/renderer/actions/modals";
 
-import Track from "~/renderer/analytics/Track";
+import { Track } from "@shared/analytics-react";
 import Stepper from "~/renderer/components/Stepper";
 import { getCurrentDevice } from "~/renderer/reducers/devices";
 import { useSteps } from "./steps";
 import {
-  CosmosAccount,
-  Transaction as CosmosTransaction,
+  type CosmosAccount,
+  type Transaction as CosmosTransaction,
 } from "@ledgerhq/live-common/families/cosmos/types";
 
 export type Data = {
@@ -60,6 +61,7 @@ function Body({
   device,
   validatorAddress,
 }: Props) {
+  invariant(isStakingAccount(accountProp), "cosmos staking account required");
   const dispatch = useDispatch();
   const [optimisticOperation, setOptimisticOperation] = useState<Operation | null>(null);
   const [transactionError, setTransactionError] = useState<Error | null>(null);
@@ -74,18 +76,13 @@ function Body({
     bridgePending,
     status,
   } = useBridgeTransaction(bridge, () => {
-    invariant(accountProp.cosmosResources, "cosmos: account and cosmos resources required");
-    const delegations = accountProp.cosmosResources.delegations || [];
+    const { delegations } = accountProp.stakingResources;
     const initTx = bridge.createTransaction(accountProp);
+    const source = delegations.find(d => d.validatorAddress === validatorAddress);
     const newTx = {
       mode: "undelegate" as const,
-      validators: delegations
-        .filter(d => d.validatorAddress === validatorAddress)
-        .slice(0, 1)
-        .map(({ validatorAddress, amount }) => ({
-          address: validatorAddress,
-          amount,
-        })),
+      valAddress: validatorAddress,
+      amount: source?.amount ?? new BigNumber(0),
     };
     const transaction = bridge.updateTransaction(initTx, newTx);
     return {

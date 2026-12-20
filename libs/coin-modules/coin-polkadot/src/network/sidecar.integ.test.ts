@@ -1,6 +1,4 @@
-import { getCryptoCurrencyById } from "@ledgerhq/ledger-wallet-framework/currencies";
 import BigNumber from "bignumber.js";
-import coinConfig from "../config";
 import {
   getAccount,
   getStakingInfo,
@@ -14,52 +12,29 @@ import {
   getTransactionParams,
   getRegistry,
   getLastBlock,
+  getBlock,
   fetchChainSpec,
 } from "./sidecar";
+import { polkadotDefaults } from "../config";
+
+const logger = jest.fn();
 
 const CURRENCY_CONFIGS = {
   polkadot: {
-    currency: getCryptoCurrencyById("polkadot"),
-    config: {
-      status: { type: "active" as const },
-      node: { url: "https://polkadot-rpc.publicnode.com" },
-      sidecar: { url: "https://polkadot-mainnet-rest-api.coin.ledger.com/v1/rc" },
-      indexer: { url: "https://polkadot.coin.ledger.com" },
-      staking: { electionStatusThreshold: 25 },
-    },
+    config: polkadotDefaults.polkadot,
     testAddress: "163WJAxWrQzsAVEZdn2w6mq4gmT4FmEgvCfex3uEEUHTE9GL",
   },
   assethub_polkadot: {
-    currency: getCryptoCurrencyById("assethub_polkadot"),
-    config: {
-      status: { type: "active" as const },
-      sidecar: { url: "https://polkadot-mainnet-rest-api.coin.ledger.com/v1" },
-      node: { url: "https://polkadot-asset-hub-fullnodes.api.live.ledger.com" },
-      indexer: { url: "https://explorers.api.live.ledger.com/blockchain/dot_asset_hub" },
-      staking: { electionStatusThreshold: 25 },
-      hasBeenMigrated: true,
-    },
+    config: polkadotDefaults.assethub_polkadot,
     // Asset Hub Polkadot uses SS58 prefix 0, so a polkadot-format address is required.
     testAddress: "163WJAxWrQzsAVEZdn2w6mq4gmT4FmEgvCfex3uEEUHTE9GL",
   },
   westend: {
-    currency: getCryptoCurrencyById("westend"),
-    config: {
-      status: { type: "active" as const },
-      sidecar: { url: "https://polkadot-westend-rest-api.coin.ledger.com/v1/rc" },
-      node: { url: "https://polkadot-westend-fullnodes.api.live.ledger.com" },
-      indexer: { url: "https://explorers.api.live.ledger.com/blockchain/dot_westend" },
-    },
+    config: polkadotDefaults.westend,
     testAddress: "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY",
   },
   assethub_westend: {
-    currency: getCryptoCurrencyById("assethub_westend"),
-    config: {
-      status: { type: "active" as const },
-      sidecar: { url: "https://polkadot-westend-rest-api.coin.ledger.com/v1" },
-      node: { url: "https://polkadot-westend-asset-hub-fullnodes.api.live.ledger.com" },
-      indexer: { url: "https://explorers.api.live.ledger.com/blockchain/dot_asset_hub_westend" },
-    },
+    config: polkadotDefaults.assethub_westend,
     testAddress: "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY",
   },
 };
@@ -67,14 +42,15 @@ const CURRENCY_CONFIGS = {
 describe("sidecar integration test", () => {
   describe.each(Object.entries(CURRENCY_CONFIGS))(
     "%s tests",
-    (currencyId, { currency, config, testAddress }) => {
-      beforeAll(() => {
-        coinConfig.setCoinConfig(() => config);
-      });
-
+    (currencyId, { config, testAddress }) => {
       describe("getValidators", () => {
-        it(`returns expected result with ${currencyId}`, async () => {
-          const result = await getValidators(undefined, currency);
+        // Westend and Polkadot relay-chain staking has migrated to Asset Hub and is no longer
+        // supported: the relay node no longer registers validators in the staking pallet, so
+        // `getValidators` returns an empty array here. The `assethub_*` chains are the
+        // supported ones and keep this assertion.
+        const test = ["westend", "polkadot"].includes(currencyId) ? it.skip : it;
+        test(`returns expected result with ${currencyId}`, async () => {
+          const result = await getValidators(config, undefined);
 
           expect(result).toEqual(
             expect.arrayContaining([
@@ -95,7 +71,7 @@ describe("sidecar integration test", () => {
 
       describe("getAccount", () => {
         it(`works with ${currencyId}`, async () => {
-          const result = await getAccount(testAddress, currency);
+          const result = await getAccount(logger, config, testAddress, currencyId);
 
           expect(result).toMatchObject({
             balance: expect.any(BigNumber),
@@ -113,7 +89,7 @@ describe("sidecar integration test", () => {
 
       describe("getStakingInfo", () => {
         it(`works with ${currencyId}`, async () => {
-          const result = await getStakingInfo(testAddress, currency);
+          const result = await getStakingInfo(logger, config, testAddress, currencyId);
 
           expect(result).toMatchObject({
             unlockedBalance: expect.any(BigNumber),
@@ -125,7 +101,7 @@ describe("sidecar integration test", () => {
 
       describe("getStakingProgress", () => {
         it(`works with ${currencyId}`, async () => {
-          const result = await getStakingProgress(currency);
+          const result = await getStakingProgress(logger, config, currencyId);
 
           expect(result).toMatchObject({
             activeEra: expect.any(Number),
@@ -138,7 +114,7 @@ describe("sidecar integration test", () => {
 
       describe("getBalances", () => {
         it(`works with ${currencyId}`, async () => {
-          const result = await getBalances(testAddress, currency);
+          const result = await getBalances(config, testAddress, currencyId);
 
           expect(result).toMatchObject({
             balance: expect.any(BigNumber),
@@ -152,7 +128,7 @@ describe("sidecar integration test", () => {
 
       describe("getMinimumBondBalance", () => {
         it(`works with ${currencyId}`, async () => {
-          const result = await getMinimumBondBalance(currency);
+          const result = await getMinimumBondBalance(config, currencyId);
 
           expect(result).toBeInstanceOf(BigNumber);
           expect(result.isGreaterThanOrEqualTo(0)).toBe(true);
@@ -161,7 +137,7 @@ describe("sidecar integration test", () => {
 
       describe("isElectionClosed", () => {
         it(`works with ${currencyId}`, async () => {
-          const result = await isElectionClosed(currency);
+          const result = await isElectionClosed(config, currencyId);
 
           expect(typeof result).toBe("boolean");
         });
@@ -169,7 +145,7 @@ describe("sidecar integration test", () => {
 
       describe("isNewAccount", () => {
         it(`works with ${currencyId}`, async () => {
-          const result = await isNewAccount(testAddress, currency);
+          const result = await isNewAccount(config, testAddress, currencyId);
 
           expect(typeof result).toBe("boolean");
         });
@@ -177,7 +153,7 @@ describe("sidecar integration test", () => {
 
       describe("isControllerAddress", () => {
         it(`works with ${currencyId}`, async () => {
-          const result = await isControllerAddress(testAddress, currency);
+          const result = await isControllerAddress(config, testAddress, currencyId);
 
           expect(typeof result).toBe("boolean");
         });
@@ -185,7 +161,7 @@ describe("sidecar integration test", () => {
 
       describe("getTransactionParams", () => {
         it(`works with ${currencyId}`, async () => {
-          const result = await getTransactionParams(currency);
+          const result = await getTransactionParams(config, currencyId);
 
           expect(result).toMatchObject({
             blockHash: expect.any(String),
@@ -201,7 +177,7 @@ describe("sidecar integration test", () => {
 
       describe("getRegistry", () => {
         it(`works with ${currencyId}`, async () => {
-          const result = await getRegistry(currency);
+          const result = await getRegistry(config, currencyId);
 
           expect(result).toMatchObject({
             registry: expect.any(Object),
@@ -212,7 +188,7 @@ describe("sidecar integration test", () => {
 
       describe("getLastBlock", () => {
         it(`works with ${currencyId}`, async () => {
-          const result = await getLastBlock(currency);
+          const result = await getLastBlock(config, currencyId);
 
           expect(result).toMatchObject({
             hash: expect.any(String),
@@ -222,9 +198,28 @@ describe("sidecar integration test", () => {
         });
       });
 
+      describe("getBlock", () => {
+        it(`returns the same block by height and by hash with ${currencyId}`, async () => {
+          const { height } = await getLastBlock(config, currencyId);
+
+          const byHeight = await getBlock(config, height, currencyId);
+          const byHash = await getBlock(config, byHeight.hash, currencyId);
+
+          expect(byHeight.number).toEqual(String(height));
+          expect(byHash).toMatchObject({ number: byHeight.number, hash: byHeight.hash });
+          expect(byHeight.extrinsics.length).toBeGreaterThan(0);
+        });
+
+        it(`rejects a block that does not exist yet with ${currencyId}`, async () => {
+          await expect(getBlock(config, Number.MAX_SAFE_INTEGER, currencyId)).rejects.toThrow(
+            /not found/,
+          );
+        });
+      });
+
       describe("fetchChainSpec", () => {
         it(`works with ${currencyId}`, async () => {
-          const result = await fetchChainSpec(currency);
+          const result = await fetchChainSpec(config, currencyId);
 
           expect(result).toMatchObject({
             properties: expect.any(Object),

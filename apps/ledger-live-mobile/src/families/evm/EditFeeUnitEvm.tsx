@@ -1,8 +1,8 @@
-import { getDefaultFeeUnit } from "@ledgerhq/coin-evm/logic";
+import { getDefaultFeeUnit } from "@ledgerhq/live-common/families/evm/utils";
 import { Range, projectRangeIndex, reverseRangeIndex } from "@ledgerhq/live-common/range";
 import type { Account } from "@ledgerhq/types-live";
 import { useTheme } from "@react-navigation/native";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import React, { useCallback, useState } from "react";
 import { useTranslation } from "~/context/Locale";
 import { StyleSheet, View } from "react-native";

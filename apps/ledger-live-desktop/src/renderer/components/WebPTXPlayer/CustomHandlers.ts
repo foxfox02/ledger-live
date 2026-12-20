@@ -11,9 +11,10 @@ import { Account, AccountLike, Operation } from "@ledgerhq/types-live";
 import type { Dispatch } from "redux";
 import React, { useCallback, useMemo } from "react";
 import { useDispatch, useSelector } from "LLD/hooks/redux";
+import { useStakeDepositEstimateHandlers } from "LLD/hooks/useStakeDepositEstimateHandlers";
 import { closePlatformAppDrawer, openExchangeDrawer } from "~/renderer/actions/UI";
-import { currentRouteNameRef } from "~/renderer/analytics/screenRefs";
-import { track } from "~/renderer/analytics/segment";
+import { getTrackingRouteLiveAppSource } from "../Web3AppWebview/analytics";
+import { track } from "@shared/analytics";
 import { context } from "~/renderer/drawers/Provider";
 import WebviewErrorDrawer from "~/renderer/screens/exchange/Swap2/Form/WebviewErrorDrawer";
 import { WebviewProps } from "../Web3AppWebview/types";
@@ -50,6 +51,7 @@ import { validateInfoDialogParams } from "@ledgerhq/live-common/wallet-api/valid
 import type { InfoDialogParams } from "@ledgerhq/live-common/wallet-api/validation/validateInfoDialogParams";
 import { setPtxInfoDialog } from "~/renderer/reducers/ptxInfoDialog";
 import { createOpenActionDialogHandler } from "./actionDialogStore";
+import { createOpenActionMenuDialogHandler } from "./actionMenuDialogStore";
 
 export function usePTXCustomHandlers(manifest: WebviewProps["manifest"], accounts: AccountLike[]) {
   const dispatch = useDispatch();
@@ -62,6 +64,7 @@ export function usePTXCustomHandlers(manifest: WebviewProps["manifest"], account
     (id: FeatureId): Feature | null => featureFlagsMap[id] ?? null,
     [featureFlagsMap],
   );
+  const stakeDepositEstimateHandlers = useStakeDepositEstimateHandlers(accounts);
   const walletState = useSelector(walletSelector);
   const locale = useSelector(localeSelector);
   const counterValueCurrency = useSelector(counterValueCurrencySelector);
@@ -98,12 +101,9 @@ export function usePTXCustomHandlers(manifest: WebviewProps["manifest"], account
             eventName,
             {
               ...properties,
-              flowInitiatedFrom:
-                currentRouteNameRef.current === "Platform Catalog"
-                  ? "Discover"
-                  : currentRouteNameRef.current,
+              flowInitiatedFrom: getTrackingRouteLiveAppSource(),
             },
-            mandatory,
+            { mandatory: !!mandatory },
           ),
       ),
     [],
@@ -195,7 +195,11 @@ export function usePTXCustomHandlers(manifest: WebviewProps["manifest"], account
                 ...exchangeParams,
                 exchangeType: ExchangeType[exchangeParams.exchangeType],
                 onResult: result => {
-                  onSuccess(result.nonce, result.device);
+                  onSuccess(result.nonce, result.device, {
+                    exchangeAppVersion: result.exchangeAppVersion,
+                    signingAppName: result.signingAppName,
+                    signingAppVersion: result.signingAppVersion,
+                  });
                 },
                 onCancel: cancelResult => {
                   onCancel(cancelResult.error, cancelResult.device);
@@ -252,6 +256,7 @@ export function usePTXCustomHandlers(manifest: WebviewProps["manifest"], account
           },
         },
       }),
+      ...stakeDepositEstimateHandlers,
       "custom.navigate": async request => {
         const { action } = request.params || {};
 
@@ -380,6 +385,7 @@ export function usePTXCustomHandlers(manifest: WebviewProps["manifest"], account
         }
       },
       "custom.dialog.confirmation": createOpenActionDialogHandler(dispatch),
+      "custom.dialog.menu": createOpenActionMenuDialogHandler(dispatch),
       "custom.syncAccount": async request => {
         const { fromAccountId, toAccountId } = request.params || {};
         if (!fromAccountId || !toAccountId) {
@@ -407,6 +413,7 @@ export function usePTXCustomHandlers(manifest: WebviewProps["manifest"], account
     manifest,
     flags,
     getFeature,
+    stakeDepositEstimateHandlers,
     locale,
     counterValueCurrency,
     lastSeenDevice,

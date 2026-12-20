@@ -1,6 +1,5 @@
 import Transport from "@ledgerhq/hw-transport";
 import { LocalTracer, TraceContext } from "@ledgerhq/logs";
-import WS from "isomorphic-ws";
 import { Observable, Subject } from "rxjs";
 import {
   DisconnectedDeviceDuringOperation,
@@ -26,6 +25,15 @@ const warningsSubject = new Subject<string>();
 export const warnings: Observable<string> = warningsSubject.asObservable();
 
 /**
+ * Mask a session token carried by a scriptrunner URL, in a
+ * `/secure-channel/<token>` path segment or a `token=` query param, every
+ * occurrence of both. Keeps it out of traces and error metadata, which reach
+ * monitoring. A no-op for URLs that carry no token.
+ */
+export const redactSecureChannelToken = (value: string): string =>
+  value.replace(/(\/secure-channel\/)[^/?#]+/g, "$1***").replace(/([?&]token=)[^&#]+/g, "$1***");
+
+/**
  * use Ledger WebSocket API to exchange data with the device
  * Returns an Observable of the final result
  */
@@ -46,7 +54,14 @@ export function createDeviceSocket(
     function: "createDeviceSocket",
     transportContext: transport.getTraceContext(),
   });
-  tracer.trace("Starting web socket communication", { url, unresponsiveExpectedDuringBulk });
+  // A scriptrunner URL can carry a session token, so everything that is traced
+  // or attached to an error uses this instead of the raw url.
+  const safeUrl = redactSecureChannelToken(url);
+
+  tracer.trace("Starting web socket communication", {
+    url: safeUrl,
+    unresponsiveExpectedDuringBulk,
+  });
 
   return new Observable(o => {
     let deviceError: Error | null = null; // error originating from device (connection/response/rejection...)
@@ -56,10 +71,10 @@ export function createDeviceSocket(
     let inBulkMode = false; // we have an array of apdus to exchange, without the need of more WS messages.
     let allowSecureChannelTimeout: NodeJS.Timeout | null = null; // allows to delay/cancel the user confirmation event
     let deviceIdCaptured = false; // track if we've already captured the device id
-    const ws = new WS(url);
+    const ws = new WebSocket(url);
 
     ws.onopen = () => {
-      tracer.trace("Socket opened", { url });
+      tracer.trace("Socket opened", { url: safeUrl });
       o.next({
         type: "opened",
       });
@@ -70,14 +85,17 @@ export function createDeviceSocket(
       if (inBulkMode) return; // in bulk case, we ignore any network events because we just need to unroll APDUs with the device
 
       o.error(
-        new WebsocketConnectionError(e.message, {
-          url,
-        }),
+        new WebsocketConnectionError(
+          "message" in e && typeof e.message === "string" ? e.message : undefined,
+          {
+            url: safeUrl,
+          },
+        ),
       );
     };
 
     ws.onclose = () => {
-      tracer.trace("Socket closed", { url, inBulkMode, correctlyFinished });
+      tracer.trace("Socket closed", { url: safeUrl, inBulkMode, correctlyFinished });
       if (inBulkMode) return; // in bulk case, we ignore any network events because we just need to unroll APDUs with the device
 
       if (correctlyFinished) {
@@ -242,7 +260,7 @@ export function createDeviceSocket(
 
             const { data } = input;
 
-            const notify = index =>
+            const notify = (index: number) =>
               o.next({
                 type: "bulk-progress",
                 progress: index / data.length,
@@ -257,7 +275,7 @@ export function createDeviceSocket(
               // if the bulk payload includes trailing empty strings we end up
               // sending empty data to the device and causing a disconnect.
               const cleanData = data
-                .map(d => (d !== "" ? Buffer.from(d, "hex") : null))
+                .map((d: string) => (d !== "" ? Buffer.from(d, "hex") : null))
                 .filter(Boolean);
 
               // we also use a subscription to be able to cancel the bulk if the user unsubscribes
@@ -319,7 +337,7 @@ export function createDeviceSocket(
 
             // An error from HSM
             throw new DeviceSocketFail(input.data, {
-              url,
+              url: safeUrl,
             });
           }
 
@@ -354,7 +372,7 @@ export function createDeviceSocket(
       }
     };
 
-    const onDisconnect = e => {
+    const onDisconnect = (e: { message?: string } | null | undefined) => {
       transport.off("disconnect", onDisconnect);
 
       tracer.trace(
@@ -400,7 +418,7 @@ export function createDeviceSocket(
         }
       }
 
-      if (ws.readyState === 1) {
+      if (ws.readyState === WebSocket.OPEN) {
         // connection still active. we close it from client (e.g. user unsubscribe)
         ws.close();
       }

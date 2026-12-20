@@ -1,11 +1,11 @@
 import { getAccountCurrency, getMainAccount } from "@ledgerhq/live-common/account/index";
-import { getDefaultExplorerView } from "@ledgerhq/live-common/explorers";
+import { getDefaultExplorerView } from "@domain/entity-currency-crypto";
 import { useSuiMappedStakingPositions } from "@ledgerhq/live-common/families/sui/react";
 import type { MappedStake, SuiAccount } from "@ledgerhq/live-common/families/sui/types";
 import { Account } from "@ledgerhq/types-live";
 import { useNavigation, useTheme } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import React, { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "~/context/Locale";
 import { Linking, StyleSheet, View } from "react-native";

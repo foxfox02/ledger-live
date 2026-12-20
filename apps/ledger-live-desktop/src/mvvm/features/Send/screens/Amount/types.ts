@@ -1,10 +1,19 @@
 import type { ChangeEvent } from "react";
-import type {
-  FeeSelectorOptionKind,
-  FeeSelectorOption,
-} from "@ledgerhq/live-common/flows/send/utils/feeSelectorOptions";
+import type { FeeSelectorOption } from "@ledgerhq/live-common/flows/send/utils/feeSelectorOptions";
+import type { FeeAmountDisplay } from "LLD/features/Send/types";
+import type { SponsoredFeeNudgeProps } from "./components/Fees/SponsoredFeeNudge";
 
-export type { FeeSelectorOptionKind, FeeSelectorOption };
+export type { FeeSelectorOption };
+
+export type SponsoredFeeDisplay = FeeAmountDisplay &
+  Readonly<{
+    /** The standard fee's fiat price, struck through before `value`; null when not comparable. */
+    originalValue: string | null;
+    /** The token the fee is paid in; null when the account holds none. */
+    feeAsset: Readonly<{ ledgerId: string; ticker: string }> | null;
+    /** Replaces the network fees tooltip, which describes the standard fee path. */
+    description: string;
+  }>;
 
 export type AmountScreenMessage = Readonly<{
   type: "error" | "warning" | "info";
@@ -20,19 +29,6 @@ export type AmountScreenQuickAction = Readonly<{
   disabled: boolean;
 }>;
 
-export type AmountScreenFeeSummary = Readonly<{
-  fiatLabel: string;
-  fiatValue: string;
-  cryptoLabel: string;
-  cryptoValue: string;
-  description: string;
-}>;
-
-export type AmountScreenBanner = Readonly<{
-  title: string;
-  description: string;
-}>;
-
 type AmountInputProps = Readonly<{
   amountValue: string;
   amountInputMaxDecimalLength: number;
@@ -42,6 +38,7 @@ type AmountInputProps = Readonly<{
   onAmountChange: (event: ChangeEvent<HTMLInputElement>) => void;
   onToggleInputMode: () => void;
   toggleLabel: string;
+  isFiatModeAvailable: boolean;
   secondaryValue: string;
   amountMessage?: AmountScreenMessage | null;
   onMessageLinkPress?: (link: string) => void;
@@ -59,6 +56,10 @@ type FeesProps = Readonly<{
     selectedId: string;
     canOpen: boolean;
   }>;
+  sponsoredNudge: SponsoredFeeNudgeProps;
+  sponsoredFee: SponsoredFeeDisplay | null;
+  /** The Tronify eligibility check is out: the fees row shows a spinner. */
+  feesPending: boolean;
 }>;
 
 type QuickActionsProps = Readonly<{
@@ -71,6 +72,9 @@ type ReviewProps = Readonly<{
   reviewShowIcon: boolean;
   reviewDisabled: boolean;
   reviewLoading: boolean;
+  sponsoredFeeError: string | null;
+  /** Says why the sponsored option is off while its rent is still arriving. */
+  sponsoredRentNotice: string | null;
   onReview: () => void;
   onGetFunds?: () => void;
 }>;

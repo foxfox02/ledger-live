@@ -1,63 +1,104 @@
 import { parseExtraFeatureFlags } from "@ledgerhq/live-e2e-shared/featureFlagsJsonUtils";
-import { getFlags } from "../bridge/server";
 
-import type { OptionalFeatureMap, Features } from "@shared/feature-flags";
+import type { PartialFeatures } from "@shared/feature-flags";
 
-export const FF_LWM_WALLET_40_Q1 = {
-  lwmWallet40: {
+export const FF_NEW_RECEIVE_FLOW = {
+  newReceiveFlow: { enabled: true, params: { excludedCurrencyIds: [] } },
+} satisfies PartialFeatures;
+
+const FF_ACCOUNT_DETAIL = {
+  accountDetail: { enabled: true },
+} satisfies PartialFeatures;
+
+export const isAccountDetailEnabled = () => globalThis.mergedFeatureFlags?.accountDetail?.enabled;
+
+export const isNewReceiveFlowEnabled = () =>
+  globalThis.mergedFeatureFlags?.newReceiveFlow?.enabled === true;
+
+/** For a spec that decides its scope while defining its tests, before `app.init` merges the flags. */
+export const isNewReceiveFlowPreset = () =>
+  getMergedFeatureFlags().newReceiveFlow?.enabled === true;
+
+export const FF_PASSWORD_REVAMP = {
+  lwmPasswordRevamp: { enabled: true },
+} satisfies PartialFeatures;
+
+export const FF_BORROW_ENABLED = {
+  ptxBorrowLiveApp: {
     enabled: true,
-    params: {
-      tour: false,
-      lazyOnboarding: true,
-      assetSection: false,
-      brazePlacement: true,
-      operationsList: false,
-      aggregatedAssets: false,
-      myWallet: false,
-      earnUpselling: false,
-      earnSimulator: false,
-      onboardingWidget: false,
-      assetDiscoverability: false,
-      q2Tour: false,
-    },
+    params: { manifest_id: "borrow" },
   },
-} satisfies OptionalFeatureMap;
+  largeScreenUpsell: { enabled: false },
+} satisfies PartialFeatures;
 
-export const FF_LWM_WALLET_40_Q2 = {
-  lwmWallet40: {
+export const FF_NEW_SEND_FLOW_FIRST_INTERACTION_BANNER_ENABLED = {
+  newSendFlowFirstInteractionBanner: { enabled: true },
+} satisfies PartialFeatures;
+
+export const FF_LWM_CONTACTS_ENABLED = {
+  lwmContacts: {
     enabled: true,
-    params: {
-      tour: false,
-      lazyOnboarding: true,
-      assetSection: true,
-      brazePlacement: true,
-      operationsList: true,
-      aggregatedAssets: true,
-      myWallet: true,
-      earnUpselling: true,
-      earnSimulator: true,
-      onboardingWidget: true,
-      assetDiscoverability: true,
-      q2Tour: false,
-    },
+    params: { newBadge: false, eligibleAddressFamilies: ["evm", "tron"] },
   },
-} satisfies OptionalFeatureMap;
+} satisfies PartialFeatures;
 
 export const FF_NEW_SEND_FLOW_ENABLED = {
   newSendFlow: {
     enabled: true,
     params: {
-      families: ["cosmos", "polkadot"],
+      families: ["cosmos", "polkadot", "evm", "algorand", "solana", "tron", "stellar", "xrp"],
       excludedCurrencyIds: [],
     },
   },
-  useDeviceActionSignatureSend: { enabled: true }, // Note: Prevent usage of DIE, which is not Speculos ready yet.
-} satisfies OptionalFeatureMap;
+  ...FF_NEW_SEND_FLOW_FIRST_INTERACTION_BANNER_ENABLED,
+} satisfies PartialFeatures;
+
+// Disable new send flow to avoid the new send flow on legacy send flow tests.
+export const FF_DISABLE_NEW_SEND_FLOW: PartialFeatures = {
+  newSendFlow: {
+    enabled: false,
+  },
+};
+
+// Mina staking is not in the remote stakePrograms list yet, so the account's Earn action would not
+// render without this. An empty `redirects` keeps the native Ledger Live flow rather than a partner
+// app.
+export const FF_MINA_STAKING_ENABLED = {
+  stakePrograms: {
+    enabled: true,
+    params: {
+      list: ["mina"],
+      redirects: {},
+    },
+  },
+} satisfies PartialFeatures;
+
+export const FF_BABYLON_STAKING_ENABLED = {
+  currencyBabylon: { enabled: true },
+  stakePrograms: {
+    enabled: true,
+    params: {
+      list: ["babylon"],
+      redirects: {},
+    },
+  },
+} satisfies PartialFeatures;
+
+export const FF_TEZOS_STAKING_ENABLED = {
+  llmTezosStaking: { enabled: true },
+} satisfies PartialFeatures;
+
+export const FF_CONTACTS_ENABLED = {
+  lwmContacts: {
+    enabled: true,
+    params: { newBadge: false, eligibleAddressFamilies: ["evm", "tron"] },
+  },
+} satisfies PartialFeatures;
 
 export const getMergedFeatureFlags = ({
   testFlags,
-}: { testFlags?: OptionalFeatureMap } = {}): OptionalFeatureMap => {
-  const ffPresetMap: Record<string, OptionalFeatureMap> = {
+}: { testFlags?: PartialFeatures } = {}): PartialFeatures => {
+  const ffPresetMap: Record<string, PartialFeatures> = {
     /*
      * The keys here are the values of the `E2E_MOBILE_FEATURE_FLAGS` environment variable.
      * We can add more mappings here in the future to test different feature flag combinations.
@@ -65,13 +106,33 @@ export const getMergedFeatureFlags = ({
      * This will reduce friction and provide CI stability for any callers of the workflow.
      * PLEASE NOTE: non-existing keys will return 'undefined' which spreads to an empty object.
      */
-    "wallet40-q1": FF_LWM_WALLET_40_Q1,
+    "new-receive": FF_NEW_RECEIVE_FLOW,
+    "account-detail": FF_ACCOUNT_DETAIL,
   };
 
-  const defaultFlags: OptionalFeatureMap = {
+  const defaultFlags: PartialFeatures = {
     // explicit defaults
+    newReceiveFlow: { enabled: false },
     onboardingWidget: {
       enabled: true,
+    },
+    largeScreenUpsell: { enabled: false },
+    releaseTour: { enabled: false },
+    brazePushNotifications: { enabled: false },
+    ratingsPrompt: { enabled: false },
+    accountDetail: { enabled: false },
+    // Mirrors the production flag; the stg swap manifest is added because e2e loads it unless PRODUCTION=true.
+    llmWalletApiDeviceIntentSign: {
+      enabled: true,
+      params: {
+        variantId: "deviceIntentEnabled",
+        enabledManifestIds: [
+          "swap-live-app-aws",
+          "swap-live-app-stg-aws",
+          "earn-prd-eks",
+          "borrow",
+        ],
+      },
     },
     llmModularDrawer: {
       enabled: true,
@@ -87,14 +148,12 @@ export const getMergedFeatureFlags = ({
         backendEnvironment: "PROD",
       },
     },
-    // default flags for wallet 4.0
-    ...FF_LWM_WALLET_40_Q2,
     // any flags from env variable (if set)
     ...ffPresetMap[process.env.E2E_MOBILE_FEATURE_FLAGS || ""],
   };
 
   // parse JSON override flags for any overrides
-  const jsonOverrideFlags: OptionalFeatureMap = parseExtraFeatureFlags(
+  const jsonOverrideFlags: PartialFeatures = parseExtraFeatureFlags<PartialFeatures>(
     process.env.E2E_FEATURE_FLAGS_JSON,
   );
 
@@ -104,52 +163,4 @@ export const getMergedFeatureFlags = ({
     ...jsonOverrideFlags,
     ...testFlags,
   };
-};
-
-export const getLwmWallet40StaticFlag = (): Features["lwmWallet40"] | undefined =>
-  getMergedFeatureFlags().lwmWallet40 as Features["lwmWallet40"] | undefined;
-
-export const isQ2WithAggregatedAssets = (): boolean => {
-  const lwmWallet40 = getLwmWallet40StaticFlag();
-  return lwmWallet40?.enabled === true && lwmWallet40?.params?.aggregatedAssets === true;
-};
-
-export const isQ2WithOperationsList = (): boolean => {
-  const lwmWallet40 = getLwmWallet40StaticFlag();
-  return lwmWallet40?.enabled === true && lwmWallet40?.params?.operationsList === true;
-};
-
-export const getLwmFlag = async (): Promise<Features["lwmWallet40"] | undefined> => {
-  const flags = await getFlags();
-  if (!flags.trim()) {
-    return undefined; // avoid parse errors
-  }
-  return JSON.parse(flags).lwmWallet40 as Features["lwmWallet40"];
-};
-
-export const isAssetDiscoverabilityEnabled = async (): Promise<boolean> => {
-  const lwmFlag = await getLwmFlag();
-  return Boolean(lwmFlag?.enabled && lwmFlag?.params?.assetDiscoverability);
-};
-
-// Distinct from `assetDiscoverability`: gates the new MVVM AssetDetail (with
-// coin-options) vs the legacy MarketDetail screen (see useAssetDetailNavigation).
-export const isAssetSectionEnabled = async (): Promise<boolean> => {
-  const lwmFlag = await getLwmFlag();
-  return Boolean(lwmFlag?.enabled && lwmFlag?.params?.assetSection);
-};
-
-export const isMyWalletEnabled = async (): Promise<boolean> => {
-  const lwmFlag = await getLwmFlag();
-  return Boolean(lwmFlag?.enabled && lwmFlag?.params?.myWallet);
-};
-
-export const isOperationsListEnabled = async (): Promise<boolean> => {
-  const lwmFlag = await getLwmFlag();
-  return Boolean(lwmFlag?.enabled && lwmFlag?.params?.operationsList);
-};
-
-export const isAggregatedAssetsEnabled = async (): Promise<boolean> => {
-  const lwmFlag = await getLwmFlag();
-  return Boolean(lwmFlag?.enabled && lwmFlag?.params?.aggregatedAssets);
 };

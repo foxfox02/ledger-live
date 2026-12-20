@@ -1,6 +1,6 @@
 import BigNumber from "bignumber.js";
 import { log } from "@ledgerhq/logs";
-import { promiseAllBatched } from "@ledgerhq/live-promise";
+import { promiseAllBatched } from "@ledgerhq/coin-module-framework/promises";
 import type { TokenCurrency } from "@ledgerhq/ledger-wallet-framework/types";
 import type { Account, OperationType, TokenAccount } from "@ledgerhq/types-live";
 import { encodeTokenAccountId, emptyHistoryCache } from "@ledgerhq/ledger-wallet-framework/account";
@@ -11,16 +11,14 @@ import {
   PRIVATE_TRANSFER_FUNCTIONS,
   SEMI_PUBLIC_TOKEN_FUNCTIONS,
 } from "../constants";
-import { parseAmount } from "../logic/utils";
+import { parseAmount, toBlockDate } from "../logic/utils";
 import { apiClient } from "../network/api";
-import { sdkClient } from "../network/sdk";
-import { getTokenOutDetails } from "../network/utils";
+import { decryptRecordAmount, getTokenOutDetails } from "../network/utils";
 import type {
   AleoOperation,
   AleoTokenAccount,
   AleoPrivateRecord,
   AleoPrivateTokenBalance,
-  AleoDecryptedRecordResponse,
   AleoCoinConfig,
 } from "../types";
 
@@ -412,6 +410,12 @@ export function filterHistoryRecords(records: AleoPrivateRecord[]): AleoPrivateR
   ];
 }
 
+export function isOutgoingTokenRecord(record: AleoPrivateRecord, address: string): boolean {
+  return (
+    record.sender === address && record.function_name !== EXPLORER_TRANSFER_TYPES.PUBLIC_TO_PRIVATE
+  );
+}
+
 /** Builds a single private AleoOperation from a per-transaction accumulator entry. */
 export function buildPrivateTokenOp(
   tokenAccountId: string,
@@ -444,7 +448,7 @@ export function buildPrivateTokenOp(
     blockHeight: record.block_height,
     blockHash: "",
     accountId: tokenAccountId,
-    date: new Date(Number(record.block_timestamp) * 1000),
+    date: toBlockDate(record.block_timestamp),
     extra: {
       functionId: record.function_name,
       transactionType: "private",
@@ -638,8 +642,9 @@ export function attachPrivateTokenOpsToParent({
   privateTokenOpsByAccountId: Map<string, AleoOperation[]>;
   ledgerAccountId: string;
   address: string;
-}): void {
-  const coinOpsByHash = new Map<string, AleoOperation>(operations.map(op => [op.hash, op]));
+}): AleoOperation[] {
+  const updatedOperations = operations.map(op => ({ ...op }));
+  const coinOpsByHash = new Map<string, AleoOperation>(updatedOperations.map(op => [op.hash, op]));
 
   for (const privateOps of privateTokenOpsByAccountId.values()) {
     for (const privateOp of privateOps) {
@@ -648,7 +653,7 @@ export function attachPrivateTokenOpsToParent({
           ? ensureFeesParentCoinOp({
               privateOp,
               coinOpsByHash,
-              operations,
+              operations: updatedOperations,
               ledgerAccountId,
               address,
             })
@@ -661,6 +666,8 @@ export function attachPrivateTokenOpsToParent({
       }
     }
   }
+
+  return updatedOperations;
 }
 
 function upsertTxEntry({
@@ -712,11 +719,6 @@ export async function buildSubAccountsFromPrivateRecords({
   const existingSubAccountIds = new Set(baseSubAccounts.map(sa => sa.id));
   const balanceEntriesById = new Map<string, AleoPrivateTokenBalance>();
 
-  const extractAmount = (decrypted: AleoDecryptedRecordResponse): BigNumber => {
-    const raw = decrypted.data?.amount ?? decrypted.data?.balance ?? decrypted.data?.microcredits;
-    return parseAmount(raw ?? null);
-  };
-
   // ── Phase 1: private balances from unspent records ───────────────────────────
 
   if (unspentPrivateRecords.length > 0) {
@@ -724,21 +726,15 @@ export async function buildSubAccountsFromPrivateRecords({
       const tokenCurrency = calTokens.get(record.program_name);
       if (!tokenCurrency) return;
 
-      const decrypted = await sdkClient.decryptRecord({
-        config,
-        ciphertext: record.record_ciphertext,
-        viewKey,
-      });
-
-      const amount = extractAmount(decrypted);
+      const decryptedRecord = await decryptRecordAmount(config, viewKey, record);
 
       const id = encodeTokenAccountId(ledgerAccountId, tokenCurrency);
       const entry = getOrCreateBalanceEntry(balanceEntriesById, id, tokenCurrency.contractAddress);
-      entry.balance = entry.balance.plus(amount);
+      entry.balance = entry.balance.plus(decryptedRecord.amount);
       entry.unspentRecords.push({
         ...record,
-        microcredits: amount.toString(),
-        decryptedData: decrypted,
+        microcredits: decryptedRecord.amount.toString(),
+        decryptedData: decryptedRecord.details,
       });
     });
   }
@@ -775,11 +771,7 @@ export async function buildSubAccountsFromPrivateRecords({
     // Private self-transfer: the private record is the received output — decrypt it directly.
     // All other sender===address cases are OUT events (Priv2Pub change record, etc.) where
     // the record amount is the pre-send balance, so we read the transferred amount from inputs.
-    const isOutgoingRecord =
-      record.sender === address &&
-      record.function_name !== EXPLORER_TRANSFER_TYPES.PUBLIC_TO_PRIVATE;
-
-    if (isOutgoingRecord) {
+    if (isOutgoingTokenRecord(record, address)) {
       // OUT: read the actual sent amount and recipient address from the transition inputs.
       const outDetails = await getTokenOutDetails({ config, record, viewKey });
       if (outDetails.amount === null) {
@@ -793,18 +785,14 @@ export async function buildSubAccountsFromPrivateRecords({
       fee = outDetails.fee;
     } else {
       // IN (or Private self-transfer): the record itself contains the correct received amount.
-      const decrypted = await sdkClient.decryptRecord({
-        config,
-        ciphertext: record.record_ciphertext,
-        viewKey,
-      });
-      amount = extractAmount(decrypted);
+      const decryptedRecord = await decryptRecordAmount(config, viewKey, record);
+      amount = decryptedRecord.amount;
     }
 
     const tokenAccountId = encodeTokenAccountId(ledgerAccountId, tokenCurrency);
 
     if (!existingSubAccountIds.has(tokenAccountId)) {
-      const recordDate = new Date(Number(record.block_timestamp) * 1000);
+      const recordDate = toBlockDate(record.block_timestamp);
       const existingMeta = newSubAccountMeta.get(tokenAccountId);
       if (!existingMeta || recordDate < existingMeta.creationDate) {
         newSubAccountMeta.set(tokenAccountId, { token: tokenCurrency, creationDate: recordDate });

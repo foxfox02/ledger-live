@@ -1,0 +1,56 @@
+{
+  "name": "@ledgerhq/live-signer-xrp",
+  "version": "0.3.0",
+  "private": true,
+  "description": "Ledger Hardware Wallet XRP Application API",
+  "keywords": [
+    "Ledger",
+    "LedgerWallet",
+    "xrp",
+    "ripple",
+    "NanoS",
+    "Blue",
+    "Hardware Wallet"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/LedgerHQ/ledger-live.git"
+  },
+  "bugs": {
+    "url": "https://github.com/LedgerHQ/ledger-live/issues"
+  },
+  "homepage": "https://github.com/LedgerHQ/ledger-live/tree/develop/libs/live-signer-xrp",
+  "license": "Apache-2.0",
+  "dependencies": {
+    "@ledgerhq/context-module": "catalog:",
+    "@ledgerhq/device-management-kit": "catalog:",
+    "@ledgerhq/device-signer-kit-xrp": "catalog:",
+    "@ledgerhq/hw-app-xrp": "workspace:^",
+    "@ledgerhq/hw-transport": "catalog:",
+    "@ledgerhq/live-env": "catalog:",
+    "rxjs": "catalog:"
+  },
+  "scripts": {
+    "lint": "oxlint ./src",
+    "lint:fix": "pnpm lint --fix",
+    "test": "jest",
+    "coverage": "jest --coverage"
+  },
+  "devDependencies": {
+    "@ledgerhq/disable-network-setup": "workspace:^",
+    "@ledgerhq/test-quarantine": "workspace:*",
+    "@swc/core": "catalog:",
+    "@swc/jest": "catalog:",
+    "@types/jest": "catalog:",
+    "@types/node": "catalog:",
+    "@typescript/native": "catalog:",
+    "typescript": "catalog:",
+    "jest": "catalog:",
+    "rimraf": "4.4.1",
+    "oxlint": "catalog:"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./package.json": "./package.json"
+  }
+}

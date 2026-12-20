@@ -1,17 +1,36 @@
 import { setCryptoAssetsStore } from "@ledgerhq/ledger-wallet-framework/cryptoAssetsStore";
+import {
+  CryptoCurrencyIdSchema,
+  TokenCurrencyIdSchema,
+} from "@ledgerhq/ledger-wallet-framework/types";
 import { encodeOperationId } from "@ledgerhq/ledger-wallet-framework/operation";
-import { Builder, Slice } from "@ton/core";
+import { Address, Builder, Slice } from "@ton/core";
 import BigNumber from "bignumber.js";
 // eslint-disable-next-line no-restricted-imports
 import flatMap from "lodash/flatMap";
 import { TonJettonTransfer, TonTransaction } from "../../bridge/bridgeHelpers/api.types";
 import {
-  dataToSlice,
-  decodeForwardPayload,
-  loadSnakeBytes,
   mapJettonTxToOps,
+  mapRejectedJettonSendToOps,
   mapTxToOps,
 } from "../../bridge/bridgeHelpers/txn";
+import { dataToSlice, decodeForwardPayload, loadSnakeBytes } from "../../logic/forwardPayload";
+import type { RejectedJettonTransfer } from "../../logic/traces";
+import {
+  NOT_MASTER_RAW,
+  OWNER,
+  OWNER_JETTON_WALLET,
+  OWNER_JETTON_WALLET_RAW,
+  PEER,
+  PEER_RAW,
+  abortedSendTx,
+  jettonIn,
+  jettonNotifyTx,
+  jettonOut,
+  jettonSendTx,
+  rejectedSendTrace,
+  skippedSendTx,
+} from "../../test/history.fixtures";
 import {
   jettonTransferResponse,
   mockAccountId,
@@ -25,9 +44,14 @@ setCryptoAssetsStore({
   getTokensSyncHash: async () => "",
 });
 
+const bounceable = (raw: string) =>
+  Address.parse(raw).toString({ urlSafe: true, bounceable: true });
+const asTx = (tx: unknown) => tx as TonTransaction;
+const NOT_ACCOUNT_ID = `${mockAccountId}+ton%2Fjetton%2Feqavlwfdxgf2lxm67y4yzc17wykd9a0guwpkms1gosm~!underscore!~~!underscore!~not`;
+
 describe("Transaction functions", () => {
   describe("mapTxToOps", () => {
-    it("should map an IN failed ton transaction without total_fees to a ledger operation", async () => {
+    it("maps an IN ton transaction whose compute phase failed as received, its value being credited", async () => {
       const { now, lt, hash, in_msg, total_fees, mc_block_seqno } =
         tonTransactionResponse.transactions[0];
 
@@ -44,7 +68,7 @@ describe("Transaction functions", () => {
           date: new Date(now * 1000), // now is defined in seconds
           extra: { comment: { isEncrypted: false, text: "" }, explorerHash: hash, lt },
           fee: BigNumber(total_fees),
-          hasFailed: true,
+          hasFailed: false,
           hash: in_msg?.hash,
           id: encodeOperationId(mockAccountId, in_msg?.hash ?? "", "IN"),
           recipients: [in_msg?.destination],
@@ -73,7 +97,7 @@ describe("Transaction functions", () => {
           date: new Date(now * 1000), // now is defined in seconds
           extra: { comment: { isEncrypted: false, text: "" }, explorerHash: hash, lt },
           fee: BigNumber(total_fees),
-          hasFailed: true,
+          hasFailed: false,
           hash: in_msg?.hash,
           id: encodeOperationId(mockAccountId, in_msg?.hash ?? "", "IN"),
           recipients: [in_msg?.destination],
@@ -89,7 +113,7 @@ describe("Transaction functions", () => {
               fee: BigNumber(0),
               blockHeight: mc_block_seqno,
               blockHash: null,
-              hasFailed: true,
+              hasFailed: false,
               accountId: mockAccountId,
               senders: [mockAddress],
               recipients: [],
@@ -101,7 +125,7 @@ describe("Transaction functions", () => {
       ]);
     });
 
-    it("should map a failed OUT ton transaction to a ledger operation", async () => {
+    it("maps an OUT ton transaction as sent, its message having left the account", async () => {
       // The IN transaction will be used as OUT transaction and it will be adjusted
       const transactions: TonTransaction[] = [
         {
@@ -127,10 +151,11 @@ describe("Transaction functions", () => {
           hash: out_msgs?.[0].hash,
           type: "OUT",
           value: BigNumber(out_msgs?.[0].value ?? 0),
-          fee: BigNumber(total_fees),
+          // total_fees plus the out message's fwd_fee
+          fee: BigNumber(total_fees).plus(266669),
           blockHeight: mc_block_seqno,
           blockHash: null,
-          hasFailed: true,
+          hasFailed: false,
           accountId: mockAccountId,
           senders: [transactions[0].account],
           recipients: ["EQDzd8aeBOU-jqYw_ZSuZjceI5p-F4b7HMprAsUJAtRPbJfg"],
@@ -139,6 +164,208 @@ describe("Transaction functions", () => {
         },
       ]);
     });
+
+    it("should aggregate a multi-output OUT ton transaction into a single ledger operation", () => {
+      // Regression for LIVE-35577: a TON transaction can carry more than one outgoing
+      // message (e.g. a main transfer plus a small secondary message). These must be
+      // aggregated into a single OUT operation instead of throwing.
+      const base = tonTransactionResponse.transactions[0];
+      const mainRecipient = "0:9220C181A6CFEACD11B7B8F62138DF1BB9CC82B6ED2661D2F5FAEE204B3EFB20";
+      const secondaryRecipient =
+        "0:D49106E94D5220B7BBFAEBE253151FB7F9E5D1173FF857AE85F947E7EAF3A0D0";
+      const addressBook = {
+        [mainRecipient]: { user_friendly: "EQCSIMGBps_qzRG3uPYhON8bucyCtu0mYdL1-u4gSz77IK7z" },
+        [secondaryRecipient]: {
+          user_friendly: "EQDUkQbpTVIgt7v66-JTFR-3-eXRFz_4V66F-Ufn6vOg0KzT",
+        },
+      };
+      const transactions: TonTransaction[] = [{ ...base, in_msg: null, out_msgs: [] }];
+      if (base.in_msg) {
+        transactions[0].out_msgs = [
+          {
+            ...base.in_msg,
+            source: base.account,
+            destination: mainRecipient,
+            value: "37300000000",
+            hash: "outMsgHashMain",
+          },
+          {
+            ...base.in_msg,
+            source: base.account,
+            destination: secondaryRecipient,
+            value: "323750000",
+            hash: "outMsgHashSecondary",
+          },
+        ];
+      }
+      const { now, lt, hash, total_fees, mc_block_seqno } = transactions[0];
+
+      const finalOperation = flatMap(
+        transactions,
+        mapTxToOps(mockAccountId, mockAddress, addressBook),
+      );
+
+      expect(finalOperation).toEqual([
+        {
+          id: encodeOperationId(mockAccountId, hash, "OUT"),
+          hash: "outMsgHashMain",
+          type: "OUT",
+          // 37300000000 + 323750000
+          value: BigNumber("37623750000"),
+          fee: BigNumber(total_fees).plus(2 * 266669),
+          blockHeight: mc_block_seqno,
+          blockHash: null,
+          hasFailed: false,
+          accountId: mockAccountId,
+          senders: [transactions[0].account],
+          recipients: [
+            "EQCSIMGBps_qzRG3uPYhON8bucyCtu0mYdL1-u4gSz77IK7z",
+            "EQDUkQbpTVIgt7v66-JTFR-3-eXRFz_4V66F-Ufn6vOg0KzT",
+          ],
+          date: new Date(now * 1000), // now is defined in seconds
+          extra: { comment: { isEncrypted: false, text: "" }, explorerHash: hash, lt },
+        },
+      ]);
+    });
+
+    it("should ignore zero-value out messages when building the OUT operation", () => {
+      // The value-bearing message may not be the first one; the OUT operation must be
+      // built from the actual value-carrying messages, not blindly from out_msgs[0].
+      const base = tonTransactionResponse.transactions[0];
+      const valueRecipient = "0:D49106E94D5220B7BBFAEBE253151FB7F9E5D1173FF857AE85F947E7EAF3A0D0";
+      const addressBook = {
+        [valueRecipient]: { user_friendly: "EQDUkQbpTVIgt7v66-JTFR-3-eXRFz_4V66F-Ufn6vOg0KzT" },
+      };
+      const transactions: TonTransaction[] = [{ ...base, in_msg: null, out_msgs: [] }];
+      if (base.in_msg) {
+        transactions[0].out_msgs = [
+          {
+            ...base.in_msg,
+            source: base.account,
+            destination: "0:0000000000000000000000000000000000000000000000000000000000000000",
+            value: "0",
+            hash: "zeroValueHash",
+          },
+          {
+            ...base.in_msg,
+            source: base.account,
+            destination: valueRecipient,
+            value: "5000000",
+            hash: "valueHash",
+          },
+        ];
+      }
+      const { now, lt, hash, total_fees, mc_block_seqno } = transactions[0];
+
+      const finalOperation = flatMap(
+        transactions,
+        mapTxToOps(mockAccountId, mockAddress, addressBook),
+      );
+
+      expect(finalOperation).toEqual([
+        {
+          id: encodeOperationId(mockAccountId, hash, "OUT"),
+          hash: "valueHash",
+          type: "OUT",
+          value: BigNumber("5000000"),
+          // the zero-value message is forwarded and paid for too
+          fee: BigNumber(total_fees).plus(2 * 266669),
+          blockHeight: mc_block_seqno,
+          blockHash: null,
+          hasFailed: false,
+          accountId: mockAccountId,
+          senders: [transactions[0].account],
+          recipients: ["EQDUkQbpTVIgt7v66-JTFR-3-eXRFz_4V66F-Ufn6vOg0KzT"],
+          date: new Date(now * 1000), // now is defined in seconds
+          extra: { comment: { isEncrypted: false, text: "" }, explorerHash: hash, lt },
+        },
+      ]);
+    });
+
+    it("should deduplicate recipients when several outputs target the same destination", () => {
+      const base = tonTransactionResponse.transactions[0];
+      const recipient = "0:9220C181A6CFEACD11B7B8F62138DF1BB9CC82B6ED2661D2F5FAEE204B3EFB20";
+      const addressBook = {
+        [recipient]: { user_friendly: "EQCSIMGBps_qzRG3uPYhON8bucyCtu0mYdL1-u4gSz77IK7z" },
+      };
+      const transactions: TonTransaction[] = [{ ...base, in_msg: null, out_msgs: [] }];
+      if (base.in_msg) {
+        transactions[0].out_msgs = [
+          {
+            ...base.in_msg,
+            source: base.account,
+            destination: recipient,
+            value: "1000000",
+            hash: "h1",
+          },
+          {
+            ...base.in_msg,
+            source: base.account,
+            destination: recipient,
+            value: "2000000",
+            hash: "h2",
+          },
+        ];
+      }
+      const { now, lt, hash, total_fees, mc_block_seqno } = transactions[0];
+
+      const finalOperation = flatMap(
+        transactions,
+        mapTxToOps(mockAccountId, mockAddress, addressBook),
+      );
+
+      expect(finalOperation).toEqual([
+        {
+          id: encodeOperationId(mockAccountId, hash, "OUT"),
+          hash: "h1",
+          type: "OUT",
+          // 1000000 + 2000000, summed across both messages
+          value: BigNumber("3000000"),
+          fee: BigNumber(total_fees).plus(2 * 266669),
+          blockHeight: mc_block_seqno,
+          blockHash: null,
+          hasFailed: false,
+          accountId: mockAccountId,
+          senders: [transactions[0].account],
+          // both outputs target the same destination -> a single recipient
+          recipients: ["EQCSIMGBps_qzRG3uPYhON8bucyCtu0mYdL1-u4gSz77IK7z"],
+          date: new Date(now * 1000), // now is defined in seconds
+          extra: { comment: { isEncrypted: false, text: "" }, explorerHash: hash, lt },
+        },
+      ]);
+    });
+
+    it("maps a jetton notification credited by an aborted transaction as received", () => {
+      expect(mapTxToOps(mockAccountId, OWNER, {})(asTx(jettonNotifyTx))).toEqual([
+        expect.objectContaining({ type: "IN", value: BigNumber(1), hasFailed: false }),
+      ]);
+    });
+
+    it.each([
+      ["a jetton send whose message skipped without aborting", skippedSendTx, OWNER_JETTON_WALLET],
+      ["a non-bounceable send max whose message failed and aborted", abortedSendTx, PEER],
+    ])(
+      "maps %s as a failed fee-only operation, under the signed message hash",
+      (_, tx, recipient) => {
+        expect(mapTxToOps(mockAccountId, OWNER, {})(asTx(tx))).toEqual([
+          {
+            id: encodeOperationId(mockAccountId, tx.in_msg.hash, "FEES"),
+            hash: tx.in_msg.hash,
+            type: "FEES",
+            value: BigNumber(tx.total_fees),
+            fee: BigNumber(tx.total_fees),
+            blockHeight: tx.mc_block_seqno,
+            blockHash: null,
+            hasFailed: true,
+            accountId: mockAccountId,
+            senders: [OWNER],
+            recipients: [recipient],
+            date: new Date(tx.now * 1000),
+            extra: { lt: tx.lt, explorerHash: tx.hash, comment: { isEncrypted: false, text: "" } },
+          },
+        ]);
+      },
+    );
   });
 
   describe("mapJettonToOps", () => {
@@ -154,10 +381,12 @@ describe("Transaction functions", () => {
             address.includes("2f956143c461769579baef2e32cc2d7bc18283f40d20bb03e432cd603ac33ffc")
           ) {
             return {
-              id: "ton/jetton/eqavlwfdxgf2lxm67y4yzc17wykd9a0guwpkms1gosm__not",
+              id: TokenCurrencyIdSchema.parse(
+                "ton/jetton/eqavlwfdxgf2lxm67y4yzc17wykd9a0guwpkms1gosm__not",
+              ),
               type: "TokenCurrency" as const,
               contractAddress: "EQAVLwfDxGF2LXm67Y4yzC17WYkd9A0gUWPkMS1gOsM__NOT",
-              parentCurrencyId: "ton",
+              parentCurrencyId: CryptoCurrencyIdSchema.parse("ton"),
               tokenType: "jetton",
               name: "NOT",
               ticker: "NOT",
@@ -251,6 +480,69 @@ describe("Transaction functions", () => {
             comment: { isEncrypted: false, text: "" },
             explorerHash: transaction_hash,
             lt: transaction_lt,
+          },
+        },
+      ]);
+    });
+
+    it("maps a send whose delivery was rejected as failed, with the amount it attempted", async () => {
+      const ops = await mapJettonTxToOps(
+        mockAccountId,
+        OWNER,
+        {},
+        undefined,
+        () => true,
+      )(jettonOut);
+
+      expect(ops).toEqual([
+        expect.objectContaining({
+          type: "OUT",
+          value: BigNumber(jettonOut.amount),
+          hasFailed: true,
+        }),
+      ]);
+    });
+
+    it("maps no operation for a receipt whose delivery was rejected, as nothing arrived", async () => {
+      const ops = await mapJettonTxToOps(mockAccountId, OWNER, {}, undefined, () => true)(jettonIn);
+
+      expect(ops).toEqual([]);
+    });
+
+    it("maps a send its own jetton wallet rejected as a failed jetton send, under the signed message hash and date", async () => {
+      const rejection = rejectedSendTrace.transactions[jettonOut.transaction_hash];
+      const transfer = {
+        jettonWallet: OWNER_JETTON_WALLET_RAW,
+        amount: 5000000000n,
+        destination: PEER_RAW,
+        comment: "Sending NOT",
+        rejection,
+      } as unknown as RejectedJettonTransfer;
+
+      const ops = await mapRejectedJettonSendToOps(
+        mockAccountId,
+        OWNER,
+        {},
+      )({ tx: asTx(jettonSendTx), master: NOT_MASTER_RAW, transfer });
+
+      expect(ops).toEqual([
+        {
+          id: encodeOperationId(NOT_ACCOUNT_ID, jettonSendTx.in_msg.hash, "OUT"),
+          hash: jettonOut.transaction_hash,
+          type: "OUT",
+          value: BigNumber(5000000000),
+          fee: BigNumber(0),
+          blockHeight: 1,
+          blockHash: null,
+          hasFailed: true,
+          accountId: NOT_ACCOUNT_ID,
+          senders: [OWNER],
+          recipients: [bounceable(PEER_RAW)],
+          date: new Date(jettonSendTx.now * 1000),
+          extra: {
+            lt: jettonOut.transaction_lt,
+            explorerHash: jettonOut.transaction_hash,
+            comment: { isEncrypted: false, text: "Sending NOT" },
           },
         },
       ]);

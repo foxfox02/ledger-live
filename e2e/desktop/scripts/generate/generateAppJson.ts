@@ -10,7 +10,8 @@ import {
 } from "@ledgerhq/live-e2e-shared/speculos";
 import { Account } from "@ledgerhq/live-e2e-shared/enum/Account";
 import type { Currency } from "@ledgerhq/live-e2e-shared/enum/Currency";
-import { resolveFromRoot, runGenerator, type GeneratorArgs } from "./shared";
+import { resolveFromRoot, runGenerator, type GeneratorArgs } from "scripts/generate/shared";
+import { BASE_USERDATA } from "tests/fixtures/baseUserdata";
 
 type CoinGroup = {
   currency: Currency;
@@ -18,7 +19,6 @@ type CoinGroup = {
 };
 
 const DEFAULT_OUTPUT_DIR = "e2e/userdata/generated";
-const DEFAULT_BASE = "e2e/desktop/tests/userdata/skip-onboarding-with-last-seen-device.json";
 
 function groupAccountsByCoin(coins?: string[]): Map<string, CoinGroup> {
   const groups = new Map<string, CoinGroup>();
@@ -28,7 +28,7 @@ function groupAccountsByCoin(coins?: string[]): Map<string, CoinGroup> {
     if (id.includes("/")) continue;
     if (coins?.length && !coins.includes(id)) continue;
     const group = groups.get(id) ?? { currency: value.currency, accounts: [] };
-    const scheme = value.derivationMode || undefined;
+    const scheme = value.derivationMode;
     if (!group.accounts.some(a => a.index === value.index && a.scheme === scheme)) {
       group.accounts.push({ index: value.index, scheme });
     }
@@ -41,25 +41,27 @@ async function generateCoin(
   coinId: string,
   group: CoinGroup,
   outDir: string,
-  baseTemplate: string,
+  baseAppJson: string,
 ): Promise<string> {
   let device: SpeculosDevice | undefined;
   try {
     const specKey = group.currency.speculosApp.name.replace(/ /g, "_");
-    device = await startSpeculos(`generate-${coinId}`, specs[specKey]);
+    device = await startSpeculos(`generate-${coinId}`, specs[specKey], {
+      suite: "desktop-e2e-userdata",
+    });
     if (!device) throw new Error(`Speculos not started for ${specKey}`);
 
     setEnv("SPECULOS_API_PORT", device.port);
     process.env.SPECULOS_API_PORT = String(device.port);
 
     const outPath = path.join(outDir, `${coinId}.json`);
-    fs.copyFileSync(baseTemplate, outPath);
+    fs.writeFileSync(outPath, baseAppJson);
 
     for (const { index, scheme } of group.accounts) {
       await runCliLiveData({
-        currency: group.currency.speculosApp.name,
+        currency: group.currency.cliKeyword,
         index,
-        ...(scheme ? { scheme } : {}),
+        ...(scheme !== undefined ? { scheme } : {}),
         add: true,
         appjson: outPath,
       });
@@ -75,14 +77,20 @@ async function generateCoin(
   }
 }
 
+function readBaseAppJson(base?: string): string {
+  if (!base) return JSON.stringify(BASE_USERDATA);
+  const basePath = resolveFromRoot(base);
+  if (!fs.existsSync(basePath)) throw new Error(`base userdata not found: ${basePath}`);
+  return fs.readFileSync(basePath, "utf-8");
+}
+
 async function generateAppJson({ coin, outputDir, base }: GeneratorArgs): Promise<string> {
   const outDir = resolveFromRoot(
     outputDir ?? process.env.E2E_GENERATED_USERDATA_DIR ?? DEFAULT_OUTPUT_DIR,
   );
   fs.mkdirSync(outDir, { recursive: true });
 
-  const baseTemplate = resolveFromRoot(base ?? DEFAULT_BASE);
-  if (!fs.existsSync(baseTemplate)) throw new Error(`base userdata not found: ${baseTemplate}`);
+  const baseAppJson = readBaseAppJson(base);
 
   setEnv("MOCK", "");
   process.env.MOCK = "";
@@ -97,7 +105,7 @@ async function generateAppJson({ coin, outputDir, base }: GeneratorArgs): Promis
 
   const results: string[] = [];
   for (const [coinId, group] of groups) {
-    results.push(await generateCoin(coinId, group, outDir, baseTemplate));
+    results.push(await generateCoin(coinId, group, outDir, baseAppJson));
   }
   return results.join("\n");
 }

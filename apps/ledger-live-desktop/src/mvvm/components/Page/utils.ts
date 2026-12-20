@@ -1,19 +1,10 @@
 // =============================================================================
-// Types
+// Wallet 4.0 layout
 // =============================================================================
 
 export interface IsWallet40PageOptions {
-  readonly shouldDisplayAggregatedAssets?: boolean;
+  readonly isAccountDetailPage?: boolean;
 }
-
-interface ConditionalPrefix {
-  readonly prefix: string;
-  readonly isEnabled: (options: IsWallet40PageOptions) => boolean;
-}
-
-// =============================================================================
-// Wallet 4.0 layout
-// =============================================================================
 
 /**
  * Pages that use the Wallet 4.0 experience:
@@ -30,37 +21,25 @@ const WALLET_40_PAGES = new Set<string>([
   "/earn",
   "/perps",
   "/borrow",
+  "/predictions",
   "/history",
   "/contacts",
   "/devtools",
   "/paytab",
+  "/agent-intent",
 ]);
 
 /**
  * Path prefixes that always belong to Wallet 4.0 (e.g. `/swap/foo`).
  */
-const WALLET_40_PREFIXES: readonly string[] = ["/card", "/swap", "/exchange"];
-
-/**
- * Path prefixes that belong to Wallet 4.0 only when their associated
- * feature flag is enabled.
- */
-const CONDITIONAL_WALLET_40_PREFIXES: readonly ConditionalPrefix[] = [
-  {
-    prefix: "/asset",
-    isEnabled: ({ shouldDisplayAggregatedAssets }) => !!shouldDisplayAggregatedAssets,
-  },
-];
+const WALLET_40_PREFIXES: readonly string[] = ["/asset", "/card", "/swap", "/exchange"];
 
 /**
  * Check if a pathname uses the Wallet 4.0 layout.
  */
-export const isWallet40Page = (pathname: string, options: IsWallet40PageOptions = {}): boolean => {
+export const isWallet40Page = (pathname: string): boolean => {
   if (WALLET_40_PAGES.has(pathname)) return true;
-  if (WALLET_40_PREFIXES.some(prefix => pathname.startsWith(prefix))) return true;
-  return CONDITIONAL_WALLET_40_PREFIXES.some(
-    ({ prefix, isEnabled }) => isEnabled(options) && pathname.startsWith(prefix),
-  );
+  return WALLET_40_PREFIXES.some(prefix => pathname.startsWith(prefix));
 };
 
 // =============================================================================
@@ -79,16 +58,30 @@ export const isFullscreenOverlayRoute = (pathname: string): boolean =>
   isRecoverPlayerRoute(pathname) || isPerpsWebviewRoute(pathname);
 
 // =============================================================================
-// Right panel (swap sidebar)
+// Right panel (swap sidebar / Pay card)
 // =============================================================================
 
+export type RightPanelVariant = "swap" | "card";
+
+interface RightPanelVariantMatcher {
+  readonly variant: RightPanelVariant;
+  readonly matches: (pathname: string, options: IsWallet40PageOptions) => boolean;
+}
+
 /**
- * Pages that display the right panel (swap sidebar).
+ * Pages that display the swap sidebar in the right panel.
  */
 const RIGHT_PANEL_PAGES = new Set<string>(["/", "/analytics"]);
 
-const isAggregatedAssetDetailPath = (pathname: string): boolean =>
+/**
+ * Pages that display the Pay Card container in the right panel.
+ */
+const CARD_RIGHT_PANEL_PAGES = new Set<string>(["/paytab"]);
+
+export const isAggregatedAssetDetailPath = (pathname: string): boolean =>
   pathname === "/asset" || pathname.startsWith("/asset/");
+
+export const isAccountDetailPath = (pathname: string): boolean => pathname.startsWith("/account/");
 
 /**
  * Check if a pathname should display the right panel (swap sidebar).
@@ -98,11 +91,27 @@ export const shouldDisplayRightPanel = (
   options: IsWallet40PageOptions = {},
 ): boolean => {
   if (RIGHT_PANEL_PAGES.has(pathname)) return true;
-  if (isAggregatedAssetDetailPath(pathname)) {
-    return !!options.shouldDisplayAggregatedAssets;
+  if (isAggregatedAssetDetailPath(pathname)) return true;
+  if (isAccountDetailPath(pathname)) {
+    return !!options.isAccountDetailPage;
   }
   return false;
 };
+
+const RIGHT_PANEL_VARIANT_MATCHERS: readonly RightPanelVariantMatcher[] = [
+  { variant: "card", matches: pathname => CARD_RIGHT_PANEL_PAGES.has(pathname) },
+  { variant: "swap", matches: (pathname, options) => shouldDisplayRightPanel(pathname, options) },
+];
+
+/**
+ * Resolve which right-panel content a route should show.
+ * Visibility gating (feature flags, swap availability) is applied by usePageViewModel.
+ */
+export const getRightPanelVariant = (
+  pathname: string,
+  options: IsWallet40PageOptions = {},
+): RightPanelVariant | undefined =>
+  RIGHT_PANEL_VARIANT_MATCHERS.find(matcher => matcher.matches(pathname, options))?.variant;
 
 // =============================================================================
 // Page testid

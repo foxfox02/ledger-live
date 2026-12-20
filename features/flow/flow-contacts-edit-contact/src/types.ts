@@ -1,0 +1,29 @@
+import type { ContactId, ContactNameValidationErrorName } from "@domain/entity-contact";
+import type { ContactEditPort } from "@features/platform-contacts";
+
+export type RenameContactViewModel = Readonly<{
+  draftName: string;
+  invalidNameError: ContactNameValidationErrorName | null;
+  isConfirmEnabled: boolean;
+}>;
+
+export type RenameContactDialogViewModel = RenameContactViewModel &
+  Readonly<{
+    isOpen: boolean;
+    isSaving: boolean;
+    onOpen: () => void;
+    onClose: () => void;
+    onDraftNameChange: (name: string) => void;
+    onConfirm: () => Promise<void>;
+  }>;
+
+export type UseRenameContactDialogViewModelOptions = Readonly<{
+  contactId: ContactId;
+  currentName: string;
+  editPort: ContactEditPort;
+  isRequestedOpen: boolean;
+  isEditSessionActive?: boolean;
+  onCloseRequest: () => void;
+  onSaveSuccess: () => void;
+  requestSaveApproval?: () => Promise<boolean>;
+}>;

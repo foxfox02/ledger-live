@@ -1,11 +1,11 @@
 import { Page } from "@playwright/test";
 import { Currency } from "@ledgerhq/live-e2e-shared/enum/Currency";
-import { AccountType } from "@ledgerhq/live-e2e-shared/enum/Account";
-import { Dialog } from "../../component/dialog.component";
-import { ModularAssetDialog } from "./modular.asset.dialog";
-import { ModularNetworkDialog } from "./modular.network.dialog";
-import { ModularAccountDialog } from "./modular.account.dialog";
-import { ModularScanAccountsDrawer } from "../drawer/modular.scan.accounts.drawer";
+import { Account, AccountType } from "@ledgerhq/live-e2e-shared/enum/Account";
+import { Dialog } from "tests/component/dialog.component";
+import { ModularAssetDialog } from "tests/page/dialog/modular.asset.dialog";
+import { ModularNetworkDialog } from "tests/page/dialog/modular.network.dialog";
+import { ModularAccountDialog } from "tests/page/dialog/modular.account.dialog";
+import { ModularScanAccountsDrawer } from "tests/page/drawer/modular.scan.accounts.drawer";
 
 export class ModularDialog extends Dialog {
   protected assetDialog: ModularAssetDialog;
@@ -22,12 +22,12 @@ export class ModularDialog extends Dialog {
   }
 
   // Asset selector
-  async isVisible(): Promise<boolean> {
-    return await this.isModularAssetsDialogVisible();
-  }
-
   async validateItems() {
     return await this.validateAssetsDialogItems();
+  }
+
+  async checkAssetSelectionVisible() {
+    return await this.assetDialog.checkAssetSelectionVisible();
   }
 
   async selectAsset(currency: Currency) {
@@ -38,15 +38,11 @@ export class ModularDialog extends Dialog {
     return await this.selectAccountByName(account);
   }
 
-  async clickOnAddAndExistingAccount() {
-    return await this.clickOnAddAndExistingAccountButton();
+  async clickOnAddAnExistingAccount() {
+    return await this.clickOnAddAnExistingAccountButton();
   }
 
   // ===== Original methods (kept for backward compatibility) =====
-  async isModularAssetsDialogVisible(): Promise<boolean> {
-    return await this.assetDialog.isModularAssetDialogVisible();
-  }
-
   async validateAssetsDialogItems() {
     return await this.assetDialog.validateAssetDialogItems();
   }
@@ -85,7 +81,11 @@ export class ModularDialog extends Dialog {
     return await this.accountDialog.selectAccountByName(account);
   }
 
-  async clickOnAddAndExistingAccountButton() {
-    return await this.accountDialog.clickOnAddAndExistingAccountButton();
+  async selectAccountRow(account: Account) {
+    return await this.accountDialog.selectAccountRow(account);
+  }
+
+  async clickOnAddAnExistingAccountButton() {
+    return await this.accountDialog.clickOnAddAnExistingAccountButton();
   }
 }

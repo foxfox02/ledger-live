@@ -35,6 +35,7 @@ export function transformApiTokenToTokenCurrency(
     delisted: token.delisted,
     ...(token.token_identifier !== undefined ? { tokenIdentifier: token.token_identifier } : {}),
     ...(token.live_signature !== undefined ? { ledgerSignature: token.live_signature } : {}),
+    ...(Array.isArray(token.categories) ? { categories: token.categories } : {}),
   });
 }
 
@@ -42,22 +43,13 @@ export function transformApiTokenToTokenCurrency(
 export function validateAndTransformSingleTokenResponse(
   response: unknown,
 ): TokenCurrency | undefined {
+  if (response === undefined || response === null) {
+    return undefined;
+  }
   const validatedResponse = ApiResponseSchema.parse(response);
   const apiToken = validatedResponse[0];
   if (!apiToken) {
     return undefined;
   }
-  return convertApiToken({
-    id: apiToken.id,
-    contractAddress: apiToken.contract_address,
-    name: apiToken.name,
-    ticker: apiToken.ticker,
-    units: apiToken.units,
-    standard: apiToken.standard,
-    delisted: apiToken.delisted,
-    ...(apiToken.token_identifier !== undefined
-      ? { tokenIdentifier: apiToken.token_identifier }
-      : {}),
-    ...(apiToken.live_signature !== undefined ? { ledgerSignature: apiToken.live_signature } : {}),
-  });
+  return transformApiTokenToTokenCurrency(apiToken);
 }

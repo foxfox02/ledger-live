@@ -1,3 +1,5 @@
+import fs from "fs";
+import path from "path";
 import type { ComponentType } from "react";
 import type { MobileFamilyFlowExport, StakePromptCase } from "./stakePromptFixtures";
 
@@ -6,16 +8,20 @@ type MobileFamilyFlow = {
 };
 
 const familyModuleNameByAccountKey: Record<StakePromptCase["accountKey"], string> = {
+  aleo: "aleo",
   algorand: "algorand",
   cardano: "cardano",
   celo: "celo",
   cosmos: "cosmos",
   ethereum: "evm",
   hedera: "hedera",
+  internetComputer: "internet_computer",
+  mina: "mina",
   multiversx: "multiversx",
   near: "near",
   polkadot: "polkadot",
   solana: "solana",
+  stacks: "stacks",
   sui: "sui",
   tezos: "tezos",
 };
@@ -44,17 +50,32 @@ export const getMobileFamilyFlow = (stakePromptCase: StakePromptCase): MobileFam
   return familyExport;
 };
 
-export const findRegisteredStakePromptFlowExports = (): MobileFamilyFlowExport[] => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const mobileFamilies = require("~/families") as Record<string, unknown>;
+const familiesDir = path.resolve(__dirname, "../../../../families");
 
-  return Object.entries(mobileFamilies)
-    .filter(
-      ([familyExportKey, familyExport]) =>
-        stakePromptFlowNamePattern.test(familyExportKey) &&
-        !nonStakePromptFlowExports.has(familyExportKey) &&
-        hasComponent(familyExport),
-    )
-    .map(([familyExportKey]) => familyExportKey)
-    .sort();
+const readFamilyIndexExports = (familyDir: string): string[] => {
+  const indexFile = ["index.ts", "index.tsx"]
+    .map(name => path.join(familiesDir, familyDir, name))
+    .find(fs.existsSync);
+  if (!indexFile) return [];
+
+  const source = fs.readFileSync(indexFile, "utf8");
+  const braced = [...source.matchAll(/export\s*\{([^}]*)\}/g)].flatMap(([, names]) =>
+    names.split(",").map(
+      name =>
+        name
+          .trim()
+          .split(/\s+as\s+/)
+          .pop() ?? "",
+    ),
+  );
+  const namespaced = [...source.matchAll(/export\s*\*\s*as\s+(\w+)/g)].map(([, name]) => name);
+  return [...braced, ...namespaced];
 };
+
+export const findRegisteredStakePromptFlowExports = (): MobileFamilyFlowExport[] =>
+  fs
+    .readdirSync(familiesDir, { withFileTypes: true })
+    .filter(entry => entry.isDirectory())
+    .flatMap(entry => readFamilyIndexExports(entry.name))
+    .filter(name => stakePromptFlowNamePattern.test(name) && !nonStakePromptFlowExports.has(name))
+    .sort();

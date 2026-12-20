@@ -1,5 +1,4 @@
-import { CryptoCurrency } from "@ledgerhq/ledger-wallet-framework/types";
-import coinConfig from "../config";
+import type { PolkadotCoinConfig } from "../config";
 import { createRegistryAndExtrinsics } from "../network/common";
 import {
   fixtureChainSpec,
@@ -25,49 +24,48 @@ const mockTransactionParams = jest.fn().mockResolvedValue(fixtureTransactionPara
 
 jest.mock("../network/sidecar", () => ({
   getRegistry: () => mockRegistry(),
-  paymentInfo: (signedTx: string, currency: CryptoCurrency | undefined) =>
-    mockPaymentInfo(signedTx, currency),
+  paymentInfo: (...args: unknown[]) => mockPaymentInfo(...args),
   getTransactionParams: () => mockTransactionParams(),
 }));
+
+const config: PolkadotCoinConfig = {
+  status: {
+    type: "active",
+  },
+  name: "Polkadot",
+  unit: { name: "DOT", code: "DOT", magnitude: 10 },
+  node: {
+    url: "https://polkadot-rpc.publicnode.com",
+  },
+  sidecar: {
+    url: "https://polkadot-mainnet-rest-api.coin.ledger.com/v1",
+  },
+  indexer: {
+    url: "https://polkadot.coin.ledger.com",
+  },
+  staking: {
+    electionStatusThreshold: 25,
+  },
+};
 
 describe("estimatedFees", () => {
   beforeEach(() => {
     mockPaymentInfo.mockClear();
   });
-  beforeAll(() => {
-    coinConfig.setCoinConfig(() => ({
-      status: {
-        type: "active",
-      },
-      node: {
-        url: "https://polkadot-rpc.publicnode.com",
-      },
-      sidecar: {
-        url: "https://polkadot-mainnet-rest-api.coin.ledger.com/v1",
-      },
-      indexer: {
-        url: "https://polkadot.coin.ledger.com",
-      },
-      staking: {
-        electionStatusThreshold: 25,
-      },
-    }));
-  });
-
   it("calls loadPolkadotCrypto (WASM check)", async () => {
     // Given
     const account = createFixtureAccount();
     const mockLoadPolkadotCrypto = jest.mocked(loadPolkadotCrypto);
-    const tx = await craftEstimationTransaction(account.freshAddress, BigInt(1000));
+    const tx = await craftEstimationTransaction(config, account.freshAddress, BigInt(1000));
 
     // When
-    await estimateFees(tx);
+    await estimateFees(config, tx);
 
     // Then
     // Test to comply with existing code. Should be 1 time only.
     expect(mockLoadPolkadotCrypto).toHaveBeenCalledTimes(2);
     expect(mockPaymentInfo).toHaveBeenCalledTimes(1);
-    expect(mockPaymentInfo.mock.lastCall[1]).toEqual(undefined);
+    expect(mockPaymentInfo.mock.lastCall[2]).toEqual(undefined);
   });
 
   it("returns estimation from Polkadot explorer", async () => {
@@ -79,10 +77,10 @@ describe("estimatedFees", () => {
       class: "WHATEVER",
       partialFee,
     });
-    const tx = await craftEstimationTransaction(account.freshAddress, BigInt(10000));
+    const tx = await craftEstimationTransaction(config, account.freshAddress, BigInt(10000));
 
     // When
-    const result = await estimateFees(tx);
+    const result = await estimateFees(config, tx);
 
     // Then
     expect(mockPaymentInfo).toHaveBeenCalledTimes(1);
@@ -91,6 +89,6 @@ describe("estimatedFees", () => {
     expect(result).toEqual(BigInt(partialFee));
 
     expect(mockPaymentInfo).toHaveBeenCalledTimes(1);
-    expect(mockPaymentInfo.mock.lastCall[1]).toEqual(undefined);
+    expect(mockPaymentInfo.mock.lastCall[2]).toEqual(undefined);
   });
 });

@@ -5,7 +5,7 @@ import { HubStepRow } from "../HubStepRow";
 import { type HubActionItemProps, useHubActionItemViewModel } from "./useHubActionItemViewModel";
 
 export function HubActionItem(props: HubActionItemProps) {
-  const { Icon } = props;
+  const { Icon, id } = props;
   const {
     titleText,
     descriptionText,
@@ -35,6 +35,7 @@ export function HubActionItem(props: HubActionItemProps) {
 
   return (
     <Pressable
+      testID={`post-onboarding-hub-action-${id}`}
       lx={{ alignSelf: "stretch" }}
       onPress={isDisabled ? undefined : handleRowPress}
       disabled={isDisabled}
@@ -48,6 +49,7 @@ export function HubActionItem(props: HubActionItemProps) {
         leadingIcon={leadingIcon}
         title={titleText}
         description={descriptionText}
+        descriptionTestID={`post-onboarding-hub-action-${id}-description`}
         tag={tag}
         trailing={trailing}
         opacity={isFeatureDisabled ? 0.5 : 1}

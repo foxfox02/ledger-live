@@ -1,10 +1,13 @@
+import { getSwapAPIEnv } from "@ledgerhq/live-common/exchange/swap/index";
 import { SwapLiveError } from "@ledgerhq/live-common/exchange/swap/types";
 import { LiveAppManifest } from "@ledgerhq/live-common/platform/types";
 
 import { handlers as loggerHandlers } from "@ledgerhq/live-common/wallet-api/CustomLogger/server";
 import { getEnv } from "@shared/env";
 
-import { getNodeApi } from "@ledgerhq/coin-evm/network/node/index";
+import { getNodeApi } from "@ledgerhq/coin-evm/network";
+import type { EvmConfigInfo } from "@ledgerhq/coin-evm/config";
+import { buildContext } from "@ledgerhq/live-common/bridge/generic-coin-framework/api/context";
 import { getMainAccount, getParentAccount } from "@ledgerhq/live-common/account/helpers";
 import { getAccountBridge } from "@ledgerhq/live-common/bridge/impl";
 import {
@@ -12,11 +15,8 @@ import {
   convertToNonAtomicUnit,
   getCustomFeesPerFamily,
 } from "@ledgerhq/live-common/exchange/swap/webApp/utils";
-import {
-  accountToWalletAPIAccount,
-  getAccountIdFromWalletAccountId,
-} from "@ledgerhq/live-common/wallet-api/converters";
-import { Account, AccountLike, TokenAccount, SwapOperation } from "@ledgerhq/types-live";
+import { getAccountIdFromWalletAccountId } from "@ledgerhq/live-common/wallet-api/converters";
+import { Account, TokenAccount, SwapOperation } from "@ledgerhq/types-live";
 import BigNumber from "bignumber.js";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -25,7 +25,7 @@ import { useLocation } from "react-router";
 import styled from "styled-components";
 import { reduce, firstValueFrom } from "rxjs";
 import { updateAccountWithUpdater } from "~/renderer/actions/accounts";
-import { track } from "~/renderer/analytics/segment";
+import { getCurrentTrackingPage, track } from "@shared/analytics";
 import { Web3AppWebview } from "~/renderer/components/Web3AppWebview";
 import { initialWebviewState } from "~/renderer/components/Web3AppWebview/helpers";
 import {
@@ -37,7 +37,7 @@ import {
 import { TopBar } from "~/renderer/components/WebPlatformPlayer/TopBar";
 import { usePTXCustomHandlers } from "~/renderer/components/WebPTXPlayer/CustomHandlers";
 import { context } from "~/renderer/drawers/Provider";
-import { NetworkStatus, useNetworkStatus } from "~/renderer/hooks/useNetworkStatus";
+import { useNetworkState } from "@shared/network-status";
 import useTheme from "~/renderer/hooks/useTheme";
 import logger from "~/renderer/logger";
 import { flattenAccountsSelector } from "~/renderer/reducers/accounts";
@@ -58,8 +58,8 @@ import {
 } from "../utils/index";
 import FeesDrawerLiveApp from "./FeesDrawerLiveApp";
 import { useSwapDefaultAccounts } from "./useSwapDefaultAccounts";
+import { buildSwapWebViewHash, type SwapLocationState } from "./buildSwapWebViewHash";
 import WebviewErrorDrawer from "./WebviewErrorDrawer/index";
-import { currentRouteNameRef } from "~/renderer/analytics/screenRefs";
 import { useFeature } from "@features/platform-feature-flags";
 import { useDeeplinkCustomHandlers } from "~/renderer/components/WebPlatformPlayer/CustomHandlers";
 import { SwapLoader } from "./SwapLoader";
@@ -107,23 +107,6 @@ export type SwapWebProps = {
   initialState?: SwapLocationState;
 };
 
-type TokenParams = {
-  fromTokenId?: string;
-  toTokenId?: string;
-};
-
-type SwapLocationState = {
-  defaultAccount?: AccountLike;
-  defaultParentAccount?: Account;
-  defaultAccountId?: string | { fromAccountId?: string; toAccountId?: string };
-  defaultParentAccountId?: string;
-  defaultCurrency?: { id?: string; fromCurrencyId?: string; toCurrencyId?: string };
-  defaultAmountFrom?: string;
-  from?: string;
-  defaultToken?: TokenParams;
-  affiliate?: string;
-};
-
 const isSwapLocationState = (value: unknown): value is SwapLocationState =>
   typeof value === "object" && value !== null;
 
@@ -140,12 +123,8 @@ const SwapWebAppWrapper = styled.div`
   flex: 1;
 `;
 
-// remove the account id from the from path
-function simplifyFromPath(path: string): string {
-  return path.replace(/^\/account.*/, "/account/{id}");
-}
-
 const SWAP_API_BASE = getEnv("SWAP_API_BASE");
+const SWAP_API_ENV = getSwapAPIEnv(SWAP_API_BASE);
 const SWAP_USER_IP = getEnv("SWAP_USER_IP");
 
 const SwapWebView = ({
@@ -186,8 +165,8 @@ const SwapWebView = ({
     resolvedDefaultToAccount,
     resolvedDefaultToParentAccount,
   } = useSwapDefaultAccounts(state);
-  const { networkStatus } = useNetworkStatus();
-  const isOffline = networkStatus === NetworkStatus.OFFLINE;
+  const { isConnected } = useNetworkState();
+  const isOffline = isConnected === false;
   // Remove after KYC AB Testing
   const ptxSwapLiveAppKycWarning = useFeature("ptxSwapLiveAppKycWarning")?.enabled;
   const ptxSwapLiveAppOnPortfolio = useFeature("ptxSwapLiveAppOnPortfolio")?.enabled;
@@ -375,7 +354,7 @@ const SwapWebView = ({
             hash: string;
             blockHeight: number | undefined;
             blockHash: string | undefined;
-            nonce: number;
+            nonce?: number;
             gasUsed: string;
             gasPrice: string;
             value: string;
@@ -394,11 +373,12 @@ const SwapWebView = ({
 
         const fromParentAccount = getParentAccount(fromAccount, accounts);
         const mainAccount = getMainAccount(fromAccount, fromParentAccount);
-
-        const nodeAPI = getNodeApi(mainAccount.currency);
+        const evmCtx = buildContext<EvmConfigInfo>(mainAccount.currency.id);
+        const config = await evmCtx.config();
+        const nodeAPI = getNodeApi(config, evmCtx.logger);
 
         try {
-          const tx = await nodeAPI.getTransaction(mainAccount.currency, params.transactionHash);
+          const tx = await nodeAPI.getTransaction(params.transactionHash);
           return Promise.resolve(tx);
         } catch {
           // not a real error, the node just didn't find the transaction yet
@@ -482,70 +462,33 @@ const SwapWebView = ({
     [customPTXHandlers],
   );
 
-  const hashString = useMemo(() => {
-    // Recompute wallet-API ids when possible; otherwise keep raw deeplink ids.
-    const fromAccountIdForUrl = resolvedDefaultFromAccount
-      ? accountToWalletAPIAccount(
-          walletState,
+  const hashString = useMemo(
+    () =>
+      buildSwapWebViewHash({
+        state,
+        defaultAccounts: {
+          rawFromAccountId,
+          rawToAccountId,
           resolvedDefaultFromAccount,
           resolvedDefaultFromParentAccount,
-        ).id
-      : rawFromAccountId;
-    const toAccountIdForUrl = resolvedDefaultToAccount
-      ? accountToWalletAPIAccount(
-          walletState,
           resolvedDefaultToAccount,
           resolvedDefaultToParentAccount,
-        ).id
-      : rawToAccountId;
-
-    const params = new URLSearchParams({
-      ...(isOffline ? { isOffline: "true" } : {}),
-      ...(fromAccountIdForUrl ? { fromAccountId: fromAccountIdForUrl } : {}),
-      ...(toAccountIdForUrl
-        ? {
-            toAccountId: toAccountIdForUrl,
-            amountFrom: state?.defaultAmountFrom || "",
-          }
-        : {}),
-      ...(state?.from
-        ? {
-            fromPath: simplifyFromPath(state?.from),
-          }
-        : {}),
-      ...(state?.defaultToken?.fromTokenId ? { fromTokenId: state.defaultToken.fromTokenId } : {}),
-      ...(state?.defaultToken?.toTokenId ? { toTokenId: state.defaultToken.toTokenId } : {}),
-      ...(state?.defaultToken ? { amountFrom: state?.defaultAmountFrom || "" } : {}),
-      ...(state?.defaultCurrency?.toCurrencyId || state?.defaultCurrency?.id
-        ? { toCurrencyId: state!.defaultCurrency!.toCurrencyId ?? state!.defaultCurrency!.id }
-        : {}),
-      ...(state?.defaultCurrency?.fromCurrencyId
-        ? { fromCurrencyId: state.defaultCurrency.fromCurrencyId }
-        : {}),
-      ...(state?.defaultAmountFrom
-        ? {
-            amountFrom: state.defaultAmountFrom,
-          }
-        : {}),
-      ...(state?.affiliate
-        ? {
-            affiliate: state.affiliate,
-          }
-        : {}),
-    }).toString();
-
-    return params;
-  }, [
-    isOffline,
-    rawFromAccountId,
-    rawToAccountId,
-    resolvedDefaultFromAccount,
-    resolvedDefaultFromParentAccount,
-    resolvedDefaultToAccount,
-    resolvedDefaultToParentAccount,
-    state,
-    walletState,
-  ]);
+        },
+        accountNames: walletState.accountNames,
+        isOffline,
+      }),
+    [
+      isOffline,
+      rawFromAccountId,
+      rawToAccountId,
+      resolvedDefaultFromAccount,
+      resolvedDefaultFromParentAccount,
+      resolvedDefaultToAccount,
+      resolvedDefaultToParentAccount,
+      state,
+      walletState.accountNames,
+    ],
+  );
 
   const onSwapWebviewError = (error?: SwapLiveError) => {
     logger.critical(error);
@@ -577,9 +520,7 @@ const SwapWebView = ({
     [manifest, hashString],
   );
 
-  const initialSource = useMemo(() => {
-    return currentRouteNameRef.current || "";
-  }, []);
+  const initialSource = useMemo(() => getCurrentTrackingPage(), []);
 
   const { pathname } = location;
   const swapEntryPoint = deriveSwapEntryPoint(pathname);
@@ -602,7 +543,7 @@ const SwapWebView = ({
             theme,
             lang: locale,
             currencyTicker: fiatCurrency.ticker,
-            swapApiBase: SWAP_API_BASE,
+            swapApiEnv: SWAP_API_ENV,
             swapUserIp: SWAP_USER_IP,
             devMode,
             lastSeenDevice: lastSeenDevice?.modelId,

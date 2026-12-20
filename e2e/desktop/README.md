@@ -12,6 +12,8 @@ prerequisite, validates your environment, builds the app, and runs a smoke test.
 
 ---
 
+To write or review a spec, follow [E2E conventions](../docs/e2e-conventions.md) and [Desktop E2E conventions](docs/e2e-desktop-conventions.md). Then follow [Adding or updating a desktop E2E test](docs/e2e-desktop-add-or-update.md).
+
 ## Quick Start
 
 All build and test commands below are run from the **repo root** (`ledger-live/`).
@@ -40,6 +42,7 @@ Set these environment variables before you run tests and change the values as pe
 export MOCK=0
 export SPECULOS_IMAGE_TAG=ghcr.io/ledgerhq/speculos:latest
 export SPECULOS_DEVICE=nanoSP       # Options: nanoSP | nanoX | nanoS | stax | flex | nanoGen5
+export SPECULOS_APP_PROVIDER=1      # Optional: 4 runs pre-release apps, falling back to 1 for apps it doesn't publish
 ```
 
 Consider adding these exports to your profile so they persist.
@@ -49,9 +52,8 @@ Consider adding these exports to your profile so they persist.
 Before running tests, build the app and dependencies:
 
 ```bash
-pnpm i --filter="ledger-live-desktop..."  --filter="live-cli..." --filter="ledger-live" --filter="@ledgerhq/dummy-*-app..." --filter="ledger-live-desktop-e2e-tests" --unsafe-perm
+pnpm i --filter="ledger-live-desktop..."  --filter="live-cli..." --filter="ledger-live" --filter="ledger-live-desktop-e2e-tests" --unsafe-perm
 pnpm build:lld:deps
-pnpm build:cli
 pnpm desktop build:testing
 ```
 
@@ -77,50 +79,50 @@ pnpm e2e:desktop test:playwright
 pnpm e2e:desktop test:playwright <testFileName>
 ```
 
-### 5. More Documentation
+## Ledger Wallet Desktop Wiki
 
 For detailed setup, debugging, and contribution guidelines, see:
 [Ledger Wallet Desktop E2E Wiki](https://github.com/LedgerHQ/ledger-live/wiki/LLD:E2ETesting)
 
-### 6. Custom feature flags with E2E_FEATURE_FLAGS_JSON override
+## Filtering Tests
 
-You can inject extra feature flags globally for Desktop E2E by setting `E2E_FEATURE_FLAGS_JSON`.
+To run only selected specs when dispatching an E2E workflow, see
+[Using `test_filter` in the E2E workflows](../tooling/filter/test-filter-guide.md).
 
-Example shape:
+## Remote Speculos (Speculinho)
 
-```json
-{
-  "myFeature": {
-    "enabled": true,
-    "params": {
-      "foo": "bar"
-    }
-  }
-}
-```
+Tests run on a local Docker Speculos by default. To run them on remote Speculos instances instead, for example to debug a CI run, see the
+[Speculinho guide](../../libs/live-e2e-shared/SPECULINHO.md).
 
-Usage examples:
+To watch the device screen during a local run, on Docker or Speculinho, set `SPECULOS_SCREEN`: see
+[Watch the device](../../libs/live-e2e-shared/SPECULINHO.md#watch-the-device).
 
-```bash
-# Enable one feature with params
-export E2E_FEATURE_FLAGS_JSON='{"myFeature":{"enabled":true,"params":{"foo":"bar"}}}'
+## Feature Flags
 
-```
+### E2E_FEATURE_FLAGS_JSON
 
-Notes:
+Set `E2E_FEATURE_FLAGS_JSON` to inject flags for the run. To understand the format and how feature flags resolve, refer to [Feature Flags](../docs/e2e-conventions.md#feature-flags).
 
-- Arrays, scalars, or invalid JSON are rejected.
-- `E2E_FEATURE_FLAGS_JSON` OVERRIDES any other E2E feature flags.
-- Per-test `featureFlags` fixture values still override env-provided values when both set the same key.
-
-### 7. Feature Flag presets
+### Feature Flag presets
 
 It is possible to choose an optional Feature Flag set for the test run.
 
-Set the env var to the desired value, eg:
+Set the env var to the desired value, for example:
 
 ```bash
 export E2E_DESKTOP_FEATURE_FLAGS="some-preset"
 ```
 
-Or use the "Choose a feature flag set" options dropdown on the Github workflow.
+Or use the "Choose a feature flag set" options dropdown on the GitHub workflow.
+
+See the `ffPresetMap` in `tests/utils/featureFlagUtils.ts` for available presets.
+
+## Typecheck
+
+Run `pnpm nx typecheck ledger-live-desktop-e2e-tests` to typecheck building workspace libraries first. `pnpm typecheck` in this directory checks the built `lib/` and reports false errors when `libs/live-e2e-shared/src` is newer than that build.
+
+## Soft assertions
+
+Soft assertions can be useful for gathering more feedback in a single test run.
+
+Read the [soft-expect docs](./docs/soft-expect.md) for examples and more.

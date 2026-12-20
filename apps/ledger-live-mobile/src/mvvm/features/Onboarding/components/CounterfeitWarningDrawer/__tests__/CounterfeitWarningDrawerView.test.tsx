@@ -11,16 +11,20 @@ jest.mock("@ledgerhq/lumen-ui-rnative", () => {
   };
 });
 
-jest.mock("LLM/components/QueuedDrawer/QueuedBottomSheet", () => {
+jest.mock("@shared/ui-queued-bottom-sheet", () => {
+  const actual = jest.requireActual("@shared/ui-queued-bottom-sheet");
   const RN = jest.requireActual<typeof import("react-native")>("react-native");
-  return function MockQueuedBottomSheet({
-    children,
-    isRequestingToBeOpened,
-  }: {
-    children: React.ReactNode;
-    isRequestingToBeOpened?: boolean;
-  }) {
-    return isRequestingToBeOpened ? <RN.View>{children}</RN.View> : null;
+  return {
+    ...actual,
+    QueuedBottomSheet: function MockQueuedBottomSheet({
+      children,
+      isRequestingToBeOpened,
+    }: {
+      children: React.ReactNode;
+      isRequestingToBeOpened?: boolean;
+    }) {
+      return isRequestingToBeOpened ? <RN.View>{children}</RN.View> : null;
+    },
   };
 });
 
@@ -64,5 +68,11 @@ describe("CounterfeitWarningDrawerView", () => {
 
     await user.press(screen.getByText("secondary-key-resolved"));
     expect(onConcern).toHaveBeenCalledTimes(1);
+  });
+
+  it("should expose the proceed button to the E2E tests", () => {
+    render(<CounterfeitWarningDrawerView {...defaultProps} />);
+
+    expect(screen.getByTestId("counterfeit-warning-drawer-proceed")).toBeVisible();
   });
 });

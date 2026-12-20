@@ -1,11 +1,11 @@
 /* eslint-disable no-console */
-import { getCryptoCurrencyById } from "@ledgerhq/ledger-wallet-framework/currencies";
 import { FeeNotLoaded } from "@ledgerhq/ledger-wallet-framework/errors";
 import { SignerContext } from "@ledgerhq/ledger-wallet-framework/signer";
 import type { AccountBridge } from "@ledgerhq/types-live";
 import { hexToU8a } from "@polkadot/util";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { Observable } from "rxjs";
+import type { PolkadotContext } from "../config";
 import { signExtrinsic } from "../logic";
 import polkadotAPI from "../network";
 import type { PolkadotAccount, PolkadotSigner, Transaction } from "../types";
@@ -19,6 +19,7 @@ import { calculateAmount } from "./utils";
 export const buildSignOperation =
   (
     signerContext: SignerContext<PolkadotSigner>,
+    context: PolkadotContext,
   ): AccountBridge<Transaction, PolkadotAccount>["signOperation"] =>
   ({ account, deviceId, transaction }) =>
     new Observable(o => {
@@ -31,15 +32,18 @@ export const buildSignOperation =
           throw new FeeNotLoaded();
         }
 
+        const config = await context.config(account.currency.id);
+
         // Ensure amount is filled when useAllAmount
         const transactionToSign = {
           ...transaction,
           amount: calculateAmount({
+            config,
             account,
             transaction,
           }),
         };
-        const { unsigned, registry } = await buildTransaction(account, transactionToSign);
+        const { unsigned, registry } = await buildTransaction(context, account, transactionToSign);
         const payload = registry
           .createType("ExtrinsicPayload", unsigned, {
             version: unsigned.version,
@@ -47,7 +51,6 @@ export const buildSignOperation =
           .toU8a({
             method: true,
           });
-        const currency = getCryptoCurrencyById(account.currency.id);
         // Decompose the ExtrinsicPayload into its three parts for the sidecar metadata-blob endpoint
         // payload = callData ++ includedInExtrinsic (extra) ++ includedInSignedData (additional_signed)
         const callData = unsigned.method;
@@ -73,10 +76,11 @@ export const buildSignOperation =
 
         // First sidecar call: get the real metadataHash (placeholder is in includedInSignedData)
         const { metadataHash } = await polkadotAPI.getMetadata(
+          config,
           callData,
           includedInExtrinsic,
           includedInSignedData,
-          currency,
+          account.currency.id,
         );
 
         // Rebuild unsigned and payload with the real metadataHash
@@ -98,10 +102,11 @@ export const buildSignOperation =
 
         // Second sidecar call: get the correct metadataBlob with the real metadataHash
         const { metadataBlob } = await polkadotAPI.getMetadata(
+          config,
           callData,
           includedInExtrinsic,
           finalIncludedInSignedData,
-          currency,
+          account.currency.id,
         );
 
         const r = await signerContext(deviceId, signer =>

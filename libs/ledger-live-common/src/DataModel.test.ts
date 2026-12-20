@@ -1,6 +1,13 @@
-import { Account, AccountRaw, AccountUserData, Operation } from "@ledgerhq/types-live";
+import {
+  Account,
+  AccountRaw,
+  AccountUserData,
+  Operation,
+  OperationType,
+} from "@ledgerhq/types-live";
+import { generateHistoryFromOperations } from "@ledgerhq/ledger-wallet-framework/account/balanceHistoryCache";
 import { APTOS_NON_HARDENED_DERIVATION_PATH } from "@ledgerhq/coin-aptos/constants";
-import { accountRawToAccountUserData } from "@ledgerhq/live-wallet/store";
+import { accountRawToAccountUserData } from "./account/serialization";
 import { createDataModel } from "./DataModel";
 import { fromAccountRaw, toAccountRaw } from "./account";
 import { getCurrencyConfiguration } from "./config";
@@ -17,7 +24,10 @@ const opRetentionStategy =
 
 const schema = {
   migrations: [raw => raw],
-  decode: async (raw: AccountRaw) => [await fromAccountRaw(raw), accountRawToAccountUserData(raw)],
+  decode: async (raw: AccountRaw): Promise<[Account, AccountUserData]> => [
+    await fromAccountRaw(raw),
+    accountRawToAccountUserData(raw),
+  ],
   encode: async ([account, userData]: [Account, AccountUserData]): Promise<AccountRaw> =>
     toAccountRaw(
       {
@@ -130,6 +140,54 @@ describe("DataModel", () => {
     expect(migratedCryptoOrgAccountRaw.id).toBeDefined();
   });
 
+  test("createDataModel migrates a legacy cosmos account and does not persist the legacy fields", async () => {
+    const legacyDelegation = {
+      validatorAddress: "cosmosvaloper1abc",
+      amount: "1000",
+      pendingRewards: "10",
+      status: "bonded",
+    };
+    const legacyCosmosAccount = {
+      data: {
+        ...cryptoOrgAccount.data,
+        id: "js:2:cosmos:cosmos1address:",
+        currencyId: "cosmos",
+        xpub: "cosmos1address",
+        cosmosResources: {
+          delegations: [legacyDelegation],
+          redelegations: [],
+          unbondings: [],
+          delegatedBalance: "1000",
+          pendingRewardsBalance: "10",
+          unbondingBalance: "0",
+          sequence: 7,
+          publicKey: "02" + "ab".repeat(32),
+        },
+      } as AccountRaw,
+      version: 1,
+    };
+    const dataModel = createDataModel(schema);
+
+    const [account] = await dataModel.decode(legacyCosmosAccount);
+    expect(account).toMatchObject({
+      sequence: 7,
+      xpub: "02" + "ab".repeat(32),
+      stakingResources: { delegatedBalance: expect.anything() },
+    });
+    expect(account).not.toHaveProperty("cosmosResources");
+
+    const { data: encoded } = await dataModel.encode([
+      account,
+      accountRawToAccountUserData(legacyCosmosAccount.data),
+    ] as never);
+    expect(encoded).not.toHaveProperty("cosmosResources");
+    expect(encoded).toMatchObject({
+      sequence: 7,
+      xpub: "02" + "ab".repeat(32),
+      stakingResources: { delegations: [legacyDelegation] },
+    });
+  });
+
   test("createDataModel for aptos account", async () => {
     const migratedAptosAccount = await createDataModel(schema).decode(aptosAccount);
     expect(migratedAptosAccount.length).toBeGreaterThan(0);
@@ -139,31 +197,70 @@ describe("DataModel", () => {
     expect(migratedAptosAccountRaw.id).toBeDefined();
   });
 
-  describe("test for shownNfts true", () => {
-    beforeAll(() => {
-      (getCurrencyConfiguration as jest.Mock).mockReturnValue({
-        showNfts: true,
-      });
-    });
+  describe("evm NFT operation stripping is driven by supportedTokens", () => {
+    // evmAccount has two operations; op_evm_002 carries `nftOperations`. The migration keeps it
+    // only when NFTs are active for the currency, i.e. when a supported NFT standard is present.
+    const setSupportedTokens = (supportedTokens: ("erc721" | "erc1155")[]) => {
+      (getCurrencyConfiguration as jest.Mock).mockReturnValue({ supportedTokens });
+    };
 
-    test("evm account", async () => {
+    const decodeEvmOperations = async () => {
       const data = await createDataModel(schema).decode(evmAccount);
-      const account = data.at(0) as Account;
-      expect(account.id).toBeDefined();
-    });
-  });
+      return (data.at(0) as Account).operations;
+    };
 
-  describe("test for shownNfts false", () => {
-    beforeAll(() => {
-      (getCurrencyConfiguration as jest.Mock).mockReturnValue({
-        showNfts: false,
+    it.each([[["erc721"]], [["erc1155"]], [["erc721", "erc1155"]]] as [("erc721" | "erc1155")[]][])(
+      "keeps NFT-bearing operations when supportedTokens is %j",
+      async supportedTokens => {
+        setSupportedTokens(supportedTokens);
+        const operations = await decodeEvmOperations();
+        expect(operations).toHaveLength(2);
+        expect(operations.some(op => "nftOperations" in op)).toBe(true);
+      },
+    );
+
+    it("strips NFT-bearing operations when supportedTokens is empty", async () => {
+      setSupportedTokens([]);
+      const operations = await decodeEvmOperations();
+      expect(operations).toHaveLength(1);
+      expect(operations.some(op => "nftOperations" in op)).toBe(false);
+    });
+
+    it("rebuilds the balance history from the operations kept after stripping", async () => {
+      const [baseOperation] = evmAccount.data.operations;
+      const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+      const operation = (id: string, type: OperationType, value: string, days: number) => ({
+        ...baseOperation,
+        id,
+        hash: id,
+        type,
+        value,
+        date: daysAgo(days),
       });
-    });
+      const accountWithNftFees: { data: AccountRaw; version: number } = {
+        data: {
+          ...evmAccount.data,
+          balance: "1000",
+          operations: [
+            operation("op_in_recent", "IN", "100", 10),
+            {
+              ...operation("op_nft_fees", "FEES", "50", 20),
+              nftOperations: [operation("op_nft_out", "NFT_OUT", "1", 20)],
+            },
+            operation("op_in_first", "IN", "950", 30),
+          ],
+        },
+        version: 1,
+      };
+      const dataModel = createDataModel(schema);
+      setSupportedTokens(["erc721"]);
+      const saved = await dataModel.encode(await dataModel.decode(accountWithNftFees));
 
-    test("evm account", async () => {
-      const data = await createDataModel(schema).decode(evmAccount);
-      const account = data.at(0) as Account;
-      expect(account.id).toBeDefined();
+      setSupportedTokens([]);
+      const [restored] = await dataModel.decode(saved);
+
+      expect(restored.operations.map(op => op.id)).toEqual(["op_in_recent", "op_in_first"]);
+      expect(restored.balanceHistoryCache).toEqual(generateHistoryFromOperations(restored));
     });
   });
 });

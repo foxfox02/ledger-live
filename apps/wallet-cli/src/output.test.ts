@@ -1,57 +1,32 @@
 import "./live-common-setup";
-import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
+import path from "node:path";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 import {
   getCryptoAssetsStore,
   setCryptoAssetsStore,
   type FrameworkCryptoAssetsStore,
 } from "@ledgerhq/ledger-wallet-framework/cryptoAssetsStore";
-import { installOutputCapture } from "./shared/ui";
+import { BigNumberStrSchema } from "@shared/schema-primitives";
+import { DEVICE_EXIT_CODES } from "./device/device-state";
+import { WalletCliDeviceError } from "./device/wallet-cli-device-error";
+import { createCommandOutput } from "./output";
+import { _setTestSpinner, installOutputCapture } from "./shared/ui";
+import { FakeSpinners } from "./testing/fake-spinner";
+import { resetTestSeams } from "./shared/test-seam";
+import { ETH_ADDR, SOL_ADDR } from "./shared/accountDescriptor/test-fixtures";
+import {
+  AccountKeySchema,
+  DerivationPathSchema,
+  NetworkIdSchema,
+} from "./shared/accountDescriptor";
+import type { SendIntentSummary } from "./agent-intent/send-intent";
+import type { SwapIntentSummary } from "./agent-intent/swap-intent";
 
-type MockSpinner = {
-  text: string;
-  isSpinning: boolean;
-  start: () => MockSpinner;
-  stop: () => MockSpinner;
-  success: (text?: string) => MockSpinner;
-  error: (text?: string) => MockSpinner;
-  clear: () => MockSpinner;
-};
+const XPUB = AccountKeySchema.parse("xpub6BosfCnifzxcA");
 
-const createdSpinners: MockSpinner[] = [];
-
-mock.module("yocto-spinner", () => ({
-  default: ({ text }: { text: string }) => {
-    const spin: MockSpinner = {
-      text,
-      isSpinning: false,
-      start() {
-        this.isSpinning = true;
-        return this;
-      },
-      stop() {
-        this.isSpinning = false;
-        return this;
-      },
-      success(text?: string) {
-        if (text) this.text = text;
-        this.isSpinning = false;
-        return this;
-      },
-      error(text?: string) {
-        if (text) this.text = text;
-        this.isSpinning = false;
-        return this;
-      },
-      clear() {
-        return this;
-      },
-    };
-    createdSpinners.push(spin);
-    return spin;
-  },
-}));
-
-const { createCommandOutput } = await import("./output");
+const spinners = new FakeSpinners();
+beforeAll(() => _setTestSpinner(spinners.create));
+afterAll(resetTestSeams);
 
 describe("HumanCommandOutput", () => {
   const envVars = [
@@ -68,7 +43,7 @@ describe("HumanCommandOutput", () => {
   let stderrIsTTY: PropertyDescriptor | undefined;
 
   beforeEach(() => {
-    createdSpinners.length = 0;
+    spinners.created.length = 0;
     savedEnv = {};
     for (const k of [...envVars, "AGENT"]) {
       savedEnv[k] = process.env[k];
@@ -94,15 +69,16 @@ describe("HumanCommandOutput", () => {
   it("uses the canonical device-state text for signature requests", () => {
     const out = createCommandOutput("human", {
       command: "send",
-      network: "ethereum:main",
+      network: "ethereum",
       account: "js:2:ethereum:0x123",
     });
-    const spin = out.spin("Preparing transaction…") as unknown as MockSpinner;
+    out.spin("Preparing transaction…");
+    const spin = spinners.created[0];
 
     out.sendEvent({ type: "device-signature-requested" });
 
     expect(spin.text).toBe("[⧖] Review on device. Approve or reject.");
-    expect(createdSpinners).toHaveLength(1);
+    expect(spinners.created).toHaveLength(1);
   });
 
   it("emits a plain greppable `hash: <txHash>` line to stdout on broadcasted", async () => {
@@ -116,7 +92,7 @@ describe("HumanCommandOutput", () => {
     try {
       const out = createCommandOutput("human", {
         command: "send",
-        network: "ethereum:main",
+        network: "ethereum",
         account: "js:2:ethereum:0x123",
       });
       out.spin("Broadcasting…");
@@ -146,8 +122,8 @@ describe("HumanCommandOutput", () => {
             stakeAccount: "Stake222222222222222222222222222222222222222",
             validator: "CpfvLiiPALdzZTP3fUrALg2TXwEDSAknRh1sn5JCt9Sr",
             state: "inactive",
-            stakeBalance: 2_000_000_000,
-            withdrawable: 1_997_717_120,
+            stakeBalance: BigNumberStrSchema.parse("2000000000"),
+            withdrawable: BigNumberStrSchema.parse("1997717120"),
           },
         ],
       );
@@ -399,11 +375,11 @@ describe("HumanCommandOutput", () => {
     const writes: string[] = [];
     const restore = installOutputCapture({ stdout: chunk => writes.push(chunk) });
     try {
-      const out = createCommandOutput("human", { command: "earn deposit", network: "solana:main" });
+      const out = createCommandOutput("human", { command: "earn deposit", network: "solana" });
       out.earnDepositResult({
         family: "solana",
         account: "acc",
-        network: "solana:main",
+        network: "solana",
         amount: "1 SOL",
         product: "VoteAcct1",
         validator: "VoteAcct1",
@@ -424,12 +400,12 @@ describe("HumanCommandOutput", () => {
     try {
       const out = createCommandOutput("human", {
         command: "earn deposit",
-        network: "ethereum:main",
+        network: "ethereum",
       });
       out.earnDepositResult({
         family: "evm",
         account: "0xabc",
-        network: "ethereum:main",
+        network: "ethereum",
         amount: "0.5 ETH",
         product: "vault_kiln_eth",
         dryRun: true,
@@ -445,7 +421,7 @@ describe("HumanCommandOutput", () => {
 
   it("token() writes the formatted token info to stdout", async () => {
     const { installOutputCapture } = await import("./shared/ui");
-    const { USDT_TOKEN_INFO } = await import("./test/helpers/cal-fixtures");
+    const { USDT_TOKEN_INFO } = await import("./testing/cal-fixtures");
     const writes: string[] = [];
     const restore = installOutputCapture({
       stdout: chunk => {
@@ -467,6 +443,40 @@ describe("HumanCommandOutput", () => {
     expect(joined).toContain(USDT_TOKEN_INFO.contractAddress);
   });
 
+  it("reconcileDiscoveredLabels() prints a correction only for labels that actually changed", async () => {
+    const { installOutputCapture } = await import("./shared/ui");
+    const writes: string[] = [];
+    const restore = installOutputCapture({
+      stdout: chunk => {
+        writes.push(chunk);
+      },
+    });
+    const descriptor = {
+      purpose: "account",
+      version: "2",
+      type: "utxo",
+      network: NetworkIdSchema.parse("bitcoin"),
+      key: XPUB,
+      path: DerivationPathSchema.parse("m/84h/0h/0h"),
+    } as const;
+    try {
+      const out = createCommandOutput("human", {
+        command: "account discover",
+        network: "bitcoin",
+      });
+      out.discoveredAccount({ descriptor, freshAddress: "bc1qfirst", label: "bitcoin-native-1" });
+      out.discoveredAccount({ descriptor, freshAddress: "bc1qsecond", label: "bitcoin-native-2" });
+      writes.length = 0; // only assert on what reconcileDiscoveredLabels itself prints
+
+      out.reconcileDiscoveredLabels(["bitcoin-native-1", "bitcoin-native-3"]);
+    } finally {
+      restore();
+    }
+    const joined = writes.join("");
+    expect(joined).toContain("bitcoin-native-2 -> bitcoin-native-3");
+    expect(joined).not.toContain("bitcoin-native-1 -> bitcoin-native-1");
+  });
+
   it("swapExecuteFullResult() prints the display-unit amount without the decoded-payload wording", async () => {
     const { installOutputCapture } = await import("./shared/ui");
     const writes: string[] = [];
@@ -483,6 +493,7 @@ describe("HumanCommandOutput", () => {
           swapId: "swap-abc",
           payinAddress: "0x000000000000000000000000000000000000dead",
         } as unknown as Parameters<typeof out.swapExecuteFullResult>[0]["payload"],
+        balanceCheck: { checked: true },
         operationHash: "0xopHash",
         swapId: "swap-abc",
         // Human output only surfaces the display-unit amount; the atomic value and rate stay in JSON.
@@ -521,6 +532,7 @@ describe("HumanCommandOutput", () => {
           swapId: "swap-abc",
           payinAddress: "0x000000000000000000000000000000000000dead",
         } as unknown as Parameters<typeof out.swapExecuteFullResult>[0]["payload"],
+        balanceCheck: { checked: true },
       });
     } finally {
       restore();
@@ -630,5 +642,437 @@ describe("HumanCommandOutput", () => {
       createCommandOutput("human", ctx).ringDecrypt({ dest: "/tmp/out.txt" });
       expect(writes.join("")).toContain("/tmp/out.txt");
     });
+  });
+
+  describe("agent-intent human output", () => {
+    let writes: string[] = [];
+    let restore: () => void;
+
+    beforeEach(() => {
+      writes = [];
+      restore = installOutputCapture({ stdout: chunk => writes.push(chunk) });
+    });
+
+    afterEach(() => restore());
+
+    const ctx = { command: "agent-intent", network: "all" };
+
+    const baseProfile = {
+      profileId: "test-agent",
+      displayName: "Test Agent",
+      description: "Remote agent that proposes intents for review.",
+      source: "openclaw" as const,
+      environment: "staging" as const,
+      bffBaseUrl: "https://global.api.stg.ledger-test.com/agent-intent",
+      publicKey: "0236cb7ebc1a324bd02abac533f7904f9579cc581c772285fecc6f5157a960b076",
+      keyStore: "os-keychain" as const,
+      enrollmentExpiresAt: "2026-09-22T11:28:46.999Z",
+      createdAt: "2026-09-22T10:58:47.007Z",
+    };
+
+    const accountAccess = {
+      mode: "direct-app16-key-reader" as const,
+      environment: "staging" as const,
+      trustchainId: "app16-root",
+      applicationPath: "m/0'/16'/0'",
+    };
+
+    it("agentIntentProfiles renders a table with profile/name/source/environment columns", () => {
+      createCommandOutput("human", ctx).agentIntentProfiles([
+        { ...baseProfile, trustchainId: "tc-1" },
+      ]);
+      const out = writes.join("");
+      expect(out).toContain("test-agent");
+      expect(out).toContain("Test Agent");
+      expect(out).toContain("openclaw");
+      expect(out).toContain("staging");
+      expect(out).toContain("enrolled");
+    });
+
+    it("agentIntentProfiles reports pending status before completion", () => {
+      createCommandOutput("human", ctx).agentIntentProfiles([
+        { ...baseProfile, enrollmentExpiresAt: "2099-01-01T00:00:00.000Z" },
+      ]);
+      expect(writes.join("")).toContain("pending");
+    });
+
+    it("agentIntentProfiles reports expired status once enrollmentExpiresAt has passed", () => {
+      createCommandOutput("human", ctx).agentIntentProfiles([
+        { ...baseProfile, enrollmentExpiresAt: "2020-01-01T00:00:00.000Z" },
+      ]);
+      expect(writes.join("")).toContain("expired");
+    });
+
+    it("agentIntentProfiles shows each profile's key store", () => {
+      createCommandOutput("human", ctx).agentIntentProfiles([
+        { ...baseProfile, keyStore: "plaintext-file" },
+      ]);
+      const out = writes.join("");
+      expect(out).toContain("KEY STORE");
+      expect(out).toContain("plaintext-file");
+    });
+
+    it("agentIntentProfiles renders dim message when there are no profiles", () => {
+      createCommandOutput("human", ctx).agentIntentProfiles([]);
+      expect(writes.join("")).toContain("No Agent Intent profiles");
+    });
+
+    it("agentIntentProfileShow includes a fingerprint derived from the public key", () => {
+      createCommandOutput("human", ctx).agentIntentProfileShow({
+        ...baseProfile,
+        trustchainId: "tc-1",
+      });
+      const out = writes.join("");
+      expect(out).toContain("Fingerprint:");
+      expect(out).toContain(baseProfile.publicKey);
+    });
+
+    it("agentIntentProfileShow shows the profile's key store", () => {
+      createCommandOutput("human", ctx).agentIntentProfileShow({
+        ...baseProfile,
+        keyStore: "plaintext-file",
+      });
+      expect(writes.join("")).toMatch(/Key store:\s+plaintext-file/);
+    });
+
+    it("agentIntentProfileShow redacts credentials embedded in the BFF URL", () => {
+      createCommandOutput("human", ctx).agentIntentProfileShow({
+        ...baseProfile,
+        bffBaseUrl: "https://user:secret@global.api.stg.ledger-test.com/agent-intent",
+        trustchainId: "tc-1",
+      });
+      expect(writes.join("")).not.toContain("secret");
+    });
+
+    it("agentIntentProfileShow omits the Trustchain ID line before completion", () => {
+      createCommandOutput("human", ctx).agentIntentProfileShow(baseProfile);
+      expect(writes.join("")).not.toContain("Trustchain ID:");
+    });
+
+    it("agentIntentProfiles shows the account access environment and path once enrolled", () => {
+      createCommandOutput("human", ctx).agentIntentProfiles([
+        { ...baseProfile, trustchainId: "tc-1", accountAccess },
+      ]);
+      expect(writes.join("")).toContain("staging m/0'/16'/0'");
+    });
+
+    it("agentIntentProfiles says account access was not shared only for an enrolled profile", () => {
+      createCommandOutput("human", ctx).agentIntentProfiles([
+        { ...baseProfile, profileId: "enrolled-agent", trustchainId: "tc-1" },
+        { ...baseProfile, profileId: "pending-agent" },
+      ]);
+      const [enrolledRow, pendingRow] = ["enrolled-agent", "pending-agent"].map(
+        id =>
+          writes
+            .join("")
+            .split("\n")
+            .find(row => row.includes(id)) ?? "",
+      );
+      expect(enrolledRow).toContain("not shared");
+      expect(pendingRow).not.toContain("not shared");
+    });
+
+    it("agentIntentProfileShow says account access was not shared for an enrolled profile", () => {
+      createCommandOutput("human", ctx).agentIntentProfileShow({
+        ...baseProfile,
+        trustchainId: "tc-1",
+      });
+      expect(writes.join("")).toMatch(/Account access:\s+not shared/);
+    });
+
+    it("agentIntentProfileShow omits the account access line before completion", () => {
+      createCommandOutput("human", ctx).agentIntentProfileShow(baseProfile);
+      expect(writes.join("")).not.toContain("Account access:");
+    });
+
+    it("agentIntentProfileShow shows the account access and redacts the Keycloak URL", () => {
+      createCommandOutput("human", ctx).agentIntentProfileShow({
+        ...baseProfile,
+        keycloakBaseUrl: "https://user:secret@keycloak.example.com",
+        trustchainId: "tc-1",
+        accountAccess,
+      });
+      const out = writes.join("");
+      expect(out).toContain("Account access:");
+      expect(out).toContain("staging m/0'/16'/0'");
+      expect(out).toContain("Keycloak URL:");
+      expect(out).not.toContain("secret");
+    });
+
+    it("agentIntentEnrollmentPending prints the URL, fingerprint and the keep-running hint", () => {
+      createCommandOutput("human", ctx).agentIntentEnrollmentPending({
+        profileId: "test-agent",
+        enrollmentUrl: "https://example.com/enroll?x=1",
+        fingerprint: "Ez4f ubY2 TD8k Ve",
+        expiresAt: "2026-09-22T11:28:46.999Z",
+        keyStore: "os-keychain",
+      });
+      const out = writes.join("");
+      expect(out).toContain("https://example.com/enroll?x=1");
+      expect(out).toContain("Ez4f ubY2 TD8k Ve");
+      expect(out).toContain("keep this process running");
+    });
+
+    it("agentIntentEnrolled confirms the profile, trustchain id and account access environment", () => {
+      createCommandOutput("human", ctx).agentIntentEnrolled({
+        profileId: "test-agent",
+        trustchainId: "tc-1",
+        accountAccessEnvironment: "staging",
+        keyStore: "plaintext-file",
+      });
+      const out = writes.join("");
+      expect(out).toContain("test-agent");
+      expect(out).toContain("tc-1");
+      expect(out).toContain("staging");
+      expect(out).toContain("key store: plaintext-file");
+    });
+
+    it("agentIntentEnrolled says account access was not shared when it has no environment", () => {
+      createCommandOutput("human", ctx).agentIntentEnrolled({
+        profileId: "test-agent",
+        trustchainId: "tc-1",
+        keyStore: "os-keychain",
+      });
+      expect(writes.join("")).toContain("(account access: not shared, key store: os-keychain)");
+    });
+
+    it("agentIntentRecoveryPending prints the URL, fingerprint and the keep-running hint", () => {
+      createCommandOutput("human", ctx).agentIntentRecoveryPending({
+        profileId: "test-agent",
+        recoveryUrl: "https://example.com/agents/new?recovery=true",
+        fingerprint: "Ez4f ubY2 TD8k Ve",
+        expiresAt: "2026-09-22T11:28:46.999Z",
+      });
+      const out = writes.join("");
+      expect(out).toContain("https://example.com/agents/new?recovery=true");
+      expect(out).toContain("Ez4f ubY2 TD8k Ve");
+      expect(out).toContain("keep this process running");
+      expect(out).toContain("account access is unchanged");
+      expect(out).not.toContain("Ledger Sync access");
+    });
+
+    it("agentIntentRecovered confirms the profile and trustchain id", () => {
+      createCommandOutput("human", ctx).agentIntentRecovered({
+        profileId: "test-agent",
+        trustchainId: "tc-1",
+      });
+      const out = writes.join("");
+      expect(out).toContain('"test-agent" recovered');
+      expect(out).toContain("tc-1");
+      expect(out).toContain("(account access unchanged)");
+      expect(out).not.toContain("Ledger Sync access");
+    });
+
+    it("agentIntentSync reports imported, unchanged, skipped, and invalid entries", () => {
+      createCommandOutput("human", ctx).agentIntentSync({
+        imported: [{ status: "imported", label: "eth-1", network: "ethereum" }],
+        unchanged: [{ status: "unchanged", label: "eth-2", network: "ethereum" }],
+        skipped: [
+          { status: "skipped", id: "js:2:polkadot:x:default", reason: "family unsupported" },
+        ],
+        invalid: [{ status: "invalid", id: "js:2:ethereum::ethM", reason: "empty address" }],
+      });
+      const out = writes.join("");
+      expect(out).toContain("eth-1");
+      expect(out).toContain("eth-2");
+      expect(out).toContain("family unsupported");
+      expect(out).toContain("empty address");
+    });
+
+    it("agentIntentSync shows an up-to-date message when nothing changed", () => {
+      createCommandOutput("human", ctx).agentIntentSync({
+        imported: [],
+        unchanged: [],
+        skipped: [],
+        invalid: [],
+      });
+      expect(writes.join("")).toContain("Up to date");
+    });
+  });
+});
+
+describe.each(["human", "json"] as const)("%s proposal warnings", format => {
+  let writes: { stream: "stdout" | "stderr"; text: string }[] = [];
+  let restore: () => void;
+
+  beforeEach(() => {
+    writes = [];
+    restore = installOutputCapture({
+      stdout: text => writes.push({ stream: "stdout", text }),
+      stderr: text => writes.push({ stream: "stderr", text }),
+    });
+  });
+
+  afterEach(() => restore());
+
+  const out = () => createCommandOutput(format, { command: "agent-intent", network: "all" });
+
+  const swapSummary: SwapIntentSummary = {
+    profileId: "test-agent",
+    environment: "production",
+    sender: ETH_ADDR,
+    from: {
+      id: "ethereum/erc20/usd__coin",
+      ticker: "USDC",
+      decimals: 6,
+      contract: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+    },
+    to: { id: "ethereum", ticker: "ETH", decimals: 18 },
+    fromAmount: "100",
+    toAmount: "0.03",
+    provider: "okx",
+    quoted: true,
+    needsTokenApproval: true,
+  };
+
+  const sendSummary: SendIntentSummary = {
+    profileId: "test-agent",
+    environment: "production",
+    sender: SOL_ADDR,
+    recipient: SOL_ADDR,
+    amount: "1000000",
+    displayAmount: "0.001 SOL",
+    network: "solana",
+    asset: { type: "native", ticker: "SOL", decimals: 9 },
+  };
+
+  function warningsAfterResult(): string {
+    const firstWarning = writes.findIndex(w => w.stream === "stderr");
+    expect(firstWarning).toBeGreaterThan(0);
+    expect(writes.slice(firstWarning).every(w => w.stream === "stderr")).toBe(true);
+    return writes
+      .slice(firstWarning)
+      .map(w => w.text)
+      .join("");
+  }
+
+  it("warns about the token approval and the unreadable review link after a submitted swap", () => {
+    out().agentIntentSwap({ ...swapSummary, deeplink: null, intentId: null });
+
+    const warnings = warningsAfterResult();
+    expect(warnings).toContain("⚠ Swapping USDC through okx needs an approval first.");
+    expect(warnings).toContain("returned no readable review link");
+  });
+
+  it("warns about the token approval after a dry-run swap", () => {
+    out().agentIntentSwapDryRun(swapSummary);
+
+    expect(warningsAfterResult()).toContain("⚠ Swapping USDC through okx needs an approval first.");
+  });
+
+  it("warns about the unreadable review link after a submitted send", () => {
+    out().agentIntentSend({ ...sendSummary, deeplink: null, intentId: null });
+
+    expect(warningsAfterResult()).toContain("returned no readable review link");
+  });
+
+  it("writes nothing to stderr for a swap without an approval and with a usable review link", () => {
+    out().agentIntentSwap({
+      ...swapSummary,
+      needsTokenApproval: false,
+      deeplink: "https://app.agents.ledger.com/intents/intent-456",
+      intentId: "intent-456",
+    });
+
+    expect(writes.filter(w => w.stream === "stderr")).toEqual([]);
+  });
+});
+
+describe("human device error with a failed USB open (LIVE-31394)", () => {
+  let stderrWrites: string[] = [];
+  let restore: () => void;
+
+  beforeEach(() => {
+    stderrWrites = [];
+    restore = installOutputCapture({ stderr: chunk => stderrWrites.push(chunk) });
+  });
+
+  afterEach(() => restore());
+
+  const stderrAfterFailing = (error: WalletCliDeviceError): string => {
+    const out = createCommandOutput("human", { command: "genuine-check", network: "all" });
+    expect(() => out.fail(error)).toThrow();
+    return stderrWrites.join("");
+  };
+
+  it("names the USB error and its likely fixes on one line under the message", () => {
+    const stderr = stderrAfterFailing(
+      new WalletCliDeviceError({
+        code: "unknown",
+        cause: new Error("No Ledger device found. Unlock the device and try again."),
+        usbAccess: { error: "LIBUSB_ERROR_ACCESS", kind: "access_denied" },
+      }),
+    );
+
+    expect(stderr).toContain("No Ledger device found. Unlock the device and try again.");
+    expect(stderr).toContain(
+      "USB access failed with LIBUSB_ERROR_ACCESS. The host refused USB access to the Ledger (sandbox, udev rules or permissions), or another process holds it (Ledger Live, or a browser tab using WebUSB).",
+    );
+  });
+
+  it("adds nothing when no USB open failed", () => {
+    const stderr = stderrAfterFailing(new WalletCliDeviceError({ code: "timeout" }));
+
+    expect(stderr).not.toContain("USB access failed");
+  });
+});
+
+describe("output command handling", () => {
+  const ROOT = path.resolve(import.meta.dir, "..");
+  const HUMAN_DEVICE_ERROR_EXIT = path.resolve(
+    import.meta.dir,
+    "./testing/human-device-error-exit.ts",
+  );
+  const HUMAN_DEVICE_ERROR_WITH_REQUEST = path.resolve(
+    import.meta.dir,
+    "./testing/human-device-error-with-request.ts",
+  );
+  const OUTPUT_LOADS_SOLANA_SDK = path.resolve(
+    import.meta.dir,
+    "./testing/output-loads-solana-sdk.ts",
+  );
+
+  it("loads no Solana SDK, which every command would pay for at startup", async () => {
+    const proc = Bun.spawn(["bun", "--cwd", ROOT, OUTPUT_LOADS_SOLANA_SDK], {
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+
+    expect(await proc.exited).toBe(0);
+    expect((await new Response(proc.stdout).text()).trim()).toBe("not loaded");
+  });
+
+  it("human output exits with the WalletCliDeviceError exit code", async () => {
+    const proc = Bun.spawn(["bun", "--cwd", ROOT, HUMAN_DEVICE_ERROR_EXIT], {
+      env: {
+        ...process.env,
+        CLAUDECODE: "1",
+        NO_COLOR: "1",
+      },
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+
+    const exitCode = await proc.exited;
+    expect(exitCode).toBe(DEVICE_EXIT_CODES.timeout);
+    expect(await new Response(proc.stderr).text()).toContain(
+      new WalletCliDeviceError({ code: "timeout" }).message,
+    );
+  });
+
+  it("names the host of a failed request behind a device error", async () => {
+    const proc = Bun.spawn(["bun", "--cwd", ROOT, HUMAN_DEVICE_ERROR_WITH_REQUEST], {
+      env: { ...process.env, CLAUDECODE: "1", NO_COLOR: "1" },
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+
+    expect(await proc.exited).not.toBe(0);
+    expect(await new Response(proc.stderr).text()).toContain(
+      "Could not reach explorers.api.live.ledger.com. If wallet-cli runs in a sandbox, allow explorers.api.live.ledger.com in its network allowlist.",
+    );
   });
 });

@@ -1,11 +1,9 @@
 import {
   getChangePercentage,
-  getChartRangeSegment,
   getRange,
   getSortParam,
   isAvailableForTrading,
   filterMarketPerformersByAvailability,
-  dadaIdToMarketId,
   IsCurrencyAvailable,
 } from "../index";
 import { createMockMarketPerformer, MOCK_MARKET_PERFORMERS } from "../fixtures";
@@ -15,24 +13,6 @@ const createIsCurrencyAvailable =
   (availableCurrencies: Record<string, string[]>): IsCurrencyAvailable =>
   (currencyId: string, mode: "onRamp" | "offRamp") =>
     availableCurrencies[mode]?.includes(currencyId) ?? false;
-
-describe("dadaIdToMarketId", () => {
-  it("returns the id unchanged when it has no colon", () => {
-    expect(dadaIdToMarketId("bitcoin")).toBe("bitcoin");
-  });
-
-  it("strips the chain prefix and keeps the last segment", () => {
-    expect(dadaIdToMarketId("ethereum:usd-coin")).toBe("usd-coin");
-  });
-
-  it("replaces underscores with dashes in the last segment", () => {
-    expect(dadaIdToMarketId("ethereum:usd_coin")).toBe("usd-coin");
-  });
-
-  it("handles multiple colons by taking only the last segment", () => {
-    expect(dadaIdToMarketId("ethereum:erc20:usd_tether")).toBe("usd-tether");
-  });
-});
 
 describe("getChangePercentage", () => {
   const mockData = createMockMarketPerformer({
@@ -286,31 +266,5 @@ describe("filterMarketPerformersByAvailability", () => {
 
     expect(result).toHaveLength(1);
     expect(result[0].id).toBe("bitcoin");
-  });
-});
-
-describe("getChartRangeSegment", () => {
-  it.each([
-    ["1h", "1h"],
-    ["24h", "1d"],
-    ["day", "1d"],
-    ["1d", "1d"],
-    ["7d", "1w"],
-    ["week", "1w"],
-    ["1w", "1w"],
-    ["30d", "1m"],
-    ["month", "1m"],
-    ["1m", "1m"],
-    ["6m", "6m"],
-    ["1y", "1y"],
-    ["year", "1y"],
-    ["5y", "5y"],
-    ["all", "all"],
-  ])("maps UI range '%s' to URL segment '%s'", (input, expected) => {
-    expect(getChartRangeSegment(input)).toBe(expected);
-  });
-
-  it("falls back to '1d' for unknown ranges", () => {
-    expect(getChartRangeSegment("unknown-range")).toBe("1d");
   });
 });

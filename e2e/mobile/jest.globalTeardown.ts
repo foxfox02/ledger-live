@@ -1,33 +1,27 @@
-import { register } from "tsconfig-paths";
-
-// Register path mappings explicitly with the correct tsconfig
-// eslint-disable-next-line @typescript-eslint/no-require-imports -- JSON config load
-const tsConfig = require("./tsconfig.json");
-register({
-  baseUrl: __dirname,
-  paths: tsConfig.compilerOptions.paths,
-});
-
 import { globalTeardown } from "detox/runners/jest";
 import { promises as fs } from "fs";
-import {
-  close as closeBridge,
-  getEnvs,
-  getFlags,
-  loadConfig,
-  setFeatureFlags,
-} from "./bridge/server";
+import { close as closeBridge, getEnvs, getFlags, setFeatureFlags } from "@e2e/bridge/server";
 import { formatEnvData, formatFlagsData } from "@ledgerhq/live-e2e-shared";
-import { launchApp } from "./helpers/commonHelpers";
-import { getMergedFeatureFlags } from "./utils/featureFlagUtils";
+import { launchApp } from "@e2e/helpers/commonHelpers";
+import { getMergedFeatureFlags } from "@e2e/utils/featureFlagUtils";
 import detox from "detox/internals";
 import path from "path";
 import { glob } from "glob";
 import { log } from "detox";
 import { Subject } from "rxjs";
-import { NativeElementHelpers } from "./helpers/elementHelpers";
+import { byId } from "@e2e/helpers/elements/native";
 import { sanitizeError } from "@ledgerhq/live-e2e-shared/index";
-import { withTimeout } from "./utils/withTimeout";
+import { withTimeout } from "@e2e/utils/withTimeout";
+import { TIMEOUT } from "@e2e/utils/timeouts";
+import { releaseTrackedSpeculos } from "@e2e/utils/speculosSweep";
+import { loadUserdata } from "@e2e/utils/userdata";
+
+/** Default Detox teardown, guarded against proper-lockfile CI hangs. */
+const GLOBAL_TEARDOWN_TIMEOUT = 60_000;
+/** Detox cleanup after the CI env-collection pass. */
+const GLOBAL_CLEANUP_TIMEOUT = 30_000;
+/** Waiting for the relaunched app in the CI env-collection pass. */
+const GLOBAL_TEARDOWN_APP_READY_TIMEOUT = 120_000;
 
 const ARTIFACT_ENV_PATH = path.resolve("artifacts/environment.properties");
 const USERDATA_DIR = path.resolve(__dirname, "userdata");
@@ -44,13 +38,19 @@ globalThis.webSocket = {
 globalThis.pendingCallbacks = new Map<string, { callback: (data: string) => void }>();
 
 export default async () => {
+  await withTimeout({
+    operation: releaseTrackedSpeculos({ orphansOnly: true }),
+    timeoutMs: TIMEOUT.xlarge,
+    label: "releaseTrackedSpeculos",
+  });
+
   if (process.env.CI && process.env.SHARD_INDEX === "1") {
     try {
       await initDetox();
       await launchApp({ newInstance: true });
       await setFeatureFlags(getMergedFeatureFlags());
-      await loadConfig("1AccountBTC1AccountETHReadOnlyFalse", true);
-      await NativeElementHelpers.waitForElementById("topbar-settings", 120_000);
+      await loadUserdata({ userdata: "speculos-x-other-account" });
+      await byId("topbar-discover").waitVisible(GLOBAL_TEARDOWN_APP_READY_TIMEOUT);
     } catch (err) {
       log.warn("Error starting the app in CI global teardown:", sanitizeError(err));
     }
@@ -62,8 +62,12 @@ export default async () => {
       log.warn("Error collecting env data for report in CI global teardown:", sanitizeError(err));
     }
     try {
-      closeBridge();
-      await withTimeout(cleanupDetox(), 30_000, "cleanupDetox");
+      await closeBridge();
+      await withTimeout({
+        operation: cleanupDetox(),
+        timeoutMs: GLOBAL_CLEANUP_TIMEOUT,
+        label: "cleanupDetox",
+      });
     } catch (cleanupErr) {
       log.warn("Error during cleanup in CI global teardown:", sanitizeError(cleanupErr));
     }
@@ -77,7 +81,12 @@ export default async () => {
 
   // default Detox teardown with timeout protection to prevent CI hangs from proper-lockfile issues.
   // Surface real failures (orphaned simulators, broken cleanup) instead of swallowing them.
-  await withTimeout(globalTeardown(), 60_000, "globalTeardown", { rethrow: true });
+  await withTimeout({
+    operation: globalTeardown(),
+    timeoutMs: GLOBAL_TEARDOWN_TIMEOUT,
+    label: "globalTeardown",
+    rethrow: true,
+  });
 
   // parallel file cleanups and force close any lingering connections
   await Promise.all([cleanupUserdata(), forceGarbageCollection()]);

@@ -1,4 +1,4 @@
-import { runQueryParametersTest } from "./buySell";
+import { runQueryParametersTest } from "@e2e/specs/buySell/buySell";
 import { OperationType } from "@ledgerhq/live-e2e-shared/enum/OperationType";
 
 const testConfig = {
@@ -13,9 +13,4 @@ const testConfig = {
   tags: ["@NanoSP", "@LNS", "@NanoX", "@Stax", "@Flex", "@NanoGen5", `@ethereum`, `@family-evm`],
 };
 
-runQueryParametersTest(
-  testConfig.buySell,
-  testConfig.paymentMethod,
-  testConfig.tmsLinks,
-  testConfig.tags,
-);
+runQueryParametersTest(testConfig);

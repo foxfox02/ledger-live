@@ -4,12 +4,7 @@ import { useTranslation } from "react-i18next";
 import { darken, lighten } from "~/renderer/styles/helpers";
 import IconCopy from "~/renderer/icons/Copy";
 import Box from "~/renderer/components/Box";
-let clipboard: Electron.Clipboard | null = null;
-if (!process.env.STORYBOOK_ENV) {
-  // eslint-disable-next-line @typescript-eslint/no-var-requires
-  const electron = require("electron");
-  clipboard = electron.clipboard; // eslint-disable-line
-}
+import { copyToClipboard } from "@shared/clipboard";
 type Props = {
   text: string;
 };
@@ -29,8 +24,8 @@ const CopyWithFeedback = ({ text }: Props) => {
     };
   }, []);
 
-  const handleCopy = () => {
-    if (clipboard) clipboard.writeText(text);
+  const handleCopy = async () => {
+    if (!(await copyToClipboard(text))) return;
     setIsCopied(true);
     if (timeoutRef.current) {
       clearTimeout(timeoutRef.current);

@@ -3,6 +3,7 @@ import { Modal } from "tests/component/modal.component";
 import { step } from "tests/misc/reporters/step";
 import { Account } from "@ledgerhq/live-e2e-shared/enum/Account";
 import { ReceiveFundsOptionsType } from "@ledgerhq/live-e2e-shared/enum/ReceiveFundsOptions";
+import { TIMEOUT } from "@ledgerhq/live-e2e-shared/timeouts";
 
 export class ReceiveModal extends Modal {
   private verifyAddressOnDeviceLabel = this.page.locator(
@@ -15,6 +16,10 @@ export class ReceiveModal extends Modal {
   private selectAccount = this.page.getByText("Choose a crypto asset");
   private warningMessage = this.page.locator('div[type="warning"]');
   private receiveMenu = this.page.getByTestId("receive-step-options");
+  private privateAddressBlock = this.page.getByTestId("receive-private-address-block");
+  private privateAddressField = this.privateAddressBlock.locator("#address-field");
+  private deviceDeprecationTitle = this.page.getByTestId("warning-deprecation-title");
+  private deviceDeprecationContinueButton = this.page.getByTestId("warning-deprecation-continue");
   private receiveFundsOptionId = (receiveFundsOption: ReceiveFundsOptionsType) =>
     `receive-step-options-${receiveFundsOption}`;
   readonly selectAccountInput = this.page.locator('[placeholder="Search"]');
@@ -55,13 +60,15 @@ export class ReceiveModal extends Modal {
   @step("Verify send currency / tokens warning message $1")
   async verifySendCurrencyTokensWarningMessage(account: Account, specificTokens: string) {
     await expect(this.warningMessage).toBeVisible();
-    await expect(this.warningMessage).toContainText(
-      this.sendAssetWarningMessage(account, specificTokens),
-    );
+    await this.softExpect(async soft => {
+      await soft(this.warningMessage).toContainText(
+        this.sendAssetWarningMessage(account, specificTokens),
+      );
+    });
   }
 
   @step("Verify receive menu visibility")
-  async expectRecieveMenu() {
+  async expectReceiveMenu() {
     await expect(this.receiveMenu).toBeVisible();
   }
 
@@ -73,6 +80,34 @@ export class ReceiveModal extends Modal {
   @step("Verify TRON address activation warning message")
   async verifyTronAddressActivationWarningMessage() {
     await expect(this.warningMessage).toBeVisible();
-    await expect(this.warningMessage).toContainText(this.sendTronAddressActivationWarningMessage);
+    await this.softExpect(async soft => {
+      await soft(this.warningMessage).toContainText(this.sendTronAddressActivationWarningMessage);
+    });
+  }
+
+  @step("Verify private/shielded address block visibility")
+  async expectPrivateAddressBlockVisible() {
+    await expect(this.privateAddressBlock).toBeVisible();
+  }
+
+  @step("Verify private/shielded address correctness $0")
+  async expectValidPrivateAddress(address: string) {
+    await this.softExpect(
+      async soft => {
+        await soft(this.privateAddressField).toHaveText(address);
+      },
+      { timeout: TIMEOUT.large },
+    );
+  }
+
+  @step("Verify device deprecation error screen for $0")
+  async expectDeviceDeprecationError(deviceName: string) {
+    await expect(this.deviceDeprecationTitle).toBeVisible();
+    await this.softExpect(async soft => {
+      await soft(this.deviceDeprecationTitle).toHaveText(
+        `${deviceName}™ does not support this feature`,
+      );
+      await soft(this.deviceDeprecationContinueButton).toHaveCount(0);
+    });
   }
 }

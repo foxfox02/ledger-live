@@ -1,3 +1,4 @@
+import { TrackScreen } from "@shared/analytics-react";
 import { useLedgerFirstShuffledValidatorsSui } from "@ledgerhq/live-common/families/sui/react";
 import { SuiValidator } from "@ledgerhq/live-common/families/sui/types";
 import { useTheme } from "@react-navigation/native";
@@ -5,7 +6,6 @@ import invariant from "invariant";
 import React, { useCallback, useState } from "react";
 import { FlatList, StyleSheet, View } from "react-native";
 import SafeAreaView from "~/components/SafeAreaView";
-import { TrackScreen } from "~/analytics";
 import { ScreenName } from "~/const";
 import ValidatorHead from "../shared/ValidatorHead";
 import ValidatorRow from "../shared/ValidatorRow";
@@ -25,7 +25,7 @@ export default function SelectValidator({ navigation, route }: Props) {
 
   const [searchQuery, setSearchQuery] = useState("");
 
-  const validators = useLedgerFirstShuffledValidatorsSui(searchQuery);
+  const validators = useLedgerFirstShuffledValidatorsSui(account.currency, searchQuery);
 
   const onItemPress = useCallback(
     (validator: SuiValidator) => {

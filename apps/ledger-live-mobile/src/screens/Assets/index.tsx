@@ -1,3 +1,4 @@
+import { TrackScreen } from "@shared/analytics-react";
 import React, { memo, useCallback, useMemo, useState } from "react";
 import { useSelector } from "~/context/hooks";
 import { useFocusEffect } from "@react-navigation/native";
@@ -8,11 +9,9 @@ import { useTranslation } from "~/context/Locale";
 import { useGlobalSyncState } from "@ledgerhq/live-common/bridge/react/index";
 import { FlatList, FlatListProps, type ListRenderItem } from "react-native";
 import useEnv from "@features/platform-env";
-import { useWalletFeaturesConfig } from "@features/platform-feature-flags";
 
 import { useDistribution, useRefreshAccountsOrdering } from "~/actions/general";
 import { isUpToDateSelector } from "~/reducers/accounts";
-import TrackScreen from "~/analytics/TrackScreen";
 import { withDiscreetMode } from "~/context/DiscreetModeContext";
 import AssetRow from "../WalletCentricAsset/AssetRow";
 
@@ -34,11 +33,9 @@ function Assets() {
   const blacklistedTokenIdsSet = useMemo(() => new Set(blacklistedTokenIds), [blacklistedTokenIds]);
 
   const { t } = useTranslation();
-  const { shouldDisplayAggregatedAssets } = useWalletFeaturesConfig("mobile");
   const distribution = useDistribution({
     showEmptyAccounts: true,
     hideEmptyTokenAccount,
-    groupBy: shouldDisplayAggregatedAssets ? "asset" : undefined,
   });
 
   const refreshAccountsOrdering = useRefreshAccountsOrdering();

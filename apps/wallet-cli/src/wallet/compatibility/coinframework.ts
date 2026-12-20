@@ -4,6 +4,7 @@
 import { decodeAccountId } from "@ledgerhq/ledger-wallet-framework/account/index";
 import { getCryptoCurrencyById } from "@domain/entity-currency-crypto";
 import { createLocalEvmApi } from "@ledgerhq/live-common/families/evm/coinModuleApi";
+import { buildContext } from "@ledgerhq/live-common/bridge/generic-coin-framework/api/context";
 import evmBridge from "@ledgerhq/live-common/families/evm/bridge/api";
 import type { Operation as CoreOperation } from "@ledgerhq/coin-module-framework/api/types";
 import {
@@ -11,7 +12,8 @@ import {
   adaptCoreOperationToLiveOperation,
 } from "@ledgerhq/live-common/bridge/generic-coin-framework/utils";
 import { BigNumberStrSchema, DateTimeIsoSchema } from "@shared/schema-primitives";
-import type { AccountDescriptor, Balance, Operation } from "../models";
+import { toAccountBalances } from "../models";
+import type { AccountBalances, AccountDescriptor, HeldToken, Operation } from "../models";
 
 export type OperationsPage = {
   operations: Operation[];
@@ -21,29 +23,33 @@ export type OperationsPage = {
 type CoinFrameworkAssetEntry = { asset: { type: string }; value: bigint };
 
 export class CoinFrameworkAdapter {
-  async getBalances(descriptor: AccountDescriptor): Promise<Balance[]> {
+  async getBalances(descriptor: AccountDescriptor): Promise<AccountBalances> {
     const { xpubOrAddress: address } = decodeAccountId(descriptor.id);
     const currency = getCryptoCurrencyById(descriptor.currencyId);
-    const api = createLocalEvmApi(currency.id);
+    const api = createLocalEvmApi();
+    const context = buildContext(currency.id);
     // Pending better bridge API — evmBridge used as interim token resolver
     const bridgeApi = evmBridge(currency);
 
-    const balanceRes: CoinFrameworkAssetEntry[] = await api.getBalance(address);
+    const balanceRes: CoinFrameworkAssetEntry[] = await api.getBalance(context, address);
     const native = extractBalance(balanceRes, "native");
     const tokenAssets = balanceRes.filter(b => b.asset.type !== "native");
 
-    const tokenBalances = await Promise.all(
-      tokenAssets.map(async ({ asset, value }) => {
+    const heldTokens = await Promise.all(
+      tokenAssets.map(async ({ asset, value }): Promise<HeldToken[]> => {
         const token = await bridgeApi.getTokenFromAsset?.(asset);
-        if (!token) return null;
-        return { assetId: token.id, balance: BigNumberStrSchema.parse(String(value)) };
+        return token ? [{ token, balance: BigNumberStrSchema.parse(String(value)) }] : [];
       }),
     );
 
-    return [
-      { assetId: currency.id, balance: BigNumberStrSchema.parse(String(native.value)) },
-      ...tokenBalances.filter((b): b is Balance => b !== null),
-    ];
+    return toAccountBalances(
+      {
+        kind: "native",
+        assetId: currency.id,
+        balance: BigNumberStrSchema.parse(String(native.value)),
+      },
+      heldTokens.flat(),
+    );
   }
 
   async getOperations(
@@ -52,9 +58,10 @@ export class CoinFrameworkAdapter {
   ): Promise<OperationsPage> {
     const { xpubOrAddress: address } = decodeAccountId(descriptor.id);
     const currency = getCryptoCurrencyById(descriptor.currencyId);
-    const api = createLocalEvmApi(currency.id);
+    const api = createLocalEvmApi();
+    const context = buildContext(currency.id);
 
-    const page = await api.listOperations(address, {
+    const page = await api.listOperations(context, address, {
       minHeight: 0,
       cursor: options?.cursor,
       order: "desc",

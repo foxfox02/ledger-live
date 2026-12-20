@@ -1,6 +1,6 @@
 import { AccountBridge } from "@ledgerhq/types-live";
-import { BigNumber } from "bignumber.js";
-import type { CosmosDelegationInfo, Transaction } from "./types";
+import BigNumber from "bignumber.js";
+import type { Transaction } from "./types";
 
 /**
  * Create an empty transaction
@@ -16,9 +16,8 @@ export const createTransaction: AccountBridge<Transaction>["createTransaction"] 
   recipient: "",
   useAllAmount: false,
   networkInfo: null,
-  memo: null,
-  sourceValidator: null,
-  validators: [] as CosmosDelegationInfo[],
+  memoType: null,
+  memoValue: null,
 });
 
 export default createTransaction;

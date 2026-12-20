@@ -2,6 +2,7 @@ import BigNumber from "bignumber.js";
 import { electionABI } from "@celo/abis";
 import { encodeFunctionData } from "viem";
 import buildTransaction from "../../bridge/buildTransaction";
+import { celoCoinConfig } from "../../fixtures/config";
 import {
   accountFixture,
   accountWithTokenAccountFixture,
@@ -10,7 +11,7 @@ import {
   tokenTransactionWithUsdcFeeFixture,
 } from "../../bridge/fixtures";
 import { ZERO_ADDRESS } from "../../constants";
-import { CeloGroupNotVoted } from "../../errors";
+import { CeloEpochProcessingActive, CeloGroupNotVoted } from "../../errors";
 
 const LOCKED_GOLD_ADDRESS = "0x0000000000000000000000000000000000001d00";
 const ELECTION_ADDRESS = "0x000000000000000000000000000000000000ce10";
@@ -41,7 +42,7 @@ jest.mock("../../network/client", () => ({
 }));
 
 jest.mock("../../network/registry", () => ({
-  getRegistryAddressFor: jest.fn(async (name: string) => {
+  getRegistryAddressFor: jest.fn(async (_config: unknown, name: string) => {
     if (name === "LockedGold") return LOCKED_GOLD_ADDRESS;
     if (name === "Election") return ELECTION_ADDRESS;
     if (name === "Accounts") return ACCOUNTS_ADDRESS;
@@ -52,7 +53,7 @@ jest.mock("../../network/registry", () => ({
 }));
 
 jest.mock("../../network/sdk", () => ({
-  voteSignerAccount: jest.fn(async () => "signer_account"),
+  voteSignerAccount: jest.fn(async (_config: unknown, _address: string) => "signer_account"),
 }));
 
 describe("buildTransaction", () => {
@@ -71,6 +72,7 @@ describe("buildTransaction", () => {
 
   it("should build a lock transaction", async () => {
     const transaction = await buildTransaction(
+      celoCoinConfig,
       { ...accountFixture, spendableBalance: BigNumber(123) },
       { ...transactionFixture, mode: "lock" },
     );
@@ -88,6 +90,7 @@ describe("buildTransaction", () => {
 
   it("should build a lock transaction with useAllAmount", async () => {
     const transaction = await buildTransaction(
+      celoCoinConfig,
       { ...accountFixture, spendableBalance: BigNumber(123) },
       { ...transactionFixture, mode: "lock", useAllAmount: true, fees: BigNumber(2) },
     );
@@ -101,6 +104,7 @@ describe("buildTransaction", () => {
 
   it("should build an unlock transaction", async () => {
     const transaction = await buildTransaction(
+      celoCoinConfig,
       {
         ...accountFixture,
         spendableBalance: BigNumber(123),
@@ -126,6 +130,7 @@ describe("buildTransaction", () => {
 
   it("should build an unlock transaction with useAllAmount", async () => {
     const transaction = await buildTransaction(
+      celoCoinConfig,
       {
         ...accountFixture,
         spendableBalance: BigNumber(123),
@@ -151,6 +156,7 @@ describe("buildTransaction", () => {
 
   it("should build a withdraw transaction", async () => {
     const transaction = await buildTransaction(
+      celoCoinConfig,
       {
         ...accountFixture,
         spendableBalance: BigNumber(123),
@@ -176,6 +182,7 @@ describe("buildTransaction", () => {
 
   it("should build a vote transaction", async () => {
     const transaction = await buildTransaction(
+      celoCoinConfig,
       {
         ...accountFixture,
         spendableBalance: BigNumber(123),
@@ -214,6 +221,7 @@ describe("buildTransaction", () => {
     });
 
     const transaction = await buildTransaction(
+      celoCoinConfig,
       {
         ...accountFixture,
         spendableBalance: BigNumber(123),
@@ -252,6 +260,7 @@ describe("buildTransaction", () => {
 
     await expect(
       buildTransaction(
+        celoCoinConfig,
         {
           ...accountFixture,
           spendableBalance: BigNumber(123),
@@ -281,6 +290,7 @@ describe("buildTransaction", () => {
     });
 
     const transaction = await buildTransaction(
+      celoCoinConfig,
       {
         ...accountFixture,
         spendableBalance: BigNumber(123),
@@ -316,8 +326,50 @@ describe("buildTransaction", () => {
     });
   });
 
+  it("should throw CeloEpochProcessingActive when a vote reverts during epoch processing (LIVE-32861)", async () => {
+    estimateGasMock.mockRejectedValueOnce(
+      new Error("execution reverted: Contract is blocked from performing this action"),
+    );
+
+    await expect(
+      buildTransaction(
+        celoCoinConfig,
+        {
+          ...accountFixture,
+          spendableBalance: BigNumber(123),
+          celoResources: {
+            registrationStatus: false,
+            lockedBalance: BigNumber(0),
+            nonvotingLockedBalance: BigNumber(40),
+            pendingWithdrawals: null,
+            votes: null,
+            electionAddress: null,
+            lockedGoldAddress: null,
+            maxNumGroupsVotedFor: BigNumber(0),
+          },
+        },
+        { ...transactionFixture, mode: "vote", recipient: VALID_RECIPIENT },
+      ),
+    ).rejects.toThrow(CeloEpochProcessingActive);
+  });
+
+  it("should rethrow the raw error for a non-vote mode blocked during epoch processing", async () => {
+    estimateGasMock.mockRejectedValueOnce(
+      new Error("execution reverted: Contract is blocked from performing this action"),
+    );
+
+    await expect(
+      buildTransaction(
+        celoCoinConfig,
+        { ...accountFixture, spendableBalance: BigNumber(123) },
+        { ...transactionFixture, mode: "send" },
+      ),
+    ).rejects.toThrow("Contract is blocked from performing this action");
+  });
+
   it("should build a revoke transaction", async () => {
     const transaction = await buildTransaction(
+      celoCoinConfig,
       {
         ...accountFixture,
         spendableBalance: BigNumber(123),
@@ -343,6 +395,7 @@ describe("buildTransaction", () => {
 
   it("should build a revoke transaction with useAllAmount", async () => {
     const transaction = await buildTransaction(
+      celoCoinConfig,
       {
         ...accountFixture,
         spendableBalance: BigNumber(123),
@@ -368,6 +421,7 @@ describe("buildTransaction", () => {
 
   it("should build revoke active transaction when index is not zero", async () => {
     const transaction = await buildTransaction(
+      celoCoinConfig,
       {
         ...accountFixture,
         spendableBalance: BigNumber(123),
@@ -419,6 +473,7 @@ describe("buildTransaction", () => {
     });
 
     const transaction = await buildTransaction(
+      celoCoinConfig,
       { ...accountFixture, spendableBalance: BigNumber(123) },
       // index: 0 → revokePending; the assertion below is about the on-chain group index (arg 5).
       { ...transactionFixture, mode: "revoke", index: 0, recipient: VALID_RECIPIENT },
@@ -463,6 +518,7 @@ describe("buildTransaction", () => {
 
     await expect(
       buildTransaction(
+        celoCoinConfig,
         { ...accountFixture, spendableBalance: BigNumber(123) },
         { ...transactionFixture, mode: "revoke", index: 0, recipient: VALID_RECIPIENT },
       ),
@@ -471,6 +527,7 @@ describe("buildTransaction", () => {
 
   it("should build an activate transaction", async () => {
     const transaction = await buildTransaction(
+      celoCoinConfig,
       { ...accountFixture, spendableBalance: BigNumber(123) },
       { ...transactionFixture, mode: "activate", recipient: VALID_RECIPIENT },
     );
@@ -483,6 +540,7 @@ describe("buildTransaction", () => {
 
   it("should build a register transaction", async () => {
     const transaction = await buildTransaction(
+      celoCoinConfig,
       { ...accountFixture, spendableBalance: BigNumber(123) },
       { ...transactionFixture, mode: "register" },
     );
@@ -495,6 +553,7 @@ describe("buildTransaction", () => {
 
   it("should build a send transaction", async () => {
     const transaction = await buildTransaction(
+      celoCoinConfig,
       { ...accountFixture, spendableBalance: BigNumber(123) },
       { ...transactionFixture, mode: "send" },
     );
@@ -511,6 +570,7 @@ describe("buildTransaction", () => {
     const pointOneCelo = new BigNumber(10).pow(17);
 
     const transaction = await buildTransaction(
+      celoCoinConfig,
       { ...accountFixture, spendableBalance: oneCelo },
       { ...transactionFixture, mode: "send", amount: pointOneCelo },
     );
@@ -527,6 +587,7 @@ describe("buildTransaction", () => {
     const amountLessThanFee = new BigNumber(10);
 
     const transaction = await buildTransaction(
+      celoCoinConfig,
       { ...accountFixture, spendableBalance: twoCelo },
       { ...transactionFixture, mode: "send", amount: amountLessThanFee },
     );
@@ -540,6 +601,7 @@ describe("buildTransaction", () => {
 
   it("should build a token transaction", async () => {
     const transaction = await buildTransaction(
+      celoCoinConfig,
       { ...accountWithTokenAccountFixture, spendableBalance: BigNumber(123) },
       {
         ...transactionFixture,
@@ -556,6 +618,7 @@ describe("buildTransaction", () => {
 
   it("should build a stable token transaction", async () => {
     const transaction = await buildTransaction(
+      celoCoinConfig,
       {
         ...accountWithTokenAccountFixture,
         spendableBalance: BigNumber(123),
@@ -584,6 +647,7 @@ describe("buildTransaction", () => {
 
   it("should build a send transaction with USDC fee currency", async () => {
     const transaction = await buildTransaction(
+      celoCoinConfig,
       { ...accountFixture, spendableBalance: BigNumber(123) },
       {
         ...transactionWithUsdcFeeFixture,
@@ -602,6 +666,7 @@ describe("buildTransaction", () => {
 
   it("should build a token transaction with USDC fee currency", async () => {
     const transaction = await buildTransaction(
+      celoCoinConfig,
       { ...accountWithTokenAccountFixture, spendableBalance: BigNumber(123) },
       {
         ...tokenTransactionWithUsdcFeeFixture,
@@ -616,6 +681,7 @@ describe("buildTransaction", () => {
 
   it("should build transaction with feeCurrency when using useAllAmount", async () => {
     const transaction = await buildTransaction(
+      celoCoinConfig,
       { ...accountFixture, spendableBalance: BigNumber(123) },
       {
         ...transactionWithUsdcFeeFixture,

@@ -7,8 +7,9 @@
 # Optional environment:
 #   AVD_OPTIONS       — extra emulator flags (word-split like the workflow; may be empty)
 #   EMULATOR_SERIALS  — space-separated adb serials (default: emulator-5554 emulator-5556 emulator-5558)
+#   EMULATOR_CORE_DUMPS — non-empty to keep qemu core dumps (emulator diagnostics)
 #
-# Requires: ANDROID_HOME, adb on PATH
+# Requires: ANDROID_HOME, adb on PATH, prlimit
 
 set -uo pipefail
 
@@ -37,8 +38,34 @@ disable_ui_animations() {
   adb -s "$serial" shell settings put global animator_duration_scale 0
 }
 
+# The emulated Wi-Fi delays every packet the guest receives by 100–300 ms; cellular does not.
+use_cellular_network() {
+  local serial=$1 dump net
+  adb -s "$serial" shell svc wifi disable
+  for _ in $(seq 30); do
+    dump=$(adb -s "$serial" shell dumpsys connectivity)
+    net=$(sed -n 's/.*Active default network: \([0-9]*\).*/\1/p' <<<"$dump")
+    if [[ -n "$net" && "$(grep -F "NetworkAgentInfo{network{$net}" <<<"$dump")" == *"Transports: CELLULAR"* ]]; then
+      log "📶 $serial is on cellular"
+      return 0
+    fi
+    sleep 2
+  done
+  log "⚠️ $serial is not on cellular after 60 s"
+}
+
 : "${AVD_NAME:?AVD_NAME is required}"
 : "${ANDROID_HOME:?ANDROID_HOME is required}"
+
+# QAA-1509: a crashed qemu otherwise stays attached for up to a minute while it pipes a ~1 GB core
+# to systemd-coredump. The kernel skips piped core dumps when RLIMIT_CORE is exactly 1 byte.
+if [[ -n "${EMULATOR_CORE_DUMPS:-}" ]]; then
+  log "🧯 Emulator core dumps on"
+elif prlimit --pid $$ --core=1; then
+  log "🧯 Emulator core dumps off"
+else
+  log "⚠️ Could not disable emulator core dumps"
+fi
 
 IFS=' ' read -r -a SERIALS <<<"${EMULATOR_SERIALS:-emulator-5554 emulator-5556 emulator-5558}"
 if [[ "${#SERIALS[@]}" -ne "$_EXPECTED_EMULATOR_COUNT" ]]; then
@@ -65,6 +92,7 @@ log "✅ $_EXPECTED_EMULATOR_COUNT emulators connected"
 log "⏳ Waiting for all emulators to finish booting..."
 for serial in "${SERIALS[@]}"; do
   wait_boot_completed "$serial"
+  use_cellular_network "$serial"
   log "✅ $serial booted"
 done
 log "✅ All $_EXPECTED_EMULATOR_COUNT emulators are fully booted"

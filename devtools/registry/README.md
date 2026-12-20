@@ -17,7 +17,7 @@ A `ToolMetadata` is a plain object that describes a tool and how to load it:
 import { Category, type ToolMetadata } from "@devtools/registry";
 
 export const myTool: ToolMetadata = {
-  label: "My Tool",
+  label: "My tool",
   category: Category.CONFIGURATION,
   owner: "Platform",
   desc: "Does something useful.",
@@ -51,15 +51,24 @@ Metadata is grouped by team so ownership is visible in the file tree. Each tool 
 
 ## Adding a tool
 
-See [`../addTool.md`](../addTool.md).
+Run the generator — it handles all wiring automatically:
 
-In short:
+```sh
+pnpm --filter @devtools/registry add-tool
+```
 
-1. Create a metadata file under `src/metadata/<team>/<tool>.ts`.
-2. Add the entry to the `tools` map in `src/index.ts`.
-3. Add the matching branch to the `DevToolConfig` union.
+`add-tool` and `reformat` run `nx g @ledgerhq/generators:...`, and Nx resolves `@ledgerhq/generators` as a local plugin from the workspace. Do not add it to this package's dependencies: the apps reach the registry through `@devtools/shell` and `@devtools/bindings`, so that edge would make them nx-affected by every edit to a skill or lint tool the generators read.
 
-The branch in `DevToolConfig` is what gives hosts type-checked configs — TypeScript narrows by `id` so each entry's `config` field is typed against the right props.
+The generator will rewrite the following files on every run — **do not edit them manually**:
+
+- `src/registry.ts` — `tools` map, `DevToolConfig` union, all imports; fully rebuilt from the metadata folder
+- `src/metadata/<team>/index.ts` — all team barrel files; wiped and regenerated
+- `src/metadata/index.ts` — top-level metadata barrel; wiped and regenerated
+- `package.json` — `dependencies` block; orphaned tool entries are removed, new ones are added
+
+It also creates one file you are expected to fill in:
+
+- `src/metadata/<team>/<tool>.ts` — the `ToolMetadata` constant and optional props type re-export for the new tool
 
 ## Runtime validation
 

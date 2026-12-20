@@ -1,3 +1,4 @@
+import { track } from "@shared/analytics";
 import React from "react";
 import { View } from "react-native";
 import { AuthorizationStatus } from "@react-native-firebase/messaging";
@@ -13,7 +14,6 @@ import storage from "LLM/storage";
 import SendFundsNavigator from "~/components/RootNavigator/SendFundsNavigator";
 import { NavigatorName, ScreenName } from "~/const";
 import GlobalDrawers from "~/GlobalDrawers";
-import { track } from "~/analytics";
 import { MockedAccounts } from "LLM/features/Accounts/__integrations__/mockedAccounts";
 import {
   createNotificationsPromptFeatureFlags,
@@ -44,6 +44,8 @@ jest.mock("@react-native-firebase/messaging", () => {
       requestPermission: mockRequestPermission,
       hasPermission: mockHasPermission,
     })),
+    requestPermission: () => mockRequestPermission(),
+    hasPermission: () => mockHasPermission(),
   };
 });
 
@@ -133,13 +135,13 @@ describe("NotificationsPrompt send flow", () => {
           ...state.notifications,
           permissionStatus: AuthorizationStatus.NOT_DETERMINED,
         },
+        settingsNotifications: {
+          ...state.settingsNotifications,
+          areNotificationsAllowed: true,
+        },
         settings: {
           ...state.settings,
           readOnlyModeEnabled: false,
-          notifications: {
-            ...state.settings.notifications,
-            areNotificationsAllowed: true,
-          },
         },
       })),
     });
@@ -194,14 +196,14 @@ describe("NotificationsPrompt send flow", () => {
             ...state.notifications,
             permissionStatus: AuthorizationStatus.AUTHORIZED,
           },
+          settingsNotifications: {
+            ...state.settingsNotifications,
+            areNotificationsAllowed: true,
+            transactionsAlertsCategory: false,
+          },
           settings: {
             ...state.settings,
             readOnlyModeEnabled: false,
-            notifications: {
-              ...state.settings.notifications,
-              areNotificationsAllowed: true,
-              transactionsAlertsCategory: false,
-            },
           },
         }),
       ),

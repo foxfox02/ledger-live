@@ -5,11 +5,20 @@ import {
   type DeviceSessionState,
   DiscoveredDevice,
 } from "@ledgerhq/device-management-kit";
-import Transport from "@ledgerhq/hw-transport";
+import Transport, { type DescriptorEvent } from "@ledgerhq/hw-transport";
 import { dmkToLedgerDeviceIdMap, activeDeviceSessionSubject } from "@ledgerhq/live-dmk-shared";
 import { LocalTracer } from "@ledgerhq/logs";
-import { DescriptorEvent } from "@ledgerhq/types-devices";
-import { firstValueFrom, Observer, startWith, pairwise, map, Subscription } from "rxjs";
+import { getEnv } from "@shared/env";
+import {
+  firstValueFrom,
+  Observer,
+  startWith,
+  pairwise,
+  map,
+  Subscription,
+  filter,
+  timeout,
+} from "rxjs";
 import { getDeviceManagementKit } from "../hooks/useDeviceManagementKit";
 
 const tracer = new LocalTracer("live-dmk-tracer", { function: "DeviceManagementKitTransport" });
@@ -30,7 +39,11 @@ export class DeviceManagementKitTransport extends Transport {
       next: (state: { deviceStatus: DeviceStatus }) => {
         if (state.deviceStatus === DeviceStatus.NOT_CONNECTED) {
           tracer.trace("[listenToDisconnect] Device disconnected, closing transport");
-          activeDeviceSessionSubject.next(null);
+          // Only unpublish this transport: a late NOT_CONNECTED from a previous
+          // session must not clear a newer transport published in the meantime.
+          if (activeDeviceSessionSubject.value?.transport === this) {
+            activeDeviceSessionSubject.next(null);
+          }
           this.emit("disconnect");
         }
       },
@@ -70,8 +83,15 @@ export class DeviceManagementKitTransport extends Transport {
     }
 
     tracer.trace("[open] No active session found, starting discovery");
+    const availableDevices$ = getDeviceManagementKit().listenToAvailableDevices({});
+    const mustWaitForMockServerFirstPoll = getEnv("MOCK_SERVER_TRANSPORT");
     const [discoveredDevice] = await firstValueFrom(
-      getDeviceManagementKit().listenToAvailableDevices({}),
+      mustWaitForMockServerFirstPoll
+        ? availableDevices$.pipe(
+            filter(devices => devices.length > 0),
+            timeout({ first: 10000 }),
+          )
+        : availableDevices$,
     );
     const connectedSessionId = await getDeviceManagementKit().connect({
       device: discoveredDevice,
@@ -88,60 +108,6 @@ export class DeviceManagementKitTransport extends Transport {
     return transport;
   }
 
-  // TODO remove after full ConnectApp migraton: useFeature("ldmkConnectApp")
-  static listenLegacyConnectApp = (observer: Observer<DescriptorEvent<string>>) => {
-    const subscription = getDeviceManagementKit()
-      .listenToAvailableDevices({})
-      .pipe(
-        startWith<DiscoveredDevice[]>([]),
-        pairwise(),
-        map(([prev, curr]) => {
-          const added = curr.filter(item => !prev.some(prevItem => prevItem.id === item.id));
-          const removed = prev.filter(item => !curr.some(currItem => currItem.id === item.id));
-          return { added, removed };
-        }),
-      )
-      .subscribe({
-        next: ({ added, removed }) => {
-          for (const device of added) {
-            const id = dmkToLedgerDeviceIdMap[device.deviceModel.model];
-
-            tracer.trace(`[listen] device added ${id}`);
-            observer.next({
-              type: "add",
-              descriptor: "",
-              device: device,
-              // @ts-expect-error types are not matching
-              deviceModel: {
-                id,
-              },
-            });
-          }
-
-          for (const device of removed) {
-            const id = dmkToLedgerDeviceIdMap[device.deviceModel.model];
-
-            tracer.trace(`[listen] device removed ${id}`);
-            observer.next({
-              type: "remove",
-              descriptor: "",
-              device: device,
-              // @ts-expect-error types are not matching
-              deviceModel: {
-                id,
-              },
-            });
-          }
-        },
-        error: observer.error,
-        complete: observer.complete,
-      });
-
-    return {
-      unsubscribe: () => subscription.unsubscribe(),
-    };
-  };
-
   // Compose availableDevices and connectedDevices to avoid unwanted disconnection events
   static listen = (observer: Observer<DescriptorEvent<string>>) => {
     const dmk = getDeviceManagementKit();
@@ -154,7 +120,7 @@ export class DeviceManagementKitTransport extends Transport {
       tracer.trace(`[listen] device added ${id}`);
       observer.next({
         type: "add",
-        descriptor: "",
+        descriptor: device.id,
         device: device,
         // @ts-expect-error types are not matching
         deviceModel: {
@@ -168,7 +134,7 @@ export class DeviceManagementKitTransport extends Transport {
       tracer.trace(`[listen] device removed ${id}`);
       observer.next({
         type: "remove",
-        descriptor: "",
+        descriptor: device.id,
         device: device,
         // @ts-expect-error types are not matching
         deviceModel: {

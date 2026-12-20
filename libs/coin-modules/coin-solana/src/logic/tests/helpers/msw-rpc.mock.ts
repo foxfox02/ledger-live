@@ -6,6 +6,7 @@ import type {
 import { http, HttpResponse } from "msw";
 import { type SetupServer, setupServer } from "msw/node";
 import { getChainAPI, type ChainAPI } from "../../../network";
+import { clearSharedTokenAccounts } from "../../../network/chain/sharedTokenAccounts";
 
 export const TEST_ENDPOINT = "https://test-solana-rpc.example.com";
 
@@ -26,6 +27,7 @@ type RpcToConnection = {
   getTransaction: "getParsedTransaction";
   getBalance: "getBalanceAndContext";
   getLatestBlockhash: "getLatestBlockhashAndContext";
+  isBlockhashValid: "isBlockhashValid";
   getFeeForMessage: "getFeeForMessage";
   getTokenAccountsByOwner: "getParsedTokenAccountsByOwner";
   simulateTransaction: "simulateTransaction";
@@ -83,7 +85,16 @@ function invokeHandler(
 }
 
 export function rpcHandler(methodHandlers: RpcMethodHandlers) {
-  const handlers = methodHandlers as Record<string, (params: unknown[]) => unknown>;
+  // Every case reads the same owners on the same endpoint: new fixtures must not be answered with
+  // token accounts a previous case shared.
+  clearSharedTokenAccounts();
+  const handlers = { ...methodHandlers } as Record<string, (params: unknown[]) => unknown>;
+  // Stake discovery asks for the paginated getProgramAccountsV2 (see
+  // network/chain/rpc/program-accounts.ts); serve the declared V1 result as a single page.
+  const programAccounts = handlers.getProgramAccounts;
+  if (programAccounts) {
+    handlers.getProgramAccountsV2 = params => ({ accounts: programAccounts(params) });
+  }
   return http.post(TEST_ENDPOINT, async ({ request }: { request: Request }) => {
     const body = (await request.json()) as RpcRequest | RpcRequest[];
 

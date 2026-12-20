@@ -1,4 +1,4 @@
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { useEffect, useReducer, useCallback, useRef } from "react";
 import { from, switchMap } from "rxjs";
 import { log } from "@ledgerhq/logs";
@@ -29,7 +29,7 @@ export type Result<T extends Transaction = Transaction> = {
   account: AccountLike | null | undefined;
   parentAccount: Account | null | undefined;
   setAccount: (arg0: AccountLike, arg1: Account | null | undefined) => Promise<void>;
-  updateAccount: (account: AccountLike) => void;
+  updateAccount: (account: AccountLike, parentAccount?: Account | null) => void;
   status: TransactionStatus;
   bridgeError: Error | null | undefined;
   bridgePending: boolean;
@@ -54,10 +54,12 @@ type Actions<T extends Transaction = Transaction> =
       type: "onStatus";
       status: TransactionStatus;
       transaction: T;
+      sourceTransaction: T;
     }
   | {
       type: "onStatusError";
       error: Error;
+      sourceTransaction: T;
     }
   | {
       type: "setTransaction";
@@ -72,6 +74,7 @@ type Actions<T extends Transaction = Transaction> =
   | {
       type: "updateAccount";
       account: AccountLike;
+      parentAccount?: Account | null;
     };
 
 type Reducer<T extends Transaction = Transaction> = (
@@ -201,6 +204,7 @@ const reducer = <T extends Transaction = Transaction>(
     }
 
     case "onStatus":
+      if (action.sourceTransaction !== state.transaction) return state;
       return {
         ...state,
         errorStatus: null,
@@ -210,6 +214,7 @@ const reducer = <T extends Transaction = Transaction>(
       };
 
     case "onStatusError":
+      if (action.sourceTransaction !== state.transaction) return state;
       if (action.error === state.errorStatus) return state;
       return { ...state, errorStatus: action.error };
 
@@ -222,10 +227,15 @@ const reducer = <T extends Transaction = Transaction>(
     // Updates account data (e.g. after a coin-specific side-sync) without
     // resetting the in-progress transaction.  Guards on id equality so this
     // can never silently switch to a different account.
-    case "updateAccount":
+    case "updateAccount": {
       if (state.account?.id !== action.account.id) return state;
-      if (state.account === action.account) return state;
-      return { ...state, account: action.account };
+      const parentAccount =
+        action.parentAccount && action.parentAccount.id === state.parentAccount?.id
+          ? action.parentAccount
+          : state.parentAccount;
+      if (state.account === action.account && state.parentAccount === parentAccount) return state;
+      return { ...state, account: action.account, parentAccount };
+    }
 
     default:
       return state;
@@ -256,7 +266,7 @@ const useBridgeTransaction = <T extends Transaction = Transaction>(
   ] = useReducer(reducer as Reducer<T>, undefined, makeInit(bridge, optionalInit));
 
   const setAccount = useCallback(
-    async (account, parentAccount) => {
+    async (account: AccountLike, parentAccount: Account | null | undefined) => {
       const bridge = await getAccountBridge(account, parentAccount);
       dispatch({
         type: "setAccount",
@@ -269,12 +279,13 @@ const useBridgeTransaction = <T extends Transaction = Transaction>(
   );
 
   const updateAccount = useCallback(
-    (account: AccountLike) => dispatch({ type: "updateAccount", account }),
+    (account: AccountLike, parentAccount?: Account | null) =>
+      dispatch({ type: "updateAccount", account, parentAccount }),
     [dispatch],
   );
 
   const setTransaction = useCallback(
-    transaction =>
+    (transaction: T) =>
       dispatch({
         type: "setTransaction",
         transaction,
@@ -282,7 +293,7 @@ const useBridgeTransaction = <T extends Transaction = Transaction>(
     [dispatch],
   );
   const updateTransaction = useCallback(
-    updater =>
+    (updater: (transaction: T) => T) =>
       dispatch({
         type: "updateTransaction",
         updater,
@@ -355,6 +366,7 @@ const useBridgeTransaction = <T extends Transaction = Transaction>(
               type: "onStatus",
               status,
               transaction: preparedTransaction,
+              sourceTransaction: transaction,
             });
           },
           e => {
@@ -363,6 +375,7 @@ const useBridgeTransaction = <T extends Transaction = Transaction>(
             dispatch({
               type: "onStatusError",
               error: e,
+              sourceTransaction: transaction,
             });
             log("useBridgeTransaction", "prepareTransaction failed " + String(e));
             // After X seconds of hanging in this error case, we try again

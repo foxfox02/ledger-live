@@ -1,13 +1,11 @@
-import { ConfigInfo } from "@ledgerhq/live-config/LiveConfig";
+import { stacksDefaults } from "@ledgerhq/coin-stacks/config";
+import type { ConfigSchema } from "@ledgerhq/live-config/LiveConfig";
+import { currencyDefaultsToLiveConfig } from "../../config";
 
-export const stacksConfig: Record<string, ConfigInfo> = {
-  config_currency_stacks: {
-    type: "object",
-    default: {
-      status: {
-        type: "active",
-        features: [{ id: "blockchain_txs", status: "active" }],
-      },
-    },
+export const stacksConfig: ConfigSchema = {
+  config_stacks_generic_bridge: {
+    type: "boolean",
+    default: true,
   },
+  ...currencyDefaultsToLiveConfig(stacksDefaults),
 };

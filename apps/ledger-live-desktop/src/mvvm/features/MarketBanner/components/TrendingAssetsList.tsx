@@ -1,17 +1,17 @@
 import React, { useCallback } from "react";
 import { useNavigate } from "react-router";
 import { MarketItemPerformer } from "@ledgerhq/live-common/market/utils/types";
-import { useWalletFeaturesConfig } from "@features/platform-feature-flags";
 import { ViewAllTile } from "./ViewAllTile";
 import { TrendingAssetTile } from "./TrendingAssetTile";
 import SkeletonList from "./SkeletonList";
 import GenericError from "./GenericError";
-import { track } from "~/renderer/analytics/segment";
-import { setTrackingSource } from "~/renderer/analytics/TrackPage";
-import FearAndGreed from "LLD/features/FearAndGreed";
+import { setTrackingSource, track } from "@shared/analytics";
+import { FearAndGreed, isMoodIndexAvailable } from "@features/flow-fear-and-greed";
+import { ArcGaugeIndicator } from "LLD/components/ArcGaugeIndicator";
+import { getParsedSystemDeviceLocale } from "~/helpers/systemLocale";
 import { HorizontalScroll } from "LLD/components/HorizontalScroll";
 import { PORTFOLIO_TRACKING_PAGE_NAME } from "LLD/utils/constants";
-import { getMarketOrAssetDetailPath } from "LLD/utils/marketAssetNavigation";
+import { getAssetDetailPath } from "LLD/utils/marketAssetNavigation";
 import { MARKET_BANNER_TRACKING_SOURCE } from "../utils/constants";
 
 type TrendingAssetsListProps = {
@@ -22,19 +22,21 @@ type TrendingAssetsListProps = {
 
 export const TrendingAssetsList = ({ items, isLoading, isError }: TrendingAssetsListProps) => {
   const navigate = useNavigate();
-  const { shouldDisplayAggregatedAssets } = useWalletFeaturesConfig("desktop");
+  const { region } = getParsedSystemDeviceLocale();
 
   const onAssetClick = useCallback(
-    (id: string) => () => {
+    (item: MarketItemPerformer) => () => {
       track("button_clicked", {
         button: "Market Tile",
-        currency: id,
+        currency: item.id,
         page: PORTFOLIO_TRACKING_PAGE_NAME,
       });
       setTrackingSource(MARKET_BANNER_TRACKING_SOURCE);
-      navigate(getMarketOrAssetDetailPath(id, shouldDisplayAggregatedAssets));
+      navigate(getAssetDetailPath(item.id), {
+        state: { id: item.id, ledgerIds: item.ledgerIds },
+      });
     },
-    [navigate, shouldDisplayAggregatedAssets],
+    [navigate],
   );
 
   let assets: React.ReactNode = null;
@@ -60,7 +62,7 @@ export const TrendingAssetsList = ({ items, isLoading, isError }: TrendingAssets
       scrollContainerClassName="flex flex-col py-2"
     >
       <div className="flex w-max items-stretch gap-8">
-        <FearAndGreed />
+        {isMoodIndexAvailable(region) ? <FearAndGreed Gauge={ArcGaugeIndicator} /> : null}
         {assets}
       </div>
     </HorizontalScroll>

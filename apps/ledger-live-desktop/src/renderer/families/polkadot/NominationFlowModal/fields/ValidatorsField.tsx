@@ -1,14 +1,15 @@
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import invariant from "invariant";
 import React, { useCallback, useState, useRef, useEffect } from "react";
 import { TFunction } from "i18next";
 import { Trans } from "react-i18next";
 import styled from "styled-components";
 import { formatCurrencyUnit } from "@ledgerhq/live-common/currencies/index";
-import { getDefaultExplorerView, getAddressExplorer } from "@ledgerhq/live-common/explorers";
+import { getDefaultExplorerView, getAddressExplorer } from "@domain/entity-currency-crypto";
 import {
   MAX_NOMINATIONS,
   hasMinimumBondBalance,
+  isNominationKeepable,
 } from "@ledgerhq/live-common/families/polkadot/logic";
 import {
   usePolkadotPreloadData,
@@ -122,18 +123,18 @@ const ValidatorField = ({
     showCode: true,
     discreet: false,
   };
-  const preloaded = usePolkadotPreloadData();
+  const preloaded = usePolkadotPreloadData(account.currency);
   const { staking, validators: polkadotValidators } = preloaded;
   const maxNominatorRewardedPerValidator = staking?.maxNominatorRewardedPerValidator ?? 0;
 
   const SR = useSortedValidators(search, polkadotValidators, nominations);
-  const hasMinBondBalance = hasMinimumBondBalance(account);
   const minimumBondBalance = BigNumber(preloaded.minimumBondBalance);
+  const hasMinBondBalance = hasMinimumBondBalance(account, minimumBondBalance);
   const minimumBondBalanceStr = formatCurrencyUnit(unit, minimumBondBalance, formatConfig);
 
   // Addresses that are no longer validators
   const nonValidators = nominations
-    .filter(nomination => !nomination.status)
+    .filter(nomination => !isNominationKeepable(nomination))
     .map(nomination => nomination.address);
   const validatorsSelected = validators.length;
   const onUpdateNomination = useCallback(

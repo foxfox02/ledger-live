@@ -7,27 +7,31 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
 jobs:
   nightly-release:
     name: Nightly Release
-    runs-on: ledger-live-linux-8CPU-32RAM
+    permissions:
+      id-token: write
+      contents: read
+    runs-on: ledger-wallet-8cpu-aws-public
     env:
       NODE_OPTIONS: "--max-old-space-size=7168"
     steps:
       - name: generate token
         id: generate-token
-        uses: actions/create-github-app-token@29824e69f54612133e76f7eaac726eef6c875baf # 2.2.1
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
-          app-id: ${{ secrets.GH_BOT_APP_ID }}
+          client-id: ${{ secrets.GH_BOT_APP_ID }}
           private-key: ${{ secrets.GH_BOT_PRIVATE_KEY }}
           repositories: |
             ledger-live
             ledger-live-build
+          permission-contents: write
+          permission-actions: write
 
       - name: Checkout Repo
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: develop
           fetch-depth: 1
@@ -49,20 +53,19 @@ jobs:
           gh-token: ${{ secrets.GITHUB_TOKEN }}
           skip-nx-cache: "true"
 
-      - uses: ruby/setup-ruby@95ef2b042f9d7a56d8268cba8559e2842e2ad01b # v1
-        with:
-          ruby-version: 3.3.0
-
       - name: JFrog npm auth
         uses: LedgerHQ/ledger-live/tools/actions/composites/jfrog-npm-auth@develop
         with:
           registry: ${{ vars.ARTIFACTORY_URL }}
 
       - name: install dependencies
-        run: pnpm i -F "ledger-live" -F "{libs/**}..." -F "@ledgerhq/live-cli"
+        run: pnpm i --frozen-lockfile -F "ledger-live" -F "{libs/**}..." -F "@ledgerhq/live-cli"
 
       - name: build libs
         run: pnpm exec nx run-many -t build --projects=tag:scope:libs
+
+      - name: check packed packages
+        run: node tools/scripts/check-packed-packages.mjs
 
       - name: snapshot versioning
         env:
@@ -74,33 +77,13 @@ jobs:
         with:
           path: ${{ github.workspace }}/apps/wallet-cli
 
-        #JFrog publishing - if statements to be removed when all is migrated
-
       - name: JFrog npm auth (publish registry)
-        if: ${{ vars.ARTIFACTORY_PUBLISH_URL != '' }}
         uses: LedgerHQ/ledger-live/tools/actions/composites/jfrog-npm-auth@develop
         with:
           registry: ${{ vars.ARTIFACTORY_PUBLISH_URL }}
 
       - name: publish nightly (JFrog)
-        if: ${{ vars.ARTIFACTORY_PUBLISH_URL != '' }}
-        run: npm_config_registry="https://${{ vars.ARTIFACTORY_PUBLISH_URL }}/" pnpm changeset publish --tag nightly --no-git-tag
-
-        #NPM publishing - to be removed when all is migrated
-
-      - name: authenticate with npm
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        if: ${{ vars.ARTIFACTORY_PUBLISH_URL == '' }}
-        with:
-          registry-url: "https://registry.npmjs.org"
-
-      - name: publish nightly
-        run: pnpm changeset publish --tag nightly --no-git-tag
-        if: ${{ vars.ARTIFACTORY_PUBLISH_URL == '' }}
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPMJS_TOKEN }}
-
-      #NPM publishing - end removal
+        run: npm_config_registry="https://${{ vars.ARTIFACTORY_PUBLISH_URL }}/" pnpm_config_registry="https://${{ vars.ARTIFACTORY_PUBLISH_URL }}/" pnpm changeset publish --tag nightly --no-git-tag
 
       - uses: LedgerHQ/ledger-live/tools/actions/get-package-infos@develop
         id: post-desktop-version

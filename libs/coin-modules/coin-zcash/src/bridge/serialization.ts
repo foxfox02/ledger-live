@@ -1,4 +1,4 @@
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import wallet from "@ledgerhq/wallet-btc/index";
 import type { Account, AccountRaw } from "@ledgerhq/types-live";
 import type {
@@ -16,15 +16,15 @@ import type {
   ZcashPrivateInfoRaw,
 } from "../network/types";
 import { rehydrateOutput } from "../network/serialization/rehydrate";
-import { walletBtcCurrencyById } from "../walletBtcCurrency";
+import { walletBtcCurrencyById, type ExplorerConfig } from "../walletBtcCurrency";
+import type { Logger } from "@ledgerhq/coin-module-framework/config";
 
 // ── Transparent (bitcoinResources) serialization ────────────────────────
 //
 // Structurally identical to coin-bitcoin's serialization.ts: the persisted
-// AccountRaw for an existing Zcash account was produced by coin-bitcoin's
-// assignToAccountRaw (bitcoinResources/utxos/xpub), and `family` is never
-// persisted -- so routing can flip between coin-bitcoin and coin-zcash
-// freely as long as this round-trips the same shape.
+// AccountRaw of a Zcash account saved before this module served it was produced
+// by coin-bitcoin's assignToAccountRaw (bitcoinResources/utxos/xpub), and
+// `family` is never persisted -- so this must keep round-tripping that shape.
 
 export function toBitcoinOutputRaw({
   hash,
@@ -61,19 +61,26 @@ export function fromBitcoinOutputRaw([
 export function toBitcoinResourcesRaw(r: BitcoinResources): BitcoinResourcesRaw {
   return {
     utxos: r.utxos.map(toBitcoinOutputRaw),
-    walletAccount: r.walletAccount && wallet.exportToSerializedAccountSync(r.walletAccount),
+    ...(r.walletAccount && {
+      walletAccount: wallet.exportToSerializedAccountSync(r.walletAccount),
+    }),
   };
 }
 
-export function fromBitcoinResourcesRaw(r: BitcoinResourcesRaw): BitcoinResources {
+// No explorer endpoint at deserialization: sync and broadcast bind it from the coin config
+// before first use (see bridge/explorer.ts), so a remote endpoint change is not frozen here.
+const UNBOUND_EXPLORER: ExplorerConfig = { explorer: { url: "" } };
+
+export function fromBitcoinResourcesRaw(logger: Logger, r: BitcoinResourcesRaw): BitcoinResources {
   return {
     utxos: r.utxos.map(fromBitcoinOutputRaw),
-    walletAccount:
-      r.walletAccount &&
-      wallet.importFromSerializedAccountSync(
+    ...(r.walletAccount && {
+      walletAccount: wallet.importFromSerializedAccountSync(
+        logger,
         r.walletAccount,
-        walletBtcCurrencyById(r.walletAccount.params.currency),
+        walletBtcCurrencyById(r.walletAccount.params.currency, UNBOUND_EXPLORER),
       ),
+    }),
   };
 }
 
@@ -101,11 +108,15 @@ export function toZcashPrivateInfoRaw(info: ZcashPrivateInfo): ZcashPrivateInfoR
     ironwoodBalance: info.ironwoodBalance.toString(),
     lastSyncTimestamp: info.lastSyncTimestamp,
     ufvk: info.ufvk,
+    shieldedAddress: info.shieldedAddress,
     syncState: info.syncState,
     progress: info.progress,
     estimatedTimeRemaining: info.estimatedTimeRemaining,
     birthday: info.birthday,
     lastProcessedBlock: info.lastProcessedBlock,
+    // exactOptionalPropertyTypes: undefined can't be assigned to an optional
+    // field directly -- omit the key entirely rather than write it as undefined.
+    ...(info.lastSyncError !== undefined && { lastSyncError: info.lastSyncError }),
     transactions: info.transactions.map(({ fee, transparentOut, decryptedData, ...tx }) => ({
       ...tx,
       fee: fee.toString(),
@@ -133,11 +144,14 @@ export function fromZcashPrivateInfoRaw(info: ZcashPrivateInfoRaw): ZcashPrivate
     ironwoodBalance: new BigNumber(info.ironwoodBalance ?? "0"),
     lastSyncTimestamp: info.lastSyncTimestamp,
     ufvk: info.ufvk,
+    shieldedAddress: info.shieldedAddress ?? null,
     syncState: info.syncState as ZcashPrivateInfo["syncState"],
     progress: info.progress,
     estimatedTimeRemaining: info.estimatedTimeRemaining,
     birthday: info.birthday,
     lastProcessedBlock: info.lastProcessedBlock,
+    // Guard accounts persisted before this field was added.
+    lastSyncError: info.lastSyncError ?? null,
     transactions: info.transactions.map(({ fee, transparentOut, decryptedData, ...tx }) => ({
       ...tx,
       fee: new BigNumber(fee),
@@ -170,14 +184,17 @@ export function assignToAccountRaw(account: Account, accountRaw: AccountRaw): vo
   }
 }
 
-export function assignFromAccountRaw(accountRaw: AccountRaw, account: Account): void {
-  const zcashAccountRaw = accountRaw as ZcashAccountRaw;
-  if (zcashAccountRaw.bitcoinResources) {
-    (account as ZcashAccount).bitcoinResources = fromBitcoinResourcesRaw(
-      zcashAccountRaw.bitcoinResources,
-    );
-  }
-  if (zcashAccountRaw.privateInfo) {
-    (account as ZcashAccount).privateInfo = fromZcashPrivateInfoRaw(zcashAccountRaw.privateInfo);
-  }
-}
+export const makeAssignFromAccountRaw =
+  (logger: Logger) =>
+  (accountRaw: AccountRaw, account: Account): void => {
+    const zcashAccountRaw = accountRaw as ZcashAccountRaw;
+    if (zcashAccountRaw.bitcoinResources) {
+      (account as ZcashAccount).bitcoinResources = fromBitcoinResourcesRaw(
+        logger,
+        zcashAccountRaw.bitcoinResources,
+      );
+    }
+    if (zcashAccountRaw.privateInfo) {
+      (account as ZcashAccount).privateInfo = fromZcashPrivateInfoRaw(zcashAccountRaw.privateInfo);
+    }
+  };

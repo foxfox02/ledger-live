@@ -1,3 +1,4 @@
+import { TrackScreen } from "@shared/analytics-react";
 import { getAccountCurrency, getMainAccount } from "@ledgerhq/live-common/account/index";
 import { useAccountBridge } from "@ledgerhq/live-common/bridge/useAccountBridge";
 import useBridgeTransaction from "@ledgerhq/live-common/bridge/useBridgeTransaction";
@@ -6,17 +7,19 @@ import {
   CeloValidatorGroup,
   Transaction as CeloTransaction,
 } from "@ledgerhq/live-common/families/celo/types";
-import { defaultValidatorGroupAddress } from "@ledgerhq/live-common/families/celo/logic";
+import {
+  getCeloLedgerValidator,
+  isDefaultValidatorGroupAddress,
+} from "@ledgerhq/live-common/families/celo/logic";
 import { AccountLike } from "@ledgerhq/types-live";
 import { Text, Icons } from "@ledgerhq/native-ui";
 import { useTheme } from "@react-navigation/native";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import invariant from "invariant";
 import React, { useCallback, useEffect } from "react";
 import { Trans } from "~/context/Locale";
 import { Animated, StyleSheet, View } from "react-native";
 import SafeAreaView from "~/components/SafeAreaView";
-import { TrackScreen } from "~/analytics";
 import { rgba } from "../../../colors";
 import Button from "~/components/Button";
 import Circle from "~/components/Circle";
@@ -146,7 +149,13 @@ export default function VoteSummary({ navigation, route }: Props) {
                   }}
                 >
                   <ValidatorImage
-                    isLedger={chosenValidator?.address === defaultValidatorGroupAddress()}
+                    isLedger={
+                      !!chosenValidator &&
+                      isDefaultValidatorGroupAddress(
+                        chosenValidator.address,
+                        getCeloLedgerValidator(mainAccount.currency),
+                      )
+                    }
                     name={chosenValidator?.name ?? chosenValidator?.address}
                   />
                 </Animated.View>

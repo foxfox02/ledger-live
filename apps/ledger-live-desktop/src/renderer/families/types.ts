@@ -7,6 +7,7 @@ import { Currency } from "@domain/entity-currency";
 import { CryptoCurrency, ExplorerView } from "@domain/entity-currency-crypto";
 import { TokenCurrency } from "@domain/entity-currency-token";
 import { Unit } from "@domain/entity-currency-unit";
+import type { Device } from "@ledgerhq/types-devices";
 import {
   Account,
   AnyMessage,
@@ -24,9 +25,13 @@ import {
 import { StepProps as SendStepProps } from "../modals/Send/types";
 import { StepProps as ReceiveStepProps } from "../modals/Receive/Body";
 import { ModularDrawerAddAccountFlowManagerProps } from "LLD/features/AddAccountDrawer/ModularDrawerAddAccountFlowManager";
+import type { Features } from "@shared/feature-flags";
+import type { GetReceiveFamilyConfig } from "@features/flow-receive";
+import type { StakePositionDialogContentProps } from "LLD/features/StakePosition/types";
 import type { SplitAddressProps } from "../components/OperationsList/AddressCellShared";
 import type { Step } from "~/renderer/components/Stepper";
 import type { CoinModalKey } from "./modals-loaders";
+import type { AppDispatch } from "~/state-manager/configureStore";
 
 export type AddressCellProps<O extends Operation> = {
   operation: O;
@@ -143,9 +148,13 @@ export type LLDCoinFamily<
      * Override the currency used to display operation fees in the details drawer
      * (e.g. Celo CIP-64 fees paid in a non-native token). Called during render
      * and may invoke React hooks; return undefined to fall back to
-     * `getFeesCurrency(mainAccount)`.
+     * `getFeesCurrency(mainAccount)`, or null when the fee is in a currency not resolved yet, so
+     * the drawer shows no fee rather than one in the wrong unit.
      */
-    useFeesCurrency?: (operation: O, account: A) => CryptoCurrency | TokenCurrency | undefined;
+    useFeesCurrency?: (
+      operation: O,
+      account: A,
+    ) => CryptoCurrency | TokenCurrency | null | undefined;
 
     /**
      * Override the raw fee value when the on-chain magnitude differs from the
@@ -180,6 +189,12 @@ export type LLDCoinFamily<
      * Open external url on operation fees with an icon info
      */
     getURLFeesInfo?: (_: { op: O; currencyId: string }) => string | null | undefined;
+
+    /**
+     * i18n key for the confirmation count shown after the status in the details drawer
+     * (rendered with `{ count }`); return null to keep the bare "(N)".
+     */
+    getConfirmationsI18nKey?: (_: { currencyId: string }) => string | null | undefined;
 
     /**
      * Add custom component after the Account section in operation details drawer
@@ -224,6 +239,16 @@ export type LLDCoinFamily<
       onClick: () => void;
     }>;
   };
+
+  isTransferDisabled?: (account: A | TokenAccount, parentAccount: A | null | undefined) => boolean;
+
+  /**
+   * i18n key of a tag shown next to the asset name in the account page assets table
+   */
+  getAssetTagI18nKey?: (
+    account: A | TokenAccount,
+    parentAccount: A | null | undefined,
+  ) => string | undefined;
 
   /**
    * allow to add buttons on account page header before swap and buy button
@@ -270,11 +295,36 @@ export type LLDCoinFamily<
   }>;
 
   /**
+   * Replaces AccountBodyHeader on the new Account Detail page (flag `accountDetail`).
+   * The legacy account page keeps AccountBodyHeader.
+   */
+  AccountDetailDelegations?: React.ComponentType<{
+    account: A | TokenAccount;
+    parentAccount: A | null | undefined;
+  }>;
+
+  /**
+   * Details and full exit of one staking position, inside the global stake position dialog that a
+   * live app opens. A family without it refuses the live app's request.
+   */
+  StakePositionDialogContent?: React.ComponentType<StakePositionDialogContentProps<A>>;
+
+  /**
    * Allow to add component below account body header
    */
   AccountSubHeader?: React.ComponentType<{
     account: A | TokenAccount;
     parentAccount: A | null | undefined;
+  }>;
+
+  /**
+   * Dialog mounted once in GlobalDialogs, opened with `openFamilyDialog`, unmounted on close.
+   */
+  AccountDialog?: React.ComponentType<{
+    account: A | TokenAccount;
+    parentAccount: A | null | undefined;
+    params: unknown;
+    onClose: () => void;
   }>;
 
   AccountFooter?: React.ComponentType<{
@@ -336,12 +386,52 @@ export type LLDCoinFamily<
   SendStepAmount?: React.ComponentType<SendStepProps>;
 
   /**
+   * Notice rendered on the new Send flow recipient step (e.g. Zcash shielded
+   * sync banner). The component owns its own gating and renders nothing when
+   * it does not apply.
+   *
+   * When it needs to prevent the recipient step from completing/advancing (e.g.
+   * the shielded sync is not complete, so signing could use an incomplete note
+   * set), it reports `onBlockedChange(true)` and `onBlockedChange(false)` once
+   * the block clears. Generic recipient code honors this flag to gate both the
+   * completion signal and forward navigation.
+   */
+  SendRecipientNotice?: React.ComponentType<{
+    account: A;
+    transaction: T;
+    status?: TS;
+    onBlockedChange?: (blocked: boolean) => void;
+  }>;
+
+  /**
+   * Every address by which this account can be recognized as a send
+   * recipient; defaults to the account's fresh address. Lets a family declare
+   * additional stable addresses of its own (e.g. Zcash's unified shielded
+   * address) so pasting one resolves to the same Ledger account as its
+   * transparent fresh address.
+   */
+  getAccountRecipientAddresses?: (account: A) => string[];
+
+  /**
    * Allow to add a family-specific component above the recipient field in the
    * Send modal (e.g. Zcash transparent/shielded "transfer from" selector).
    * The component is responsible for its own gating (feature flags, currency
    * checks) and should render nothing when it does not apply.
    */
   SendStepRecipientFromSelector?: React.ComponentType<{
+    account: A;
+    transaction: T;
+    onChange: (t: T) => void;
+  }>;
+
+  /**
+   * Allow to add a family-specific component directly above the recipient
+   * input in the Send modal (below the "transfer from" selector separator),
+   * e.g. Zcash's self-transfer toggle. The component is responsible for its
+   * own gating (feature flags, currency checks) and should render nothing when
+   * it does not apply.
+   */
+  SendStepAboveRecipientInput?: React.ComponentType<{
     account: A;
     transaction: T;
     onChange: (t: T) => void;
@@ -372,6 +462,51 @@ export type LLDCoinFamily<
   sendRecipientCanNext?: (status: TS) => boolean;
 
   /**
+   * Read the memo value of a transaction for display and memo-presence checks
+   */
+  getMemoValue?: (transaction: T) => string | undefined;
+
+  /**
+   * Rendered for its side effects only, once a transaction has been broadcast.
+   * Lets a family react to a completed send (e.g. Zcash triggers a shielded
+   * resync after a private transfer so the account page converges without a
+   * manual refresh).
+   */
+  PostBroadcastEffect?: React.ComponentType<{ account: A; transaction: T; operation: O }>;
+
+  /**
+   * Rendered for its side effects only while the Amount step is active (e.g.
+   * Zcash starts a shielded resync as soon as the source pool is private, so
+   * the note set is fresh by the time the user reaches signing). Provided as a
+   * component, like `SendModalTitle`, so the family owns its own hooks inside
+   * its own render boundary -- a family-provided hook could not keep the Rules
+   * of Hooks satisfied across every family the generic mount point resolves to.
+   */
+  SendAmountEffect?: React.ComponentType<{ account: A; transaction: T }>;
+
+  /**
+   * Rendered as its own step of the new send flow, right after the user picks a
+   * balance pool and before the recipient step (e.g. Aleo refreshes its private
+   * records when the private balance is picked). The flow moves on only when
+   * `onComplete` is called, so a family with nothing to do for the picked pool
+   * calls it straight away; `onClose` closes the whole flow.
+   */
+  SendBalanceTypeSync?: React.ComponentType<{
+    account: A;
+    transaction: T;
+    onComplete: () => void;
+    onClose: () => void;
+  }>;
+
+  /** Extra row rendered in the Amount step footer, right under the network fees. */
+  SendAmountFooterRow?: React.ComponentType<{
+    account: A;
+    transaction: T;
+    status?: TS;
+    bridgePending?: boolean;
+  }>;
+
+  /**
    *  One time modal that is trigger only one time on a account that never send
    */
   sendWarning?: {
@@ -399,6 +534,16 @@ export type LLDCoinFamily<
   }>;
 
   /**
+   * Replaces AccountBalanceSummaryFooter on the new Account Detail page (flag `accountDetail`).
+   * The legacy account page keeps AccountBalanceSummaryFooter.
+   */
+  AccountDetailBalanceSummary?: React.ComponentType<{
+    account: A | TokenAccount;
+    counterValue: Currency;
+    discreetMode: boolean;
+  }>;
+
+  /**
    * Opt-in or allow to add token for coin that need
    */
   tokenList?: {
@@ -408,6 +553,32 @@ export type LLDCoinFamily<
       onClick: () => void;
     }>;
   };
+
+  /**
+   * For a coin where an asset must be added to the account before it can be received (Algorand
+   * opt-in, Stellar add asset, Hedera association): opens that flow. The new Account Detail page
+   * shows its "Add asset" action only for a family that defines it.
+   */
+  addAssetAction?: (args: { account: A; dispatch: AppDispatch }) => void;
+
+  /**
+   * Opens what the new receive screen asks for when the account cannot receive yet, such as the
+   * token to add. Without it, the screen shows no button.
+   */
+  receiveGateAction?: (args: { account: A; token?: TokenCurrency; dispatch: AppDispatch }) => void;
+
+  /**
+   * Opens the family's token management. The account settings of the new Account Detail and
+   * Crypto addresses pages show "Manage assets" only for a family that defines it, when
+   * `canManage` is true.
+   */
+  manageAssetsAction?: {
+    canManage: (account: A) => boolean;
+    open: (args: { account: A; dispatch: AppDispatch }) => void;
+  };
+
+  /** Overrides `currency.tokenTypes`. Read it through `useTokenTypes` */
+  getTokenTypes?: (currency: CryptoCurrency) => string[];
 
   /**
    * Allow to add component below the token select on Account step in Receive modal
@@ -431,12 +602,17 @@ export type LLDCoinFamily<
   StepReceiveFunds?: React.ComponentType<ReceiveStepProps>;
 
   /**
-   * When true, the family override owns the on-device address confirmation
-   * lifecycle and the shared StepReceiveFunds will not auto-trigger
-   * `confirmAddress`. The override is then responsible for invoking
-   * `bridge.receive(verify: true)` itself when needed.
+   * When `true` — or when the function form returns `true` — the family owns the
+   * on-device address confirmation lifecycle and the shared StepReceiveFunds will
+   * not auto-trigger `confirmAddress`. The family is then responsible for invoking
+   * the device verification itself when needed.
+   *
+   * The function form is evaluated during render and must not call React hooks:
+   * the resolved family changes from one render to the next when the user switches
+   * account, so the resolved feature flags are passed in rather than read with
+   * `useFeature`.
    */
-  useCustomConfirmAddress?: boolean;
+  useCustomConfirmAddress?: boolean | ((account: A, featureFlags: Features) => boolean);
 
   /**
    * Allow to add component below the confirmation address box on receive step
@@ -444,9 +620,30 @@ export type LLDCoinFamily<
   StepReceiveFundsPostAlert?: React.ComponentType<ReceiveStepProps>;
 
   /**
+   * Replace the on-device confirmation animation at the bottom of the receive
+   * step (e.g. Zcash confirming its transparent and shielded addresses at once).
+   * The component owns its own gating (feature flags, currency checks) and
+   * renders `fallback` — the standard animation — when it does not apply.
+   */
+  StepReceiveFundsDeviceAnimation?: React.ComponentType<
+    ReceiveStepProps & { fallback: React.ReactNode }
+  >;
+
+  /**
+   * Notices and support of the new receive address screen, where the family differs from the
+   * defaults of `@features/flow-receive`.
+   */
+  receiveAddressConfig?: GetReceiveFamilyConfig<A>;
+
+  /**
    * Replace Network fees row on Summary Step
    */
   StepSummaryNetworkFeesRow?: React.ComponentType<SummaryNetworkFeesRowProps<T>>;
+
+  /**
+   * Hide the amount and the total spent rows on Summary Step
+   */
+  hidesSummaryAmount?: (transaction: T) => boolean;
 
   /**
    * Allow to override the sender (From) address display on Summary Step
@@ -535,6 +732,11 @@ export type LLDCoinFamily<
    * Component allowing to fully customize the add account flow in the drawer
    */
   ModularDrawerAddAccountFlowManager?: React.ComponentType<ModularDrawerAddAccountFlowManagerProps>;
+
+  /**
+   * Modal opened by the `delegate` deeplink. A family without it ignores that deeplink.
+   */
+  delegateDeeplinkModal?: "MODAL_DELEGATE";
 
   /** Modal chunks to warm when this family loads, so the first open is instant. */
   modalsToPreload?: CoinModalKey[];

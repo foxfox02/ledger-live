@@ -33,11 +33,9 @@ export function useFeatureFlaggedCurrencies(mock = false): FeatureFlaggedCurrenc
   const aptos = useFeature("currencyAptos");
   const aptosTestnet = useFeature("currencyAptosTestnet");
   const axelar = useFeature("currencyAxelar");
-  const stargaze = useFeature("currencyStargaze");
   const secretNetwork = useFeature("currencySecretNetwork");
   const desmos = useFeature("currencyDesmos");
   const dydx = useFeature("currencyDydx");
-  const quicksilver = useFeature("currencyQuicksilver");
   const persistence = useFeature("currencyPersistence");
   const avaxCChain = useFeature("currencyAvalancheCChain");
   const avaxCChainFuji = useFeature("currencyAvalancheCChainFuji");
@@ -54,8 +52,6 @@ export function useFeatureFlaggedCurrencies(mock = false): FeatureFlaggedCurrenc
   const mantle = useFeature("currencyMantle");
   const mantleSepolia = useFeature("currencyMantleSepolia");
   const boba = useFeature("currencyBoba");
-  const moonriver = useFeature("currencyMoonriver");
-  const velasEvm = useFeature("currencyVelasEvm");
   const syscoin = useFeature("currencySyscoin");
   const internetComputer = useFeature("currencyInternetComputer");
   const telosEvm = useFeature("currencyTelosEvm");
@@ -75,10 +71,7 @@ export function useFeatureFlaggedCurrencies(mock = false): FeatureFlaggedCurrenc
   const lukso = useFeature("currencyLukso");
   const linea = useFeature("currencyLinea");
   const lineaSepolia = useFeature("currencyLineaSepolia");
-  const blast = useFeature("currencyBlast");
-  const blastSepolia = useFeature("currencyBlastSepolia");
   const scroll = useFeature("currencyScroll");
-  const scrollSepolia = useFeature("currencyScrollSepolia");
   const shape = useFeature("currencyShape");
   const story = useFeature("currencyStory");
   const icon = useFeature("currencyIcon");
@@ -88,7 +81,6 @@ export function useFeatureFlaggedCurrencies(mock = false): FeatureFlaggedCurrenc
   const zksyncSepolia = useFeature("currencyZkSyncSepolia");
   const mantra = useFeature("currencyMantra");
   const xion = useFeature("currencyXion");
-  const zenrock = useFeature("currencyZenrock");
   const sonic = useFeature("currencySonic");
   const sui = useFeature("currencySui");
   const suiTestnet = useFeature("currencySuiTestnet");
@@ -120,6 +112,9 @@ export function useFeatureFlaggedCurrencies(mock = false): FeatureFlaggedCurrenc
   const arcTestnet = useFeature("currencyArcTestnet");
   const robinhood = useFeature("currencyRobinhood");
   const robinhoodTestnet = useFeature("currencyRobinhoodTestnet");
+  const alpen = useFeature("currencyAlpen");
+  const alpenTestnet = useFeature("currencyAlpenTestnet");
+  const gonka = useFeature("currencyGonka");
 
   const featureFlaggedCurrencies = useMemo(
     (): FeatureFlaggedCurrencies => ({
@@ -129,11 +124,9 @@ export function useFeatureFlaggedCurrencies(mock = false): FeatureFlaggedCurrenc
       aptos,
       aptos_testnet: aptosTestnet,
       axelar,
-      stargaze,
       secret_network: secretNetwork,
       desmos,
       dydx,
-      quicksilver,
       persistence,
       avalanche_c_chain: avaxCChain,
       avalanche_c_chain_fuji: avaxCChainFuji,
@@ -150,8 +143,6 @@ export function useFeatureFlaggedCurrencies(mock = false): FeatureFlaggedCurrenc
       mantle,
       mantle_sepolia: mantleSepolia,
       boba,
-      moonriver,
-      velas_evm: velasEvm,
       syscoin,
       internet_computer: internetComputer,
       telos_evm: telosEvm,
@@ -176,10 +167,7 @@ export function useFeatureFlaggedCurrencies(mock = false): FeatureFlaggedCurrenc
       linea,
       ton,
       linea_sepolia: lineaSepolia,
-      blast,
-      blast_sepolia: blastSepolia,
       scroll,
-      scroll_sepolia: scrollSepolia,
       shape,
       story,
       icon,
@@ -188,7 +176,6 @@ export function useFeatureFlaggedCurrencies(mock = false): FeatureFlaggedCurrenc
       zksync_sepolia: zksyncSepolia,
       mantra,
       xion,
-      zenrock,
       sonic,
       sui,
       sui_testnet: suiTestnet,
@@ -216,6 +203,9 @@ export function useFeatureFlaggedCurrencies(mock = false): FeatureFlaggedCurrenc
       arc_testnet: arcTestnet,
       robinhood,
       robinhood_testnet: robinhoodTestnet,
+      alpen,
+      alpen_testnet: alpenTestnet,
+      gonka,
     }),
     [
       adi,
@@ -224,11 +214,9 @@ export function useFeatureFlaggedCurrencies(mock = false): FeatureFlaggedCurrenc
       aptos,
       aptosTestnet,
       axelar,
-      stargaze,
       secretNetwork,
       desmos,
       dydx,
-      quicksilver,
       persistence,
       avaxCChain,
       avaxCChainFuji,
@@ -245,8 +233,6 @@ export function useFeatureFlaggedCurrencies(mock = false): FeatureFlaggedCurrenc
       mantle,
       mantleSepolia,
       boba,
-      moonriver,
-      velasEvm,
       syscoin,
       internetComputer,
       telosEvm,
@@ -271,10 +257,7 @@ export function useFeatureFlaggedCurrencies(mock = false): FeatureFlaggedCurrenc
       linea,
       ton,
       lineaSepolia,
-      blast,
-      blastSepolia,
       scroll,
-      scrollSepolia,
       shape,
       story,
       icon,
@@ -283,7 +266,6 @@ export function useFeatureFlaggedCurrencies(mock = false): FeatureFlaggedCurrenc
       zksyncSepolia,
       mantra,
       xion,
-      zenrock,
       sonic,
       sui,
       suiTestnet,
@@ -311,6 +293,9 @@ export function useFeatureFlaggedCurrencies(mock = false): FeatureFlaggedCurrenc
       arcTestnet,
       robinhood,
       robinhoodTestnet,
+      alpen,
+      alpenTestnet,
+      gonka,
     ],
   );
 

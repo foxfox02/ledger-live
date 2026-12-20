@@ -1,21 +1,20 @@
+import type { AddContactAppAdapterResult, ContactsViewProps } from "@features/flow-contacts";
 import type {
-  ContactsAddContactDrawerProps,
-  ContactsLedgerSyncIntroductionContentProps,
-  ContactsListViewNativeProps,
-} from "@features/flow-contacts";
+  ContactsFeatureIntroduction,
+  ContactsLedgerSyncIntroduction,
+} from "@features/flow-contacts-introduction";
+import type { ContactsLedgerSyncActivationDrawerProps } from "../../components/ContactsLedgerSyncActivationDrawer";
 
-type ContactsLedgerSyncIntroductionPresentationProps = Pick<
-  ContactsLedgerSyncIntroductionContentProps,
-  "title" | "activateLabel" | "onActivate"
->;
-
-export type ContactsPageViewModel = Omit<ContactsListViewNativeProps, "onAddContact"> &
+export type ContactsPageViewModel = Omit<ContactsViewProps, "onAddContact"> &
   Readonly<{
-    ledgerSyncIntroductionContent: ContactsLedgerSyncIntroductionPresentationProps;
+    featureIntroduction: ContactsFeatureIntroduction;
+    ledgerSyncIntroduction: ContactsLedgerSyncIntroduction;
+    ledgerSyncActivationDrawer: ContactsLedgerSyncActivationDrawerProps;
+    onRequestAddContact: (onAllowed: () => void) => void;
   }>;
 
 export type ContactsPageContentProps = ContactsPageViewModel &
-  Pick<ContactsListViewNativeProps, "onAddContact"> &
+  Pick<ContactsViewProps, "onAddContact"> &
   Readonly<{
-    addContactDrawer: ContactsAddContactDrawerProps;
+    addContactDrawer: AddContactAppAdapterResult;
   }>;

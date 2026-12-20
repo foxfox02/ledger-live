@@ -3,7 +3,12 @@ import { getWalletApiIdFromAccountId } from "@ledgerhq/live-common/wallet-api/co
 import type { TokenCurrency } from "@domain/entity-currency-token";
 import { getCurrencyProviders, getDefiProducts, getGrow, getSolanaValidators } from "./api";
 import type { CurrencyProvider, DefiProduct, GrowItem } from "./api.types";
-import { currencyIdFromNetwork, parseV1, toV0, type Network } from "../../shared/accountDescriptor";
+import {
+  currencyIdFromNetwork,
+  parseV1,
+  toV0,
+  type NetworkId,
+} from "../../shared/accountDescriptor";
 import { normalizeSolanaValidator, type NormalizedSolanaValidator } from "./normalize";
 import { isVaultDepositable } from "./eth-vault-policy";
 import type { EarnYieldRow } from "./types";
@@ -28,7 +33,7 @@ export type EarnYieldSession = {
 
 export type ListEarnYieldRowsArgs = {
   session: EarnYieldSession;
-  network?: Network;
+  network?: NetworkId;
   limit: number;
   all?: boolean;
   accountLabel?: string;
@@ -64,7 +69,7 @@ export function depositWalletAccountId(
 }
 
 /**
- * Network names (env-agnostic, e.g. "ethereum", "solana") the user has discovered accounts for.
+ * Network ids (e.g. "ethereum", "solana") the user has discovered accounts for.
  * Used to narrow the no-network listing to what the user actually holds. Unparseable/legacy
  * session descriptors are skipped rather than failing the command.
  */
@@ -72,7 +77,7 @@ function discoveredNetworkNames(session: EarnYieldSession): Set<string> {
   const names = new Set<string>();
   for (const entry of session.accounts) {
     try {
-      names.add(parseV1(entry.descriptor).network.name);
+      names.add(parseV1(entry.descriptor).network);
     } catch {
       // ignore descriptors that no longer parse
     }
@@ -93,7 +98,7 @@ function parentAccountIdsByNetwork(
   for (const entry of session.accounts) {
     let name: string;
     try {
-      name = parseV1(entry.descriptor).network.name;
+      name = parseV1(entry.descriptor).network;
     } catch {
       continue;
     }
@@ -118,7 +123,7 @@ function parentAccountIdsByNetwork(
         `Account "${accountLabel}" could not be resolved from the session (its stored descriptor is outdated). Run \`account discover\` to refresh the session.`,
       );
     }
-    byNetwork.set(parseV1(entry.descriptor).network.name, id);
+    byNetwork.set(parseV1(entry.descriptor).network, id);
   }
 
   return byNetwork;
@@ -275,20 +280,18 @@ export function selectStakeValidators(
  *   solana   -> validator vote accounts
  * Only meaningful on mainnet; the backing lists are mainnet-only.
  */
-async function depositProductRows(network: Network, limit: number): Promise<EarnYieldRow[]> {
-  if (network.env !== "main") return [];
-
-  if (network.name === "solana") {
+async function depositProductRows(network: NetworkId, limit: number): Promise<EarnYieldRow[]> {
+  if (network === "solana") {
     const validators = (await getSolanaValidators()).map(normalizeSolanaValidator);
-    return selectStakeValidators(validators, limit).map(v => validatorToRow(v, network.name));
+    return selectStakeValidators(validators, limit).map(v => validatorToRow(v, network));
   }
 
-  if (network.name === "ethereum") {
+  if (network === "ethereum") {
     const products = await getDefiProducts();
     return products
       .filter(isVaultDepositable)
       .slice(0, limit)
-      .map(p => vaultToRow(p, network.name));
+      .map(p => vaultToRow(p, network));
   }
 
   return [];
@@ -301,22 +304,23 @@ export async function listEarnYieldRows({
   all = false,
   accountLabel,
 }: ListEarnYieldRowsArgs): Promise<EarnYieldRow[]> {
-  const grow = await getGrow({ dashboardSupported: true });
-  const parentAccountIds = parentAccountIdsByNetwork(session, accountLabel);
-
   if (network) {
+    const currencyId = currencyIdFromNetwork(network);
+    const parentAccountIds = parentAccountIdsByNetwork(session, accountLabel);
+    const grow = await getGrow({ dashboardSupported: true });
     const growRows = grow
-      .filter(item => item.network === network.name)
+      .filter(item => item.network === network)
       .map(item => growItemToRow(item, parentAccountIds));
 
-    const currencyId = currencyIdFromNetwork(network);
     const providers = await getCurrencyProviders(currencyId);
-    const providerRows = providers.filter(p => p.active).map(p => providerToRow(p, network.name));
+    const providerRows = providers.filter(p => p.active).map(p => providerToRow(p, network));
     const productRows = await depositProductRows(network, limit);
 
     return [...growRows, ...providerRows, ...productRows];
   }
 
+  const parentAccountIds = parentAccountIdsByNetwork(session, accountLabel);
+  const grow = await getGrow({ dashboardSupported: true });
   let items = grow.filter(item => SUPPORTED_EARN_NETWORKS.has(item.network));
 
   if (!all) {

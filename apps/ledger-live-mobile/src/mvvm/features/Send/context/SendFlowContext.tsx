@@ -18,6 +18,7 @@ type DataContextValue = Readonly<{
     setValue: (value: string) => void;
     clear: () => void;
   }>;
+  source?: string;
 }>;
 
 const SendFlowDataContext = createContext<DataContextValue | null>(null);
@@ -30,6 +31,7 @@ type ActionsContextValue = Readonly<{
   setAccountAndNavigate: (account: AccountLike, parentAccount?: Account) => void;
   setRecipientSearchValue: (value: string) => void;
   clearRecipientSearch: () => void;
+  resetRecipient: () => void;
 }>;
 
 const SendFlowActionsContext = createContext<ActionsContextValue | null>(null);
@@ -46,8 +48,9 @@ export function SendFlowProvider({ value, onClose, children }: SendFlowProviderP
       state: value.state,
       uiConfig: value.uiConfig,
       recipientSearch: value.recipientSearch,
+      source: value.source,
     }),
-    [value.state, value.uiConfig, value.recipientSearch],
+    [value.state, value.uiConfig, value.recipientSearch, value.source],
   );
 
   const actionsValue = useMemo<ActionsContextValue>(
@@ -59,6 +62,7 @@ export function SendFlowProvider({ value, onClose, children }: SendFlowProviderP
       setAccountAndNavigate: value.setAccountAndNavigate,
       setRecipientSearchValue: value.recipientSearch.setValue,
       clearRecipientSearch: value.recipientSearch.clear,
+      resetRecipient: value.resetRecipient,
     }),
     [
       value.transaction,
@@ -68,11 +72,12 @@ export function SendFlowProvider({ value, onClose, children }: SendFlowProviderP
       value.setAccountAndNavigate,
       value.recipientSearch.setValue,
       value.recipientSearch.clear,
+      value.resetRecipient,
     ],
   );
 
   return (
-    <SendAmountDisplayModeProvider>
+    <SendAmountDisplayModeProvider isFiatModeAvailable={value.uiConfig.hasFiatAmountInput}>
       <SendFlowDataContext.Provider value={dataValue}>
         <SendFlowActionsContext.Provider value={actionsValue}>
           {children}
@@ -96,11 +101,4 @@ export function useSendFlowActions(): ActionsContextValue {
     throw new Error("useSendFlowActions must be used within a SendFlowProvider");
   }
   return context;
-}
-
-export function useSendFlow() {
-  return {
-    data: useSendFlowData(),
-    actions: useSendFlowActions(),
-  };
 }

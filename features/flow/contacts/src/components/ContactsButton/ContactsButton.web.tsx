@@ -1,49 +1,47 @@
 import React from "react";
 import {
-  ListItem,
-  ListItemLeading,
-  ListItemContent,
-  ListItemTitle,
-  ListItemTrailing,
-  ListItemDescription,
+  Card,
+  CardContent,
+  CardContentDescription,
+  CardContentTitle,
+  CardHeader,
+  CardLeading,
+  CardTrailing,
   Spot,
   Tag,
 } from "@ledgerhq/lumen-ui-react";
-import { BookOpen, ChevronRight } from "@ledgerhq/lumen-ui-react/symbols";
-
-export type ContactsButtonProps = {
-  title: string;
-  description: string;
-  newBadgeLabel?: string;
-  onClick: () => void;
-};
+import { ChevronRight, Contact } from "@ledgerhq/lumen-ui-react/symbols";
+import type { ContactsButtonProps } from "./ContactsButton.types";
 
 export function ContactsButton({
   title,
   description,
   newBadgeLabel,
-  onClick,
-}: Readonly<ContactsButtonProps>) {
+  onOpenContacts,
+  testID = "my-wallet-contacts-button",
+}: ContactsButtonProps) {
   return (
-    <ListItem onClick={onClick} className="bg-surface" data-testid="my-wallet-contacts-button">
-      <ListItemLeading>
-        <Spot icon={BookOpen} appearance="icon" />
-        <ListItemContent>
-          <ListItemTitle>{title}</ListItemTitle>
-          <ListItemDescription>{description}</ListItemDescription>
-        </ListItemContent>
-      </ListItemLeading>
-      <ListItemTrailing>
-        {newBadgeLabel ? (
-          <Tag
-            label={newBadgeLabel}
-            appearance="accent"
-            size="md"
-            data-testid="contacts-button-new-badge"
-          />
-        ) : null}
-        <ChevronRight size={24} />
-      </ListItemTrailing>
-    </ListItem>
+    <Card type="interactive" onClick={onOpenContacts} data-testid={testID}>
+      <CardHeader>
+        <CardLeading>
+          <Spot icon={Contact} />
+          <CardContent>
+            <CardContentTitle>{title}</CardContentTitle>
+            <CardContentDescription>{description}</CardContentDescription>
+          </CardContent>
+        </CardLeading>
+        <CardTrailing>
+          {newBadgeLabel ? (
+            <Tag
+              label={newBadgeLabel}
+              appearance="accent"
+              size="md"
+              data-testid="contacts-button-new-badge"
+            />
+          ) : null}
+          <ChevronRight size={24} />
+        </CardTrailing>
+      </CardHeader>
+    </Card>
   );
 }

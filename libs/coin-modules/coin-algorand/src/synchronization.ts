@@ -4,11 +4,11 @@ import type { GetAccountShape } from "@ledgerhq/ledger-wallet-framework/bridge/j
 import { makeSync, mergeOps } from "@ledgerhq/ledger-wallet-framework/bridge/jsHelpers";
 import { encodeOperationId } from "@ledgerhq/ledger-wallet-framework/operation";
 import { inferSubOperations } from "@ledgerhq/ledger-wallet-framework/serialization";
-import { promiseAllBatched } from "@ledgerhq/live-promise";
+import { promiseAllBatched } from "@ledgerhq/coin-module-framework/promises";
 
 import { CryptoCurrency, TokenCurrency } from "@ledgerhq/ledger-wallet-framework/types";
 import type { SyncConfig, Account, TokenAccount, OperationType } from "@ledgerhq/types-live";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { computeAlgoMaxSpendable } from "./bridgeLogic";
 import {
   getAccount,
@@ -19,6 +19,7 @@ import {
   type AlgoTransaction,
   AlgoTransactionType,
 } from "./network";
+import { getCoinConfig } from "./config";
 import { addPrefixToken, extractTokenId } from "./tokens";
 import { AlgorandAccount, AlgorandOperation } from "./types";
 
@@ -99,7 +100,9 @@ const getASAOperationType = (
   transaction: AlgoTransaction,
   accountAddress: string,
 ): OperationType => {
-  return transaction.senderAddress === accountAddress ? "OUT" : "IN";
+  const details = transaction.details as AlgoAssetTransferInfo;
+  const sender = details.assetSenderAddress ?? transaction.senderAddress;
+  return sender === accountAddress ? "OUT" : "IN";
 };
 
 const getOperationType = (transaction: AlgoTransaction, accountAddress: string): OperationType => {
@@ -107,6 +110,7 @@ const getOperationType = (transaction: AlgoTransaction, accountAddress: string):
     const details = transaction.details as AlgoAssetTransferInfo;
     if (
       details.assetAmount.isZero() &&
+      !details.assetSenderAddress &&
       transaction.senderAddress === details.assetRecipientAddress
     ) {
       return "OPT_IN";
@@ -199,7 +203,9 @@ const mapTransactionToASAOperation = (
   const blockHeight = tx.round;
   const date = new Date(Number.parseInt(tx.timestamp) * SECONDS_TO_MILLISECONDS);
   const fee = tx.fee;
-  const senders: string[] = getOperationSenders(tx);
+  const senders: string[] = [
+    (tx.details as AlgoAssetTransferInfo).assetSenderAddress ?? tx.senderAddress,
+  ];
   const recipients: string[] = getOperationRecipients(tx);
   const type = getASAOperationType(tx, accountAddress);
   const amount = getASAOperationAmount(tx, accountAddress);
@@ -232,7 +238,7 @@ export const getAccountShape: GetAccountShape<AlgorandAccount> = async (info, sy
     derivationMode,
   });
 
-  const { round, balance, pendingRewards, assets } = await getAccount(address);
+  const { round, balance, pendingRewards, assets } = await getAccount(getCoinConfig(), address);
 
   const nbAssets = assets.length;
 
@@ -243,7 +249,11 @@ export const getAccountShape: GetAccountShape<AlgorandAccount> = async (info, sy
     mode: "send",
   });
 
-  const newTransactions: AlgoTransaction[] = await getAllAccountTransactions(address, startAt);
+  const newTransactions: AlgoTransaction[] = await getAllAccountTransactions(
+    getCoinConfig(),
+    address,
+    startAt,
+  );
 
   const subAccounts = await buildSubAccounts({
     currency,

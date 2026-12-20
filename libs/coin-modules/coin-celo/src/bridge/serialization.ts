@@ -1,5 +1,5 @@
 import { Account, AccountRaw, OperationExtra, OperationExtraRaw } from "@ledgerhq/types-live";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import {
   isCeloOperationExtra,
   isCeloOperationExtraRaw,
@@ -96,6 +96,10 @@ export function fromOperationExtraRaw(extraRaw: OperationExtraRaw): OperationExt
     extra.celoSourceValidator = extraRaw.celoSourceValidator;
   }
 
+  if (extraRaw.feeAsset) {
+    extra.feeAsset = extraRaw.feeAsset;
+  }
+
   if (extraRaw.feeCurrencyAddress) {
     extra.feeCurrencyAddress = extraRaw.feeCurrencyAddress;
   }
@@ -116,6 +120,10 @@ export function toOperationExtraRaw(extra: OperationExtra): OperationExtraRaw {
 
   if (extra.celoSourceValidator) {
     extraRaw.celoSourceValidator = extra.celoSourceValidator;
+  }
+
+  if (extra.feeAsset) {
+    extraRaw.feeAsset = extra.feeAsset;
   }
 
   if (extra.feeCurrencyAddress) {

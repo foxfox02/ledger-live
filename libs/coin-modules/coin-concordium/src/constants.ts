@@ -28,6 +28,4 @@ export const CONCORDIUM_ENERGY = {
   DEFAULT: BigInt(501),
   /** Maximum energy for TransferWithMemo: 503 (base) + 256 (max memo with CBOR) = 759 */
   TRANSFER_WITH_MEMO_MAX: BigInt(759),
-  /** Default fallback cost in microCCD when estimation fails */
-  DEFAULT_COST: BigInt(1000000),
 } as const;

@@ -1,7 +1,6 @@
 import type { BlockInfo } from "@ledgerhq/coin-module-framework/api/types";
-import { getEnv } from "@ledgerhq/live-env";
-import { BigNumber } from "bignumber.js";
-import { HEDERA_TRANSACTION_NAMES, FINALITY_MS } from "../constants";
+import BigNumber from "bignumber.js";
+import { HEDERA_TRANSACTION_NAMES, FINALITY_MS, STAKING_REWARD_ACCOUNT_ID } from "../constants";
 import { apiClient } from "../network/api";
 import { hgraphClient } from "../network/hgraph";
 import { analyzeStakingOperation, enrichERC20Transfers } from "../network/utils";
@@ -148,6 +147,7 @@ describe("getBlockV2", () => {
     const payerOperation = result.transactions[0].operations.find(op => op.address === "0.0.23");
 
     expect(result.transactions[0].feesPayer).toBe("0.0.23");
+    expect(result.transactions[0].feesAsset).toEqual({ type: "native" });
     expect(payerOperation).toMatchObject({
       address: "0.0.23",
       amount: BigInt(0),
@@ -262,7 +262,6 @@ describe("getBlockV2", () => {
       receiver_account_id: 67890,
       sender_evm_address: mockMirrorAccount.evm_address,
       receiver_evm_address: "0xrecipient",
-      payer_account_id: 12345,
       amount: 5000000,
     });
 
@@ -317,10 +316,18 @@ describe("getBlockV2", () => {
         amount: BigInt(-mockERC20Transfer.amount),
       },
     ]);
-    expect(result.transactions[0].details).toMatchObject({
-      gasUsed: mockContractCallResult.gas_used,
-      gasLimit: mockContractCallResult.gas_limit,
-      gasConsumed: mockContractCallResult.gas_consumed,
+    expect(result.transactions[0].feesAsset).toEqual({ type: "native" });
+    expect(result.transactions[0].details).toEqual({
+      memo: expect.any(String),
+      familyExtra: {
+        pagingToken: mockMirrorTransaction.consensus_timestamp,
+        consensusTimestamp: mockMirrorTransaction.consensus_timestamp,
+        transactionId: mockMirrorTransaction.transaction_id,
+        feesPayer: "0.0.12345",
+        gasConsumed: mockContractCallResult.gas_consumed,
+        gasLimit: mockContractCallResult.gas_limit,
+        gasUsed: mockContractCallResult.gas_used,
+      },
     });
   });
 
@@ -350,7 +357,6 @@ describe("getBlockV2", () => {
       receiver_account_id: 67890,
       sender_evm_address: mockMirrorAccount.evm_address,
       receiver_evm_address: "0xrecipient",
-      payer_account_id: 12345,
       amount: 5000000,
     });
 
@@ -399,7 +405,6 @@ describe("getBlockV2", () => {
       receiver_account_id: null,
       sender_evm_address: "0x0000000000000000000000000000000000000999",
       receiver_evm_address: "0x0000000000000000000000000000000000001001",
-      payer_account_id: 12345,
       amount: 5000000,
     });
 
@@ -556,10 +561,19 @@ describe("getBlockV2", () => {
     expect(result.transactions[0].operations[0]).toEqual({
       type: "other",
       ledgerOpType: mockStakingAnalysis.operationType,
-      targetStakingNodeId: mockStakingAnalysis.targetStakingNodeId,
-      previousStakingNodeId: mockStakingAnalysis.previousStakingNodeId,
       stakedAmount: mockStakingAnalysis.stakedAmount,
+      familyExtra: {
+        pagingToken: mockTx.consensus_timestamp,
+        consensusTimestamp: mockTx.consensus_timestamp,
+        transactionId: mockTx.transaction_id,
+        feesPayer: "0.0.999",
+        previousStakingNodeId: mockStakingAnalysis.previousStakingNodeId,
+        targetStakingNodeId: mockStakingAnalysis.targetStakingNodeId,
+        stakedAmount: "100",
+      },
     });
+    // the staking "other" operation already carries the Ledger operation type
+    expect(result.transactions[0].details).not.toHaveProperty("ledgerOpType");
   });
 
   it("should handle UNDELEGATE staking operation", async () => {
@@ -590,9 +604,16 @@ describe("getBlockV2", () => {
     expect(result.transactions[0].operations[0]).toEqual({
       type: "other",
       ledgerOpType: mockStakingAnalysis.operationType,
-      targetStakingNodeId: mockStakingAnalysis.targetStakingNodeId,
-      previousStakingNodeId: mockStakingAnalysis.previousStakingNodeId,
       stakedAmount: mockStakingAnalysis.stakedAmount,
+      familyExtra: {
+        pagingToken: mockTx.consensus_timestamp,
+        consensusTimestamp: mockTx.consensus_timestamp,
+        transactionId: mockTx.transaction_id,
+        feesPayer: "0.0.999",
+        previousStakingNodeId: mockStakingAnalysis.previousStakingNodeId,
+        targetStakingNodeId: mockStakingAnalysis.targetStakingNodeId,
+        stakedAmount: "100",
+      },
     });
   });
 
@@ -625,9 +646,12 @@ describe("getBlockV2", () => {
       {
         type: "other",
         ledgerOpType: mockStakingAnalysis.operationType,
-        targetStakingNodeId: mockStakingAnalysis.targetStakingNodeId,
-        previousStakingNodeId: mockStakingAnalysis.previousStakingNodeId,
         stakedAmount: mockStakingAnalysis.stakedAmount,
+        familyExtra: expect.objectContaining({
+          previousStakingNodeId: mockStakingAnalysis.previousStakingNodeId,
+          targetStakingNodeId: mockStakingAnalysis.targetStakingNodeId,
+          stakedAmount: "100",
+        }),
       },
     ]);
   });
@@ -635,7 +659,6 @@ describe("getBlockV2", () => {
   it("should create CLAIM_REWARDS operations for staking reward transfers", async () => {
     const account1 = "0.0.999";
     const account2 = "0.0.1001";
-    const stakingRewardAccount = getEnv("HEDERA_STAKING_REWARD_ACCOUNT_ID");
     const rewardAccount1 = 30313674;
     const rewardAccount2 = 191772;
     const chargedFee = 79874;
@@ -662,7 +685,7 @@ describe("getBlockV2", () => {
           amount: 3235,
         },
         {
-          account: stakingRewardAccount,
+          account: STAKING_REWARD_ACCOUNT_ID,
           amount: -30505446,
         },
         {
@@ -697,7 +720,7 @@ describe("getBlockV2", () => {
       },
       {
         type: "transfer",
-        address: stakingRewardAccount,
+        address: STAKING_REWARD_ACCOUNT_ID,
         asset: { type: "native" },
         amount: BigInt(-totalRewards),
       },
@@ -773,22 +796,33 @@ describe("getBlockV2", () => {
       {
         type: "other",
         ledgerOpType: "ASSOCIATE_TOKEN",
-        associatedTokenId: mockToken.token_id,
+        familyExtra: {
+          pagingToken: consensusTimestamp,
+          consensusTimestamp,
+          transactionId: mockTx.transaction_id,
+          feesPayer: "0.0.999",
+          associatedTokenId: mockToken.token_id,
+        },
       },
     ]);
-    expect(result.transactions[0].details).toMatchObject({
-      consensusTimestamp,
-      transactionId: mockTx.transaction_id,
+    expect(result.transactions[0].details).toEqual({
+      familyExtra: {
+        pagingToken: consensusTimestamp,
+        consensusTimestamp,
+        transactionId: mockTx.transaction_id,
+        feesPayer: "0.0.999",
+      },
     });
     expect(result.transactions[0].fees).toBe(BigInt(51871165));
     expect(result.transactions[0].feesPayer).toBe("0.0.999");
   });
 
-  it("should include consensusTimestamp and transactionId in tx.details", async () => {
+  it("nests consensusTimestamp and transactionId under tx.details.familyExtra, keeping memo flat", async () => {
     const mockTx = getMockedMirrorTransaction({
       transaction_id: "0.0.999-1704067210-123456789",
       transaction_hash: "hash_tx",
       name: "CRYPTOTRANSFER",
+      memo_base64: Buffer.from("hello").toString("base64"),
       consensus_timestamp: "1704067210.123456789",
       staking_reward_transfers: [],
       transfers: [],
@@ -800,9 +834,109 @@ describe("getBlockV2", () => {
 
     const result = await getBlockV2({ configOrCurrencyId, height: 100 });
 
-    expect(result.transactions[0].details).toMatchObject({
-      consensusTimestamp: mockTx.consensus_timestamp,
-      transactionId: mockTx.transaction_id,
+    expect(result.transactions[0].details).toEqual({
+      memo: "hello",
+      familyExtra: {
+        pagingToken: mockTx.consensus_timestamp,
+        consensusTimestamp: mockTx.consensus_timestamp,
+        transactionId: mockTx.transaction_id,
+        feesPayer: "0.0.999",
+      },
+    });
+  });
+
+  it("exposes CONTRACT_CALL as details.ledgerOpType for a CONTRACTCALL transaction", async () => {
+    const mockTx = getMockedMirrorTransaction({
+      transaction_id: "0.0.999-1704067210-123456789",
+      transaction_hash: "hash_contract_call",
+      name: HEDERA_TRANSACTION_NAMES.ContractCall,
+      result: "SUCCESS",
+      charged_tx_fee: 300000,
+      consensus_timestamp: "1704067210.123456789",
+      staking_reward_transfers: [],
+      transfers: [{ account: "0.0.999", amount: -300000 }],
+      token_transfers: [],
+    });
+
+    (hgraphClient.getERC20TransfersByTimestampRange as jest.Mock).mockResolvedValue([]);
+    (apiClient.getTransactionsByTimestampRange as jest.Mock).mockResolvedValue([mockTx]);
+
+    const result = await getBlockV2({ configOrCurrencyId, height: 100 });
+
+    expect(result.transactions[0].operations).toEqual([
+      {
+        type: "transfer",
+        address: "0.0.999",
+        asset: { type: "native" },
+        amount: BigInt(0),
+      },
+    ]);
+    expect(result.transactions[0].details).toEqual({
+      ledgerOpType: "CONTRACT_CALL",
+      familyExtra: {
+        pagingToken: mockTx.consensus_timestamp,
+        consensusTimestamp: mockTx.consensus_timestamp,
+        transactionId: mockTx.transaction_id,
+        feesPayer: "0.0.999",
+      },
+    });
+  });
+
+  it("does not expose details.ledgerOpType for a CONTRACTCALL moving HTS tokens", async () => {
+    const mockTx = getMockedMirrorTransaction({
+      transaction_id: "0.0.999-1704067210-123456789",
+      transaction_hash: "hash_contract_call_hts",
+      name: HEDERA_TRANSACTION_NAMES.ContractCall,
+      result: "SUCCESS",
+      charged_tx_fee: 300000,
+      consensus_timestamp: "1704067210.123456789",
+      staking_reward_transfers: [],
+      transfers: [{ account: "0.0.999", amount: -300000 }],
+      token_transfers: [
+        { token_id: "0.0.5022567", account: "0.0.999", amount: -5 },
+        { token_id: "0.0.5022567", account: "0.0.1000", amount: 5 },
+      ],
+    });
+
+    (hgraphClient.getERC20TransfersByTimestampRange as jest.Mock).mockResolvedValue([]);
+    (apiClient.getTransactionsByTimestampRange as jest.Mock).mockResolvedValue([mockTx]);
+
+    const result = await getBlockV2({ configOrCurrencyId, height: 100 });
+
+    // `listOperations` types it from its token transfers, as it does for an ERC20 transfer
+    expect(result.transactions[0].details).not.toHaveProperty("ledgerOpType");
+  });
+
+  it("does not expose details.ledgerOpType for a plain CRYPTOTRANSFER transaction", async () => {
+    const mockTx = getMockedMirrorTransaction({
+      transaction_id: "0.0.999-1704067210-123456789",
+      transaction_hash: "hash_transfer",
+      name: "CRYPTOTRANSFER",
+      result: "SUCCESS",
+      charged_tx_fee: 1000,
+      consensus_timestamp: "1704067210.123456789",
+      staking_reward_transfers: [],
+      transfers: [
+        { account: "0.0.999", amount: -6000 },
+        { account: "0.0.1000", amount: 5000 },
+        { account: "0.0.3", amount: 1000 },
+      ],
+      token_transfers: [],
+    });
+
+    (hgraphClient.getERC20TransfersByTimestampRange as jest.Mock).mockResolvedValue([]);
+    (apiClient.getTransactionsByTimestampRange as jest.Mock).mockResolvedValue([mockTx]);
+
+    const result = await getBlockV2({ configOrCurrencyId, height: 100 });
+
+    expect(result.transactions[0].details).not.toHaveProperty("ledgerOpType");
+    expect(result.transactions[0].details).toEqual({
+      familyExtra: {
+        pagingToken: mockTx.consensus_timestamp,
+        consensusTimestamp: mockTx.consensus_timestamp,
+        transactionId: mockTx.transaction_id,
+        feesPayer: "0.0.999",
+      },
     });
   });
 
@@ -848,6 +982,15 @@ describe("getBlockV2", () => {
         amount: BigInt(1000),
       },
     ]);
+    expect(result.transactions[0].details).toEqual({
+      ledgerOpType: "UPDATE_ACCOUNT",
+      familyExtra: {
+        pagingToken: mockTx.consensus_timestamp,
+        consensusTimestamp: mockTx.consensus_timestamp,
+        transactionId: mockTx.transaction_id,
+        feesPayer: "0.0.999",
+      },
+    });
   });
 
   it("should throw error when querying a block in the future", async () => {

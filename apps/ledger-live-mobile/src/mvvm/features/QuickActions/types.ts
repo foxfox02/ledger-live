@@ -8,19 +8,7 @@ export type TransferActionId = "receive" | "send" | "bank_transfer";
 /**
  * Available quick action CTA identifiers
  */
-export type QuickActionCtaId =
-  | "transfer"
-  | "swap"
-  | "buy"
-  | "connect"
-  | "buy_ledger"
-  | "receive"
-  | "send";
-
-/**
- * User state for quick actions display
- */
-export type UserQuickActionsState = "no_signer" | "no_funds" | "has_funds";
+export type QuickActionCtaId = "transfer" | "swap" | "buy" | "connect" | "buy_ledger";
 
 /**
  * Represents a quick action CTA button configuration
@@ -51,18 +39,6 @@ export interface TransferAction {
  * Props for QuickActionsCtas component
  */
 export interface QuickActionsCtasProps {
-  /** Source screen name for analytics */
-  readonly sourceScreenName?: string;
-}
-
-/**
- * Props for TransferDrawer component
- */
-export interface TransferDrawerProps {
-  /** Whether the drawer is open */
-  readonly isOpen: boolean;
-  /** Callback when drawer is closed */
-  readonly onClose: () => void;
   /** Source screen name for analytics */
   readonly sourceScreenName?: string;
 }

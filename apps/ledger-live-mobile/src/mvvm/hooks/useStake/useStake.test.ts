@@ -4,9 +4,11 @@ import {
   customRenderHookWithLiveAppProvider as renderHook,
   withFlagOverrides,
 } from "@tests/test-renderer";
-import { accountRawToAccountUserData, WalletState } from "@ledgerhq/live-wallet/store";
+import { accountRawToAccountUserData } from "@ledgerhq/live-common/account/index";
+import type { WalletState } from "~/reducers/wallet";
 
 import { AccountRaw, TokenAccount } from "@ledgerhq/types-live";
+import { parseAnyAccountId } from "@domain/entity-account";
 
 import { fromAccountRaw } from "@ledgerhq/ledger-wallet-framework/serialization/account";
 import { setCryptoAssetsStore } from "@ledgerhq/ledger-wallet-framework/cryptoAssetsStore";
@@ -42,6 +44,22 @@ const rawTron: AccountRaw = {
   balance: "100000000000000",
 };
 
+const rawSolana: AccountRaw = {
+  id: "js:2:solana:HxCvgjSbF8HMt3fj8P3j49jmajNCMwKAqBu79HUDPtkM:solanaMain",
+  seedIdentifier: "HxCvgjSbF8HMt3fj8P3j49jmajNCMwKAqBu79HUDPtkM",
+  name: "Solana 1",
+  derivationMode: "solanaMain",
+  index: 0,
+  freshAddress: "HxCvgjSbF8HMt3fj8P3j49jmajNCMwKAqBu79HUDPtkM",
+  freshAddressPath: "44'/501'/0'",
+  blockHeight: 8168983,
+  operations: [],
+  pendingOperations: [],
+  currencyId: "solana",
+  lastSyncDate: "2026-11-17T15:13:30.318Z",
+  balance: "5000000000",
+};
+
 setCryptoAssetsStore({
   findTokenById: async () => undefined,
   findTokenByAddressInCurrency: async () => undefined,
@@ -49,10 +67,14 @@ setCryptoAssetsStore({
 });
 let mockEthereumAccount: Awaited<ReturnType<typeof fromAccountRaw>>;
 let mockTronAccount: Awaited<ReturnType<typeof fromAccountRaw>>;
+let mockSolanaAccount: Awaited<ReturnType<typeof fromAccountRaw>>;
+let mockEmptySolanaAccount: Awaited<ReturnType<typeof fromAccountRaw>>;
 
 beforeAll(async () => {
   mockEthereumAccount = await fromAccountRaw(raw);
   mockTronAccount = await fromAccountRaw(rawTron);
+  mockSolanaAccount = await fromAccountRaw(rawSolana);
+  mockEmptySolanaAccount = await fromAccountRaw({ ...rawSolana, balance: "0" });
 });
 
 const mockUSDTTokenAccount: TokenAccount = {
@@ -118,11 +140,7 @@ const mockUSDSTokenAccount: TokenAccount = {
 
 const walletState: WalletState = {
   accountNames: new Map(),
-  starredAccountIds: new Set(),
-  walletSyncState: {
-    data: null,
-    version: 0,
-  },
+  walletSync: { walletSyncState: { data: null, version: 0 } },
   nonImportedAccountInfos: [],
   recentAddresses: {},
 };
@@ -130,8 +148,8 @@ const walletState: WalletState = {
 const userData = accountRawToAccountUserData(raw);
 const userDataTron = accountRawToAccountUserData(rawTron);
 
-walletState.accountNames.set(userData.id, userData.name);
-walletState.accountNames.set(userDataTron.id, userDataTron.name);
+walletState.accountNames.set(parseAnyAccountId(userData.id), userData.name);
+walletState.accountNames.set(parseAnyAccountId(userDataTron.id), userDataTron.name);
 
 const feature_stake_programs_params = {
   list: [
@@ -145,7 +163,6 @@ const feature_stake_programs_params = {
     "celo",
     "near",
     "elrond",
-    "quicksilver",
     "persistence",
     "axelar",
     "cardano",
@@ -210,7 +227,6 @@ describe("useStake()", () => {
       "celo",
       "near",
       "elrond",
-      "quicksilver",
       "persistence",
       "axelar",
       "cardano",
@@ -401,6 +417,114 @@ describe("useStake()", () => {
         }),
       }),
     );
+  });
+
+  const solanaOnEarn = {
+    stakePrograms: {
+      ...feature_stake_programs_json,
+      params: {
+        ...feature_stake_programs_params,
+        redirects: {
+          ...feature_stake_programs_params.redirects,
+          solana: {
+            platform: "earn",
+            name: "Earn",
+            queryParams: { intent: "deposit", cryptoAssetId: "solana" },
+          },
+        },
+      },
+    } as unknown as Parameters<typeof withFlagOverrides>[0]["stakePrograms"],
+  };
+
+  describe.each([
+    ["disabled", withFlagOverrides({ ...solanaOnEarn, ptxEarnSolStaking: { enabled: false } })],
+    ["not set", withFlagOverrides(solanaOnEarn)],
+  ])("a Solana account with the Earn redirect, while ptxEarnSolStaking is %s", (_state, state) => {
+    it("answers no Earn route: the account takes its native staking flow", () => {
+      const { result } = renderHook(() => useStake(), { overrideInitialState: state });
+
+      expect(
+        result.current.getRouteParamsForPlatformApp(mockSolanaAccount, walletState),
+      ).toBeNull();
+    });
+
+    it("answers the No Funds flow when nothing is spendable, as it does with the redirect", () => {
+      const { result } = renderHook(() => useStake(), { overrideInitialState: state });
+
+      expect(
+        result.current.getRouteParamsForPlatformApp(mockEmptySolanaAccount, walletState),
+      ).toEqual({
+        navigator: "NoFundsFlow",
+        screen: "NoFunds",
+        params: { account: mockEmptySolanaAccount, parentAccount: undefined },
+      });
+    });
+
+    it("sees SOL as a native staking currency only, and the other redirects as they are", () => {
+      const { result } = renderHook(() => useStake(), { overrideInitialState: state });
+
+      expect(result.current.getCanStakeUsingPlatformApp("solana")).toBe(false);
+      expect(result.current.getCanStakeUsingLedgerLive("solana")).toBe(true);
+      expect(result.current.partnerSupportedAssets).toEqual([
+        "tron",
+        "ethereum/erc20/usd_tether__erc20_",
+        "ethereum/erc20/usd__coin",
+        "ethereum/erc20/usds_stablecoin_0xdc035d45d973e3ec169d2276ddab16f1e407384f",
+      ]);
+    });
+  });
+
+  describe("a Solana account with the Earn redirect", () => {
+    const withSolanaRedirect = withFlagOverrides({
+      ...solanaOnEarn,
+      ptxEarnSolStaking: { enabled: true },
+    });
+
+    it("answers the Earn deposit of that account, with the account in the route", () => {
+      const { result } = renderHook(() => useStake(), { overrideInitialState: withSolanaRedirect });
+
+      const route = result.current.getRouteParamsForPlatformApp(mockSolanaAccount, walletState);
+
+      expect(route).toEqual(
+        expect.objectContaining({
+          screen: "EarnNavigator",
+          params: expect.objectContaining({
+            screen: "Earn",
+            platform: "earn",
+            params: expect.objectContaining({
+              platform: "earn",
+              intent: "deposit",
+              cryptoAssetId: "solana",
+              ledgerAccountId: mockSolanaAccount.id,
+              accountId: expect.any(String),
+              walletAccountId: expect.any(String),
+            }),
+          }),
+        }),
+      );
+    });
+
+    it("answers the No Funds flow, never the Earn deposit, when nothing is spendable", () => {
+      const { result } = renderHook(() => useStake(), { overrideInitialState: withSolanaRedirect });
+
+      const route = result.current.getRouteParamsForPlatformApp(
+        mockEmptySolanaAccount,
+        walletState,
+      );
+
+      expect(route).toEqual({
+        navigator: "NoFundsFlow",
+        screen: "NoFunds",
+        params: { account: mockEmptySolanaAccount, parentAccount: undefined },
+      });
+    });
+
+    it("sees the redirect as a way to stake, next to the native flow", () => {
+      const { result } = renderHook(() => useStake(), { overrideInitialState: withSolanaRedirect });
+
+      expect(result.current.getCanStakeUsingPlatformApp("solana")).toBe(true);
+      expect(result.current.getCanStakeUsingLedgerLive("solana")).toBe(true);
+    });
   });
 
   it("explicit cryptoAssetId argument overrides the one from partner queryParams", async () => {

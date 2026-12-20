@@ -13,6 +13,13 @@ export class ConnectManagerTimeout extends Error {
   }
 }
 
+export class DmkTransportRequired extends Error {
+  override name = "DmkTransportRequired";
+  constructor(message?: string) {
+    super(message || "DmkTransportRequired");
+  }
+}
+
 export class GetAppAndVersionUnsupportedFormat extends Error {
   override name = "GetAppAndVersionUnsupportedFormat";
   constructor(message?: string) {
@@ -502,6 +509,14 @@ export class AccountPublicKeyUnavailable extends Error {
   }
 }
 
+// Thrown by bitcoin.signPsbt when the requested device app is not allowed for the account.
+export class SignPsbtAppNotAllowed extends Error {
+  override name = "SignPsbtAppNotAllowed";
+  constructor(message?: string) {
+    super(message || "SignPsbtAppNotAllowed");
+  }
+}
+
 export class ValidationError extends Error {
   override name = "ValidationError";
   constructor(message?: string) {
@@ -744,6 +759,13 @@ export class AccountAwaitingSendPendingOperations extends Error {
   override name = "AccountAwaitingSendPendingOperations";
   constructor(message?: string) {
     super(message || "AccountAwaitingSendPendingOperations");
+  }
+}
+
+export class TokenNonTransferable extends Error {
+  override name = "TokenNonTransferable";
+  constructor(message?: string) {
+    super(message || "TokenNonTransferable");
   }
 }
 
@@ -1083,5 +1105,46 @@ export class NotEnoughGas extends Error {
   constructor(message?: string, fields?: Record<string, unknown>) {
     super(message || "NotEnoughGas");
     if (fields) Object.assign(this, fields);
+  }
+}
+
+export class SwapQuotesRequestFailed extends Error {
+  override name = "SwapQuotesRequestFailed";
+  constructor(message?: string, cause?: unknown) {
+    super(message || "SwapQuotesRequestFailed", { cause });
+  }
+}
+
+export class CurrencyRegionRestrictedError extends Error {
+  override name = "CurrencyRegionRestrictedError";
+  currencyName: string;
+  constructor(currencyName: string, cause?: unknown) {
+    super("CurrencyRegionRestrictedError", { cause });
+    this.currencyName = currencyName;
+  }
+}
+
+/**
+ * Thrown when an operation walk cannot be trusted rather than when it cannot be served: a cursor
+ * served twice, or a run of empty pages long enough to be a defect. Distinct from a transport
+ * failure so a caller does not log a malformed history as a network blip.
+ */
+export class PaginationIntegrityError extends Error {
+  override name = "PaginationIntegrityError";
+}
+
+/** A Live App request that was pending when the webview main frame moved to another origin. */
+export class BridgeSessionClosed extends Error {
+  override name = "BridgeSessionClosed";
+  constructor() {
+    super("The Live App main frame changed origin: the request was cancelled");
+  }
+}
+
+/** A Platform API method that is not listed in the Live App manifest `permissions`. */
+export class PlatformAPIPermissionDenied extends Error {
+  override name = "PlatformAPIPermissionDenied";
+  constructor(method: string) {
+    super(`Permission denied for method ${method}`);
   }
 }

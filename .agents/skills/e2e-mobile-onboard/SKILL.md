@@ -1,11 +1,7 @@
 ---
 name: e2e-mobile-onboard
-description: Interactive setup wizard for running mobile E2E (Detox) tests locally
+description: Interactive setup wizard for running mobile E2E (Detox) tests locally. Use when a developer sets up their machine to run mobile E2E tests for the first time.
 disable-model-invocation: true
----
-
----
-description: Interactive setup wizard for running mobile E2E (Detox) tests locally
 ---
 
 # Mobile E2E Onboarding
@@ -248,28 +244,24 @@ Run sequentially (check exit codes between each step):
 ### 4a. Install dependencies
 
 ```bash
-pnpm i --filter="live-mobile..." --filter="ledger-live" --filter="live-cli..." --filter="ledger-live-mobile-e2e-tests"
+pnpm i --filter="live-mobile..." --filter="ledger-live" --filter="ledger-live-mobile-e2e-tests..."
 ```
 
-### 4b. Build lib dependencies
+### 4b. Build e2e dependencies
 
 ```bash
-pnpm build:llm:deps
+pnpm exec nx run ledger-live-mobile-e2e-tests:build-e2e-deps
 ```
 
-### 4c. Build CLI
+It runs `build` on the dependencies of the E2E suite (`^build`), not of the app, `@ledgerhq/live-cli` included.
+Other private libraries are read from source and need no build.
 
-```bash
-pnpm build:cli
-```
-
-### 4d. Platform-specific build
+### 4c. Platform-specific build
 
 **iOS** (if selected in Phase 0) -- uses **debug** build:
 
 ```bash
-pnpm mobile pod
-pnpm mobile e2e:build -c ios.sim.debug
+pnpm e2e:mobile build:ios:debug
 ```
 
 **Android** (if selected in Phase 0) -- uses **release** build:
@@ -277,13 +269,13 @@ pnpm mobile e2e:build -c ios.sim.debug
 On Apple Silicon (`arm64`), explicitly clear `CI` to ensure the correct ABI:
 
 ```bash
-CI= pnpm mobile e2e:build -c android.emu.release
+CI= pnpm e2e:mobile build:android
 ```
 
 On Intel (`x86_64`), set `CI=1`:
 
 ```bash
-CI=1 pnpm mobile e2e:build -c android.emu.release
+CI=1 pnpm e2e:mobile build:android
 ```
 
 > **Why release for Android?** Android debug builds are broken locally due to a known Detox/Espresso reflection bug (`NoSuchFieldException: eventInjector`). This is a project-level debug dependency issue, not a machine setup problem. Only release builds work. Release bundles JS into the APK, so no Metro bundler is needed for Android.
@@ -374,7 +366,7 @@ Print a final checklist summarizing everything. Only include rows for checks tha
 | Java                   | ✅ / ❌ / skipped |
 | Android SDK            | ✅ / ❌ / skipped |
 | Docker                 | ✅ / ❌           |
-| Mise / Node / pnpm    | ✅ / ❌           |
+| Mise / Node / pnpm     | ✅ / ❌           |
 | Environment variables  | ✅ / ❌           |
 | iOS Simulator          | ✅ / ❌ / skipped |
 | Android Emulator       | ✅ / ❌ / skipped |

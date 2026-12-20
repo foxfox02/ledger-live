@@ -3,35 +3,17 @@
   "targets": {
     "build-e2e-deps": {
       "executor": "nx:noop",
-      "dependsOn": ["^build", "@ledgerhq/live-cli:build", "live-mobile:build"]
+      "dependsOn": ["^build"]
     },
-    "e2e:ci": {
-      "executor": "nx:run-script",
-      "dependsOn": ["ledger-live-mobile:prepare-e2e-deps"],
+    "test:ci": {
+      "executor": "nx:run-commands",
+      "dependsOn": ["^build"],
+      "cache": false,
       "options": {
-        "script": "e2e:ci"
-      },
-      "outputs": [
-        "{workspaceRoot}/apps/ledger-live-mobile/artifacts/**",
-        "{projectRoot}/artifacts/**"
-      ],
-      "inputs": ["default", "mobileEnv", "sharedEnv"],
-      "cache": true,
-      "parallelism": true
-    },
-    "e2e:ci:with-cli": {
-      "executor": "nx:run-script",
-      "dependsOn": ["ledger-live-mobile:prepare-e2e-deps", "@ledgerhq/live-cli:build"],
-      "options": {
-        "script": "e2e:ci"
-      },
-      "outputs": [
-        "{workspaceRoot}/apps/ledger-live-mobile/artifacts/**",
-        "{projectRoot}/artifacts/**"
-      ],
-      "inputs": ["default", "mobileEnv", "sharedEnv"],
-      "cache": true,
-      "parallelism": true
+        "command": "pnpm test:ci",
+        "cwd": "{projectRoot}",
+        "forwardAllArgs": true
+      }
     }
   }
 }

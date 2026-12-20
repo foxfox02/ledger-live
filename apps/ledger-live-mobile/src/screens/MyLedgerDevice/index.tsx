@@ -1,3 +1,4 @@
+import { TrackScreen } from "@shared/analytics-react";
 import React, { useState, useCallback, useEffect, memo, useMemo } from "react";
 import { useSelector, useDispatch } from "~/context/hooks";
 import { firstValueFrom, from } from "rxjs";
@@ -9,7 +10,6 @@ import { withDevice } from "@ledgerhq/live-common/hw/deviceAccess";
 import { useApps } from "./shared";
 import AppsScreen from "./AppsScreen";
 import GenericErrorBottomModal from "~/components/GenericErrorBottomModal";
-import { TrackScreen } from "~/analytics";
 import QuitManagerModal from "./Modals/QuitManagerModal";
 import StorageWarningModal from "./Modals/StorageWarningModal";
 import InstallAppDependenciesModal from "./Modals/InstallAppDependenciesModal";
@@ -24,6 +24,10 @@ import {
   StackNavigatorProps,
 } from "~/components/RootNavigator/types/helpers";
 import { lastConnectedDeviceSelector } from "~/reducers/settings";
+import { useFeature } from "@features/platform-feature-flags";
+import { rnBleTransportIdentifier, rnHidTransportIdentifier } from "@ledgerhq/live-dmk-mobile";
+import { selectHasOsUpdates } from "@domain/entity-device-os-update";
+import { isOsUpdateTransportSupported } from "LLM/features/OsUpdate/utils/isOsUpdateTransportSupported";
 import { UpdateStep } from "../FirmwareUpdate";
 import {
   AppWithDependencies,
@@ -43,6 +47,7 @@ const MyLedgerDevice = ({ navigation, route }: NavigationProps) => {
     searchQuery,
     appsToRestore,
     updateModalOpened,
+    firmwareUpdate,
     tab = "CATALOG",
   } = route.params;
 
@@ -59,6 +64,33 @@ const MyLedgerDevice = ({ navigation, route }: NavigationProps) => {
       navigation.replace(ScreenName.MyLedgerChooseDevice, { device: lastConnectedDevice });
     }
   }, [device.wired, lastConnectedDevice, navigation]);
+
+  const isOsUpdatesEnabled = useFeature("ldmkOsUpdates")?.enabled ?? false;
+  const hasOsUpdates = useSelector(selectHasOsUpdates);
+  // Landing here with `firmwareUpdate` (e.g. from the portfolio banner) opens the OS update "What's new".
+  useEffect(() => {
+    if (!isOsUpdatesEnabled || !firmwareUpdate) return;
+    // One-shot request: consumed on landing, whether or not there is an update to show.
+    navigation.setParams({ firmwareUpdate: undefined });
+    if (hasOsUpdates && isOsUpdateTransportSupported(device, deviceInfo?.version)) {
+      baseNavigation.navigate(ScreenName.OsUpdate, {
+        device: {
+          id: device.deviceId,
+          name: device.deviceName ?? null,
+          deviceModelId: device.modelId,
+          transport: device.wired ? rnHidTransportIdentifier : rnBleTransportIdentifier,
+        },
+      });
+    }
+  }, [
+    isOsUpdatesEnabled,
+    firmwareUpdate,
+    hasOsUpdates,
+    navigation,
+    baseNavigation,
+    device,
+    deviceInfo?.version,
+  ]);
 
   const refreshDeviceInfo = useCallback(() => {
     firstValueFrom(withDevice(deviceId)(transport => from(getDeviceInfo(transport)))).then(

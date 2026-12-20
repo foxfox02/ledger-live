@@ -8,11 +8,17 @@ declare const __DATADOG_SITE__: string | null;
 declare const __DATADOG_ENV__: string | null;
 declare const __APP_VERSION__: string;
 declare const __GIT_REVISION__: string;
+declare const __PRODUCTION__: boolean;
 declare const __PRERELEASE__: string;
 declare const __CHANNEL__: string;
 declare const __static: string;
 declare const __DEV__: boolean;
 declare const __UPDATE_CHECK_PUBKEY__: string | null;
+declare const __BUILD_ENVS__: Record<string, string>;
+declare const __FIREBASE_ENV_CONFIGS__: Record<
+  string,
+  import("@firebase/app").FirebaseOptions | null
+> | null;
 
 declare module "*.css";
 
@@ -61,8 +67,9 @@ declare namespace Electron {
 }
 
 interface Window {
-  // Electron's nodeIntegration provides require on window
-  require: NodeJS.Require;
+  // Read through `~/renderer/bridge`, which checks the version.
+  lld: import("./src/bridge/contract").LedgerBridge;
+
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   __REDUX_DEVTOOLS_EXTENSION_COMPOSE__: any;
 
@@ -70,7 +77,6 @@ interface Window {
     appDirname: string;
     appLoaded: () => void;
     reloadRenderer: () => void;
-    openWindow: (id: number, domains?: string[]) => void;
   };
 
   // for debugging purposes
@@ -79,6 +85,8 @@ interface Window {
     addDevice: (device: Device) => void;
     removeDevice: (device: Device) => void;
     resetDevices: () => void;
+    getMockServerSessionToken: () => string | undefined;
+    setSpeculosTarget: (address: string, sessionToken?: string) => Promise<void>;
   };
 
   // used for the analytics, initialized in the index.html
@@ -124,7 +132,7 @@ interface Window {
 
 declare var api: Window["api"] | undefined; // eslint-disable-line no-var
 
-// Allow custom properties on global/globalThis (tests, AppGeoBlocker, etc.)
+// Allow custom properties on global/globalThis (tests, splash lift, etc.)
 declare global {
   interface GlobalThis {
     [key: string]: any;

@@ -1,17 +1,15 @@
 import type {
   Balance,
   BalanceOptions,
-  Block,
   BlockInfo,
   BroadcastConfig,
-  CoinModuleApi,
+  CoinModuleImpl,
   CraftedTransaction,
   Cursor,
   FeeEstimation,
   ListOperationsOptions,
   Operation,
   Page,
-  Reward,
   Stake,
   StringMemo,
   TransactionIntent,
@@ -20,8 +18,8 @@ import type {
 } from "@ledgerhq/coin-module-framework/api/index";
 import { rejectBalanceOptions } from "@ledgerhq/coin-module-framework/api/getBalance/rejectBalanceOptions";
 import { craftTransactionData } from "@ledgerhq/coin-module-framework/logic/craftTransactionData";
-import { getCryptoCurrencyById } from "@ledgerhq/ledger-wallet-framework/currencies";
-import coinConfig, { type CardanoConfig } from "../config";
+import type { Context } from "@ledgerhq/coin-module-framework/config";
+import { type CardanoCoinConfig } from "../config";
 import { broadcast } from "../logic/broadcast";
 import { combine } from "../logic/combine";
 import { craftTransaction } from "../logic/craftTransaction";
@@ -34,62 +32,101 @@ import { listOperations } from "../logic/listOperations";
 import { validateAddress } from "../logic/validateAddress";
 import { validateIntent } from "../logic/validateIntent";
 
-export function createApi(config: CardanoConfig, currencyId: string): CoinModuleApi<StringMemo> {
-  coinConfig.setCoinConfig(() => ({ ...config, status: { type: "active" } }));
-  const currency = getCryptoCurrencyById(currencyId);
+type CardanoContext = Context<CardanoCoinConfig>;
 
+// Checked against CoinModuleImpl with `satisfies` rather than annotated as it, so the precise shape
+// survives and a caller sees exactly which methods exist.
+//
+// Omitted rather than stubbed:
+//   - `call`, `register`      — the module implements neither.
+//   - `craftRawTransaction`   — the module takes no externally-built transaction.
+//   - `getBlock`, `getBlockInfo` — no per-height block lookup is implemented.
+//   - `getRewards`            — no reward-distribution listing is implemented (staking positions
+//                               are still reported by `getStakes`).
+//   - `getNextSequence`       — Cardano is UTXO-based: no per-account sequence/nonce to advance.
+// The consumer resolver applies `withDefaults`, which answers "not supported" for each of them.
+export function createApi(currencyId: string) {
   return {
-    async call() {
-      throw new Error("call is not supported");
-    },
-    lastBlock: (): Promise<BlockInfo> => lastBlock(currency),
-    getBlockInfo: (_height: number): Promise<BlockInfo> => {
-      throw new Error("getBlockInfo is not supported");
-    },
-    getBlock: (_height: number): Promise<Block> => {
-      throw new Error("getBlock is not supported");
+    lastBlock: async (context: CardanoContext): Promise<BlockInfo> => {
+      const config = await context.config();
+      return lastBlock(config);
     },
     // cursor ignored: Cardano returns every pool in one page (see getValidators).
-    getValidators: (_cursor?: Cursor): Promise<Page<Validator>> => getValidators(currency),
-    getBalance: (address: string, options?: BalanceOptions): Promise<Balance[]> =>
-      rejectBalanceOptions(() => getBalance(currency, address), options),
-    listOperations: (address: string, options: ListOperationsOptions): Promise<Page<Operation>> =>
-      listOperations(currency, address, options),
-    getStakes: (address: string, cursor?: Cursor): Promise<Page<Stake>> =>
-      getStakes(currency, address, cursor),
-    getRewards: (_address: string, _cursor?: Cursor): Promise<Page<Reward>> => {
-      throw new Error("getRewards is not supported");
+    getValidators: async (
+      context: CardanoContext,
+      _options?: { cursor?: Cursor },
+    ): Promise<Page<Validator>> => {
+      const config = await context.config();
+      return getValidators(config);
     },
-    craftTransaction: (
+    getBalance: async (
+      context: CardanoContext,
+      address: string,
+      options?: BalanceOptions,
+    ): Promise<Balance[]> => {
+      const config = await context.config();
+      return rejectBalanceOptions(() => getBalance(config, address), options);
+    },
+    listOperations: async (
+      context: CardanoContext,
+      address: string,
+      options: ListOperationsOptions,
+    ): Promise<Page<Operation>> => {
+      const config = await context.config();
+      return listOperations(config, currencyId, address, options);
+    },
+    getStakes: async (
+      context: CardanoContext,
+      address: string,
+      options?: { cursor?: Cursor },
+    ): Promise<Page<Stake>> => {
+      const config = await context.config();
+      return getStakes(config, address, options?.cursor);
+    },
+    craftTransaction: async (
+      context: CardanoContext,
       transactionIntent: TransactionIntent<StringMemo>,
-      customFees?: FeeEstimation,
-    ): Promise<CraftedTransaction> => craftTransaction(currency, transactionIntent, customFees),
-    craftRawTransaction: (
-      _transaction: string,
-      _sender: string,
-      _publicKey: string,
-      _sequence: bigint,
+      options?: { customFees?: FeeEstimation },
     ): Promise<CraftedTransaction> => {
-      throw new Error("craftRawTransaction is not supported");
+      const config = await context.config();
+      return craftTransaction(config, currencyId, transactionIntent, options?.customFees);
     },
-    estimateFees: (
+    estimateFees: async (
+      context: CardanoContext,
       transactionIntent: TransactionIntent<StringMemo>,
-      _customFeesParameters?: FeeEstimation["parameters"],
-    ): Promise<FeeEstimation> => estimateFees(currency, transactionIntent),
-    combine,
-    broadcast: (tx: string, broadcastConfig?: BroadcastConfig): Promise<string> =>
-      broadcast(currency, { signature: tx, broadcastConfig }),
-    validateIntent: (
+      _options?: { feeOption?: unknown },
+    ): Promise<FeeEstimation> => {
+      const config = await context.config();
+      return estimateFees(config, currencyId, transactionIntent);
+    },
+    combine: (
+      _context: CardanoContext,
+      tx: string,
+      signature: string[],
+      options?: { pubkey?: string },
+    ) => combine(tx, signature, options?.pubkey),
+    broadcast: async (
+      context: CardanoContext,
+      tx: string,
+      options?: { broadcastConfig?: BroadcastConfig },
+    ): Promise<string> => {
+      const config = await context.config();
+      return broadcast(config, { signature: tx, broadcastConfig: options?.broadcastConfig });
+    },
+    validateIntent: async (
+      context: CardanoContext,
       transactionIntent: TransactionIntent<StringMemo>,
       balances: Balance[],
-      customFees?: FeeEstimation,
-    ): Promise<TransactionValidation> =>
-      validateIntent(currency, transactionIntent, balances, customFees),
-    // Cardano is UTXO-based: no per-account sequence/nonce to advance.
-    getNextSequence: (_address: string): Promise<bigint> => {
-      throw new Error("getNextSequence is not applicable for Cardano");
+      options?: { customFees?: FeeEstimation },
+    ): Promise<TransactionValidation> => {
+      const config = await context.config();
+      return validateIntent(config, transactionIntent, balances, options?.customFees);
     },
-    validateAddress,
-    craftTransactionData,
-  };
+    validateAddress: (_context: CardanoContext, ...args: Parameters<typeof validateAddress>) =>
+      validateAddress(...args),
+    craftTransactionData: (
+      _context: CardanoContext,
+      ...args: Parameters<typeof craftTransactionData>
+    ) => craftTransactionData(...args),
+  } satisfies CoinModuleImpl<CardanoCoinConfig, StringMemo>;
 }

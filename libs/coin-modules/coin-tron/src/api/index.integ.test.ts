@@ -1,8 +1,11 @@
 import { randomBytes } from "crypto";
 import type { CoinModuleApi } from "@ledgerhq/coin-module-framework/api/index";
+import { withDefaults } from "@ledgerhq/coin-module-framework/api/index";
 import dotenv from "dotenv";
 import { TronWeb, providers } from "tronweb";
 import { createTronWeb } from "../logic/utils";
+import { tronDefaults, type TronCoinConfig, type TronContext } from "../config";
+import type { TronMemo, TronTxData } from "../types";
 import { createApi } from ".";
 
 const TRONGRID_URL = "https://api.shasta.trongrid.io";
@@ -24,17 +27,24 @@ const wallet = {
  * Testnet faucet: https://shasta.tronex.io/
  */
 describe("API", () => {
-  let module: CoinModuleApi;
+  let module: CoinModuleApi<TronCoinConfig, TronMemo, TronTxData>;
   let tronWeb: TronWeb;
 
-  beforeAll(() => {
-    module = createApi({
-      explorer: {
-        url: TRONGRID_URL,
-      },
-    });
+  const context: TronContext = {
+    config: async () => tronDefaults.tron as TronCoinConfig,
+    logger: () => {},
+  };
 
-    tronWeb = createTronWeb();
+  const testnetContext: TronContext = {
+    config: async () =>
+      ({ ...tronDefaults.tron, explorer: { url: TRONGRID_URL } }) as TronCoinConfig,
+    logger: () => {},
+  };
+
+  beforeAll(() => {
+    module = withDefaults(createApi());
+
+    tronWeb = createTronWeb(TRONGRID_URL);
   });
 
   it.skip("combine and broadcast a send transaction successfully", async () => {
@@ -50,8 +60,10 @@ describe("API", () => {
     const signedTrx = await tronWeb.trx.sign(unsignedTx, wallet.privateKey);
 
     // WHEN
-    const result = await module.combine(signedTrx.raw_data_hex, signedTrx.signature![0]);
-    const txId = await module.broadcast(result);
+    const result = await module.combine(testnetContext, signedTrx.raw_data_hex, [
+      signedTrx.signature![0],
+    ]);
+    const txId = await module.broadcast(testnetContext, result);
 
     // THEN
     expect(txId).toEqual(expect.any(String));
@@ -59,10 +71,14 @@ describe("API", () => {
 
   it("returns operations from latest, but in asc order", async () => {
     // When
-    const { items: txDesc } = await module.listOperations("TPswDDCAWhJAZGdHPidFg5nEf8TkNToDX1", {
-      minHeight: 0,
-      order: "desc",
-    });
+    const { items: txDesc } = await module.listOperations(
+      context,
+      "TPswDDCAWhJAZGdHPidFg5nEf8TkNToDX1",
+      {
+        minHeight: 0,
+        order: "desc",
+      },
+    );
 
     // Then
     // Check if the result is sorted in ascending order
@@ -71,17 +87,37 @@ describe("API", () => {
     );
 
     // check format of operations
-    txDesc.forEach(operation => {
+    txDesc.forEach((operation: (typeof txDesc)[number]) => {
       // there is always a fee payer equal to the sender address
       expect(operation.tx.feesPayer).toBe(operation.senders[0]);
     });
   });
 
+  it("getAccountInfo returns tron account resources", async () => {
+    const info = await module.getAccountInfo!(context, "TPswDDCAWhJAZGdHPidFg5nEf8TkNToDX1");
+
+    expect(info).toMatchObject({
+      type: "tron",
+      energyLimit: expect.any(Number),
+      energy: expect.any(Number),
+      bandwidth: expect.any(Number),
+    });
+    // available amounts and the limit are never negative
+    const { energyLimit, energy, bandwidth } = info as unknown as {
+      energyLimit: number;
+      energy: number;
+      bandwidth: number;
+    };
+    expect(energyLimit).toBeGreaterThanOrEqual(0);
+    expect(energy).toBeGreaterThanOrEqual(0);
+    expect(bandwidth).toBeGreaterThanOrEqual(0);
+  });
+
   it("getBlockInfo returns valid block info", async () => {
-    const lastBlockInfo = await module.lastBlock();
+    const lastBlockInfo = await module.lastBlock(context);
     const blockHeight = lastBlockInfo.height - 10;
 
-    const result = await module.getBlockInfo(blockHeight);
+    const result = await module.getBlockInfo(context, blockHeight);
 
     expect(result).toMatchObject({
       height: blockHeight,
@@ -91,10 +127,10 @@ describe("API", () => {
   });
 
   it("getBlock returns block with info and transactions", async () => {
-    const lastBlockInfo = await module.lastBlock();
+    const lastBlockInfo = await module.lastBlock(context);
     const blockHeight = lastBlockInfo.height - 10;
 
-    const result = await module.getBlock(blockHeight);
+    const result = await module.getBlock(context, blockHeight);
 
     expect(result).toMatchObject({
       info: {

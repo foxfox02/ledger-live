@@ -1,5 +1,6 @@
 import { handleActions } from "redux-actions";
 import type { Action, ReducerMap } from "redux-actions";
+import { forgetAllKnownDevices } from "./knownDevices";
 import type { BleState, DeviceLike, State } from "./types";
 import type {
   BleAddKnownDevicePayload,
@@ -8,7 +9,7 @@ import type {
   BleRemoveKnownDevicePayload,
   BleRemoveKnownDevicesPayload,
   BleSaveDeviceNamePayload,
-  BleUpdateKnownDevicePayload,
+  BleUpsertKnownDevicePayload,
   DangerouslyOverrideStatePayload,
 } from "../actions/types";
 import { BleActionTypes } from "../actions/types";
@@ -27,20 +28,21 @@ function mapDeviceLikeToDeviceBaseInfo(device: DeviceLike): DeviceBaseInfo {
 }
 
 const handlers: ReducerMap<BleState, BlePayload> = {
+  [forgetAllKnownDevices.type]: () => INITIAL_STATE,
   [BleActionTypes.BLE_ADD_DEVICE]: (state, action) => {
     const device = (action as Action<BleAddKnownDevicePayload>).payload;
     return {
       knownDevices: state.knownDevices.filter(d => d.id !== device.id).concat({ ...device }),
     };
   },
-  [BleActionTypes.BLE_UPDATE_DEVICE]: (state, action) => {
-    const newDevice = (action as Action<BleUpdateKnownDevicePayload>).payload;
+  [BleActionTypes.BLE_UPSERT_DEVICE]: (state, action) => {
+    const newDevice = (action as Action<BleUpsertKnownDevicePayload>).payload;
     const deviceToUpdate = findMatchingOldDevice(
       mapDeviceLikeToDeviceBaseInfo(newDevice),
       state.knownDevices.map(mapDeviceLikeToDeviceBaseInfo),
     );
     if (!deviceToUpdate) {
-      return state;
+      return { knownDevices: [...state.knownDevices, { ...newDevice }] };
     }
     return {
       knownDevices: state.knownDevices.map(d =>

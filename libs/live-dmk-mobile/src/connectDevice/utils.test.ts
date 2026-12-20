@@ -8,13 +8,20 @@ import {
   rnBleTransportIdentifier,
 } from "@ledgerhq/device-transport-kit-react-native-ble";
 import { rnHidTransportIdentifier } from "@ledgerhq/device-transport-kit-react-native-hid";
+import { mockserverIdentifier } from "@ledgerhq/device-transport-kit-mockserver";
+import { speculosIdentifier } from "@ledgerhq/device-transport-kit-speculos";
 import { DeviceModelId } from "@ledgerhq/types-devices";
 import { PeerRemovedPairing } from "../errors";
 import type { KnownDevice } from "@ledgerhq/live-dmk-shared";
 
-import { BaseConnectionErrorTypes, ConnectionErrorTypes } from "./types";
+import { BaseConnectionErrorTypes, ConnectionErrorTypes } from "../deviceConnectivity/types";
 import { buildMobileCompatDeviceId, createConnectionError, filterMatchedDevices } from "./utils";
 import { buildUsbCompatDeviceId } from "../transport/usbCompatDeviceId";
+import {
+  buildSpeculosLegacyDeviceId,
+  speculosTargetSubject,
+} from "../transport/SpeculosDmkTransport";
+import { HTTP_PROXY_TRANSPORT_IDENTIFIER } from "../transport/HttpProxyDmkTransport";
 
 const knownDeviceA: KnownDevice = {
   transport: rnBleTransportIdentifier,
@@ -100,6 +107,71 @@ describe("mobile connectDevice utils", () => {
         deviceModelId: DMKDeviceModelId.NANO_X,
         model: DMKDeviceModelId.NANO_X,
         transport: rnHidTransportIdentifier,
+      });
+
+      expect(filterMatchedDevices([discoveredDevice], [knownDevice])).toEqual([]);
+    });
+
+    it("should match Speculos known devices by mapped DMK device model", () => {
+      const knownDevice: KnownDevice = {
+        ...knownDeviceA,
+        id: "speculos|http://localhost:5000",
+        transport: speculosIdentifier,
+      };
+      const discoveredDevice = makeDiscoveredDevice({
+        id: "SpeculosID",
+        transport: speculosIdentifier,
+      });
+
+      expect(filterMatchedDevices([discoveredDevice], [knownDevice])).toEqual([
+        { knownDevice, discoveredDevice },
+      ]);
+    });
+
+    it("should match mock server known devices by mapped DMK device model", () => {
+      const knownDevice: KnownDevice = {
+        ...knownDeviceA,
+        id: "",
+        transport: mockserverIdentifier,
+      };
+      const discoveredDevice = makeDiscoveredDevice({
+        id: "mock-server-device",
+        transport: mockserverIdentifier,
+      });
+
+      expect(filterMatchedDevices([discoveredDevice], [knownDevice])).toEqual([
+        { knownDevice, discoveredDevice },
+      ]);
+    });
+
+    it("should match mock server known devices with an id by device id only", () => {
+      const knownDevice: KnownDevice = {
+        ...knownDeviceA,
+        id: "mock-device-2",
+        transport: mockserverIdentifier,
+      };
+      const sameModelOtherDevice = makeDiscoveredDevice({
+        id: "mock-device-1",
+        transport: mockserverIdentifier,
+      });
+      const matchingDevice = makeDiscoveredDevice({
+        id: "mock-device-2",
+        transport: mockserverIdentifier,
+      });
+
+      expect(filterMatchedDevices([sameModelOtherDevice, matchingDevice], [knownDevice])).toEqual([
+        { knownDevice, discoveredDevice: matchingDevice },
+      ]);
+    });
+
+    it("should not match Speculos known devices when the emulated model differs", () => {
+      const knownDevice: KnownDevice = {
+        ...knownDeviceB,
+        transport: speculosIdentifier,
+      };
+      const discoveredDevice = makeDiscoveredDevice({
+        id: "SpeculosID",
+        transport: speculosIdentifier,
       });
 
       expect(filterMatchedDevices([discoveredDevice], [knownDevice])).toEqual([]);
@@ -206,6 +278,10 @@ describe("mobile connectDevice utils", () => {
   });
 
   describe("buildMobileCompatDeviceId", () => {
+    afterEach(() => {
+      speculosTargetSubject.next(null);
+    });
+
     it("should keep BLE device ids unchanged", () => {
       expect(buildMobileCompatDeviceId(makeConnectedDevice({ id: "ble-device-id" }))).toBe(
         "ble-device-id",
@@ -222,6 +298,56 @@ describe("mobile connectDevice utils", () => {
           }),
         ),
       ).toBe(buildUsbCompatDeviceId("usb_1002"));
+    });
+
+    it("should map Speculos device ids to the legacy Speculos transport id format", () => {
+      speculosTargetSubject.next({ url: "http://localhost:5000" });
+
+      expect(
+        buildMobileCompatDeviceId(
+          makeConnectedDevice({
+            id: "SpeculosID",
+            type: "USB",
+            transport: speculosIdentifier,
+          }),
+        ),
+      ).toBe(buildSpeculosLegacyDeviceId("http://localhost:5000"));
+    });
+
+    it("should prefix mock server device ids so the legacy mockserver module opens them", () => {
+      expect(
+        buildMobileCompatDeviceId(
+          makeConnectedDevice({
+            id: "mock-device-id",
+            type: "USB",
+            transport: mockserverIdentifier,
+          }),
+        ),
+      ).toBe("mockserver|mock-device-id");
+    });
+
+    it("should keep the Speculos device id when no target is set", () => {
+      expect(
+        buildMobileCompatDeviceId(
+          makeConnectedDevice({
+            id: "SpeculosID",
+            type: "USB",
+            transport: speculosIdentifier,
+          }),
+        ),
+      ).toBe("SpeculosID");
+    });
+
+    it("should keep HTTP proxy device ids unchanged even though they report type USB", () => {
+      expect(
+        buildMobileCompatDeviceId(
+          makeConnectedDevice({
+            id: "httpdebug|http://10.10.131.99:8435",
+            type: "USB",
+            transport: HTTP_PROXY_TRANSPORT_IDENTIFIER,
+          }),
+        ),
+      ).toBe("httpdebug|http://10.10.131.99:8435");
     });
   });
 });

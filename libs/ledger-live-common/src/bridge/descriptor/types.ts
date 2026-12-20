@@ -1,6 +1,6 @@
 import type { Account, AccountBridge, AccountLike } from "@ledgerhq/types-live";
 import type { CryptoOrTokenCurrency } from "@domain/entity-currency";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import type { Transaction } from "../../coin-modules/transaction-types";
 
 /**
@@ -22,10 +22,17 @@ export type InputFieldType = "text" | "number" | "tag" | "typed";
 export type InputDescriptor = Readonly<{
   type: InputFieldType;
   maxLength?: number;
-  maxValue?: number;
+  maxValue?: number | bigint;
   options?: readonly string[];
   defaultOption?: string;
   supportsDomain?: boolean; // Whether the field supports domain names (ENS for EVM)
+  /**
+   * Restricts the input to the recipients that can actually carry it (ex: a Zcash
+   * memo rides in a shielded output, so a transparent recipient has nowhere to put
+   * it). Evaluated against the address currently entered in the flow; the UI hides
+   * the input when it returns false. Omit when the input applies to every recipient.
+   */
+  appliesToRecipient?: (recipient: string) => boolean;
 }>;
 
 export type FeeUnitLabel = string | ((currency: CryptoOrTokenCurrency) => string | undefined);
@@ -282,6 +289,9 @@ export type FeeDescriptor = {
   getFeeCurrencyAccountId?: (transaction: unknown) => string | null;
   /** Family-specific network-fees explanation derived from the tx status; `null` ⇒ generic copy. */
   getNetworkFeesInfo?: (ctx: { transaction: unknown; status: unknown }) => NetworkFeesInfo | null;
+  /** Whether a rented resource still on its way would lower this currency's send fee, so the Amount
+   * step tells the user it is arriving. Absent ⇒ never. */
+  rentChangesFee?: (currency: CryptoOrTokenCurrency) => boolean;
   /** Declares a single network-estimated fee for coins with no user-selectable presets (slow/med/fast)
    * but with custom fees. Lets the user return from a custom override to the network default. Intended
    * for preset-less + custom coins; the coin-module owns the revert patch (which override fields to clear). */
@@ -325,19 +335,101 @@ export type FlowEffect = Readonly<{
 }>;
 
 export type SendAmountDescriptor = Readonly<{
-  canSendMax?: boolean;
+  canSendMax?: boolean | ((currency: CryptoOrTokenCurrency) => boolean);
   /**
    * Generic and family agnostic effects executed by the `useFlowEffects` runner
    * while the Amount step is active. Each effect returns a transaction
    * patch applied through the `bridge.updateTransaction`
    */
   effects?: readonly FlowEffect[];
+  /**
+   * Rounds an amount the app computed (from fiat or a share of the balance), in base units, to
+   * one the chain accepts. Left unset, the amount is kept as is.
+   */
+  roundAmount?: (amount: BigNumber, currency: CryptoOrTokenCurrency) => BigNumber;
 }>;
 
 /**
  * Self-transfer policy for a coin
  */
 export type SelfTransferPolicy = "free" | "warning" | "impossible";
+
+/**
+ * One balance pool a transaction can draw from, described without coin vocabulary:
+ * the UI formats `balance` with its own unit and privacy settings, reads its copy from
+ * `translationKey`, and hands `id` back to `buildSelectionPatch` when the user picks it.
+ */
+export type BalanceTypeOption = Readonly<{
+  /** Stable id owned by the coin-module; only ever forwarded back to the descriptor. */
+  id: string;
+  /** i18n key suffix; the UI prepends its namespace and appends `.title`, `.subtitle`, ... */
+  translationKey: string;
+  balance: BigNumber | null;
+  /**
+   * Whether the pool holds funds that are not spendable yet, so `balance` may still grow
+   * (ex: a Zcash note too young to spend). The UI warns instead of hiding the shortfall.
+   */
+  hasPendingBalance: boolean;
+  /** Icon variant for the pool — declared by the descriptor so generic UI stays coin-agnostic. */
+  icon: "lock" | "check";
+  /** Whether the UI shows the title alone, without the `.subtitle` line. */
+  hideSubtitle?: boolean;
+}>;
+
+/**
+ * Where a transfer between the account's own pools should go, once a source pool is picked.
+ */
+export type BalanceTypeSelfTransferTarget = Readonly<{
+  /** Address of the destination pool, prefilled as the recipient. */
+  address: string;
+  /** i18n key suffix; the UI prepends its namespace and appends `.action`, `.label`, ... */
+  translationKey: string;
+  /** Whether funds landing in the destination pool are publicly visible on-chain. */
+  isDestinationPublic: boolean;
+}>;
+
+/**
+ * Coin-specific balance pools: which ones the account holds, which one the transaction
+ * draws from, and the patches that move it between them. Implemented per family (e.g.
+ * Zcash's transparent and shielded pools) and attached to `SendDescriptor.balanceType`.
+ * Declaring it is what adds the balance-type step to the send flow.
+ */
+export type BalanceTypeConfig = Readonly<{
+  /** Selectable pools in display order; empty when the account holds none. */
+  getOptions: (params: { account: AccountLike }) => readonly BalanceTypeOption[];
+  /** Id of the pool the transaction draws from, or `null` until the user picks one. */
+  getSelectedOptionId: (transaction: unknown) => string | null;
+  /** Patch making the transaction draw from `optionId`. */
+  buildSelectionPatch: (optionId: string) => TransactionPatch;
+  /** Destination for a transfer to the account's other pool; `null` when it has none. */
+  getSelfTransferTarget: (params: {
+    account: AccountLike;
+    /** Parent of a token `account`, which holds the address its pools share. */
+    parentAccount?: Account | null;
+    transaction: unknown;
+  }) => BalanceTypeSelfTransferTarget | null;
+  /**
+   * Patch recording whether the spend targets the account's own other pool, applied on
+   * every recipient write. Coins that hold self-transfer state (e.g. Zcash's
+   * `selfTransfer`, which locks the recipient) never infer it from the recipient value,
+   * so the flow has to declare it both ways; return `{}` when the recipient says it all.
+   * `transaction` is the current one, for coins encoding self-transfer alongside other
+   * state (e.g. Aleo's `mode`, which also carries the source pool and token-ness).
+   */
+  buildSelfTransferPatch: (params: {
+    isSelfTransfer: boolean;
+    transaction: unknown;
+  }) => TransactionPatch;
+  /**
+   * Balance the amount step may spend from this pool, bounded by the pool's transaction
+   * input ceiling (e.g. Zcash's 32-action / 32-UTXO limit). Distinct from
+   * `BalanceTypeOption.balance`, which is the display figure and is deliberately unbounded
+   * so the UI shows the full pool size even when a single transaction cannot spend it all.
+   * Percentage-of-balance buttons must use this figure, not `balance`, to stay within the
+   * ceiling the bridge enforces.
+   */
+  getSelectableBalance: (params: { account: AccountLike; optionId: string }) => BigNumber;
+}>;
 
 /**
  * Error registry for coin-specific error classes
@@ -358,6 +450,33 @@ export type SendDescriptor = {
   amount?: SendAmountDescriptor;
   selfTransfer?: SelfTransferPolicy; // Policy for sending to self (same address), defaults to "impossible"
   errors?: ErrorRegistry; // Registry of error class names for this coin
+  /**
+   * Balance pools the send flow lets the user choose between before entering a
+   * recipient. Declared by coins that draw from more than one pool (e.g. Zcash
+   * transparent vs shielded); omitted by every coin with a single balance.
+   */
+  balanceType?: BalanceTypeConfig;
+  /**
+   * Lets a coin declare that the recipient is another account of the same seed (e.g.
+   * Zcash, whose device shows a transfer between the user's own accounts differently).
+   * Applied on every recipient write, so editing the recipient clears a stale declaration.
+   * Omitted by every coin that has no such notion.
+   */
+  recipientAccount?: {
+    buildPatch: (params: {
+      account: AccountLike;
+      recipient: string | undefined;
+      accounts: readonly AccountLike[];
+      transaction: unknown;
+    }) => TransactionPatch;
+  };
+  /**
+   * Family-agnostic key/value attributes appended to every send-flow page event,
+   * once computable from the transaction (e.g. Zcash's source-pool privacy).
+   * Declared per coin; the generic tracking layer never inspects the transaction
+   * itself, so it stays family-agnostic. Sync, so it can run in a `useMemo`.
+   */
+  getTrackingAttributes?: (transaction: unknown) => Record<string, string>;
 };
 
 /**
@@ -379,4 +498,15 @@ export type StakeDescriptor = {
 export type CoinDescriptor = {
   send: SendDescriptor;
   stake?: StakeDescriptor;
+  /**
+   * Account-level analytics attributes, added to events about that account. Declared per
+   * coin; generic callers never inspect the account themselves. Never returns keys,
+   * addresses or balances.
+   */
+  getAccountTrackingAttributes?: (account: AccountLike) => Record<string, string | boolean>;
+  /**
+   * User-level analytics attributes, computed over all the user's accounts. Every coin
+   * receives every account and keeps its own. Never returns keys, addresses or balances.
+   */
+  getUserTrackingAttributes?: (accounts: AccountLike[]) => Record<string, number>;
 };

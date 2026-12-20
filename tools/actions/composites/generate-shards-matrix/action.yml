@@ -54,7 +54,7 @@ runs:
       id: test-files
       shell: bash
       run: |
-        TEST_FILES=$(node apps/ledger-live-mobile/scripts/shard-tests.mjs "${INPUTS_TEST_FILTER}" "${INPUTS_TEST_DIRECTORY}")
+        TEST_FILES=$(node e2e/mobile/scripts/shard-tests.mjs "${INPUTS_TEST_FILTER}" "${INPUTS_TEST_DIRECTORY}")
         echo "test_files_for_sharding<<EOF" >> $GITHUB_OUTPUT
         echo "$TEST_FILES"                 >> $GITHUB_OUTPUT
         echo "EOF"                         >> $GITHUB_OUTPUT
@@ -83,7 +83,7 @@ runs:
           SHARD_COUNT_IOS=$(( BASE_SHARD < 3 ? BASE_SHARD : 3 ))
           SHARD_COUNT_ANDROID=$(( BASE_SHARD < 12 ? BASE_SHARD : 12 ))
         fi
-        
+
         if [ "${INPUTS_MAX_SHARDS}" -gt 0 ]; then
           if [ "$SHARD_COUNT_IOS" -gt "${INPUTS_MAX_SHARDS}" ]; then
             SHARD_COUNT_IOS=${INPUTS_MAX_SHARDS}
@@ -143,9 +143,10 @@ runs:
         TESTS_PER_SHARD_IOS=$(( (TEST_COUNT + SHARD_COUNT_IOS - 1) / SHARD_COUNT_IOS ))
         TESTS_PER_SHARD_ANDROID=$(( (TEST_COUNT + SHARD_COUNT_ANDROID - 1) / SHARD_COUNT_ANDROID ))
 
-        # iOS timeout calculation: 3 minutes per test + 15 min overhead, min 30, max 120
-        IOS_TIMEOUT=$(( TESTS_PER_SHARD_IOS * 3 + 15 ))
-        (( IOS_TIMEOUT < 30 )) && IOS_TIMEOUT=30
+        # iOS timeout calculation: 3 minutes per test + 15 min overhead + 30 min for one busy
+        # exclusive lock, which any run can wait for, min 60, max 120
+        IOS_TIMEOUT=$(( TESTS_PER_SHARD_IOS * 3 + 15 + 30 ))
+        (( IOS_TIMEOUT < 60 )) && IOS_TIMEOUT=60
         (( IOS_TIMEOUT > 120 )) && IOS_TIMEOUT=120
         ANDROID_TIMEOUT=90
 
@@ -164,12 +165,14 @@ runs:
         SHARD_COUNT_ANDROID=${{ steps.shard-counts.outputs.SHARD_COUNT_ANDROID }}
         TEST_DIR="${INPUTS_TEST_DIRECTORY}"
 
+        SHARD_TESTS=e2e/mobile/scripts/shard-tests.mjs
+
         echo "Pre-computing shard assignments for iOS ($SHARD_COUNT_IOS shards) and Android ($SHARD_COUNT_ANDROID shards)"
 
         # Generate iOS shards with pre-computed file lists
         IOS_MATRIX="["
         for i in $(seq 1 $SHARD_COUNT_IOS); do
-          SHARD_FILES=$(node apps/ledger-live-mobile/scripts/shard-tests.mjs "$TEST_FILES" ios "$TEST_DIR" $i $SHARD_COUNT_IOS)
+          SHARD_FILES=$(node "$SHARD_TESTS" "$TEST_FILES" ios "$TEST_DIR" $i $SHARD_COUNT_IOS)
           # Escape for JSON
           SHARD_FILES_ESCAPED=$(echo "$SHARD_FILES" | jq -Rs '.')
           if [ $i -gt 1 ]; then
@@ -182,7 +185,7 @@ runs:
         # Generate Android shards with pre-computed file lists
         ANDROID_MATRIX="["
         for i in $(seq 1 $SHARD_COUNT_ANDROID); do
-          SHARD_FILES=$(node apps/ledger-live-mobile/scripts/shard-tests.mjs "$TEST_FILES" android "$TEST_DIR" $i $SHARD_COUNT_ANDROID)
+          SHARD_FILES=$(node "$SHARD_TESTS" "$TEST_FILES" android "$TEST_DIR" $i $SHARD_COUNT_ANDROID)
           # Escape for JSON
           SHARD_FILES_ESCAPED=$(echo "$SHARD_FILES" | jq -Rs '.')
           if [ $i -gt 1 ]; then

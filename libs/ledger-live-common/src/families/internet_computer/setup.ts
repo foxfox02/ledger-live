@@ -1,48 +1,46 @@
 // Goal of this file is to inject all necessary device/signer dependency to coin-modules
 
 import { createBridges } from "@ledgerhq/coin-internet_computer/bridge/index";
+import type { IcpCurrencyConfig } from "@ledgerhq/coin-internet_computer/config";
 import Transport from "@ledgerhq/hw-transport";
-import ICP from "@zondax/ledger-icp";
 import icpResolver from "@ledgerhq/coin-internet_computer/signer/index";
 import { signMessage } from "@ledgerhq/coin-internet_computer/hw-signMessage";
-import type { Account, Bridge } from "@ledgerhq/types-live";
+import type { Bridge } from "@ledgerhq/types-live";
 import {
   CreateSigner,
   createMessageSigner,
   createResolver,
   executeWithSigner,
 } from "../../bridge/setup";
+import { buildContext } from "../../bridge/generic-coin-framework/api/context";
 import { Resolver } from "../../hw/getAddress/types";
-import { TransactionStatus, Transaction } from "@ledgerhq/coin-internet_computer/types/index";
-import { ICPGetAddrResponse, ICPSignature, ICPSigner } from "./types";
-import { getPath, isError } from "./common";
+import {
+  ICPAccount,
+  ICPAccountRaw,
+  InternetComputerOperation,
+  TransactionStatus,
+  Transaction,
+} from "@ledgerhq/coin-internet_computer/types/index";
+import { DmkSignerICP } from "@ledgerhq/live-signer-icp";
+import { isDmkTransport } from "../../hw/dmkUtils";
+import { ICPSigner } from "./types";
 
-const createSigner: CreateSigner<ICPSigner> = (transport: Transport) => {
-  const icp = new ICP(transport);
-  return {
-    showAddressAndPubKey: async (path: string): Promise<ICPGetAddrResponse> => {
-      const r = await icp.showAddressAndPubKey(getPath(path));
-      isError(r);
-
-      return r;
-    },
-    getAddressAndPubKey: async (path: string): Promise<ICPGetAddrResponse> => {
-      const r = await icp.getAddressAndPubKey(getPath(path));
-      isError(r);
-
-      return r;
-    },
-    sign: async (path: string, message: Buffer): Promise<ICPSignature> => {
-      const r = await icp.sign(getPath(path), message, 0);
-      isError(r);
-
-      return r;
-    },
-  };
+const createSigner: CreateSigner<ICPSigner> = (transport: Transport): ICPSigner => {
+  if (!isDmkTransport(transport)) {
+    throw new Error("Internet Computer requires DMK transport");
+  }
+  return new DmkSignerICP(transport.dmk, transport.sessionId);
 };
 
-const bridge: Bridge<Transaction, Account, TransactionStatus> = createBridges(
+const bridge: Bridge<
+  Transaction,
+  ICPAccount,
+  TransactionStatus,
+  InternetComputerOperation,
+  ICPAccountRaw
+> = createBridges(
   executeWithSigner(createSigner),
+  buildContext<IcpCurrencyConfig>("internet_computer"),
 );
 
 const messageSigner = {

@@ -1,5 +1,5 @@
 import { Account } from "@ledgerhq/live-e2e-shared/enum/Account";
-import { runNavigateToBuyFromPortfolioPageTest } from "./buySell";
+import { runNavigateToBuyFromPortfolioPageTest } from "@e2e/specs/buySell/buySell";
 import { OperationType } from "@ledgerhq/live-e2e-shared/enum/OperationType";
 
 const btcBuySell = {
@@ -22,4 +22,9 @@ const tags = [
   "@family-bitcoin",
 ];
 
-runNavigateToBuyFromPortfolioPageTest(btcBuySell, paymentMethod, ["B2CQA-3520"], tags);
+runNavigateToBuyFromPortfolioPageTest({
+  buySell: btcBuySell,
+  paymentMethod,
+  tmsLinks: ["B2CQA-3520"],
+  tags,
+});

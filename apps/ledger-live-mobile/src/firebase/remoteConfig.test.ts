@@ -2,26 +2,40 @@
 // in this app rely on via `__tests__/jest-setup.js`.
 jest.unmock("~/firebase/remoteConfig");
 
-const mockSetConfigSettings = jest.fn();
-const mockSetDefaults = jest.fn();
+const mockSetSettings = jest.fn();
+const mockSetDefaultConfig = jest.fn();
+const mockActivate = jest.fn();
 const mockFetchAndActivate = jest.fn();
 const mockGetAll = jest.fn();
-const mockGetRemoteConfig = jest.fn(() => ({
-  setConfigSettings: (...args: unknown[]) => mockSetConfigSettings(...(args as [])),
-  setDefaults: (...args: unknown[]) => mockSetDefaults(...(args as [])),
-  fetchAndActivate: (...args: unknown[]) => mockFetchAndActivate(...(args as [])),
-  getAll: (...args: unknown[]) => mockGetAll(...(args as [])),
-}));
+const mockGetValue = jest.fn();
+const mockRemoteConfig = {
+  get settings() {
+    return { fetchTimeoutMillis: 60000, minimumFetchIntervalMillis: 43200000 };
+  },
+  set settings(settings: unknown) {
+    mockSetSettings(settings);
+  },
+  set defaultConfig(defaults: unknown) {
+    mockSetDefaultConfig(defaults);
+  },
+};
 
 jest.mock("@react-native-firebase/remote-config", () => ({
-  getRemoteConfig: () => mockGetRemoteConfig(),
+  getRemoteConfig: () => mockRemoteConfig,
+  activate: () => mockActivate(),
+  fetchAndActivate: () => mockFetchAndActivate(),
+  getAll: () => mockGetAll(),
+  getValue: (...args: unknown[]) => mockGetValue(...args),
 }));
-jest.mock("@features/platform-feature-flags", () => ({
-  DEFAULT_FEATURES: { mockFeature: { enabled: false } },
+jest.mock("@features/platform-feature-flags-firebase", () => ({
+  ...jest.requireActual("@features/platform-feature-flags-firebase"),
   formatDefaultFeatures: () => ({ feature_mock_feature: JSON.stringify({ enabled: false }) }),
 }));
 
-const value = (raw: string) => ({ asString: () => raw });
+const value = (raw: string, source: "remote" | "default" | "static" = "remote") => ({
+  asString: () => raw,
+  getSource: () => source,
+});
 
 async function loadModule() {
   return await import("./remoteConfig");
@@ -29,18 +43,59 @@ async function loadModule() {
 
 beforeEach(() => {
   jest.resetModules();
-  mockSetConfigSettings.mockReset().mockResolvedValue(undefined);
-  mockSetDefaults.mockReset().mockResolvedValue(undefined);
+  mockSetSettings.mockReset();
+  mockSetDefaultConfig.mockReset();
+  mockActivate.mockReset().mockResolvedValue(false);
   mockFetchAndActivate.mockReset().mockResolvedValue(true);
   mockGetAll.mockReset().mockReturnValue({});
-  mockGetRemoteConfig.mockClear();
+  mockGetValue.mockReset();
+});
+
+describe("LiveConfig provider", () => {
+  it("reads non-feature config keys from Firebase remote config", async () => {
+    mockGetValue.mockReturnValue(value("remote-value"));
+    await loadModule();
+    const { LiveConfig } = await import("@ledgerhq/live-config/LiveConfig");
+    LiveConfig.setConfig({ config_test_key: { type: "string", default: "default-value" } });
+
+    expect(LiveConfig.getValueByKey("config_test_key")).toBe("remote-value");
+    expect(mockGetValue).toHaveBeenCalledWith(mockRemoteConfig, "config_test_key");
+  });
 });
 
 describe("fetchRemoteFlags", () => {
+  it("logs a startup event when the boot fetch settles, and not for later fetches", async () => {
+    const { fetchRemoteFlags } = await loadModule();
+    const { startupEvents } = await import("LLM/utils/logStartupTime");
+    startupEvents.splice(0);
+
+    await fetchRemoteFlags();
+    await fetchRemoteFlags();
+
+    expect(startupEvents.map(e => e.event)).toEqual(["Remote flags fetched"]);
+  });
+
+  it("logs a failed boot fetch and still rejects with its error", async () => {
+    mockFetchAndActivate.mockRejectedValue(new Error("network"));
+    const { fetchRemoteFlags } = await loadModule();
+    const { startupEvents } = await import("LLM/utils/logStartupTime");
+    startupEvents.splice(0);
+
+    await expect(fetchRemoteFlags()).rejects.toThrow("network");
+
+    expect(startupEvents.map(e => e.event)).toEqual(["Remote flags fetch failed"]);
+  });
+
   it("maps known Firebase keys to FeatureIds, drops unknown keys", async () => {
     mockGetAll.mockReturnValue({
       feature_counter_value: value(JSON.stringify({ enabled: true })),
       feature_lwm_wallet_40: value(JSON.stringify({ enabled: false, params: { mainNav: true } })),
+      feature_copy_upgrade_banner: value(
+        JSON.stringify({
+          enabled: true,
+          copy: { "upgrade.banner.title": "Discover Ledger Flex" },
+        }),
+      ),
       config_unrelated: value('"ignored"'),
       stranger_key: value('"ignored"'),
       feature_unknown_flag: value('"ignored"'),
@@ -53,6 +108,11 @@ describe("fetchRemoteFlags", () => {
       counterValue: { enabled: true },
       lwmWallet40: { enabled: false, params: { mainNav: true } },
     });
+    const { getContentAbTestCopy } = await import("@features/platform-content-ab-tests");
+    expect(getContentAbTestCopy()).toEqual({
+      "upgrade.banner.title": "Discover Ledger Flex",
+    });
+    expect(mockGetAll).toHaveBeenCalledTimes(1);
   });
 
   it("resolves Firebase keys whose snake_case ↔ camelCase round-trip is lossy", async () => {
@@ -60,7 +120,6 @@ describe("fetchRemoteFlags", () => {
     // contain digits or ≥2 consecutive uppercase letters. These flags fail the
     // round-trip and were silently dropped by the previous camelCase-based decoder.
     mockGetAll.mockReturnValue({
-      feature_llm_account_list_ui: value(JSON.stringify({ enabled: true })),
       feature_web_3_hub: value(JSON.stringify({ enabled: true })),
       feature_ptx_swap_receive_trc_20_without_trx: value(JSON.stringify({ enabled: true })),
     });
@@ -69,7 +128,6 @@ describe("fetchRemoteFlags", () => {
     const result = await fetchRemoteFlags();
 
     expect(result).toEqual({
-      llmAccountListUI: { enabled: true },
       web3hub: { enabled: true },
       ptxSwapReceiveTRC20WithoutTrx: { enabled: true },
     });
@@ -108,29 +166,29 @@ describe("fetchRemoteFlags", () => {
     await expect(fetchRemoteFlags()).rejects.toThrow("network down");
   });
 
-  it("runs setup (setConfigSettings + setDefaults) exactly once across multiple fetches", async () => {
+  it("applies settings and defaults exactly once across multiple fetches, without activating", async () => {
     const { fetchRemoteFlags } = await loadModule();
 
     await fetchRemoteFlags();
     await fetchRemoteFlags();
     await fetchRemoteFlags();
 
-    expect(mockSetConfigSettings).toHaveBeenCalledTimes(1);
-    expect(mockSetConfigSettings).toHaveBeenCalledWith({ minimumFetchIntervalMillis: 0 });
-    expect(mockSetDefaults).toHaveBeenCalledTimes(1);
-    expect(mockSetDefaults).toHaveBeenCalledWith({
+    expect(mockSetSettings).toHaveBeenCalledTimes(1);
+    expect(mockSetSettings).toHaveBeenCalledWith({
+      fetchTimeoutMillis: 60000,
+      minimumFetchIntervalMillis: 0,
+    });
+    expect(mockSetDefaultConfig).toHaveBeenCalledTimes(1);
+    expect(mockSetDefaultConfig).toHaveBeenCalledWith({
       feature_mock_feature: JSON.stringify({ enabled: false }),
     });
+    expect(mockActivate).not.toHaveBeenCalled();
   });
 
-  it("awaits setup before calling fetchAndActivate", async () => {
+  it("applies settings and defaults before calling fetchAndActivate", async () => {
     const calls: string[] = [];
-    mockSetConfigSettings.mockImplementation(async () => {
-      calls.push("setConfigSettings");
-    });
-    mockSetDefaults.mockImplementation(async () => {
-      calls.push("setDefaults");
-    });
+    mockSetSettings.mockImplementation(() => calls.push("settings"));
+    mockSetDefaultConfig.mockImplementation(() => calls.push("defaultConfig"));
     mockFetchAndActivate.mockImplementation(async () => {
       calls.push("fetchAndActivate");
       return true;
@@ -139,8 +197,7 @@ describe("fetchRemoteFlags", () => {
     const { fetchRemoteFlags } = await loadModule();
     await fetchRemoteFlags();
 
-    expect(calls.indexOf("fetchAndActivate")).toBeGreaterThan(calls.indexOf("setConfigSettings"));
-    expect(calls.indexOf("fetchAndActivate")).toBeGreaterThan(calls.indexOf("setDefaults"));
+    expect(calls).toEqual(["settings", "defaultConfig", "fetchAndActivate"]);
   });
 });
 
@@ -194,37 +251,5 @@ describe("subscribeToRemoteFlags", () => {
     unsubscribe();
     await fetchRemoteFlags();
     expect(cb).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe("whenReady", () => {
-  it("resolves after the first successful fetch", async () => {
-    const { fetchRemoteFlags, whenReady } = await loadModule();
-
-    let resolved = false;
-    void whenReady().then(() => {
-      resolved = true;
-    });
-
-    await Promise.resolve();
-    expect(resolved).toBe(false);
-
-    await fetchRemoteFlags();
-    await Promise.resolve();
-    expect(resolved).toBe(true);
-  });
-
-  it("resolves even when the first fetch fails (so boot is not blocked)", async () => {
-    mockFetchAndActivate.mockRejectedValue(new Error("network down"));
-    const { fetchRemoteFlags, whenReady } = await loadModule();
-
-    let resolved = false;
-    void whenReady().then(() => {
-      resolved = true;
-    });
-
-    await fetchRemoteFlags().catch(() => null);
-    await Promise.resolve();
-    expect(resolved).toBe(true);
   });
 });

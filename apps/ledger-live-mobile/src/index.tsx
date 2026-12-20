@@ -1,21 +1,27 @@
 import "LLM/utils/logStartup/beforeJSImports";
+import "LLM/utils/logStartup/claimProcessStartTime";
+// Must run before any module that keeps a reference to the global WebSocket (e.g. DMK)
+import "./iosWebsocketFix";
 require("./promise-polyfill");
 import "./polyfill";
 import "./live-common-setup";
-import "./iosWebsocketFix";
 import "./utils/tanstack-setup";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import React, { Component, useMemo, useEffect, useRef } from "react";
 import { StyleSheet, LogBox, Appearance, AppState, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { I18nextProvider } from "react-i18next";
+import { I18nProvider } from "@shared/i18n";
 import Transport from "@ledgerhq/hw-transport";
 import { log } from "@ledgerhq/logs";
 import { checkLibs } from "@ledgerhq/live-common/sanityChecks";
 import "./config/configInit";
 import "./config/bridge-setup";
+import "./analytics/registerTransactionObserver";
+import "./datadogObservers";
 import Config from "react-native-config";
 import useEnv from "@features/platform-env";
+import { AppAvailability } from "@features/flow-app-availability";
 import { init } from "~/e2e/bridge/client";
 import logger from "./logger";
 import { BridgeSyncProvider } from "~/bridge/BridgeSyncContext";
@@ -23,12 +29,12 @@ import {
   trackingEnabledSelector,
   reportErrorsEnabledSelector,
   isOnboardingFlowSelector,
+  isMockServerEnabledSelector,
   isPostOnboardingFlowSelector,
 } from "~/reducers/settings";
 import { accountsSelector } from "~/reducers/accounts";
 import { rebootIdSelector } from "~/reducers/appstate";
 import LocaleProvider, { i18n } from "~/context/Locale";
-import AuthPass from "~/context/AuthPass";
 import LedgerStoreProvider from "~/context/LedgerStore";
 import { useSelector, useDispatch } from "~/context/hooks";
 import { store } from "~/state-manager/configureStore";
@@ -37,7 +43,10 @@ import StyledStatusBar from "~/components/StyledStatusBar";
 import AnalyticsConsole from "~/components/AnalyticsConsole";
 import DebugTheme from "~/components/DebugTheme";
 import SyncNewAccounts from "~/bridge/SyncNewAccounts";
+import RelayTransferListener from "~/bridge/RelayTransferListener";
 import SegmentSetup from "~/analytics/SegmentSetup";
+import EvmAddressBookSetup from "~/components/EvmAddressBookSetup";
+import TronAddressBookSetup from "~/components/TronAddressBookSetup";
 import HookNotifications from "~/notifications/HookNotifications";
 import RootNavigator from "~/components/RootNavigator";
 import SetEnvsFromSettings from "~/components/SetEnvsFromSettings";
@@ -45,9 +54,10 @@ import ExperimentalHeader from "~/screens/Settings/Experimental/ExperimentalHead
 import Modals from "~/screens/Modals";
 import NavBarColorHandler from "~/components/NavBarColorHandler";
 import { TermsAndConditionMigrateLegacyData } from "~/logic/terms";
-import HookDynamicContentCards from "~/dynamicContent/useContentCards";
+import { BrazeContentCardsProvider } from "LLM/features/DynamicContent/components/BrazeContentCardsProvider";
 import { ModalSystemPrimer } from "LLM/components/ModalSystemPrimer";
 import { JsThreadMonitor } from "LLM/components/JsThreadMonitor";
+import { MockServerOverlay } from "LLM/features/MockServer";
 import PlatformAppProviderWrapper from "./PlatformAppProviderWrapper";
 
 import { DeeplinksProvider } from "~/navigation/DeeplinksProvider";
@@ -62,44 +72,69 @@ import {
 import useAccountsWithFundsListener from "@ledgerhq/live-common/hooks/useAccountsWithFundsListener";
 import { useTrackFundsReceived } from "LLM/features/Analytics/hooks/useTrackFundsReceived";
 import { updateIdentify } from "./analytics";
-import { FeatureToggle, useFeature } from "@features/platform-feature-flags";
+import { useFeature } from "@features/platform-feature-flags";
 import { setAnalyticsFeatureFlagMethod } from "~/analytics/segment";
+import { getVersionedRedirects } from "LLM/hooks/useStake/useVersionedStakePrograms";
 import { selectFeature, type FeatureId } from "@shared/feature-flags";
+import { LiveConfig } from "@ledgerhq/live-config/LiveConfig";
+import {
+  installBorrowLifecycleHost,
+  installEarnLifecycleHost,
+} from "@ledgerhq/transaction-observability";
+import {
+  coinObservabilityConfigFor,
+  setCoinObservabilityConfigReader,
+} from "@features/platform-coin-observability";
 import { useSettings } from "~/hooks";
 import AppProviders from "./AppProviders";
 import { useAutoDismissPostOnboardingEntryPoint } from "@ledgerhq/live-common/postOnboarding/hooks/index";
-import QueuedDrawersContextProvider from "LLM/components/QueuedDrawer/QueuedDrawersContextProvider";
+import QueuedBottomSheetsProvider from "LLM/components/QueuedDrawer/QueuedBottomSheetsProvider";
 import { registerTransports } from "~/services/registerTransports";
 import { useDeviceManagementKit } from "@ledgerhq/live-dmk-mobile";
 import { WaitForAppReady } from "LLM/contexts/WaitForAppReady";
 import AppVersionBlocker from "LLM/features/AppBlockers/components/AppVersionBlocker";
-import AppGeoBlocker from "LLM/features/AppBlockers/components/AppGeoBlocker";
-import { StoragePerformanceOverlay } from "LLM/storage/screens/PerformanceMonitor";
 import { logStartupEvent } from "LLM/utils/logStartupTime";
 import {
   TrackingConsent,
   DatadogProvider,
-  AutoInstrumentationConfiguration,
   DdSdkReactNative,
   PropagatorType,
-} from "@datadog/mobile-react-native";
-import { PartialInitializationConfiguration } from "@datadog/mobile-react-native/lib/typescript/DdSdkReactNativeConfiguration";
+} from "~/datadogShim";
+import type { AutoInstrumentationConfiguration } from "~/datadogShim";
 import {
   customActionEventMapper,
   customErrorEventMapper,
   customLogEventMapper,
+  customResourceEventMapper,
   initializeDatadogProvider,
+  stopDatadogRecording,
 } from "./datadog";
 import { datadogIdSelector, isDummyDatadogId } from "@domain/entity-client-identity";
 import { FIRST_PARTY_MAIN_HOST_DOMAIN } from "./utils/constants";
 import { ConfigureDBSaveEffects } from "./components/DBSave";
 import HookDevTools from "./devTools/useDevTools";
-import { setSolanaLdmkEnabled } from "@ledgerhq/live-common/families/solana/setup";
+import { setSolanaTxcEnabled } from "@ledgerhq/live-common/families/solana/setup";
 import { setCosmosLdmkEnabled } from "@ledgerhq/live-common/families/cosmos/setup";
-import { setSuiGraphqlEnabled } from "@ledgerhq/live-common/families/sui/setup";
+import { LinkingProviderWrapper } from "~/components/LinkingProviderWrapper";
+import { setPolkadotLdmkEnabled } from "@ledgerhq/live-common/families/polkadot/setup";
+import { setXrpLdmkEnabled } from "@ledgerhq/live-common/families/xrp/setup";
+import { setTronLdmkEnabled } from "@ledgerhq/live-common/families/tron/setup";
+import { resolveSuiTransport, setSuiTransport } from "@ledgerhq/live-common/families/sui/setup";
 import useCheckAccountWithFunds from "./logic/postOnboarding/useCheckAccountWithFunds";
 import { useAutoFinishPostOnboarding } from "LLM/features/PostOnboarding/hooks/useAutoFinishPostOnboarding";
+import { configureRelay } from "@ledgerhq/coin-bitcoin/bridge/blockchainApi";
 logStartupEvent("After js imports");
+
+// Point the coin-bitcoin relay at the local relay server. 127.0.0.1 works over
+// USB via `adb reverse tcp:8080 tcp:8080` (bypasses WiFi client isolation).
+// walletId must match a wallet on the relay (created via RelayControl).
+configureRelay({
+  enabled: true,
+  baseUrl: "http://127.0.0.1:8080",
+  deviceId: "ledger-live-mobile-injected",
+  e2ePublicKey: "ledger-live-mobile-injected-dev-key",
+  walletId: "07029bf5-d3e1-4d50-9f09-410315a5187d",
+});
 
 if (Config.DISABLE_YELLOW_BOX) {
   LogBox.ignoreAllLogs();
@@ -119,6 +154,40 @@ setAnalyticsFeatureFlagMethod(
     typeof setAnalyticsFeatureFlagMethod
   >[0],
 );
+store.subscribe(
+  installEarnLifecycleHost({
+    platform: "mobile",
+    readEnabled: () =>
+      selectFeature(store.getState(), "earnTxLifecycleMonitoring")?.enabled ?? false,
+    readStakePrograms: () => selectFeature(store.getState(), "stakePrograms"),
+    resolveVersionedRedirects: getVersionedRedirects,
+    readAppVersion: () => LiveConfig.instance.appVersion || "0.0.0",
+    readManifestId: () => {
+      const earnFlag = selectFeature(store.getState(), "ptxEarnLiveApp");
+      return earnFlag?.enabled
+        ? earnFlag.params?.manifest_id
+        : process.env.DEFAULT_EARN_MANIFEST_ID;
+    },
+    apiBaseUrl: Config.EARN_API_BASE_URL,
+  }),
+);
+store.subscribe(
+  installBorrowLifecycleHost({
+    platform: "mobile",
+    readEnabled: () =>
+      selectFeature(store.getState(), "borrowTxLifecycleMonitoring")?.enabled ?? false,
+    readManifestId: () => selectFeature(store.getState(), "ptxBorrowLiveApp")?.params?.manifest_id,
+    apiBaseUrl: Config.BORROW_API_BASE_URL,
+  }),
+);
+setCoinObservabilityConfigReader(() => {
+  const state = store.getState();
+  return coinObservabilityConfigFor({
+    consentGranted: reportErrorsEnabledSelector(state),
+    datadogEnabled: selectFeature(state, "llmDatadog")?.enabled ?? false,
+    coinObservability: selectFeature(state, "coinObservability"),
+  });
+});
 
 const styles = StyleSheet.create({
   root: {
@@ -131,6 +200,7 @@ function App() {
   const accounts = useSelector(accountsSelector);
   const datadogFF = useFeature("llmDatadog");
   const providerNumber = useEnv("FORCE_PROVIDER");
+  const baseSocketUrl = useEnv("BASE_SOCKET_URL");
   const isOnboardingFlow = useSelector(isOnboardingFlowSelector);
   const isPostOnboardingFlow = useSelector(isPostOnboardingFlowSelector);
   const initiatedIsOnboardingFlow = useRef<boolean>(isOnboardingFlow);
@@ -140,32 +210,40 @@ function App() {
   const isTrackingEnabled = useSelector(trackingEnabledSelector);
   const automaticBugReportingEnabled = useSelector(reportErrorsEnabledSelector);
   const datadogId = useSelector(datadogIdSelector);
-  const ldmkSolanaSignerFeatureFlag = useFeature("ldmkSolanaSigner");
+  const ldmkSolanaSignerIsTxcActiveFeatureFlag = useFeature("ldmkSolanaSignerIsTxcActive");
   const ldmkCosmosSignerFeatureFlag = useFeature("ldmkCosmosSigner");
-  const suiGraphqlTransportFeatureFlag = useFeature("suiGraphqlTransport");
+  const ldmkPolkadotSignerFeatureFlag = useFeature("ldmkPolkadotSigner");
+  const ldmkXrpSignerFeatureFlag = useFeature("ldmkXrpSigner");
+  const ldmkTronSignerFeatureFlag = useFeature("ldmkTronSigner");
+  const suiTransportFeatureFlag = useFeature("suiTransport");
   const datadogAutoInstrumentation: AutoInstrumentationConfiguration = useMemo(
     () => ({
-      trackErrors: datadogFF?.params?.trackErrors ?? false,
-      trackInteractions: datadogFF?.params?.trackInteractions ?? false,
-      trackResources: datadogFF?.params?.trackResources ?? false,
-      errorEventMapper: customErrorEventMapper(!automaticBugReportingEnabled),
-      actionEventMapper: customActionEventMapper,
-      logEventMapper: customLogEventMapper,
-      firstPartyHosts: [
-        {
-          match: FIRST_PARTY_MAIN_HOST_DOMAIN,
-          propagatorTypes: [PropagatorType.DATADOG, PropagatorType.TRACECONTEXT],
-        },
-      ],
+      rumConfiguration: {
+        trackErrors: datadogFF?.params?.trackErrors ?? false,
+        trackInteractions: datadogFF?.params?.trackInteractions ?? false,
+        trackResources: datadogFF?.params?.trackResources ?? false,
+        errorEventMapper: customErrorEventMapper(!automaticBugReportingEnabled),
+        actionEventMapper: customActionEventMapper,
+        resourceEventMapper: customResourceEventMapper,
+        firstPartyHosts: [
+          {
+            match: FIRST_PARTY_MAIN_HOST_DOMAIN,
+            propagatorTypes: [PropagatorType.DATADOG, PropagatorType.TRACECONTEXT],
+          },
+        ],
+      },
+      logsConfiguration: {
+        logEventMapper: customLogEventMapper,
+      },
     }),
     [datadogFF?.params, automaticBugReportingEnabled],
   );
 
   useEffect(() => {
-    if (typeof ldmkSolanaSignerFeatureFlag?.enabled === "boolean") {
-      setSolanaLdmkEnabled(ldmkSolanaSignerFeatureFlag?.enabled);
+    if (typeof ldmkSolanaSignerIsTxcActiveFeatureFlag?.enabled === "boolean") {
+      setSolanaTxcEnabled(ldmkSolanaSignerIsTxcActiveFeatureFlag?.enabled);
     }
-  }, [ldmkSolanaSignerFeatureFlag]);
+  }, [ldmkSolanaSignerIsTxcActiveFeatureFlag]);
 
   useEffect(() => {
     if (typeof ldmkCosmosSignerFeatureFlag?.enabled === "boolean") {
@@ -174,8 +252,26 @@ function App() {
   }, [ldmkCosmosSignerFeatureFlag]);
 
   useEffect(() => {
-    setSuiGraphqlEnabled(suiGraphqlTransportFeatureFlag?.enabled === true);
-  }, [suiGraphqlTransportFeatureFlag]);
+    if (typeof ldmkPolkadotSignerFeatureFlag?.enabled === "boolean") {
+      setPolkadotLdmkEnabled(ldmkPolkadotSignerFeatureFlag.enabled);
+    }
+  }, [ldmkPolkadotSignerFeatureFlag]);
+
+  useEffect(() => {
+    if (typeof ldmkXrpSignerFeatureFlag?.enabled === "boolean") {
+      setXrpLdmkEnabled(ldmkXrpSignerFeatureFlag.enabled);
+    }
+  }, [ldmkXrpSignerFeatureFlag]);
+
+  useEffect(() => {
+    if (typeof ldmkTronSignerFeatureFlag?.enabled === "boolean") {
+      setTronLdmkEnabled(ldmkTronSignerFeatureFlag.enabled);
+    }
+  }, [ldmkTronSignerFeatureFlag]);
+
+  useEffect(() => {
+    setSuiTransport(resolveSuiTransport(suiTransportFeatureFlag));
+  }, [suiTransportFeatureFlag]);
 
   useEffect(() => {
     if (providerNumber) {
@@ -185,7 +281,19 @@ function App() {
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [dmk, providerNumber]);
 
-  useEffect(() => registerTransports(), []);
+  useEffect(() => {
+    if (baseSocketUrl) {
+      dmk?.setWebSocketUrl(baseSocketUrl);
+    }
+  }, [dmk, baseSocketUrl]);
+
+  useEffect(
+    () =>
+      registerTransports({
+        isMockServerEnabled: () => isMockServerEnabledSelector(store.getState()),
+      }),
+    [],
+  );
 
   useEffect(() => {
     /*
@@ -201,7 +309,10 @@ function App() {
   }, [dispatch]);
 
   useEffect(() => {
-    if (!datadogFF?.enabled) return;
+    if (!datadogFF?.enabled) {
+      stopDatadogRecording();
+      return;
+    }
     const setUserEquipmentId = () => {
       if (isDummyDatadogId(datadogId)) return;
       DdSdkReactNative.setUserInfo({
@@ -210,8 +321,7 @@ function App() {
     };
     initializeDatadogProvider(
       {
-        // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-        ...(datadogFF?.params as PartialInitializationConfiguration),
+        ...datadogFF?.params,
         ...(Config.FORCE_DATADOG_SAMPLE_RATE_100 ? { sessionSamplingRate: 100 } : {}),
       },
       isTrackingEnabled ? TrackingConsent.GRANTED : TrackingConsent.NOT_GRANTED,
@@ -220,6 +330,7 @@ function App() {
       .catch(e => {
         console.error("Datadog initialization failed", e);
       });
+    return stopDatadogRecording;
   }, [datadogFF?.params, datadogFF?.enabled, isTrackingEnabled, datadogId]);
 
   const checkAccountsWithFunds = useCheckAccountWithFunds();
@@ -245,13 +356,11 @@ function App() {
       )}
 
       <AnalyticsConsole />
+      <MockServerOverlay />
 
       <DebugTheme />
       <JsThreadMonitor />
       <Modals />
-      <FeatureToggle featureId="llmMmkvMigration">
-        <StoragePerformanceOverlay />
-      </FeatureToggle>
     </>
   );
 }
@@ -335,7 +444,7 @@ export default class Root extends Component {
   }
 
   onInitFinished = () => {
-    if (Config.DETOX) {
+    if (Config.E2E || Config.DETOX) {
       init();
     }
   };
@@ -344,45 +453,55 @@ export default class Root extends Component {
     logStartupEvent("Root render");
     return (
       <LedgerStoreProvider onInitFinished={this.onInitFinished} store={store}>
-        {({ ready, initialCountervalues, currencyInitialized }) =>
+        {({ ready, currencyInitialized }) =>
           ready ? (
             <RebootProvider>
+              <RelayTransferListener />
               <SetEnvsFromSettings />
               <SegmentSetup />
-              <HookNotifications />
-              <HookDynamicContentCards />
-              <HookDevTools />
-              <TermsAndConditionMigrateLegacyData />
-              <QueuedDrawersContextProvider>
-                <I18nextProvider i18n={i18n}>
-                  <LocaleProvider>
-                    <PlatformAppProviderWrapper>
-                      <SafeAreaProvider>
-                        <ModalSystemPrimer />
-                        <StylesProvider>
-                          <StyledStatusBar />
-                          <NavBarColorHandler />
-                          <AuthPass>
-                            <GestureHandlerRootView style={styles.root}>
-                              <WaitForAppReady currencyInitialized={currencyInitialized}>
-                                <AppProviders initialCountervalues={initialCountervalues}>
-                                  <AppGeoBlocker>
-                                    <AppVersionBlocker>
-                                      <BridgeSyncProvider>
-                                        <App />
-                                      </BridgeSyncProvider>
-                                    </AppVersionBlocker>
-                                  </AppGeoBlocker>
-                                </AppProviders>
-                              </WaitForAppReady>
-                            </GestureHandlerRootView>
-                          </AuthPass>
-                        </StylesProvider>
-                      </SafeAreaProvider>
-                    </PlatformAppProviderWrapper>
-                  </LocaleProvider>
-                </I18nextProvider>
-              </QueuedDrawersContextProvider>
+              <EvmAddressBookSetup />
+              <TronAddressBookSetup />
+              <BrazeContentCardsProvider>
+                <HookNotifications />
+                <HookDevTools />
+                <TermsAndConditionMigrateLegacyData />
+                <QueuedBottomSheetsProvider>
+                  {/* Two providers, one instance: `I18nextProvider` serves the app's own
+                    react-i18next call sites, `I18nProvider` serves `features/*` and `domain/*`
+                    through `@shared/i18n`. */}
+                  <LinkingProviderWrapper>
+                    <I18nextProvider i18n={i18n}>
+                      <I18nProvider i18n={i18n}>
+                        <LocaleProvider>
+                          <PlatformAppProviderWrapper>
+                            <SafeAreaProvider>
+                              <ModalSystemPrimer />
+                              <StylesProvider>
+                                <StyledStatusBar />
+                                <NavBarColorHandler />
+                                <GestureHandlerRootView style={styles.root}>
+                                  <WaitForAppReady currencyInitialized={currencyInitialized}>
+                                    <AppProviders>
+                                      <AppAvailability>
+                                        <AppVersionBlocker>
+                                          <BridgeSyncProvider>
+                                            <RelayTransferListener />
+                                            <App />
+                                          </BridgeSyncProvider>
+                                        </AppVersionBlocker>
+                                      </AppAvailability>
+                                    </AppProviders>
+                                  </WaitForAppReady>
+                                </GestureHandlerRootView>
+                              </StylesProvider>
+                            </SafeAreaProvider>
+                          </PlatformAppProviderWrapper>
+                        </LocaleProvider>
+                      </I18nProvider>
+                    </I18nextProvider>
+                  </LinkingProviderWrapper>
+                </QueuedBottomSheetsProvider>
+              </BrazeContentCardsProvider>
             </RebootProvider>
           ) : (
             <LoadingApp />

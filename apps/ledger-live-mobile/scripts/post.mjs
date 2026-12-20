@@ -49,16 +49,16 @@ function getCache(path) {
 }
 
 function runHashChecks(writeCache = false) {
-  const pods = join(__dirname, "..", "ios", "Pods");
-  const lock = join(__dirname, "..", "ios", "Podfile.lock");
-  const pkg = join(__dirname, "..", "package.json");
+  const pods = join(import.meta.dirname, "..", "ios", "Pods");
+  const lock = join(import.meta.dirname, "..", "ios", "Podfile.lock");
+  const pkg = join(import.meta.dirname, "..", "package.json");
 
   if (!existsSync(pods)) return false;
 
   const podsHash = computeMetaHash([pods]);
   const lockHash = computeMetaHash([lock]);
   const packageHash = computeMetaHash([pkg]);
-  const cachePath = join(__dirname, "..", "ios", ".podhash.json");
+  const cachePath = join(import.meta.dirname, "..", "ios", ".podhash.json");
 
   const result = {
     lock: lockHash,
@@ -89,46 +89,35 @@ if (os.platform() === "win32") {
   usePowerShell();
 }
 
-cd(path.join(__dirname, ".."));
+cd(path.join(import.meta.dirname, ".."));
 
 const syncFamilies = async () => await $`zx ./scripts/sync-families-dispatch.mjs`;
 
 const final = async () => {
-  // Had to remove the following because we already have the AsyncSocket lib as a dependency from Flipper 🐬
-  // Why would anyone bundle an external lib available on CocoaPods anyway?
-  // It's been fixed in https://github.com/tradle/react-native-udp/pull/112 but as of today it's not part of any release
-  // See: https://github.com/Rapsssito/react-native-tcp-socket/issues/61#issuecomment-904842949
-  await fs.promises.rm("node_modules/react-native-tcp/ios/CocoaAsyncSocket", {
-    force: true,
-    recursive: true,
-  });
-
   // Create the dev .env file with APP_NAME if it doesn't exist
   const exists = existsSync(".env");
   if (!exists) {
     const str = `APP_NAME="LL [DEV]"
 ANALYTICS_TOKEN=ICid4O5K4AE2Utbv1ZT5CLmZalVWz8V9
-BRAZE_ANDROID_API_KEY="be5e1bc8-43f1-4864-b097-076a3c693a43"
-BRAZE_IOS_API_KEY="e0a7dfaf-fc30-48f6-b998-01dbebbb73a4"
+BRAZE_ANDROID_API_KEY="68278ab6-c8b3-415e-8ba8-dae96c83d6ff"
+BRAZE_IOS_API_KEY="c8445d15-340f-4689-8524-4c01aa468a8b"
 BRAZE_CUSTOM_ENDPOINT="sdk.fra-02.braze.eu"`;
     await fs.promises.writeFile(".env", str, "utf8");
   }
 
-  if (process.env["DEBUG_RNDEBUGGER"] == "1") {
-    await $`rndebugger-open`;
-  }
-
-  try {
-    await which("bundle");
+  if (os.platform() === "darwin") {
     try {
-      await $`bundle install`;
+      await which("bundle");
+      try {
+        await $`bundle install`;
+      } catch (error) {
+        echo(chalk.red(error));
+      }
     } catch (error) {
-      echo(chalk.red(error));
+      echo(
+        chalk.red("Error: `bundle` command is missing. Please install Bundler. https://bundler.io"),
+      );
     }
-  } catch (error) {
-    echo(
-      chalk.red("Error: `bundle` command is missing. Please install Bundler. https://bundler.io"),
-    );
   }
 
   let hashesAreEquals = false;
@@ -183,6 +172,19 @@ BRAZE_CUSTOM_ENDPOINT="sdk.fra-02.braze.eu"`;
       }
 
       await $`exit 1`;
+    }
+
+    const projectDrift = (await $`git status --porcelain -- ledgerlivemobile.xcodeproj`).stdout;
+    if (projectDrift) {
+      echo(
+        chalk.red(
+          `pod install changed the Xcode project. Run \`pnpm mobile pod\` and commit it:\n${projectDrift}`,
+        ),
+      );
+      if (process.env.CI) {
+        await $`git --no-pager diff -- ledgerlivemobile.xcodeproj`;
+        await $`exit 1`;
+      }
     }
   }
 };

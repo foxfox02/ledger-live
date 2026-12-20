@@ -1,7 +1,13 @@
 import type { Account, OperationType } from "@ledgerhq/types-live";
-import { BigNumber } from "bignumber.js";
-import type { PolkadotAccount, Transaction } from "../types";
-import { getCurrentPolkadotPreloadData } from "./state";
+import BigNumber from "bignumber.js";
+import type { PolkadotCoinConfig } from "../config";
+import { DEFAULT_FEES_SAFETY_BUFFER } from "../constants";
+import type {
+  PolkadotAccount,
+  PolkadotNomination,
+  PolkadotStakingProgress,
+  Transaction,
+} from "../types";
 
 export const EXISTENTIAL_DEPOSIT = new BigNumber(10_000_000_000);
 export const EXISTENTIAL_DEPOSIT_RECOMMENDED_MARGIN = new BigNumber(1_000_000_000); // Polkadot recommended Existential Deposit error margin
@@ -9,7 +15,11 @@ export const MAX_NOMINATIONS = 16;
 export const MAX_UNLOCKINGS = 32;
 // eslint-disable-next-line @typescript-eslint/no-loss-of-precision, no-loss-of-precision
 export const MAX_AMOUNT_INPUT = 0xffffffffffffffff;
-export const FEES_SAFETY_BUFFER = new BigNumber(1000000000); // Arbitrary buffer for paying fees of next transactions
+
+export const getFeesSafetyBuffer = (config: PolkadotCoinConfig): BigNumber => {
+  // Arbitrary buffer for paying fees of next transactions
+  return new BigNumber(config.fees?.safetyBuffer ?? DEFAULT_FEES_SAFETY_BUFFER);
+};
 
 /**
  * Returns true if account is a stash.
@@ -82,8 +92,10 @@ export const getMinimumAmountToBond = (
  *
  * @param {PolkadotAccount} a
  */
-export const hasMinimumBondBalance = (account: PolkadotAccount): boolean => {
-  const { minimumBondBalance } = getCurrentPolkadotPreloadData();
+export const hasMinimumBondBalance = (
+  account: PolkadotAccount,
+  minimumBondBalance: BigNumber | string = "0",
+): boolean => {
   return (
     !account.polkadotResources ||
     account.polkadotResources.lockedBalance.gte(new BigNumber(minimumBondBalance))
@@ -132,8 +144,11 @@ export const canUnbond = (a: PolkadotAccount): boolean => {
 /**
  * Returns true if an account can nominate
  */
-export const canNominate = (account: PolkadotAccount): boolean => {
-  return isController(account) && hasMinimumBondBalance(account);
+export const canNominate = (
+  account: PolkadotAccount,
+  minimumBondBalance: BigNumber | string = "0",
+): boolean => {
+  return isController(account) && hasMinimumBondBalance(account, minimumBondBalance);
 };
 
 /**
@@ -143,8 +158,7 @@ export const canNominate = (account: PolkadotAccount): boolean => {
  */
 export const isFirstBond = (a: PolkadotAccount): boolean => !isStash(a);
 
-export const isElectionOpen = (): boolean => {
-  const { staking } = getCurrentPolkadotPreloadData();
+export const isElectionOpen = (staking?: PolkadotStakingProgress): boolean => {
   return staking?.electionClosed !== undefined ? !staking?.electionClosed : false;
 };
 
@@ -164,9 +178,7 @@ export const getNonce = (a: PolkadotAccount): number => {
       ? seq + 1
       : 0;
 
-  const nonce = Math.max(a.polkadotResources?.nonce ?? 0, nextSeq);
-
-  return nonce;
+  return Math.max(a.polkadotResources?.nonce ?? 0, nextSeq);
 };
 
 /**
@@ -176,8 +188,12 @@ export const getNonce = (a: PolkadotAccount): number => {
  * @param {*} a
  * @param {*} t
  */
-const calculateMaxBond = (a: PolkadotAccount, t: Transaction): BigNumber => {
-  const amount = a.spendableBalance.minus(t.fees || 0).minus(FEES_SAFETY_BUFFER);
+const calculateMaxBond = (
+  config: PolkadotCoinConfig,
+  a: PolkadotAccount,
+  t: Transaction,
+): BigNumber => {
+  const amount = a.spendableBalance.minus(t.fees || 0).minus(getFeesSafetyBuffer(config));
   return amount.lt(0) ? new BigNumber(0) : amount;
 };
 
@@ -219,9 +235,11 @@ const calculateMaxSend = (a: Account, t: Transaction): BigNumber => {
  * @param {*} param
  */
 export const calculateAmount = ({
+  config,
   account,
   transaction,
 }: {
+  config: PolkadotCoinConfig;
   account: PolkadotAccount;
   transaction: Transaction;
 }): BigNumber => {
@@ -234,7 +252,7 @@ export const calculateAmount = ({
         break;
 
       case "bond":
-        amount = calculateMaxBond(account, transaction);
+        amount = calculateMaxBond(config, account, transaction);
         break;
 
       case "unbond":
@@ -255,3 +273,6 @@ export const calculateAmount = ({
 
   return amount.lt(0) ? new BigNumber(0) : amount;
 };
+
+export const isNominationKeepable = (nomination: PolkadotNomination): boolean =>
+  !!nomination.status && nomination.isRegistered !== false;

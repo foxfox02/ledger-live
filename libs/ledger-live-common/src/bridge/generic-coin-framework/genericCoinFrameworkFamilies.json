@@ -4,5 +4,11 @@
   "xrp": true,
   "stellar": true,
   "tezos": true,
-  "solana": false
+  "tron": true,
+  "casper": true,
+  "solana": true,
+  "hedera": true,
+  "near": true,
+  "stacks": true,
+  "cosmos": true
 }

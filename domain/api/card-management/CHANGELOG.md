@@ -1,0 +1,491 @@
+# @domain/api-card-management
+
+## 0.10.2
+
+### Patch Changes
+
+- Updated dependencies [[`6595a40`](https://github.com/LedgerHQ/ledger-live/commit/6595a407600e05dba0cc943ce9130898a5d9262b), [`25df6b6`](https://github.com/LedgerHQ/ledger-live/commit/25df6b66fd9c90f3c517f1f8189065987592aa45)]:
+  - @shared/api-services@0.15.0
+
+## 0.10.2-next.0
+
+### Patch Changes
+
+- Updated dependencies [[`6595a40`](https://github.com/LedgerHQ/ledger-live/commit/6595a407600e05dba0cc943ce9130898a5d9262b), [`25df6b6`](https://github.com/LedgerHQ/ledger-live/commit/25df6b66fd9c90f3c517f1f8189065987592aa45)]:
+  - @shared/api-services@0.15.0-next.0
+
+## 0.10.1
+
+### Patch Changes
+
+- Updated dependencies [[`baf40c7`](https://github.com/LedgerHQ/ledger-live/commit/baf40c7721ae8525c7d99d48667a749d8de4e59a)]:
+  - @shared/api-services@0.14.0
+
+## 0.10.1-next.0
+
+### Patch Changes
+
+- Updated dependencies [[`baf40c7`](https://github.com/LedgerHQ/ledger-live/commit/baf40c7721ae8525c7d99d48667a749d8de4e59a)]:
+  - @shared/api-services@0.14.0-next.0
+
+## 0.10.0
+
+### Minor Changes
+
+- [#24815](https://github.com/LedgerHQ/ledger-live/pull/24815) [`5af6447`](https://github.com/LedgerHQ/ledger-live/commit/5af6447acb234632ed35feec4735b415d1993ced) Thanks [@deepyjr](https://github.com/deepyjr)! - Make the card transaction wording keys verifiable by the i18n key check
+
+## 0.10.0-next.0
+
+### Minor Changes
+
+- [#24815](https://github.com/LedgerHQ/ledger-live/pull/24815) [`5af6447`](https://github.com/LedgerHQ/ledger-live/commit/5af6447acb234632ed35feec4735b415d1993ced) Thanks [@deepyjr](https://github.com/deepyjr)! - Make the card transaction wording keys verifiable by the i18n key check
+
+## 0.9.0
+
+### Minor Changes
+
+- [#24392](https://github.com/LedgerHQ/ledger-live/pull/24392) [`934970a`](https://github.com/LedgerHQ/ledger-live/commit/934970adec67ed88f1d546d03b1bb555cbfd128f) Thanks [@renovate-operator-ledger](https://github.com/apps/renovate-operator-ledger)! - chore(deps): update dependency @reduxjs/toolkit to v2.13.0
+
+  - Updated `@reduxjs/toolkit` to `2.13.0`
+
+### Patch Changes
+
+- Updated dependencies [[`934970a`](https://github.com/LedgerHQ/ledger-live/commit/934970adec67ed88f1d546d03b1bb555cbfd128f)]:
+  - @shared/api-services@0.13.0
+
+## 0.9.0-next.0
+
+### Minor Changes
+
+- [#24392](https://github.com/LedgerHQ/ledger-live/pull/24392) [`934970a`](https://github.com/LedgerHQ/ledger-live/commit/934970adec67ed88f1d546d03b1bb555cbfd128f) Thanks [@renovate-operator-ledger](https://github.com/apps/renovate-operator-ledger)! - chore(deps): update dependency @reduxjs/toolkit to v2.13.0
+
+  - Updated `@reduxjs/toolkit` to `2.13.0`
+
+### Patch Changes
+
+- Updated dependencies [[`934970a`](https://github.com/LedgerHQ/ledger-live/commit/934970adec67ed88f1d546d03b1bb555cbfd128f)]:
+  - @shared/api-services@0.13.0-next.0
+
+## 0.8.4
+
+### Patch Changes
+
+- Updated dependencies [[`0c62d35`](https://github.com/LedgerHQ/ledger-live/commit/0c62d3533f72e450c2235f8d23aa1cdb101486a9)]:
+  - @shared/api-services@0.12.0
+
+## 0.8.4-next.0
+
+### Patch Changes
+
+- Updated dependencies [[`0c62d35`](https://github.com/LedgerHQ/ledger-live/commit/0c62d3533f72e450c2235f8d23aa1cdb101486a9)]:
+  - @shared/api-services@0.12.0-next.0
+
+## 0.8.3
+
+### Patch Changes
+
+- Updated dependencies [[`5e2a324`](https://github.com/LedgerHQ/ledger-live/commit/5e2a3245cc163b6cc13ef5fd2b7faa85c84ca153), [`0953772`](https://github.com/LedgerHQ/ledger-live/commit/0953772eafec52773cf7a19c08295c72a2e296a2)]:
+  - @shared/api-services@0.11.0
+
+## 0.8.3-next.0
+
+### Patch Changes
+
+- Updated dependencies [[`5e2a324`](https://github.com/LedgerHQ/ledger-live/commit/5e2a3245cc163b6cc13ef5fd2b7faa85c84ca153), [`0953772`](https://github.com/LedgerHQ/ledger-live/commit/0953772eafec52773cf7a19c08295c72a2e296a2)]:
+  - @shared/api-services@0.11.0-next.0
+
+## 0.8.2
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @shared/api-services@0.10.1
+
+## 0.8.2-next.0
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @shared/api-services@0.10.1-next.0
+
+## 0.8.1
+
+### Patch Changes
+
+- Updated dependencies [[`23455ab`](https://github.com/LedgerHQ/ledger-live/commit/23455abfdc26b44eedd77a1c990a6721dadd3f5c)]:
+  - @shared/api-services@0.10.0
+  - @domain/entity-card-asset-mapping@0.7.0
+
+## 0.8.1-next.0
+
+### Patch Changes
+
+- Updated dependencies [[`23455ab`](https://github.com/LedgerHQ/ledger-live/commit/23455abfdc26b44eedd77a1c990a6721dadd3f5c)]:
+  - @shared/api-services@0.10.0-next.0
+  - @domain/entity-card-asset-mapping@0.7.0
+
+## 0.8.0
+
+### Minor Changes
+
+- [#22404](https://github.com/LedgerHQ/ledger-live/pull/22404) [`b42673e`](https://github.com/LedgerHQ/ledger-live/commit/b42673eed68aba6b2885486d7294f5f9163f721d) Thanks [@philipptpunkt](https://github.com/philipptpunkt)! - Read the card cashback banner from `GET /v1/card/cashback`
+
+  - Add `getCardCashback` endpoint, resolving the asset's `currency`/`network` pair (both nullable) to its `ledgerId`
+  - Remove `getRewardWallet` (`GET /v1/wallet/reward`), its schema, types, mock and handlers
+  - `useCardCashback` replaces `useCardRewardWallet` in the reward banner
+  - Banner subtitle now shows the rate and ticker: "Total cashback · 1% in BTC"
+  - `cardRewardsAvailable` / `cardRewardCurrency` analytics now read the cashback (amount > 0)
+
+- [#22321](https://github.com/LedgerHQ/ledger-live/pull/22321) [`83fac3e`](https://github.com/LedgerHQ/ledger-live/commit/83fac3e00782840d1f118180dfb9afb9a484952c) Thanks [@philipptpunkt](https://github.com/philipptpunkt)! - Read the Pay Card transaction history one page at a time.
+
+  - `getCardTransactions` is an infinite query; `useGetCardTransactionsQuery` becomes `useGetCardTransactionsInfiniteQuery`.
+  - `page` moves off the filters onto the query's page param, so `PayCardTransactionsRequest` is filters only.
+  - The provider answers a page past the end with an empty array, so an empty page ends the reading. No page size is documented, so a short page is read past at the cost of one further request.
+  - A failure over pages already read no longer blanks the list — a later page or a failed refresh alike. Such a failure is not announced anywhere yet.
+  - `useCardTransactionsViewModel` exposes `loadMore` and `isLoadingMore`; no surface calls them yet.
+  - The joined list is ordered by `dateTime`, newest first, with repeats dropped, because a charge landing between two reads shifts the paging. The ordering applies to callers that only ever read one page.
+  - `toPayGlobalProperties` takes `hasCardTransactions: boolean` in place of the transaction list, so analytics reads the first page through `hasCardTransactions` rather than joining the cached history on every `track()`.
+  - `loadMore` is not offered once a read has failed, so a scroll-driven caller cannot turn one failure into a request loop.
+  - The MSW mock pages, and its page size drops from the 10 #22236 sliced at to 6 — 10 exceeded the eight-charge fixture, so that mock never paged.
+
+- [#22353](https://github.com/LedgerHQ/ledger-live/pull/22353) [`ae229f2`](https://github.com/LedgerHQ/ledger-live/commit/ae229f27b250d6bdd06af1b06a2912a8c556a27c) Thanks [@philipptpunkt](https://github.com/philipptpunkt)! - Show a counter-value on the card rewards banner.
+
+  - The reward wallet now carries the currency it is denominated in, like a linked wallet does.
+  - The banner prices it with the host's rates and leads with the counter-value.
+  - The amount is formatted as a token, not as fiat.
+  - A reward nothing can price shows the asset amount alone.
+  - `priceWallet` is renamed `getCounterValue`: it converts an amount, it does not price a wallet.
+
+- [#22522](https://github.com/LedgerHQ/ledger-live/pull/22522) [`e19e6cf`](https://github.com/LedgerHQ/ledger-live/commit/e19e6cf36074363d22085b6c85c54ef964eb382c) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Fix the cropped transaction name and date on a card charge funded by several assets, and round card crypto amounts like the rest of the product. A devtool action and a mock fixture now produce such a charge.
+
+### Patch Changes
+
+- Updated dependencies [[`0e98a58`](https://github.com/LedgerHQ/ledger-live/commit/0e98a58c4f313f55c088be010a360c6d85ea7d43)]:
+  - @shared/api-services@0.9.0
+
+## 0.8.0-next.0
+
+### Minor Changes
+
+- [#22404](https://github.com/LedgerHQ/ledger-live/pull/22404) [`b42673e`](https://github.com/LedgerHQ/ledger-live/commit/b42673eed68aba6b2885486d7294f5f9163f721d) Thanks [@philipptpunkt](https://github.com/philipptpunkt)! - Read the card cashback banner from `GET /v1/card/cashback`
+
+  - Add `getCardCashback` endpoint, resolving the asset's `currency`/`network` pair (both nullable) to its `ledgerId`
+  - Remove `getRewardWallet` (`GET /v1/wallet/reward`), its schema, types, mock and handlers
+  - `useCardCashback` replaces `useCardRewardWallet` in the reward banner
+  - Banner subtitle now shows the rate and ticker: "Total cashback · 1% in BTC"
+  - `cardRewardsAvailable` / `cardRewardCurrency` analytics now read the cashback (amount > 0)
+
+- [#22321](https://github.com/LedgerHQ/ledger-live/pull/22321) [`83fac3e`](https://github.com/LedgerHQ/ledger-live/commit/83fac3e00782840d1f118180dfb9afb9a484952c) Thanks [@philipptpunkt](https://github.com/philipptpunkt)! - Read the Pay Card transaction history one page at a time.
+
+  - `getCardTransactions` is an infinite query; `useGetCardTransactionsQuery` becomes `useGetCardTransactionsInfiniteQuery`.
+  - `page` moves off the filters onto the query's page param, so `PayCardTransactionsRequest` is filters only.
+  - The provider answers a page past the end with an empty array, so an empty page ends the reading. No page size is documented, so a short page is read past at the cost of one further request.
+  - A failure over pages already read no longer blanks the list — a later page or a failed refresh alike. Such a failure is not announced anywhere yet.
+  - `useCardTransactionsViewModel` exposes `loadMore` and `isLoadingMore`; no surface calls them yet.
+  - The joined list is ordered by `dateTime`, newest first, with repeats dropped, because a charge landing between two reads shifts the paging. The ordering applies to callers that only ever read one page.
+  - `toPayGlobalProperties` takes `hasCardTransactions: boolean` in place of the transaction list, so analytics reads the first page through `hasCardTransactions` rather than joining the cached history on every `track()`.
+  - `loadMore` is not offered once a read has failed, so a scroll-driven caller cannot turn one failure into a request loop.
+  - The MSW mock pages, and its page size drops from the 10 #22236 sliced at to 6 — 10 exceeded the eight-charge fixture, so that mock never paged.
+
+- [#22353](https://github.com/LedgerHQ/ledger-live/pull/22353) [`ae229f2`](https://github.com/LedgerHQ/ledger-live/commit/ae229f27b250d6bdd06af1b06a2912a8c556a27c) Thanks [@philipptpunkt](https://github.com/philipptpunkt)! - Show a counter-value on the card rewards banner.
+
+  - The reward wallet now carries the currency it is denominated in, like a linked wallet does.
+  - The banner prices it with the host's rates and leads with the counter-value.
+  - The amount is formatted as a token, not as fiat.
+  - A reward nothing can price shows the asset amount alone.
+  - `priceWallet` is renamed `getCounterValue`: it converts an amount, it does not price a wallet.
+
+- [#22522](https://github.com/LedgerHQ/ledger-live/pull/22522) [`e19e6cf`](https://github.com/LedgerHQ/ledger-live/commit/e19e6cf36074363d22085b6c85c54ef964eb382c) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Fix the cropped transaction name and date on a card charge funded by several assets, and round card crypto amounts like the rest of the product. A devtool action and a mock fixture now produce such a charge.
+
+### Patch Changes
+
+- Updated dependencies [[`0e98a58`](https://github.com/LedgerHQ/ledger-live/commit/0e98a58c4f313f55c088be010a360c6d85ea7d43)]:
+  - @shared/api-services@0.9.0-next.0
+
+## 0.7.0
+
+### Minor Changes
+
+- [#22149](https://github.com/LedgerHQ/ledger-live/pull/22149) [`4d1d640`](https://github.com/LedgerHQ/ledger-live/commit/4d1d64049a0bb0562a1a0c8ad2555fe967acdd7f) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Add card reward wallet endpoint and mobile reward balance view
+
+- [#22077](https://github.com/LedgerHQ/ledger-live/pull/22077) [`72367fc`](https://github.com/LedgerHQ/ledger-live/commit/72367fcf2343fa488008236f1005da589e6e3054) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Wire the card onboarding widget to real, derived onboarding data and remove the unused stub endpoint and legacy devtool mock path it replaces
+
+- [#22061](https://github.com/LedgerHQ/ledger-live/pull/22061) [`233e44e`](https://github.com/LedgerHQ/ledger-live/commit/233e44e3dd724cc9d4f14a02c7e62e39d2e9079b) Thanks [@philipptpunkt](https://github.com/philipptpunkt)! - Link a custodial wallet to the card as a funding source.
+
+  - `linkWalletToCard` posts the wallet's `addressId` to `/v1/wallet/internal/card_linked`.
+  - `getInternalWallets` now answers `addressId`, optional, which is what the link is made by.
+  - `getCardLinkedWallets` gains a `CardLinkedWallets` tag the link invalidates, and only a made link invalidates it: neither an error nor a `success: false` answer changed the set.
+
+- [#21986](https://github.com/LedgerHQ/ledger-live/pull/21986) [`6741356`](https://github.com/LedgerHQ/ledger-live/commit/67413566f84b895e6f4ae2b5d646bfc2e82c6926) Thanks [@philipptpunkt](https://github.com/philipptpunkt)! - Read the wallet the card's rewards are paid into.
+
+  - `getRewardWallet` calls `GET /v1/wallet/reward` and answers the holder's single reward wallet: id, balance, currency and whether the funds can be withdrawn.
+  - The balance stays a string, so a decimal that survived the wire is not rounded on the way in.
+  - `type` is dropped: the endpoint always answers `"REWARD"`, so it says nothing a caller could use.
+
+- [#22204](https://github.com/LedgerHQ/ledger-live/pull/22204) [`dafadf0`](https://github.com/LedgerHQ/ledger-live/commit/dafadf005a54007d5430203c11b8718c1636a6e4) Thanks [@philipptpunkt](https://github.com/philipptpunkt)! - Read the cashback a card transaction earned.
+
+  - `PayCardTransactionSchema` gains an optional `cashback`: the reward-token `amount`/`currency`, its `fiatAmount`/`fiatCurrency`, the `ratePercent` behind them, and a `status`.
+  - Amounts stay strings; `status` is a plain string, not an enum, while the provider's values are being confirmed.
+  - Optional and caught, so a charge that earned nothing is still a transaction worth listing.
+  - The mocked page pairs every settled charge with a cashback and leaves the declined and reverted ones without one.
+
+- [#21495](https://github.com/LedgerHQ/ledger-live/pull/21495) [`9652494`](https://github.com/LedgerHQ/ledger-live/commit/96524949cbf8fa1d102a0156f40004ff12a30475) Thanks [@philipptpunkt](https://github.com/philipptpunkt)! - Add `unlinkWalletFromCard` for `DELETE /v1/wallet/internal/card_linked`.
+
+  - Identifies the wallet by `addressId`, and reuses the link request/response schemas.
+  - Invalidates `CardLinkedWallets` only on `success: true`, matching `linkWalletToCard`.
+
+- [#22062](https://github.com/LedgerHQ/ledger-live/pull/22062) [`5492648`](https://github.com/LedgerHQ/ledger-live/commit/5492648988e327c8e3e6e7d5ead1e0fa2bd9929e) Thanks [@philipptpunkt](https://github.com/philipptpunkt)! - Rewrite the order the card's linked wallets are charged in.
+
+  - `updateCardWalletPriorities` puts the whole order to `/v1/wallet/internal/card_linked/priority`, each wallet named by its `addressId`.
+  - Duplicate priorities and a repeated wallet are rejected before the request is sent, as is an empty order.
+  - Only a written order invalidates the `CardLinkedWallets` tag: neither an error nor a `success: false` answer changed the order.
+
+- [#22118](https://github.com/LedgerHQ/ledger-live/pull/22118) [`a915d4a`](https://github.com/LedgerHQ/ledger-live/commit/a915d4a577dfe7bb778364c4b0269bc61203075a) Thanks [@philipptpunkt](https://github.com/philipptpunkt)! - Read the two flags the card status response gained.
+
+  - `cardAddedToDigitalWallet`: whether the card sits in Apple/Google Wallet.
+  - `isFreezable`: whether the card may be frozen, which `status` does not say.
+  - Both optional, so a tenant that answers for neither still parses. They were being dropped: zod strips what the schema does not declare.
+  - The dev tool's Card Status probe prints the parsed response, so both show there.
+
+- [#22136](https://github.com/LedgerHQ/ledger-live/pull/22136) [`eb06f77`](https://github.com/LedgerHQ/ledger-live/commit/eb06f77c9548a2e4641c37da90c34b4fcffba667) Thanks [@philipptpunkt](https://github.com/philipptpunkt)! - Answer the mocked wallet endpoints with three linked wallets, so the combined data carries three card assets.
+
+  - `GET /v1/wallet/internal` and `/card_linked` now describe three wallets on three chains (usdc/ethereum, btc/bitcoin, sol/solana) instead of one.
+  - All three pairs are in the Baanx catalog, so each row resolves to its own Ledger currency.
+  - Every wallet is linked, so the join matches all three and the balance screen has rows that price differently.
+  - Unfunded empties the balances rather than dropping the wallets.
+
+- [#22121](https://github.com/LedgerHQ/ledger-live/pull/22121) [`287f042`](https://github.com/LedgerHQ/ledger-live/commit/287f04286e4933e31e31952a3ac6485e145e34f2) Thanks [@philipptpunkt](https://github.com/philipptpunkt)! - Answer the phone wallet step from the provider alone.
+
+  - Mobile reads `cardAddedToDigitalWallet` from the card status for the onboarding step.
+  - The device answer is gone: `hasAddedCardToWallet`, its two actions and its selector leave the widget state. The Add-to-Wallet CTA now hides on the provider's answer, and the instructions scene re-asks the card status instead of recording a local yes.
+  - A tenant that does not send the flag leaves the step undone and keeps offering the CTA.
+  - The onboarding mock gained `cardAddedToDigitalWallet`, so the dev tool's wallet toggle drives the mocked endpoint and follows request mocking like every other step.
+
+- [#22301](https://github.com/LedgerHQ/ledger-live/pull/22301) [`6fe6efb`](https://github.com/LedgerHQ/ledger-live/commit/6fe6efb9f2c9211d6002dd17f4369f90390021bf) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Consume the shared Pay analytics provider across card flows.
+
+- [#22236](https://github.com/LedgerHQ/ledger-live/pull/22236) [`43e1a21`](https://github.com/LedgerHQ/ledger-live/commit/43e1a21f2060d53875256b001e054cf0b1f7b86a) Thanks [@tonykhaov](https://github.com/tonykhaov)! - Add Pay Card devtools controls for transaction and wallet balance fixtures, and answer the mocked wallet reorder with the order alone so linked assets keep the amounts they were showing while the reordered row shows its spinner.
+
+### Patch Changes
+
+- Updated dependencies [[`40d296b`](https://github.com/LedgerHQ/ledger-live/commit/40d296b822381cc5d05616acafa1bca61e500dce), [`8e556b1`](https://github.com/LedgerHQ/ledger-live/commit/8e556b198bdf546968458347b0cad3e954ed4adb), [`91531f2`](https://github.com/LedgerHQ/ledger-live/commit/91531f29e71e4e186375a5e2908ddca0c351c0ac)]:
+  - @shared/api-services@0.8.0
+  - @domain/entity-card-asset-mapping@0.7.0
+
+## 0.7.0-next.0
+
+### Minor Changes
+
+- [#22149](https://github.com/LedgerHQ/ledger-live/pull/22149) [`4d1d640`](https://github.com/LedgerHQ/ledger-live/commit/4d1d64049a0bb0562a1a0c8ad2555fe967acdd7f) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Add card reward wallet endpoint and mobile reward balance view
+
+- [#22077](https://github.com/LedgerHQ/ledger-live/pull/22077) [`72367fc`](https://github.com/LedgerHQ/ledger-live/commit/72367fcf2343fa488008236f1005da589e6e3054) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Wire the card onboarding widget to real, derived onboarding data and remove the unused stub endpoint and legacy devtool mock path it replaces
+
+- [#22061](https://github.com/LedgerHQ/ledger-live/pull/22061) [`233e44e`](https://github.com/LedgerHQ/ledger-live/commit/233e44e3dd724cc9d4f14a02c7e62e39d2e9079b) Thanks [@philipptpunkt](https://github.com/philipptpunkt)! - Link a custodial wallet to the card as a funding source.
+
+  - `linkWalletToCard` posts the wallet's `addressId` to `/v1/wallet/internal/card_linked`.
+  - `getInternalWallets` now answers `addressId`, optional, which is what the link is made by.
+  - `getCardLinkedWallets` gains a `CardLinkedWallets` tag the link invalidates, and only a made link invalidates it: neither an error nor a `success: false` answer changed the set.
+
+- [#21986](https://github.com/LedgerHQ/ledger-live/pull/21986) [`6741356`](https://github.com/LedgerHQ/ledger-live/commit/67413566f84b895e6f4ae2b5d646bfc2e82c6926) Thanks [@philipptpunkt](https://github.com/philipptpunkt)! - Read the wallet the card's rewards are paid into.
+
+  - `getRewardWallet` calls `GET /v1/wallet/reward` and answers the holder's single reward wallet: id, balance, currency and whether the funds can be withdrawn.
+  - The balance stays a string, so a decimal that survived the wire is not rounded on the way in.
+  - `type` is dropped: the endpoint always answers `"REWARD"`, so it says nothing a caller could use.
+
+- [#22204](https://github.com/LedgerHQ/ledger-live/pull/22204) [`dafadf0`](https://github.com/LedgerHQ/ledger-live/commit/dafadf005a54007d5430203c11b8718c1636a6e4) Thanks [@philipptpunkt](https://github.com/philipptpunkt)! - Read the cashback a card transaction earned.
+
+  - `PayCardTransactionSchema` gains an optional `cashback`: the reward-token `amount`/`currency`, its `fiatAmount`/`fiatCurrency`, the `ratePercent` behind them, and a `status`.
+  - Amounts stay strings; `status` is a plain string, not an enum, while the provider's values are being confirmed.
+  - Optional and caught, so a charge that earned nothing is still a transaction worth listing.
+  - The mocked page pairs every settled charge with a cashback and leaves the declined and reverted ones without one.
+
+- [#21495](https://github.com/LedgerHQ/ledger-live/pull/21495) [`9652494`](https://github.com/LedgerHQ/ledger-live/commit/96524949cbf8fa1d102a0156f40004ff12a30475) Thanks [@philipptpunkt](https://github.com/philipptpunkt)! - Add `unlinkWalletFromCard` for `DELETE /v1/wallet/internal/card_linked`.
+
+  - Identifies the wallet by `addressId`, and reuses the link request/response schemas.
+  - Invalidates `CardLinkedWallets` only on `success: true`, matching `linkWalletToCard`.
+
+- [#22062](https://github.com/LedgerHQ/ledger-live/pull/22062) [`5492648`](https://github.com/LedgerHQ/ledger-live/commit/5492648988e327c8e3e6e7d5ead1e0fa2bd9929e) Thanks [@philipptpunkt](https://github.com/philipptpunkt)! - Rewrite the order the card's linked wallets are charged in.
+
+  - `updateCardWalletPriorities` puts the whole order to `/v1/wallet/internal/card_linked/priority`, each wallet named by its `addressId`.
+  - Duplicate priorities and a repeated wallet are rejected before the request is sent, as is an empty order.
+  - Only a written order invalidates the `CardLinkedWallets` tag: neither an error nor a `success: false` answer changed the order.
+
+- [#22118](https://github.com/LedgerHQ/ledger-live/pull/22118) [`a915d4a`](https://github.com/LedgerHQ/ledger-live/commit/a915d4a577dfe7bb778364c4b0269bc61203075a) Thanks [@philipptpunkt](https://github.com/philipptpunkt)! - Read the two flags the card status response gained.
+
+  - `cardAddedToDigitalWallet`: whether the card sits in Apple/Google Wallet.
+  - `isFreezable`: whether the card may be frozen, which `status` does not say.
+  - Both optional, so a tenant that answers for neither still parses. They were being dropped: zod strips what the schema does not declare.
+  - The dev tool's Card Status probe prints the parsed response, so both show there.
+
+- [#22136](https://github.com/LedgerHQ/ledger-live/pull/22136) [`eb06f77`](https://github.com/LedgerHQ/ledger-live/commit/eb06f77c9548a2e4641c37da90c34b4fcffba667) Thanks [@philipptpunkt](https://github.com/philipptpunkt)! - Answer the mocked wallet endpoints with three linked wallets, so the combined data carries three card assets.
+
+  - `GET /v1/wallet/internal` and `/card_linked` now describe three wallets on three chains (usdc/ethereum, btc/bitcoin, sol/solana) instead of one.
+  - All three pairs are in the Baanx catalog, so each row resolves to its own Ledger currency.
+  - Every wallet is linked, so the join matches all three and the balance screen has rows that price differently.
+  - Unfunded empties the balances rather than dropping the wallets.
+
+- [#22121](https://github.com/LedgerHQ/ledger-live/pull/22121) [`287f042`](https://github.com/LedgerHQ/ledger-live/commit/287f04286e4933e31e31952a3ac6485e145e34f2) Thanks [@philipptpunkt](https://github.com/philipptpunkt)! - Answer the phone wallet step from the provider alone.
+
+  - Mobile reads `cardAddedToDigitalWallet` from the card status for the onboarding step.
+  - The device answer is gone: `hasAddedCardToWallet`, its two actions and its selector leave the widget state. The Add-to-Wallet CTA now hides on the provider's answer, and the instructions scene re-asks the card status instead of recording a local yes.
+  - A tenant that does not send the flag leaves the step undone and keeps offering the CTA.
+  - The onboarding mock gained `cardAddedToDigitalWallet`, so the dev tool's wallet toggle drives the mocked endpoint and follows request mocking like every other step.
+
+- [#22301](https://github.com/LedgerHQ/ledger-live/pull/22301) [`6fe6efb`](https://github.com/LedgerHQ/ledger-live/commit/6fe6efb9f2c9211d6002dd17f4369f90390021bf) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Consume the shared Pay analytics provider across card flows.
+
+- [#22236](https://github.com/LedgerHQ/ledger-live/pull/22236) [`43e1a21`](https://github.com/LedgerHQ/ledger-live/commit/43e1a21f2060d53875256b001e054cf0b1f7b86a) Thanks [@tonykhaov](https://github.com/tonykhaov)! - Add Pay Card devtools controls for transaction and wallet balance fixtures, and answer the mocked wallet reorder with the order alone so linked assets keep the amounts they were showing while the reordered row shows its spinner.
+
+### Patch Changes
+
+- Updated dependencies [[`40d296b`](https://github.com/LedgerHQ/ledger-live/commit/40d296b822381cc5d05616acafa1bca61e500dce), [`8e556b1`](https://github.com/LedgerHQ/ledger-live/commit/8e556b198bdf546968458347b0cad3e954ed4adb), [`91531f2`](https://github.com/LedgerHQ/ledger-live/commit/91531f29e71e4e186375a5e2908ddca0c351c0ac)]:
+  - @shared/api-services@0.8.0-next.0
+  - @domain/entity-card-asset-mapping@0.7.0-next.0
+
+## 0.6.0
+
+### Minor Changes
+
+- [#21707](https://github.com/LedgerHQ/ledger-live/pull/21707) [`8f62cdb`](https://github.com/LedgerHQ/ledger-live/commit/8f62cdbb6d93e207efd7e551af65a41953d28242) Thanks [@tonykhaov](https://github.com/tonykhaov)! - Add View/Hide and a 3D flip for card numbers.
+
+- [#21681](https://github.com/LedgerHQ/ledger-live/pull/21681) [`de19b3e`](https://github.com/LedgerHQ/ledger-live/commit/de19b3e4e56a0c28fcc1a3ca929059e84fc7bebf) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Add freeze/unfreeze confirmation error handling with retry
+
+- [#21569](https://github.com/LedgerHQ/ledger-live/pull/21569) [`799219e`](https://github.com/LedgerHQ/ledger-live/commit/799219e262e80a339272113ea164fa506243b438) Thanks [@philipptpunkt](https://github.com/philipptpunkt)! - Resolve a card-linked wallet to the Ledger currency it holds.
+
+  - New `@domain/entity-card-asset-mapping` maps a card provider's `{currency}.{network}` id onto a Ledger currency id. `baanxCatalog.ts` holds Baanx's, covering USDT, USDC, BTC, ETH, XRP, SOL and LTC; a second provider is a second catalog beside it.
+  - Several of Baanx's keys map onto one currency: its docs name the chain, its sandbox has answered with the ticker repeated, and both resolve.
+  - `getCardLinkedWallets` attaches `ledgerId` in its transform, so every consumer reads one answer rather than mapping again.
+  - The join and the devtool carry it through; an unmapped pair has no `ledgerId` at all rather than resolving to a wrong currency.
+  - A "Currency Mapping" screen in the devtool lists the whole catalog, scrollable both ways, so a gap can be read against it.
+
+- [#22011](https://github.com/LedgerHQ/ledger-live/pull/22011) [`e37413b`](https://github.com/LedgerHQ/ledger-live/commit/e37413b588873a1a2a028ebf4c1971e4fa92ed2a) Thanks [@philipptpunkt](https://github.com/philipptpunkt)! - Show the card's PIN without ever handling the digits.
+
+  - `createCardPinToken` posts to `/v1/card/pin/token` and answers a single-use token and the `imageUrl` that renders the PIN, so the digits never reach the app as a value.
+  - A mutation, like `createCardDetailsToken`: the token is spent once the image has been read, so the answer must never be served from a cache. Dispatch with `track: false`.
+  - `customCss` takes the two colours this endpoint documents. Anything else — the card details image's four included — is dropped on parse and never sent.
+
+- [#21996](https://github.com/LedgerHQ/ledger-live/pull/21996) [`9e61582`](https://github.com/LedgerHQ/ledger-live/commit/9e61582edfcbb98046d0f74111ccf4061ec44bb3) Thanks [@philipptpunkt](https://github.com/philipptpunkt)! - Expose the provider's hosted page for setting or changing the card PIN.
+
+  - `createCardSetPinToken` posts to `/v1/card/set-pin/token` and answers a single-use token and the `hostedPageUrl` that spends it.
+  - A mutation, like `createCardDetailsToken`: the token is spent when the page opens, so the answer must never be served from a cache. Dispatch with `track: false`.
+  - `hostedPageUrl` and `redirectUrl` must be `https:` — the app opens one and the provider navigates to the other.
+  - `redirectUrl` and `isEmbedded: true` cannot be asked for together: an embedded page posts a message instead of navigating.
+  - `customCss` carries the provider's seven documented styling fields. No caller styles the page yet; the names and types are the API reference's, unverified against a live response.
+
+- [#21675](https://github.com/LedgerHQ/ledger-live/pull/21675) [`3f34609`](https://github.com/LedgerHQ/ledger-live/commit/3f34609edecc5ae85a9a9ac1b76ab47e30a9c66e) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Mock card-management HTTP with MSW in tests
+
+- [#21663](https://github.com/LedgerHQ/ledger-live/pull/21663) [`c6f7bfe`](https://github.com/LedgerHQ/ledger-live/commit/c6f7bfead8593c148fe6e3d177ff8dd734728f5a) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Mark a frozen pay card on the card visual: the card face fades out behind a centered snow `Spot`, read from the same card status the freeze tile uses. The features/flow jest projects now compile `@ledgerhq/lumen-utils-shared` instead of leaving its ESM untransformed, so views can use `cn`.
+
+- [#21918](https://github.com/LedgerHQ/ledger-live/pull/21918) [`fcc2ac4`](https://github.com/LedgerHQ/ledger-live/commit/fcc2ac4c5ed270fb63df4c0079068ad6dac94612) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Sign a mock Card session in and out from the Pay Card DevTool, and answer the Card endpoints from the desktop MSW worker, so the Card surfaces can be reached without the hosted login.
+
+- [#21626](https://github.com/LedgerHQ/ledger-live/pull/21626) [`eddc89e`](https://github.com/LedgerHQ/ledger-live/commit/eddc89e7b86a13aeedfc0ae4956c2dcd08494e5f) Thanks [@philipptpunkt](https://github.com/philipptpunkt)! - Show and drive the derived card onboarding status from the Card / Pay devtool.
+
+  - A "Card onboarding" screen: a `Stepper` for the count, every step by the id the app keys it on, and the derived answer printed raw so a step can be traced to the response behind it.
+  - Each step a request decides carries a toggle. It sets what that endpoint answers, so the step follows on the next read and holds until it is cleared. The phone wallet step is answered on the device; the purchase step is read-only while nothing answers it.
+  - An endpoint answers from the provider until its toggle is used, so one step can be held while the rest stay real, and "Use the real answers" hands them all back.
+  - `@domain/api-card-management/mock/card-onboarding-status` holds those answers and the responses that carry them; the mobile MSW handlers read it before falling back to what they answered before.
+  - Mocking is started by an env var, so without it the screen says so instead of offering a toggle that would set an answer nothing reads.
+  - The hook gains `refresh`, which re-asks all three sources: the screen asks on open and on demand.
+
+- [#21872](https://github.com/LedgerHQ/ledger-live/pull/21872) [`37f5759`](https://github.com/LedgerHQ/ledger-live/commit/37f57595f11d40562914794645cb3c7f6e55dc8b) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Read the card transactions and give each one its spend category.
+
+  - `useCardTransactionsViewModel` reads the first page of `GET /v1/card/transactions` while a session is live, and hands each transaction its category and that category's translated label.
+  - `mccCategory` is now the closed set the provider documents (`PayCardTransactionCategory`), and a grouping it never named reads as `MISC` so one new label cannot fail a whole page.
+  - `mockPayCardTransactions` answers a page covering every category, served by the desktop and mobile MSW workers on `GET /v1/card/transactions`.
+
+- [#21917](https://github.com/LedgerHQ/ledger-live/pull/21917) [`a2a0288`](https://github.com/LedgerHQ/ledger-live/commit/a2a028844dbfbfa019f1f971bf6fdbed9005b9ec) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Show card transactions on the Pay Card panel as a list of items, with a subheader when the list is not empty.
+
+- [#21627](https://github.com/LedgerHQ/ledger-live/pull/21627) [`8b3320d`](https://github.com/LedgerHQ/ledger-live/commit/8b3320d7aab0ff25eeb8930dafa536fb94962c79) Thanks [@philipptpunkt](https://github.com/philipptpunkt)! - Add `getCardTransactions` for `GET /v1/card/transactions`.
+
+  - Newest first, paged by number. The provider answers with a bare array, so a short page is how a caller learns it reached the end.
+  - Narrowed to what a transaction list shows. The card and processor ids, the MCC number, the conversion rates and the funding sources are left undeclared, so Zod drops them before they reach the cache.
+  - `declineReason` accepts the `""` the provider sends on a transaction that was not declined.
+  - `dateFrom` and `dateTo` are validated as a pair before the request goes out, because the provider rejects one without the other.
+
+- [#21635](https://github.com/LedgerHQ/ledger-live/pull/21635) [`e65a6b3`](https://github.com/LedgerHQ/ledger-live/commit/e65a6b3e67e271343b7029613498176b1da2d7d2) Thanks [@philipptpunkt](https://github.com/philipptpunkt)! - Add `getWalletHistory` for `GET /v1/wallet/history`.
+
+  - One wallet at a time, newest first, ten to a page. A card has several linked, so reading them all means one call per wallet.
+  - `walletCurrency` is required for an internal wallet and checked before the request goes out, because the provider errors without it.
+  - `sign` is lowercase here and uppercase on a card transaction. The schema keeps the wire's own case rather than hiding the difference from whatever has to reconcile the two.
+
+- [#21947](https://github.com/LedgerHQ/ledger-live/pull/21947) [`9d0b721`](https://github.com/LedgerHQ/ledger-live/commit/9d0b721dbfd8b71d32d2d16db22ad8e54f45f541) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Add the mobile Pay Card transaction detail sheet with tracking and copyable transaction IDs.
+
+### Patch Changes
+
+- Updated dependencies [[`799219e`](https://github.com/LedgerHQ/ledger-live/commit/799219e262e80a339272113ea164fa506243b438)]:
+  - @domain/entity-card-asset-mapping@0.6.0
+  - @shared/api-services@0.7.0
+
+## 0.6.0-next.0
+
+### Minor Changes
+
+- [#21707](https://github.com/LedgerHQ/ledger-live/pull/21707) [`8f62cdb`](https://github.com/LedgerHQ/ledger-live/commit/8f62cdbb6d93e207efd7e551af65a41953d28242) Thanks [@tonykhaov](https://github.com/tonykhaov)! - Add View/Hide and a 3D flip for card numbers.
+
+- [#21681](https://github.com/LedgerHQ/ledger-live/pull/21681) [`de19b3e`](https://github.com/LedgerHQ/ledger-live/commit/de19b3e4e56a0c28fcc1a3ca929059e84fc7bebf) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Add freeze/unfreeze confirmation error handling with retry
+
+- [#21569](https://github.com/LedgerHQ/ledger-live/pull/21569) [`799219e`](https://github.com/LedgerHQ/ledger-live/commit/799219e262e80a339272113ea164fa506243b438) Thanks [@philipptpunkt](https://github.com/philipptpunkt)! - Resolve a card-linked wallet to the Ledger currency it holds.
+
+  - New `@domain/entity-card-asset-mapping` maps a card provider's `{currency}.{network}` id onto a Ledger currency id. `baanxCatalog.ts` holds Baanx's, covering USDT, USDC, BTC, ETH, XRP, SOL and LTC; a second provider is a second catalog beside it.
+  - Several of Baanx's keys map onto one currency: its docs name the chain, its sandbox has answered with the ticker repeated, and both resolve.
+  - `getCardLinkedWallets` attaches `ledgerId` in its transform, so every consumer reads one answer rather than mapping again.
+  - The join and the devtool carry it through; an unmapped pair has no `ledgerId` at all rather than resolving to a wrong currency.
+  - A "Currency Mapping" screen in the devtool lists the whole catalog, scrollable both ways, so a gap can be read against it.
+
+- [#22011](https://github.com/LedgerHQ/ledger-live/pull/22011) [`e37413b`](https://github.com/LedgerHQ/ledger-live/commit/e37413b588873a1a2a028ebf4c1971e4fa92ed2a) Thanks [@philipptpunkt](https://github.com/philipptpunkt)! - Show the card's PIN without ever handling the digits.
+
+  - `createCardPinToken` posts to `/v1/card/pin/token` and answers a single-use token and the `imageUrl` that renders the PIN, so the digits never reach the app as a value.
+  - A mutation, like `createCardDetailsToken`: the token is spent once the image has been read, so the answer must never be served from a cache. Dispatch with `track: false`.
+  - `customCss` takes the two colours this endpoint documents. Anything else — the card details image's four included — is dropped on parse and never sent.
+
+- [#21996](https://github.com/LedgerHQ/ledger-live/pull/21996) [`9e61582`](https://github.com/LedgerHQ/ledger-live/commit/9e61582edfcbb98046d0f74111ccf4061ec44bb3) Thanks [@philipptpunkt](https://github.com/philipptpunkt)! - Expose the provider's hosted page for setting or changing the card PIN.
+
+  - `createCardSetPinToken` posts to `/v1/card/set-pin/token` and answers a single-use token and the `hostedPageUrl` that spends it.
+  - A mutation, like `createCardDetailsToken`: the token is spent when the page opens, so the answer must never be served from a cache. Dispatch with `track: false`.
+  - `hostedPageUrl` and `redirectUrl` must be `https:` — the app opens one and the provider navigates to the other.
+  - `redirectUrl` and `isEmbedded: true` cannot be asked for together: an embedded page posts a message instead of navigating.
+  - `customCss` carries the provider's seven documented styling fields. No caller styles the page yet; the names and types are the API reference's, unverified against a live response.
+
+- [#21675](https://github.com/LedgerHQ/ledger-live/pull/21675) [`3f34609`](https://github.com/LedgerHQ/ledger-live/commit/3f34609edecc5ae85a9a9ac1b76ab47e30a9c66e) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Mock card-management HTTP with MSW in tests
+
+- [#21663](https://github.com/LedgerHQ/ledger-live/pull/21663) [`c6f7bfe`](https://github.com/LedgerHQ/ledger-live/commit/c6f7bfead8593c148fe6e3d177ff8dd734728f5a) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Mark a frozen pay card on the card visual: the card face fades out behind a centered snow `Spot`, read from the same card status the freeze tile uses. The features/flow jest projects now compile `@ledgerhq/lumen-utils-shared` instead of leaving its ESM untransformed, so views can use `cn`.
+
+- [#21918](https://github.com/LedgerHQ/ledger-live/pull/21918) [`fcc2ac4`](https://github.com/LedgerHQ/ledger-live/commit/fcc2ac4c5ed270fb63df4c0079068ad6dac94612) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Sign a mock Card session in and out from the Pay Card DevTool, and answer the Card endpoints from the desktop MSW worker, so the Card surfaces can be reached without the hosted login.
+
+- [#21626](https://github.com/LedgerHQ/ledger-live/pull/21626) [`eddc89e`](https://github.com/LedgerHQ/ledger-live/commit/eddc89e7b86a13aeedfc0ae4956c2dcd08494e5f) Thanks [@philipptpunkt](https://github.com/philipptpunkt)! - Show and drive the derived card onboarding status from the Card / Pay devtool.
+
+  - A "Card onboarding" screen: a `Stepper` for the count, every step by the id the app keys it on, and the derived answer printed raw so a step can be traced to the response behind it.
+  - Each step a request decides carries a toggle. It sets what that endpoint answers, so the step follows on the next read and holds until it is cleared. The phone wallet step is answered on the device; the purchase step is read-only while nothing answers it.
+  - An endpoint answers from the provider until its toggle is used, so one step can be held while the rest stay real, and "Use the real answers" hands them all back.
+  - `@domain/api-card-management/mock/card-onboarding-status` holds those answers and the responses that carry them; the mobile MSW handlers read it before falling back to what they answered before.
+  - Mocking is started by an env var, so without it the screen says so instead of offering a toggle that would set an answer nothing reads.
+  - The hook gains `refresh`, which re-asks all three sources: the screen asks on open and on demand.
+
+- [#21872](https://github.com/LedgerHQ/ledger-live/pull/21872) [`37f5759`](https://github.com/LedgerHQ/ledger-live/commit/37f57595f11d40562914794645cb3c7f6e55dc8b) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Read the card transactions and give each one its spend category.
+
+  - `useCardTransactionsViewModel` reads the first page of `GET /v1/card/transactions` while a session is live, and hands each transaction its category and that category's translated label.
+  - `mccCategory` is now the closed set the provider documents (`PayCardTransactionCategory`), and a grouping it never named reads as `MISC` so one new label cannot fail a whole page.
+  - `mockPayCardTransactions` answers a page covering every category, served by the desktop and mobile MSW workers on `GET /v1/card/transactions`.
+
+- [#21917](https://github.com/LedgerHQ/ledger-live/pull/21917) [`a2a0288`](https://github.com/LedgerHQ/ledger-live/commit/a2a028844dbfbfa019f1f971bf6fdbed9005b9ec) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Show card transactions on the Pay Card panel as a list of items, with a subheader when the list is not empty.
+
+- [#21627](https://github.com/LedgerHQ/ledger-live/pull/21627) [`8b3320d`](https://github.com/LedgerHQ/ledger-live/commit/8b3320d7aab0ff25eeb8930dafa536fb94962c79) Thanks [@philipptpunkt](https://github.com/philipptpunkt)! - Add `getCardTransactions` for `GET /v1/card/transactions`.
+
+  - Newest first, paged by number. The provider answers with a bare array, so a short page is how a caller learns it reached the end.
+  - Narrowed to what a transaction list shows. The card and processor ids, the MCC number, the conversion rates and the funding sources are left undeclared, so Zod drops them before they reach the cache.
+  - `declineReason` accepts the `""` the provider sends on a transaction that was not declined.
+  - `dateFrom` and `dateTo` are validated as a pair before the request goes out, because the provider rejects one without the other.
+
+- [#21635](https://github.com/LedgerHQ/ledger-live/pull/21635) [`e65a6b3`](https://github.com/LedgerHQ/ledger-live/commit/e65a6b3e67e271343b7029613498176b1da2d7d2) Thanks [@philipptpunkt](https://github.com/philipptpunkt)! - Add `getWalletHistory` for `GET /v1/wallet/history`.
+
+  - One wallet at a time, newest first, ten to a page. A card has several linked, so reading them all means one call per wallet.
+  - `walletCurrency` is required for an internal wallet and checked before the request goes out, because the provider errors without it.
+  - `sign` is lowercase here and uppercase on a card transaction. The schema keeps the wire's own case rather than hiding the difference from whatever has to reconcile the two.
+
+- [#21947](https://github.com/LedgerHQ/ledger-live/pull/21947) [`9d0b721`](https://github.com/LedgerHQ/ledger-live/commit/9d0b721dbfd8b71d32d2d16db22ad8e54f45f541) Thanks [@mcayuelas-ledger](https://github.com/mcayuelas-ledger)! - Add the mobile Pay Card transaction detail sheet with tracking and copyable transaction IDs.
+
+### Patch Changes
+
+- Updated dependencies [[`799219e`](https://github.com/LedgerHQ/ledger-live/commit/799219e262e80a339272113ea164fa506243b438)]:
+  - @domain/entity-card-asset-mapping@0.6.0-next.0
+  - @shared/api-services@0.7.0
+
+<!-- changelog-pruned: older entries were removed to keep this file small. Full history is in `git log -p CHANGELOG.md` and in the GitHub release for each version. -->

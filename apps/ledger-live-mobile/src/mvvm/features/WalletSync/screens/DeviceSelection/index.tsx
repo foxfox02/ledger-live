@@ -1,3 +1,4 @@
+import { TrackScreen } from "@shared/analytics-react";
 import React, { useCallback, useState, memo } from "react";
 import { useIsFocused, useNavigation } from "@react-navigation/native";
 import { Trans } from "~/context/Locale";
@@ -5,7 +6,6 @@ import { Device } from "@ledgerhq/live-common/hw/actions/types";
 import { Flex, Text } from "@ledgerhq/native-ui";
 import { ScreenName } from "~/const";
 import SelectDevice2, { SetHeaderOptionsRequest } from "~/components/SelectDevice2";
-import TrackScreen from "~/analytics/TrackScreen";
 import DeviceActionModal from "~/components/DeviceActionModal";
 import {
   BaseComposite,
@@ -46,6 +46,9 @@ type ChooseDeviceProps = Props & {
 const request = {
   appName: TRUSTCHAIN_APP_NAME,
 };
+
+const DEVICE_LIST_EDGES = ["left", "right", "top"] as const;
+const PAIRING_FLOW_EDGES = ["left", "right", "top", "bottom"] as const;
 
 const WalletSyncActivationDeviceSelection: React.FC<ChooseDeviceProps> = ({
   goToFollowInstructions,
@@ -105,7 +108,10 @@ const WalletSyncActivationDeviceSelection: React.FC<ChooseDeviceProps> = ({
   if (!isFocused) return null;
 
   return (
-    <SafeAreaView edges={["left", "right", "top"]} style={{ flex: 1 }}>
+    <SafeAreaView
+      edges={isHeaderOverridden ? PAIRING_FLOW_EDGES : DEVICE_LIST_EDGES}
+      style={{ flex: 1 }}
+    >
       <TrackScreen category="Manager" name="ChooseDevice" />
       {!isHeaderOverridden ? (
         <Flex px={16} pb={8}>

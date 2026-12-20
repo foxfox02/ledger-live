@@ -1,38 +1,41 @@
 import Config from "react-native-config";
-import { configureStore, createListenerMiddleware, type StoreEnhancer } from "@reduxjs/toolkit";
+import RNRestart from "react-native-restart";
+import { configureStore, type StoreEnhancer } from "@reduxjs/toolkit";
 import { setupListeners } from "@reduxjs/toolkit/query";
-import { authApiExtra } from "@shared/auth";
-import { AuthSDK } from "@ledgerhq/ledger-auth";
-import { LkrpIdentityProvider } from "@ledgerhq/ledger-key-ring-protocol";
-import NetInfo from "@react-native-community/netinfo";
-import { Platform } from "react-native";
-import VersionNumber from "react-native-version-number";
+import { createAppConfigMiddleware } from "@shared/app-config";
+import { createLiveConfigOverridesMiddleware } from "@shared/live-config-overrides";
+import { LiveConfig } from "@ledgerhq/live-config/LiveConfig";
 import reducers from "~/reducers";
+import { subscribeToNetworkState } from "@shared/network-status";
 import { rebootMiddleware } from "~/middleware/rebootMiddleware";
 import { rozeniteDevToolsEnhancer } from "@rozenite/redux-devtools-plugin";
-import { applyLlmRTKApiMiddlewares } from "~/context/rtkQueryApi";
-import { setupCryptoAssetsStore } from "~/config/bridge-setup";
-import { setupRecentAddressesStore } from "LLM/storage/recentAddresses";
-import { createIdentitiesSyncMiddleware, pushDevicesApiExtra } from "@domain/api-push-devices";
+import { apiServices, applyLlmRTKApiMiddlewares } from "~/context/rtkQueryApi";
+import { setupCryptoAssetsStore, setupRateLookups } from "~/config/bridge-setup";
+import { setSwapQuotesStore } from "@ledgerhq/live-common/wallet-api/Exchange/quotes/state-manager/store";
+import { connectRecentAddressesStore } from "@domain/entity-recent-addresses";
+import { syncFirmwareDistributionSalt } from "@ledgerhq/live-dmk-shared";
+import { setFirmwareDistributionSalt } from "@ledgerhq/live-dmk-mobile";
+import { setIdentitiesStore } from "@ledgerhq/live-common/device/firmwareDistributionSalt";
+import { recentAddressesSelector } from "~/reducers/wallet";
+import { createIdentitiesSyncMiddleware } from "@domain/api-push-devices";
+import { accountDataExtra } from "@domain/api-account-data";
+import { accountDataSources, connectAccounts } from "~/config/account-data-setup";
 import { State } from "~/reducers/types";
-import { canPushDeviceIdsSelector, languageSelector } from "~/reducers/settings";
+import { canPushDeviceIdsSelector } from "~/reducers/settings";
 import { getEnv } from "@shared/env";
-import { calApiExtra } from "@domain/api-currency-token";
-import { cvsApiExtra } from "@domain/api-currency-fiat";
-import { marketSentimentApiExtra } from "@domain/api-market-sentiment";
-import { altcoinsSentimentApiExtra } from "@domain/api-altcoins-sentiment";
-import { payCardApiExtra } from "@domain/api-pay-card";
-import { createFeatureFlagsMiddleware, type PartialFeatures } from "@shared/feature-flags";
-import { fetchRemoteFlags } from "~/firebase/remoteConfig";
-import { createPkcePairWithExpoCrypto } from "~/helpers/pkce";
-
-// This listenerMiddleware is cross-scope as it is preferable to have one instance per store
-// Source: https://github.com/reduxjs/redux-toolkit/discussions/3665
-const listenerMiddleware = createListenerMiddleware<State>();
+import { cardApi } from "@shared/api-services";
+import { configureCardSessionRenewal } from "@features/platform-card";
+import { setSignedIn } from "@features/flow-pay-card-auth/state";
+import { appConfig, appConfigSession } from "~/setup";
+import { sleepingListener } from "./sleepingListener";
+import { createMobileFeatureFlagsMiddleware } from "./middleware/feature-flags";
+import { createMobileCountervaluesMiddleware } from "./middleware/countervalues";
+import { createMobileAuthMiddleware } from "./middleware/auth";
+import { devToolsSanitizers } from "./devToolsSanitizers";
 
 export const store = configureStore({
   reducer: reducers,
-  devTools: !!Config.DEBUG_RNDEBUGGER,
+  devTools: Config.DEBUG_RNDEBUGGER ? devToolsSanitizers : false,
   middleware: getDefaultMiddleware =>
     applyLlmRTKApiMiddlewares(
       getDefaultMiddleware({
@@ -40,50 +43,18 @@ export const store = configureStore({
         immutableCheck: false,
         thunk: {
           extraArgument: {
-            ...calApiExtra({
-              calServiceUrl: getEnv("CAL_SERVICE_URL"),
-              ledgerClientVersion: getEnv("LEDGER_CLIENT_VERSION"),
-            }),
-            ...cvsApiExtra({
-              countervaluesServiceUrl: getEnv("LEDGER_COUNTERVALUES_API"),
-            }),
-            ...marketSentimentApiExtra({
-              coinMarketCapApiUrl: getEnv("CMC_API_URL"),
-            }),
-            ...altcoinsSentimentApiExtra({
-              coinMarketCapApiUrl: getEnv("CMC_API_URL"),
-            }),
-            ...pushDevicesApiExtra({
-              pushDevicesServiceUrl: getEnv("PUSH_DEVICES_SERVICE_URL"),
-              ledgerClientVersion: getEnv("LEDGER_CLIENT_VERSION"),
-            }),
-            ...payCardApiExtra({
-              // LIVE-33829: force mocks until Pay Card API base URL is wired.
-              payCardApiMocksEnabled: true,
-            }),
-            ...authApiExtra({
-              authFeatureId: "lwmAuth",
-              startListening: listenerMiddleware.startListening,
-              providerParams: {
-                identityProvider: new LkrpIdentityProvider<State>({
-                  startListening: listenerMiddleware.startListening,
-                }),
-              },
-              createAuthProvider: (environment, { identityProvider }) =>
-                new AuthSDK(
-                  {
-                    clientId: getEnv("LEDGER_AUTH_CLIENT_ID"),
-                    keycloakBaseUrl: getEnv(`LEDGER_AUTH_KEYCLOAK_BASE_URL_${environment}`),
-                    keycloakRealm: getEnv("LEDGER_AUTH_KEYCLOAK_REALM"),
-                    disablePkce: true,
-                  },
-                  { provider: identityProvider, createPkcePair: createPkcePairWithExpoCrypto },
-                ),
-            }),
+            ...accountDataExtra(
+              accountDataSources(
+                (): State => store.getState(),
+                (action): unknown => store.dispatch(action),
+              ),
+            ),
+            ...apiServices.createExtra({ ledgerClientVersion: getEnv("LEDGER_CLIENT_VERSION") }),
           },
         },
-      }).prepend(listenerMiddleware.middleware),
+      }),
     )
+      .concat(createMobileAuthMiddleware(appConfig))
       .concat(rebootMiddleware)
       .concat(
         createIdentitiesSyncMiddleware({
@@ -93,37 +64,49 @@ export const store = configureStore({
         }),
       )
       .concat(
-        createFeatureFlagsMiddleware<State>({
-          resolutionConfig: {
-            platform: Platform.OS === "ios" ? "ios" : "android",
-            appVersion: VersionNumber.appVersion ?? undefined,
-            envFlags: getEnv("FEATURE_FLAGS") as PartialFeatures,
-          },
-          fetchRemoteFlags,
-          getAppLanguage: languageSelector,
+        createAppConfigMiddleware({ session: appConfigSession, reload: () => RNRestart.restart() }),
+      )
+      .concat(createMobileFeatureFlagsMiddleware())
+      .concat(
+        createLiveConfigOverridesMiddleware({
+          applyOverrides: overrides => LiveConfig.setAllOverrides(overrides),
         }),
-      ),
+      )
+      .concat(sleepingListener.middleware)
+      .concat(createMobileCountervaluesMiddleware()),
 
   enhancers: getDefaultEnhancers => {
     const enhancers = getDefaultEnhancers();
     // Type assertion needed due to Redux version compatibility types between v4 and v5
     // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-    return enhancers.concat(rozeniteDevToolsEnhancer() as StoreEnhancer);
+    return enhancers.concat(rozeniteDevToolsEnhancer(devToolsSanitizers) as StoreEnhancer);
   },
 });
 
 export type StoreType = typeof store;
 export type AppDispatch = typeof store.dispatch;
 
-setupListeners(store.dispatch, (dispatch, { onOnline, onOffline }) => {
-  const unsubscribe = NetInfo.addEventListener(state => {
+configureCardSessionRenewal({
+  dispatch: store.dispatch,
+  onCardSessionEnded: () => {
+    store.dispatch(setSignedIn(false));
+    setTimeout(() => store.dispatch(cardApi.util.resetApiState()), 0);
+  },
+});
+
+setupListeners(store.dispatch, (dispatch, { onOnline, onOffline }) =>
+  subscribeToNetworkState(state => {
     if (state.isConnected) {
       dispatch(onOnline());
     } else {
       dispatch(onOffline());
     }
-  });
-  return unsubscribe;
-});
-setupRecentAddressesStore(store);
+  }),
+);
+connectRecentAddressesStore(store, recentAddressesSelector);
+connectAccounts(store);
 setupCryptoAssetsStore(store);
+setupRateLookups();
+setSwapQuotesStore(store.dispatch);
+syncFirmwareDistributionSalt(store, setFirmwareDistributionSalt);
+setIdentitiesStore(store);

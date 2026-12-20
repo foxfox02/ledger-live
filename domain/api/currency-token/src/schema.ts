@@ -16,10 +16,22 @@ export const ApiTokenResponseSchema = z.object({
   /** Only present for Cardano native assets, used to reconstruct the full assetId. */
   token_identifier: z.string().optional(),
   live_signature: z.string().optional(),
+  categories: z.array(z.string()).nullish(),
 });
 
 /** Schema for the CAL `/v1/tokens` response: an array of tokens. */
 export const ApiResponseSchema = z.array(ApiTokenResponseSchema);
+
+/**
+ * Schema for the CAL `/v1/networks` response projected on `id,token_list_hash`. A network without
+ * tokens has no `token_list_hash`.
+ */
+export const ApiNetworkTokenListHashResponseSchema = z.array(
+  z.object({
+    id: z.string(),
+    token_list_hash: z.string().optional(),
+  }),
+);
 
 /** Schema for a persisted token entry: a {@link TokenCurrency} plus cache-restoration metadata. */
 export const PersistedTokenEntrySchema = z.object({
@@ -43,16 +55,4 @@ export const PersistedCALSchema = z.object({
   tokens: z.array(PersistedTokenEntrySchema),
   /** Mapping of currencyId to its `X-Ledger-Commit` hash. */
   hashes: z.record(z.string(), z.string()).optional(),
-});
-
-/**
- * Thunk `extraArgument` contract for the CAL token api. The app supplies the resolved CAL service
- * URL, client version and an optional logger at store configuration time, so this package owns no
- * env/config/logging dependency. The app picks the prod or staging URL — there is no staging switch
- * in here.
- */
-export const CalApiExtraSchema = z.object({
-  calServiceUrl: z.string().min(1),
-  ledgerClientVersion: z.string().min(1),
-  logger: z.custom<(...args: unknown[]) => void>().optional(),
 });

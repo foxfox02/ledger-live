@@ -1,3 +1,4 @@
+import { settingsAssetManagementInitialState } from "@domain/entity-settings-asset-management";
 import React from "react";
 import { genAccount } from "@ledgerhq/ledger-wallet-framework/mocks/account";
 import {
@@ -22,6 +23,7 @@ import type { DistributionItem } from "@ledgerhq/types-live";
 import BigNumber from "bignumber.js";
 import { AFTER_ONBOARDING_STATE } from "~/renderer/reducers/settings";
 import { useRampCatalog } from "@ledgerhq/live-common/platform/providers/RampCatalogProvider/useRampCatalog";
+import { track } from "@shared/analytics";
 import AssetDetail from "../index";
 import { MAX_ADDRESSES_PREVIEW } from "../components/AddressList/constants";
 
@@ -50,6 +52,7 @@ const TEST_ID = {
   ACTION_RECEIVE: "asset-detail-action-receive",
   ACTION_SELL: "asset-detail-action-sell",
   ACTION_SEND: "asset-detail-action-send",
+  ACTION_SWAP: "asset-detail-action-swap",
   HEADER_OPTIONS: "asset-detail-header-options-trigger",
   STAKING_SECTION: "asset-detail-staking-section",
   EARN_BANNER: "asset-detail-earn-banner",
@@ -74,7 +77,8 @@ jest.mock("LLD/features/Send/hooks/useOpenSendFlow", () => ({
   useOpenSendFlow: () => mockOpenSendFlow,
 }));
 
-jest.mock("@ledgerhq/live-common/dada-client/hooks/useInterestRatesByCurrencies", () => ({
+jest.mock("@features/platform-aggregated-assets", () => ({
+  ...jest.requireActual("@features/platform-aggregated-assets"),
   useInterestRatesByCurrencies: (...args: unknown[]) => mockUseInterestRatesByCurrencies(...args),
 }));
 
@@ -88,10 +92,18 @@ jest.mock("@ledgerhq/live-common/platform/providers/RampCatalogProvider/useRampC
 
 const mockIsCurrencyAvailable = jest.fn((_currencyId: string, _mode: "onRamp" | "offRamp") => true);
 
+const mockNavigate = jest.fn();
+
 jest.mock("react-router", () => ({
   ...jest.requireActual("react-router"),
   useParams: jest.fn(),
+  useNavigate: () => mockNavigate,
   useLocation: jest.fn(() => ({ state: null, pathname: "/asset/bitcoin", search: "", hash: "" })),
+}));
+
+jest.mock("@shared/analytics", () => ({
+  ...jest.requireActual("@shared/analytics"),
+  track: jest.fn(),
 }));
 
 jest.mock("~/renderer/actions/general", () => ({
@@ -648,6 +660,9 @@ describe("AssetDetail integration", () => {
         initialState: {
           settings: {
             ...AFTER_ONBOARDING_STATE,
+          },
+          settingsAssetManagement: {
+            ...settingsAssetManagementInitialState,
             blacklistedTokenIds: ["ethereum/erc20/usd__coin"],
           },
         },
@@ -670,6 +685,9 @@ describe("AssetDetail integration", () => {
         initialState: {
           settings: {
             ...AFTER_ONBOARDING_STATE,
+          },
+          settingsAssetManagement: {
+            ...settingsAssetManagementInitialState,
             blacklistedTokenIds: ["bitcoin"],
           },
         },
@@ -684,7 +702,9 @@ describe("AssetDetail integration", () => {
       await user.click(screen.getByTestId(TEST_ID.HIDDEN_BANNER_SHOW_ASSET));
 
       await waitFor(() => {
-        expect(store.getState().settings.blacklistedTokenIds).not.toContain("bitcoin");
+        expect(store.getState().settingsAssetManagement.blacklistedTokenIds).not.toContain(
+          "bitcoin",
+        );
       });
 
       expect(screen.queryByTestId(TEST_ID.HIDDEN_BANNER)).not.toBeInTheDocument();
@@ -1070,6 +1090,66 @@ describe("AssetDetail integration", () => {
     });
   });
 
+  describe("swap console A/B test", () => {
+    const actionTestIds = () =>
+      within(screen.getByTestId(TEST_ID.ACTION_BAR))
+        .getAllByRole("button")
+        .map(button => button.dataset.testid);
+
+    it("does not show the swap action when the A/B test is disabled", async () => {
+      mockMarket.withData(MarketMockedResponse.bitcoinDetail);
+      setupRoute("bitcoin", { list: [] });
+
+      render(<AssetDetail />);
+
+      await waitFor(() => {
+        expect(screen.getByTestId(TEST_ID.ACTION_BUY)).toBeEnabled();
+      });
+
+      expect(screen.queryByTestId(TEST_ID.ACTION_SWAP)).not.toBeInTheDocument();
+    });
+
+    it("shows the swap action first when the quick action param is on", async () => {
+      mockMarket.withData(MarketMockedResponse.bitcoinDetail);
+      setupRoute("bitcoin", { list: [] });
+
+      render(<AssetDetail />, {
+        initialState: withFlagOverrides({
+          lwdSwapConsoleAbtest: { enabled: true, params: { console: false, quickAction: true } },
+        }),
+      });
+
+      await waitFor(() => {
+        expect(screen.getByTestId(TEST_ID.ACTION_SWAP)).toBeEnabled();
+      });
+
+      expect(actionTestIds()).toEqual([
+        TEST_ID.ACTION_SWAP,
+        TEST_ID.ACTION_RECEIVE,
+        TEST_ID.ACTION_BUY,
+        TEST_ID.ACTION_SELL,
+        TEST_ID.ACTION_SEND,
+      ]);
+    });
+
+    it("does not show the swap action when the quick action param is off", async () => {
+      mockMarket.withData(MarketMockedResponse.bitcoinDetail);
+      setupRoute("bitcoin", { list: [] });
+
+      render(<AssetDetail />, {
+        initialState: withFlagOverrides({
+          lwdSwapConsoleAbtest: { enabled: true, params: { console: true, quickAction: false } },
+        }),
+      });
+
+      await waitFor(() => {
+        expect(screen.getByTestId(TEST_ID.ACTION_BUY)).toBeEnabled();
+      });
+
+      expect(screen.queryByTestId(TEST_ID.ACTION_SWAP)).not.toBeInTheDocument();
+    });
+  });
+
   describe("route params", () => {
     it("resolves a token when route id is URL-encoded", async () => {
       mockMarket.withData(MarketMockedResponse.bitcoinDetail);
@@ -1091,8 +1171,8 @@ describe("AssetDetail integration", () => {
   });
 
   describe("PnL section", () => {
-    const pnlEnabled = withFlagOverrides({
-      lwdWallet40: { enabled: true, params: { pnl: true } },
+    const wallet40Enabled = withFlagOverrides({
+      lwdWallet40: { enabled: true },
     });
 
     const setupBitcoinAsset = (accountId: string) => {
@@ -1103,23 +1183,11 @@ describe("AssetDetail integration", () => {
       return { account };
     };
 
-    it("does not render the PnL cards when the feature flag is off", async () => {
-      const { account } = setupBitcoinAsset("asset-detail-pnl-flag-off");
-
-      renderWithMockedCounterValuesProvider(<AssetDetail />, {
-        initialState: { accounts: [account], settings: AFTER_ONBOARDING_STATE },
-      });
-
-      await waitFor(() => expectHeader());
-      expect(screen.queryByRole("button", { name: /unrealised return/i })).not.toBeInTheDocument();
-      expect(screen.queryByText("Average entry price")).not.toBeInTheDocument();
-    });
-
-    it("renders both the unrealised return and average entry price cards when the feature flag is on", async () => {
+    it("renders both the unrealised return and average entry price cards", async () => {
       const { account } = setupBitcoinAsset("asset-detail-pnl-flag-on");
 
       renderWithMockedCounterValuesProvider(<AssetDetail />, {
-        initialState: { ...pnlEnabled, accounts: [account], settings: AFTER_ONBOARDING_STATE },
+        initialState: { ...wallet40Enabled, accounts: [account], settings: AFTER_ONBOARDING_STATE },
       });
 
       await waitFor(() => {
@@ -1132,7 +1200,7 @@ describe("AssetDetail integration", () => {
       const { account } = setupBitcoinAsset("asset-detail-pnl-dialog-open");
 
       const { user } = renderWithMockedCounterValuesProvider(<AssetDetail />, {
-        initialState: { ...pnlEnabled, accounts: [account], settings: AFTER_ONBOARDING_STATE },
+        initialState: { ...wallet40Enabled, accounts: [account], settings: AFTER_ONBOARDING_STATE },
       });
 
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -1151,7 +1219,7 @@ describe("AssetDetail integration", () => {
       const { account } = setupBitcoinAsset("asset-detail-pnl-dialog-close");
 
       const { user } = renderWithMockedCounterValuesProvider(<AssetDetail />, {
-        initialState: { ...pnlEnabled, accounts: [account], settings: AFTER_ONBOARDING_STATE },
+        initialState: { ...wallet40Enabled, accounts: [account], settings: AFTER_ONBOARDING_STATE },
       });
 
       const card = await screen.findByRole("button", { name: /unrealised return/i });
@@ -1161,6 +1229,123 @@ describe("AssetDetail integration", () => {
       await user.click(within(dialog).getByRole("button", { name: /close/i }));
 
       await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    });
+  });
+
+  describe("borrow CTA", () => {
+    const BORROW_CTA = "asset-detail-borrow-cta";
+    const USDC = "ethereum/erc20/usd__coin";
+    const borrowFlags = (markets: Record<string, string[]>, borrowMarketsEnabled = true) =>
+      withFlagOverrides({
+        ptxBorrowLiveApp: { enabled: true, params: { manifest_id: "borrow" } },
+        borrowMarkets: { enabled: borrowMarketsEnabled, params: { markets } },
+      });
+
+    const setupBitcoinAsset = (balance: number) => {
+      mockMarket.withData(MarketMockedResponse.bitcoinDetail);
+      const account = {
+        ...genAccount("asset-detail-borrow-account", { currency: btc }),
+        balance: new BigNumber(balance),
+      };
+      const item = buildDistributionItem({ accounts: [account] });
+      setupRoute("bitcoin", { bySlug: { bitcoin: item }, list: [item] });
+    };
+
+    it("shows the collateral CTA when the funded asset is a borrow collateral", async () => {
+      setupBitcoinAsset(100_000);
+
+      renderWithMockedCounterValuesProvider(<AssetDetail />, {
+        initialState: borrowFlags({ [USDC]: ["bitcoin"] }),
+      });
+
+      const cta = await screen.findByTestId(BORROW_CTA);
+      expect(within(cta).getByText("Crypto Loan")).toBeVisible();
+      expect(within(cta).getByText("Borrow stablecoins")).toBeVisible();
+      expect(within(cta).getByText("Borrow at competitive rates")).toBeVisible();
+      expect(within(cta).getByRole("button", { name: /Explore/ })).toBeVisible();
+      expect(within(cta).getAllByRole("button")).toHaveLength(1);
+    });
+
+    it("shows the loan CTA titled with the ticker when the funded asset is a borrowable stablecoin", async () => {
+      setupBitcoinAsset(100_000);
+
+      renderWithMockedCounterValuesProvider(<AssetDetail />, {
+        initialState: borrowFlags({ bitcoin: ["ethereum/erc20/wrapped_bitcoin"] }),
+      });
+
+      const cta = await screen.findByTestId(BORROW_CTA);
+      expect(within(cta).getByText("Borrow BTC")).toBeVisible();
+    });
+
+    it("hides the CTA when the asset balance is zero", async () => {
+      setupBitcoinAsset(0);
+
+      renderWithMockedCounterValuesProvider(<AssetDetail />, {
+        initialState: borrowFlags({ [USDC]: ["bitcoin"] }),
+      });
+
+      await waitFor(() => expectHeader());
+      expect(screen.queryByTestId(BORROW_CTA)).not.toBeInTheDocument();
+    });
+
+    it("hides the CTA when the asset is not in the borrow markets", async () => {
+      setupBitcoinAsset(100_000);
+
+      renderWithMockedCounterValuesProvider(<AssetDetail />, {
+        initialState: borrowFlags({ [USDC]: ["ethereum/erc20/wrapped_bitcoin"] }),
+      });
+
+      await waitFor(() => expectHeader());
+      expect(screen.queryByTestId(BORROW_CTA)).not.toBeInTheDocument();
+    });
+
+    it("hides the CTA when the borrowMarkets flag is disabled", async () => {
+      setupBitcoinAsset(100_000);
+
+      renderWithMockedCounterValuesProvider(<AssetDetail />, {
+        initialState: borrowFlags({ [USDC]: ["bitcoin"] }, false),
+      });
+
+      await waitFor(() => expectHeader());
+      expect(screen.queryByTestId(BORROW_CTA)).not.toBeInTheDocument();
+    });
+
+    it("tracks the impression and opens the Borrow deposit flow on Explore", async () => {
+      setupBitcoinAsset(100_000);
+
+      const { user } = renderWithMockedCounterValuesProvider(<AssetDetail />, {
+        initialState: borrowFlags({ [USDC]: ["bitcoin"] }),
+      });
+
+      const cta = await screen.findByTestId(BORROW_CTA);
+      const borrowTracking = {
+        flow: "borrow",
+        page: "Asset",
+        currency: "bitcoin",
+        role: "collateral",
+      };
+      expect(track).toHaveBeenCalledWith(
+        "banner_impression",
+        { banner: "borrow_asset_cta", ...borrowTracking },
+        { mandatory: undefined },
+      );
+
+      await user.click(within(cta).getByRole("button", { name: /Explore/ }));
+
+      expect(track).toHaveBeenCalledWith("button_clicked", {
+        button: "borrow_asset_cta",
+        ...borrowTracking,
+      });
+      expect(mockNavigate).toHaveBeenCalledTimes(1);
+      expect(mockNavigate).toHaveBeenCalledWith("/borrow", {
+        state: {
+          source: "asset_page",
+          intent: "deposit",
+          collateralCurrencyId: "bitcoin",
+          returnTo: "/asset/bitcoin",
+          openId: expect.any(String),
+        },
+      });
     });
   });
 

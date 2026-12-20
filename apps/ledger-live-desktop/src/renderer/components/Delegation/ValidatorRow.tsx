@@ -1,7 +1,7 @@
 import React, { useRef, useCallback, memo } from "react";
 import { Trans } from "react-i18next";
 import styled, { css } from "styled-components";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { Unit } from "@domain/entity-currency-unit";
 import Box from "~/renderer/components/Box";
 import Text from "~/renderer/components/Text";
@@ -99,7 +99,7 @@ const InputBox = styled(Box).attrs(() => ({
 `;
 const MaxButton = styled.button`
   background-color: ${p => p.theme.colors.primary.c80};
-  color: ${p => p.theme.colors.neutral.c00}!important;
+  color: ${p => p.theme.colors.neutral.c00} !important;
   border: none;
   border-radius: 4px;
   padding: 0px ${p => p.theme.space[2]}px;

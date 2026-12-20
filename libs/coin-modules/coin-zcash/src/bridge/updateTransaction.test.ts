@@ -1,6 +1,7 @@
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { updateTransaction } from "./updateTransaction";
 import type { Transaction } from "../types/bridge";
+import { TM_ADDRESS, UTEST_ORCHARD } from "../__tests__/fixtures/testnetAddresses";
 
 const T_ADDRESS = "t1b1Rbw2shhJkP6MCnCyxCPuyFedHrwKty8";
 const U_ADDRESS =
@@ -77,6 +78,35 @@ describe("updateTransaction", () => {
     });
   });
 
+  // Only a shielded output carries a memo, and `mapOutputs` hands the builder
+  // whatever memo the transaction holds -- so a memo must never outlive the shielded
+  // recipient it was written for.
+  describe("memo", () => {
+    it("keeps a memo addressed to a shielded recipient", () => {
+      const updated = updateTransaction(transaction(), { recipient: U_ADDRESS, memo: "hello" });
+
+      expect(updated.memo).toBe("hello");
+    });
+
+    it("drops a memo left over when the recipient turns transparent", () => {
+      const shielded = updateTransaction(transaction(), { recipient: U_ADDRESS, memo: "hello" });
+
+      const retargeted = updateTransaction(shielded, { recipient: T_ADDRESS });
+
+      expect(retargeted).not.toHaveProperty("memo");
+    });
+
+    it.each([
+      ["a transparent recipient", T_ADDRESS],
+      ["an unparseable recipient", "not-an-address"],
+      ["no recipient", ""],
+    ])("drops a memo written against %s", (_label, recipient) => {
+      const updated = updateTransaction(transaction(), { recipient, memo: "hello" });
+
+      expect(updated).not.toHaveProperty("memo");
+    });
+  });
+
   it("keeps the rest of the patch", () => {
     const updated = updateTransaction(transaction(), {
       recipient: U_ADDRESS,
@@ -85,5 +115,22 @@ describe("updateTransaction", () => {
     });
 
     expect(updated).toMatchObject({ amount: new BigNumber(42), useAllAmount: true });
+  });
+});
+
+describe("updateTransaction — testnet recipients", () => {
+  it("classifies a tm recipient as public", () => {
+    const updated = updateTransaction(transaction(), { recipient: TM_ADDRESS });
+
+    expect(updated.recipientType).toBe("public");
+    expect(updated.transferType).toBe("transparent");
+  });
+
+  it("classifies a utest Orchard recipient as private and keeps its memo", () => {
+    const updated = updateTransaction(transaction({ memo: "hi" }), { recipient: UTEST_ORCHARD });
+
+    expect(updated.recipientType).toBe("private");
+    expect(updated.transferType).toBe("transparent-to-shielded");
+    expect(updated.memo).toBe("hi");
   });
 });

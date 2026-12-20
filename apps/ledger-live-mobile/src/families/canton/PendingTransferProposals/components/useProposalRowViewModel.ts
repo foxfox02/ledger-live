@@ -1,7 +1,7 @@
 import { useTimeRemaining } from "@ledgerhq/live-common/families/canton/react";
 import type { Unit } from "@domain/entity-currency-unit";
 import { Account } from "@ledgerhq/types-live";
-import type { BigNumber } from "bignumber.js";
+import type BigNumber from "bignumber.js";
 import { useCallback } from "react";
 import { hoursAndMinutesOptionsSelector } from "~/components/DateFormat/FormatDate";
 import { useSelector } from "~/context/hooks";
@@ -23,6 +23,7 @@ type Input = {
 
 export type ProposalRowViewModel = {
   timeRemaining: string;
+  isExpired: boolean;
   formattedTime: string;
   addressToShow: string;
   amountValue: BigNumber;
@@ -36,14 +37,19 @@ export function useProposalRowViewModel({
   onRowClick,
   onOpenModal,
 }: Input): ProposalRowViewModel {
-  const { isIncoming, isExpired, contractId, sender, receiver, amount, expiresAt } = proposal;
+  const { isIncoming, contractId, sender, receiver, amount, expiresAt } = proposal;
 
-  const timeRemaining = useTimeRemaining(proposal.expiresAtMicros, isExpired);
+  const { timeRemaining, isExpired } = useTimeRemaining(
+    proposal.expiresAtMicros,
+    proposal.isExpired,
+  );
   const hoursAndMinutesOptions = useSelector(hoursAndMinutesOptionsSelector);
 
   const addressToShow = isIncoming ? sender : receiver;
   const amountValue = isIncoming ? amount : amount.negated();
-  const amountColor = isIncoming ? "success.c50" : "error.c50";
+  const directionColor = isIncoming ? "success.c50" : "error.c50";
+  // An unknown instrument's amount is coded with the "Unknown token" label, so it carries the warning.
+  const amountColor = proposal.isUnknownInstrument ? "warning.c70" : directionColor;
   const formattedTime = hoursAndMinutesOptions.format(expiresAt);
 
   const handleRowPress = useCallback(() => {
@@ -56,6 +62,7 @@ export function useProposalRowViewModel({
 
   return {
     timeRemaining,
+    isExpired,
     formattedTime,
     addressToShow,
     amountValue,

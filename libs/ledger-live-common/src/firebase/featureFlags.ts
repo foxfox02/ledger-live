@@ -1,7 +1,7 @@
 import semver from "semver";
 import { getEnv } from "@shared/env";
 import { LiveConfig } from "@ledgerhq/live-config/LiveConfig";
-import { formatToFirebaseFeatureId } from "@features/platform-feature-flags";
+import { formatToFirebaseFeatureId } from "@features/platform-feature-flags-firebase";
 import type { Feature, FeatureId, Features } from "@shared/feature-flags";
 
 type GetFeature = <T extends FeatureId>(param: {
@@ -27,11 +27,13 @@ export const checkFeatureFlagVersion = (feature: Feature) => {
         return undefined;
     }
   })();
+  const appVersion = LiveConfig.instance.appVersion;
   if (
     featureSpecificVersion &&
-    !semver.satisfies(LiveConfig.instance.appVersion, featureSpecificVersion, {
-      includePrerelease: true,
-    })
+    (appVersion === undefined ||
+      !semver.satisfies(appVersion, featureSpecificVersion, {
+        includePrerelease: true,
+      }))
   ) {
     return {
       enabledOverriddenForCurrentVersion: true,

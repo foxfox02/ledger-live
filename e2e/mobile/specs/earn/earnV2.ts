@@ -1,14 +1,18 @@
 import { Account } from "@ledgerhq/live-e2e-shared/enum/Account";
 import { Team } from "@ledgerhq/live-e2e-shared/enum/Team";
 import { setEnv } from "@shared/env";
-import { waitEarnReady } from "../../bridge/server";
-import { setTeamOwner } from "../../helpers/allure/allure-helper";
+import { waitEarnReady } from "@e2e/bridge/server";
+import { setTeamOwner } from "@e2e/helpers/allure/allure-helper";
 
-import type { ApplicationOptions } from "page";
+import type { ApplicationOptions } from "@e2e/page/index";
 import type { PartialFeatures } from "@shared/feature-flags";
+import type { TestMetaOptions } from "@e2e/models/testOptions";
+import { liveDataOnEachApp } from "@e2e/utils/seedAccounts";
 
 setEnv("DISABLE_TRANSACTION_BROADCAST", true);
 
+// Pinned so E2E_MOBILE_FEATURE_FLAGS can't downgrade earnUpselling and change the earn UI.
+// https://ledgerhq.atlassian.net/browse/LIVE-35026
 const EARN_V2_FLAGS: PartialFeatures = {
   ptxEarnUi: { enabled: true, params: { value: "v2" } },
 };
@@ -46,11 +50,37 @@ const FF_STAKE_PROGRAMS_MODAL: PartialFeatures = {
   },
 };
 
+// The earn-live-app routes deposits to /v2/{os}/deposit only when swapToEarn is enabled, so
+// deposit tests pin it instead of inheriting the Remote Config value.
+export type DepositScreen = "v1" | "v2";
+export type DepositV2Amount = { preset: "50" } | { value: string };
+
+type EarnTestOptions = TestMetaOptions & { account: Account };
+
+type EarnDepositTestOptions = EarnTestOptions & { depositScreen?: DepositScreen };
+
+const swapToEarnFlags = (depositScreen: DepositScreen): PartialFeatures => ({
+  swapToEarn: { enabled: depositScreen === "v2" },
+});
+
+const depositScreenTitle: Record<DepositScreen, string> = {
+  v1: "",
+  v2: " (deposit v2)",
+};
+
 let earnReady: Promise<string>;
 
 async function navigateToEarn() {
   await app.mainNavigation.tapWallet40Tab("earn");
   await earnReady;
+}
+
+async function enterDepositV2Amount(amount: DepositV2Amount) {
+  if ("preset" in amount) {
+    await app.earnV2Dashboard.selectAmountPresetV2(amount.preset);
+  } else {
+    await app.earnV2Dashboard.enterDepositAmountWithKeyboardV2(amount.value);
+  }
 }
 
 async function beforeAllFunction(options: ApplicationOptions) {
@@ -61,11 +91,11 @@ async function beforeAllFunction(options: ApplicationOptions) {
 
 // --- User States ---
 
-export function runIceColdStartTest(account: Account, tmsLinks: string[], tags: string[]) {
-  describe("Earn V2 - Ice cold start", () => {
+export function runIceColdStartTest(options: EarnTestOptions) {
+  const { account, tmsLinks, tags } = options;
+  describe("Earn v2", () => {
     beforeAll(async () => {
       await beforeAllFunction({
-        userdata: "skip-onboarding",
         speculosApp: account.currency.speculosApp,
         featureFlags: EARN_V2_FLAGS,
       });
@@ -74,22 +104,22 @@ export function runIceColdStartTest(account: Account, tmsLinks: string[], tags: 
     setTeamOwner(Team.EARN);
     tmsLinks.forEach(tmsLink => $TmsLink(tmsLink));
     tags.forEach(tag => $Tag(tag));
-    it("displays ice cold start page and CTA opens modular asset drawer", async () => {
+    it(`[${account.currency.testLabel}] - Earn v2 ice cold start page displays correctly`, async () => {
       await navigateToEarn();
       await app.earnV2Dashboard.verifyIceColdStartPage();
-      await app.earnV2Dashboard.clickIceColdStartEarnCTA();
-      await app.earnV2Dashboard.verifyModularAssetDrawerVisible();
+      await app.earnV2Dashboard.clickSimulateInvestmentCta();
+      await app.earnV2Dashboard.verifyEarnSimulatorVisible();
     });
   });
 }
 
-export function runColdStartTest(account: Account, tmsLinks: string[], tags: string[]) {
-  describe(`Earn V2 - Cold start - ${account.currency.ticker}`, () => {
+export function runColdStartTest(options: EarnDepositTestOptions) {
+  const { account, tmsLinks, tags, depositScreen = "v1" } = options;
+  describe("Earn v2", () => {
     beforeAll(async () => {
       await beforeAllFunction({
-        userdata: "skip-onboarding",
         speculosApp: account.currency.speculosApp,
-        featureFlags: EARN_V2_FLAGS,
+        featureFlags: { ...EARN_V2_FLAGS, ...swapToEarnFlags(depositScreen) },
         cliCommands: [liveDataCommand(account)],
         speculosForSetupOnly: true,
       });
@@ -98,22 +128,27 @@ export function runColdStartTest(account: Account, tmsLinks: string[], tags: str
     setTeamOwner(Team.EARN);
     tmsLinks.forEach(tmsLink => $TmsLink(tmsLink));
     tags.forEach(tag => $Tag(tag));
-    it(`shows ${account.currency.ticker} ready to earn and clicking CTA initiates staking`, async () => {
+    it(`[${account.currency.testLabel}] - Earn v2 cold start page shows account ready to earn${depositScreenTitle[depositScreen]}`, async () => {
       await navigateToEarn();
       await app.earnV2Dashboard.waitForColdStartPage();
       await app.earnV2Dashboard.verifyColdStartPage();
       await app.earnV2Dashboard.verifyAssetReadyToEarn(account.currency.ticker);
       await app.earnV2Dashboard.clickAssetEarnCta(account.currency.ticker);
-      await app.earnV2Dashboard.verifyEarnFlowStarted(account.currency.ticker);
+      if (depositScreen === "v2") {
+        await app.earnV2Dashboard.verifyV2DepositFlowVisible();
+        await app.earnV2Dashboard.verifyV2DepositScreenVisible();
+      } else {
+        await app.earnV2Dashboard.verifyEarnFlowStarted(account.currency.ticker);
+      }
     });
   });
 }
 
-export function runHotStartTest(account: Account, tmsLinks: string[], tags: string[]) {
-  describe(`Earn V2 - Hot start & Position - ${account.currency.ticker}`, () => {
+export function runHotStartTest(options: EarnTestOptions) {
+  const { account, tmsLinks, tags } = options;
+  describe("Earn v2", () => {
     beforeAll(async () => {
       await beforeAllFunction({
-        userdata: "skip-onboarding",
         speculosApp: account.currency.speculosApp,
         featureFlags: EARN_V2_FLAGS,
         cliCommands: [liveDataCommand(account)],
@@ -124,7 +159,7 @@ export function runHotStartTest(account: Account, tmsLinks: string[], tags: stri
     setTeamOwner(Team.EARN);
     tmsLinks.forEach(tmsLink => $TmsLink(tmsLink));
     tags.forEach(tag => $Tag(tag));
-    it(`${account.currency.ticker} hot start: rewards summary, position row -> manage -> account page`, async () => {
+    it(`[${account.currency.testLabel}] - Earn v2 hot start page shows rewards and navigates to account`, async () => {
       await navigateToEarn();
       await app.earnV2Dashboard.waitForHotStartPage();
       await app.earnV2Dashboard.verifyRewardsSummaryBoxes();
@@ -139,11 +174,11 @@ export function runHotStartTest(account: Account, tmsLinks: string[], tags: stri
 
 // --- Navigation: CTA Flows ---
 
-export function runNativeStakingCTATest(account: Account, tmsLinks: string[], tags: string[]) {
-  describe(`Earn V2 - CTA -> Native staking (${account.currency.ticker})`, () => {
+export function runNativeStakingCTATest(options: EarnTestOptions) {
+  const { account, tmsLinks, tags } = options;
+  describe("Earn v2", () => {
     beforeAll(async () => {
       await beforeAllFunction({
-        userdata: "skip-onboarding",
         speculosApp: account.currency.speculosApp,
         featureFlags: EARN_V2_FLAGS,
         cliCommands: [liveDataWithAddressCommand(account)],
@@ -154,7 +189,7 @@ export function runNativeStakingCTATest(account: Account, tmsLinks: string[], ta
     setTeamOwner(Team.EARN);
     tmsLinks.forEach(tmsLink => $TmsLink(tmsLink));
     tags.forEach(tag => $Tag(tag));
-    it(`${account.currency.ticker} earn CTA initiates staking flow`, async () => {
+    it(`[${account.currency.testLabel}] - Earn v2 CTA initiates native staking`, async () => {
       await navigateToEarn();
       await app.earnV2Dashboard.clickAssetEarnCta(account.currency.ticker);
       await app.earnV2Dashboard.verifyStakingFlowOpened(account.currency.ticker);
@@ -162,13 +197,13 @@ export function runNativeStakingCTATest(account: Account, tmsLinks: string[], ta
   });
 }
 
-export function runScyStakingCTATest(account: Account, tmsLinks: string[], tags: string[]) {
-  describe(`Earn V2 - CTA -> Earn staking (${account.currency.ticker})`, () => {
+export function runScyStakingCTATest(options: EarnDepositTestOptions) {
+  const { account, tmsLinks, tags, depositScreen = "v1" } = options;
+  describe("Earn v2", () => {
     beforeAll(async () => {
       await beforeAllFunction({
-        userdata: "skip-onboarding",
         speculosApp: account.currency.speculosApp,
-        featureFlags: EARN_V2_FLAGS,
+        featureFlags: { ...EARN_V2_FLAGS, ...swapToEarnFlags(depositScreen) },
         cliCommands: [liveDataWithAddressCommand(account)],
         speculosForSetupOnly: true,
       });
@@ -177,33 +212,38 @@ export function runScyStakingCTATest(account: Account, tmsLinks: string[], tags:
     setTeamOwner(Team.EARN);
     tmsLinks.forEach(tmsLink => $TmsLink(tmsLink));
     tags.forEach(tag => $Tag(tag));
-    it(`${account.currency.ticker} earn CTA initiates deposit flow`, async () => {
+    it(`[${account.currency.testLabel}] - Earn v2 CTA initiates deposit flow${depositScreenTitle[depositScreen]}`, async () => {
       await navigateToEarn();
       await app.earnV2Dashboard.clickAssetEarnCta(account.currency.ticker);
-      await app.earnV2Dashboard.verifyDepositFlowVisible();
+      if (depositScreen === "v2") {
+        await app.earnV2Dashboard.verifyV2DepositFlowVisible();
+      } else {
+        await app.earnV2Dashboard.verifyDepositFlowVisible();
+      }
     });
   });
 }
 
 // --- Partner Dapp Flows ---
 
-export function runPartnerDappCTATest(
-  account: Account,
-  providerId: string,
-  dappUrlSubstring: string,
-  tmsLinks: string[],
-  tags: string[],
-) {
+type PartnerDappCTATestOptions = EarnTestOptions & {
+  providerId: string;
+  dappUrlSubstring: string;
+  depositV2Amount?: DepositV2Amount;
+};
+
+export function runPartnerDappCTATest(options: PartnerDappCTATestOptions) {
+  const { account, providerId, dappUrlSubstring, tmsLinks, tags, depositV2Amount } = options;
+  const depositScreen: DepositScreen = depositV2Amount ? "v2" : "v1";
   // ETH selects a provider in the deposit webview, which requires the category filter bar; pin its
   // cohort so that bar is guaranteed to render. Other tickers use the native staking drawer.
   const featureFlags =
     account.currency.ticker === "ETH"
-      ? { ...EARN_V2_FLAGS, ...FF_STAKE_PROGRAMS_MODAL }
+      ? { ...EARN_V2_FLAGS, ...FF_STAKE_PROGRAMS_MODAL, ...swapToEarnFlags(depositScreen) }
       : EARN_V2_FLAGS;
-  describe(`Earn V2 - CTA -> Partner dapp (${account.currency.ticker} / ${providerId})`, () => {
+  describe("Earn v2", () => {
     beforeAll(async () => {
       await beforeAllFunction({
-        userdata: "skip-onboarding",
         speculosApp: account.currency.speculosApp,
         featureFlags,
         cliCommands: [liveDataWithAddressCommand(account)],
@@ -214,10 +254,16 @@ export function runPartnerDappCTATest(
     setTeamOwner(Team.EARN);
     tmsLinks.forEach(tmsLink => $TmsLink(tmsLink));
     tags.forEach(tag => $Tag(tag));
-    it(`${account.currency.ticker} earn CTA -> ${providerId} provider -> dapp`, async () => {
+    it(`[${account.currency.testLabel}] - Earn v2 staking flow with ${providerId}${depositScreenTitle[depositScreen]}`, async () => {
       await navigateToEarn();
       await app.earnV2Dashboard.clickAssetEarnCta(account.currency.ticker);
-      if (account.currency.ticker === "ETH") {
+      if (account.currency.ticker === "ETH" && depositV2Amount) {
+        await app.earnV2Dashboard.verifyV2DepositFlowVisible();
+        await enterDepositV2Amount(depositV2Amount);
+        await app.earnV2Dashboard.completeEthDepositAmountStepV2();
+        await app.earnV2Dashboard.selectEthProviderV2(providerId);
+        await app.earnV2Dashboard.confirmEthDepositProviderV2(providerId);
+      } else if (account.currency.ticker === "ETH") {
         // ETH redirects into the earn deposit webview: pick an amount, choose the provider, then
         // confirm to open the partner dapp (no native staking drawer in this flow).
         await app.earnV2Dashboard.verifyDepositFlowVisible();
@@ -233,16 +279,13 @@ export function runPartnerDappCTATest(
   });
 }
 
-export function runPartnerDappPositionTest(
-  account: Account,
-  dappUrlSubstring: string,
-  tmsLinks: string[],
-  tags: string[],
-) {
-  describe(`Earn V2 - Position -> Partner dapp (${account.currency.ticker})`, () => {
+type PartnerDappPositionTestOptions = EarnTestOptions & { dappUrlSubstring: string };
+
+export function runPartnerDappPositionTest(options: PartnerDappPositionTestOptions) {
+  const { account, dappUrlSubstring, tmsLinks, tags } = options;
+  describe("Earn v2", () => {
     beforeAll(async () => {
       await beforeAllFunction({
-        userdata: "skip-onboarding",
         speculosApp: account.currency.speculosApp,
         featureFlags: EARN_V2_FLAGS,
         cliCommands: [liveDataWithAddressCommand(account)],
@@ -253,7 +296,7 @@ export function runPartnerDappPositionTest(
     setTeamOwner(Team.EARN);
     tmsLinks.forEach(tmsLink => $TmsLink(tmsLink));
     tags.forEach(tag => $Tag(tag));
-    it(`${account.currency.ticker} position row -> manage -> dapp`, async () => {
+    it(`[${account.currency.testLabel}] - Earn v2 position row navigates to dapp`, async () => {
       await navigateToEarn();
       await app.earnV2Dashboard.waitForHotStartPage();
       await app.earnV2Dashboard.verifyPositionRowPresent(account.currency.ticker);
@@ -267,11 +310,11 @@ export function runPartnerDappPositionTest(
 
 // --- Position Row Flows ---
 
-export function runPositionToWithdrawalTest(account: Account, tmsLinks: string[], tags: string[]) {
-  describe(`Earn V2 - Position -> Withdrawal (${account.currency.ticker}) via manage drawer`, () => {
+export function runPositionToWithdrawalTest(options: EarnTestOptions) {
+  const { account, tmsLinks, tags } = options;
+  describe("Earn v2", () => {
     beforeAll(async () => {
       await beforeAllFunction({
-        userdata: "skip-onboarding",
         speculosApp: account.currency.speculosApp,
         featureFlags: EARN_V2_FLAGS,
         cliCommands: [liveDataWithAddressCommand(account)],
@@ -282,7 +325,7 @@ export function runPositionToWithdrawalTest(account: Account, tmsLinks: string[]
     setTeamOwner(Team.EARN);
     tmsLinks.forEach(tmsLink => $TmsLink(tmsLink));
     tags.forEach(tag => $Tag(tag));
-    it(`${account.currency.ticker} position row -> withdraw all -> webview /redeem`, async () => {
+    it(`[${account.currency.testLabel}] - Earn v2 position row navigates to withdrawal`, async () => {
       await navigateToEarn();
       await app.earnV2Dashboard.waitForHotStartPage();
       await app.earnV2Dashboard.verifyPositionRowPresent(account.currency.ticker);
@@ -297,31 +340,92 @@ export function runPositionToWithdrawalTest(account: Account, tmsLinks: string[]
 
 // --- Inline Add Account ---
 
-export function runInlineAddAccountTest(account: Account, tmsLinks: string[], tags: string[]) {
-  describe("Earn V2 - Inline Add Account", () => {
+export function runInlineAddAccountTest(options: EarnDepositTestOptions) {
+  const { account, tmsLinks, tags, depositScreen = "v1" } = options;
+  describe("Earn v2", () => {
     beforeAll(async () => {
       await beforeAllFunction({
-        userdata: "skip-onboarding",
+        cliCommandsOnApp: liveDataOnEachApp([
+          Account.BTC_NATIVE_SEGWIT_2,
+          Account.ETH_3,
+          Account.ETH_1,
+        ]),
         speculosApp: account.currency.speculosApp,
-        featureFlags: EARN_V2_FLAGS,
+        featureFlags: { ...EARN_V2_FLAGS, ...swapToEarnFlags(depositScreen) },
       });
     });
 
     setTeamOwner(Team.EARN);
     tmsLinks.forEach(tmsLink => $TmsLink(tmsLink));
     tags.forEach(tag => $Tag(tag));
-    it(`Inline Add Account [${account.currency.speculosApp.name}]`, async () => {
+    it(`[${account.currency.testLabel}] - Earn v2 inline add account${depositScreenTitle[depositScreen]}`, async () => {
       await navigateToEarn();
-      await app.earnV2Dashboard.verifyIceColdStartPage();
-      await app.earnV2Dashboard.clickIceColdStartEarnCTA();
-      await app.earnV2Dashboard.verifyModularAssetDrawerVisible();
-
-      await app.modularDrawer.performSearchByTicker(account.currency.ticker);
-      await app.modularDrawer.selectCurrencyByTicker(account.currency.ticker);
+      await app.earnV2Dashboard.verifyAssetReadyToEarn(account.currency.ticker);
+      await app.earnV2Dashboard.clickAssetEarnCta(account.currency.ticker);
       await app.modularDrawer.tapAddNewOrExistingAccountButtonMAD();
-      await app.addAccount.addAccountAtIndex(`${account.currency.name} 1`, account.currency.id, 0);
+      await app.addAccount.addAccountAtIndex({
+        currencyName: `${account.currency.name} ${account.index + 1}`,
+        currencyId: account.currency.id,
+        index: 0,
+      });
 
-      await app.earnV2Dashboard.verifyEarnFlowStarted(account.currency.ticker);
+      if (depositScreen === "v2") {
+        await app.earnV2Dashboard.verifyV2DepositFlowVisible();
+      } else {
+        await app.earnV2Dashboard.verifyEarnFlowStarted(account.currency.ticker);
+      }
+    });
+  });
+}
+
+type SwapRedirectTestOptions = TestMetaOptions & { earnAccount: Account; fundingAccount: Account };
+
+export function runSwapRedirectTest(options: SwapRedirectTestOptions) {
+  const { earnAccount, fundingAccount, tmsLinks, tags } = options;
+  describe("Earn v2", () => {
+    const accountsToSeed = [earnAccount];
+    // USDT is a token of ETH_1. Seed that parent as well when the earn account is the empty one.
+    if (
+      fundingAccount.parentAccount &&
+      fundingAccount.parentAccount.accountPath !== earnAccount.accountPath
+    ) {
+      accountsToSeed.push(fundingAccount.parentAccount);
+    }
+
+    beforeAll(async () => {
+      await beforeAllFunction({
+        speculosApp: earnAccount.currency.speculosApp,
+        featureFlags: { ...EARN_V2_FLAGS, ...swapToEarnFlags("v2") },
+        cliCommands: accountsToSeed.map(account => liveDataCommand(account)),
+        speculosForSetupOnly: true,
+      });
+    });
+
+    setTeamOwner(Team.EARN);
+    tmsLinks.forEach(tmsLink => $TmsLink(tmsLink));
+    tags.forEach(tag => $Tag(tag));
+    it(`[${earnAccount.currency.testLabel}] - Earn v2 deposit v2 redirects to swap after selecting another account`, async () => {
+      // The account-page Earn action is hidden for an empty balance, so enter from the dashboard.
+      // A second ETH account opens the picker: the CTA only knows the ticker.
+      // A zero balance opens Get funds instead of deposit, so the balance is not asserted.
+      await navigateToEarn();
+      await app.earnV2Dashboard.clickAssetEarnCta(earnAccount.currency.ticker);
+      if (accountsToSeed.length > 1) {
+        await app.modularDrawer.validateAccountNames(
+          accountsToSeed.map(account => account.accountName),
+        );
+        await app.modularDrawer.selectAccount(earnAccount.accountName);
+      }
+      await app.earnV2Dashboard.verifyV2DepositFlowVisible();
+      await app.earnV2Dashboard.selectAnotherFundingAccount(fundingAccount);
+      await app.earnV2Dashboard.verifySwapToEarnDescription({
+        fromTicker: fundingAccount.currency.ticker,
+        toTicker: earnAccount.currency.ticker,
+      });
+      await app.earnV2Dashboard.selectAmountPresetV2("50");
+      await app.earnV2Dashboard.continueToSwap();
+      await app.swapLiveApp.checkAssetFromMatchesAccount(fundingAccount);
+      await app.swapLiveApp.checkAssetToContains(earnAccount.currency.ticker);
     });
   });
 }

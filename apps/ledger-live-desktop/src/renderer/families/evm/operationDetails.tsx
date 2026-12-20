@@ -1,14 +1,16 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Trans } from "react-i18next";
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { formatCurrencyUnit } from "@ledgerhq/live-common/currencies/index";
-import { getDefaultExplorerView, getAddressExplorer } from "@ledgerhq/live-common/explorers";
+import { getDefaultExplorerView, getAddressExplorer } from "@domain/entity-currency-crypto";
 import {
   getValidatorExplorerUrl,
   resolveRedelegationValidators,
   resolveStakingValidator,
 } from "@ledgerhq/live-common/families/evm/staking/logic";
 import { isStakingAccount } from "@ledgerhq/live-common/families/evm/staking/types";
+import type { EvmConfigInfo } from "@ledgerhq/coin-evm/config";
+import { buildContext } from "@ledgerhq/live-common/bridge/generic-coin-framework/api/context";
 import { Divider } from "@ledgerhq/react-ui/index";
 import { openURL } from "~/renderer/linking";
 import {
@@ -35,7 +37,7 @@ function useValidatorLink(account: Account) {
     const url =
       getValidatorExplorerUrl(account.currency.id, address) ||
       (explorerView && getAddressExplorer(explorerView, address));
-    if (url) openURL(url);
+    if (url) openURL(url, "OpenURL", {}, { sensitive: true });
   };
 }
 
@@ -55,9 +57,13 @@ function DelegateDetails({ operation, account }: { operation: Operation; account
 
   useEffect(() => {
     let cancelled = false;
-    resolveStakingValidator(account.currency, operation, "delegate").then(result => {
-      if (!cancelled) setResolved(result);
-    });
+    const evmCtx = buildContext<EvmConfigInfo>(account.currency.id);
+    evmCtx
+      .config()
+      .then(config => resolveStakingValidator(config, operation, "delegate", evmCtx.logger))
+      .then(result => {
+        if (!cancelled) setResolved(result);
+      });
     return () => {
       cancelled = true;
     };
@@ -103,9 +109,13 @@ function UndelegateDetails({ operation, account }: { operation: Operation; accou
 
   useEffect(() => {
     let cancelled = false;
-    resolveStakingValidator(account.currency, operation, "undelegate").then(result => {
-      if (!cancelled) setResolved(result);
-    });
+    const evmCtx = buildContext<EvmConfigInfo>(account.currency.id);
+    evmCtx
+      .config()
+      .then(config => resolveStakingValidator(config, operation, "undelegate", evmCtx.logger))
+      .then(result => {
+        if (!cancelled) setResolved(result);
+      });
     return () => {
       cancelled = true;
     };
@@ -155,9 +165,13 @@ function RedelegateDetails({ operation, account }: { operation: Operation; accou
 
   useEffect(() => {
     let cancelled = false;
-    resolveRedelegationValidators(account.currency, operation).then(result => {
-      if (!cancelled) setResolved(result);
-    });
+    const evmCtx = buildContext<EvmConfigInfo>(account.currency.id);
+    evmCtx
+      .config()
+      .then(config => resolveRedelegationValidators(config, operation, evmCtx.logger))
+      .then(result => {
+        if (!cancelled) setResolved(result);
+      });
     return () => {
       cancelled = true;
     };
@@ -206,9 +220,13 @@ function RedelegateAmountCell({ operation, unit, currency }: AmountCellExtraProp
 
   useEffect(() => {
     let cancelled = false;
-    resolveRedelegationValidators(currency, operation).then(result => {
-      if (!cancelled && result) setAmount(result.amount);
-    });
+    const evmCtx = buildContext<EvmConfigInfo>(currency.id);
+    evmCtx
+      .config()
+      .then(config => resolveRedelegationValidators(config, operation, evmCtx.logger))
+      .then(result => {
+        if (!cancelled && result) setAmount(result.amount);
+      });
     return () => {
       cancelled = true;
     };

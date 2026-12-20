@@ -1,31 +1,28 @@
-// `workerThreads: true` is required for validating object with `bigint` values
-module.exports = {
-  testEnvironment: "node",
-  transform: {
-    "^.+\\.(ts|tsx)$": [
-      "@swc/jest",
-      {
-        jsc: {
-          target: "esnext",
-        },
-      },
-    ],
-  },
-  passWithNoTests: true,
-  setupFilesAfterEnv: ["@ledgerhq/wallet-framework-test-setup", "@ledgerhq/disable-network-setup"],
-  collectCoverageFrom: [
-    "src/**/*.ts",
-    "!src/**/*.test.ts",
-    "!src/**/*.spec.ts",
-    "!src/test/**/*.ts",
-  ],
+const {
+  createLibsCoinJestConfig,
+  createLibsCoinJestProject,
+  libsCoinDefaults,
+} = require("@support/jest/libs-coin");
+
+// `msw` runs the `.msw.test.ts` suites without @ledgerhq/disable-network-setup: nock and MSW both
+// build on @mswjs/interceptors, so they cannot share a run. Mirrors coin-cosmos.
+module.exports = createLibsCoinJestConfig({
+  rootDir: __dirname,
   coveragePathIgnorePatterns: ["/types/"],
-  coverageReporters: ["json", ["lcov", { file: "lcov.info", projectRoot: "../../../" }], "text"],
-  testPathIgnorePatterns: ["lib/", "lib-es/", ".*\\.integ\\.test\\.[tj]s"],
+  // `workerThreads: true` is required for validating object with `bigint` values
   workerThreads: true,
-  reporters: [
-    "default",
-    ...(process.env.CI ? ["github-actions"] : []),
-    ["jest-sonar", { outputName: "sonar-executionTests-report.xml", reportedFilePath: "absolute" }],
+  projects: [
+    createLibsCoinJestProject({
+      displayName: "unit",
+      testPathIgnorePatterns: [...libsCoinDefaults.testPathIgnorePatterns, "\\.msw\\.test\\.ts"],
+    }),
+    createLibsCoinJestProject({
+      displayName: "msw",
+      testMatch: ["**/*.msw.test.ts"],
+      setupFilesAfterEnv: [
+        "@ledgerhq/wallet-framework-test-setup",
+        "@ledgerhq/test-quarantine/jest-retries",
+      ],
+    }),
   ],
-};
+});

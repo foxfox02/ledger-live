@@ -1,4 +1,4 @@
-import { BigNumber } from "bignumber.js";
+import BigNumber from "bignumber.js";
 import invariant from "invariant";
 import { getEnv } from "@ledgerhq/live-env";
 import { encodeTokenAccountId } from "./accountId";
@@ -157,11 +157,12 @@ export const isUpToDateAccount = (account: Account | null | undefined) => {
 
 export const makeEmptyTokenAccount = (account: Account, token: TokenCurrency): TokenAccount => ({
   type: "TokenAccount",
-  id: account.id + "+" + token.contractAddress,
+  id: encodeTokenAccountId(account.id, token),
   parentId: account.id,
   token,
   balance: new BigNumber(0),
   spendableBalance: new BigNumber(0),
+  balances: [{ value: new BigNumber(0) }],
   operationsCount: 0,
   creationDate: new Date(),
   operations: [],
@@ -193,6 +194,7 @@ export const accountWithMandatoryTokens = (
       token,
       balance: new BigNumber(0),
       spendableBalance: new BigNumber(0),
+      balances: [{ value: new BigNumber(0) }],
       operationsCount: 0,
       creationDate: new Date(),
       operations: [],

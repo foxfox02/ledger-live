@@ -1,20 +1,17 @@
 import { step } from "tests/misc/reporters/step";
-import { AppPage } from "./abstractClasses";
+import { AppPage } from "tests/page/abstractClasses";
 import { expect, Locator } from "@playwright/test";
 import { waitForAccountsPersisted } from "tests/utils/userdata";
-import { isAssetSectionEnabled, isOperationsListEnabled } from "tests/utils/featureFlagUtils";
-import { CryptoAddressesBanner } from "../component/portfolio/cryptoAddressesBanner";
+import { TIMEOUT } from "@ledgerhq/live-e2e-shared/timeouts";
+import { CryptoAddressesBanner } from "tests/component/portfolio/cryptoAddressesBanner";
 import { AssetsView } from "tests/component/portfolio/assetsView";
 import { Currency } from "@ledgerhq/live-e2e-shared/enum/Currency";
+import type { SoftExpectMatcher } from "tests/utils/softExpect";
 
 type QuickActionButton = "receive" | "buy" | "sell" | "send";
+type ServiceEntryPoint = "perps" | "borrow" | "predictions";
 
 export class PortfolioPage extends AppPage {
-  private readonly buySellEntryButton = this.page.getByTestId("buy-sell-entry-button");
-  private readonly embeddedSwapContainer = this.page.getByTestId("embedded-swap-container");
-  private readonly stakeEntryButton = this.page.getByTestId("stake-entry-button");
-  private readonly chart = this.page.getByTestId("chart-container");
-  private readonly operationList = this.page.locator("#operation-list");
   private readonly historyButton = this.page.getByTestId("topbar-action-button-history");
   private readonly historyTable = this.page.getByTestId("history-table");
   private readonly historyOperationRows = this.page.locator(
@@ -24,9 +21,6 @@ export class PortfolioPage extends AppPage {
   private readonly homeSideBarButton = this.page
     .getByTestId("sidebar-navigation")
     .getByRole("button", { name: "home" });
-  private readonly showMoreButton = this.page.getByText("Show more");
-  private readonly operationRows = this.page.getByTestId(/operation-row-.*/);
-
   // Wallet 4.0 elements
   private readonly portfolioBalance = this.page.getByTestId("portfolio-balance");
   private readonly portfolioTotalBalance = this.page.getByTestId("portfolio-total-balance");
@@ -35,26 +29,15 @@ export class PortfolioPage extends AppPage {
   private readonly noBalanceTitle = this.page.getByTestId("no-balance-title");
   private readonly quickActionButton = (action: QuickActionButton) =>
     this.page.getByTestId(`quick-action-button-${action}`);
+  private readonly quickActionsList = this.page.getByTestId("quick-actions-actions-list");
+  private readonly quickActionButtons = this.quickActionsList.getByRole("button");
   private readonly connectQuickActionButton = this.page.getByTestId("quick-action-button-connect");
   private readonly buyALedgerQuickActionButton = this.page.getByTestId(
     "quick-action-button-buy-a-ledger",
   );
   public readonly cryptoAddressesBanner = new CryptoAddressesBanner(this.page);
   public readonly assetsView = new AssetsView(this.page);
-  // Legacy portfolio (Asset Section OFF) AssetDistribution row, keyed by the lowercased currency name.
-  private readonly legacyAssetRow = (currency: Currency) =>
-    this.page.getByTestId(`asset-row-${currency.name.toLowerCase()}`);
-  // Legacy Wallet (Asset Section OFF) add-account button.
-  private readonly portfolioAddAccountButton = this.page.getByTestId(
-    "portfolio-add-account-button",
-  );
-  /**
-   * Mode-tolerant add-account button: W40 banner CTA (Asset Section ON) or the legacy
-   * portfolio button (OFF). Both can coexist in the DOM; Playwright resolves the actionable match.
-   */
-  private readonly addAccountCta = this.cryptoAddressesBanner.addAccountCTA.or(
-    this.portfolioAddAccountButton,
-  );
+  private readonly addAccountCta = this.cryptoAddressesBanner.addAccountCTA;
   private readonly noDeviceTitle = this.page.getByTestId("no-device-title");
 
   private readonly stocksSection = this.page.getByTestId("stocks-section");
@@ -62,6 +45,10 @@ export class PortfolioPage extends AppPage {
   private readonly stocksSectionHeader = this.page.getByTestId("stocks-section-header-button");
   private readonly borrowEntryPoint = this.page.getByTestId("portfolio-borrow-entry-point");
   private readonly borrowEntryCtaButton = this.page.getByTestId("portfolio-borrow-entry-point-cta");
+  private readonly perpsEntryPoint = this.page.getByTestId("portfolio-perps-subheader-row");
+
+  private readonly servicesEntryPoint = (service: ServiceEntryPoint) =>
+    this.page.getByTestId(`portfolio-services-entry-point-${service}`);
 
   private getExpectedCounterValuePattern(counterValue: string): RegExp {
     const countervalueAliases: Record<string, RegExp> = {
@@ -77,6 +64,11 @@ export class PortfolioPage extends AppPage {
     await expect(locator).toBeVisible();
   }
 
+  private async checkQuickAction(assertion: (soft: SoftExpectMatcher) => Promise<void>) {
+    await expect(this.quickActionsList).toBeVisible();
+    await this.softExpect(assertion, { timeout: TIMEOUT.large });
+  }
+
   @step("Expect add account button to be visible")
   async expectAddAccountButtonVisible() {
     // CTA may live under the Assets block (W40) and need scroll / extra settle time.
@@ -90,41 +82,6 @@ export class PortfolioPage extends AppPage {
     await this.addAccountCta.click();
   }
 
-  @step("Check 'Buy/Sell' button visibility")
-  async checkBuySellButtonVisibility() {
-    await this.checkVisibility(this.buySellEntryButton);
-  }
-
-  @step("Click on 'Buy/Sell' button")
-  async clickBuySellButton() {
-    await this.buySellEntryButton.click();
-  }
-
-  @step("Check embedded swap container visibility")
-  async checkEmbeddedSwapContainerVisibility() {
-    await this.checkVisibility(this.embeddedSwapContainer);
-  }
-
-  @step("Check 'Stake' button visibility")
-  async checkStakeButtonVisibility() {
-    await this.checkVisibility(this.stakeEntryButton);
-  }
-
-  @step("Check chart visibility")
-  async checkChartVisibility() {
-    await this.checkVisibility(this.chart);
-  }
-
-  @step("Click stake button")
-  async startStakeFlow() {
-    await this.stakeEntryButton.click();
-  }
-
-  @step("Expect choose asset to be visible")
-  async expectChooseAssetToBeVisible() {
-    await this.page.getByText("Choose Asset").waitFor({ state: "visible" });
-  }
-
   private async openHistoryPage() {
     await this.historyButton.click();
     await this.checkVisibility(this.historyTable);
@@ -132,23 +89,10 @@ export class PortfolioPage extends AppPage {
 
   @step("check operation history")
   async checkOperationHistory() {
-    if (await isOperationsListEnabled(this.page)) {
-      await this.openHistoryPage();
-      await expect(this.historyOperationRows.first()).toBeVisible();
-      await this.homeSideBarButton.click();
-      await this.checkVisibility(this.portfolioTotalBalance);
-    } else {
-      await this.operationList.scrollIntoViewIfNeeded();
-      await this.checkVisibility(this.operationList);
-
-      const numberOfOperationsBefore = await this.operationRows.count();
-
-      if (await this.showMoreButton.isVisible()) {
-        await this.showMoreButton.click();
-        const numberOfOperationsAfter = await this.operationRows.count();
-        expect(numberOfOperationsAfter).toBeGreaterThan(numberOfOperationsBefore);
-      }
-    }
+    await this.openHistoryPage();
+    await expect(this.historyOperationRows.first()).toBeVisible();
+    await this.homeSideBarButton.click();
+    await this.checkVisibility(this.portfolioTotalBalance);
   }
 
   @step("Expect total balance to display the correct counter value $0")
@@ -161,7 +105,9 @@ export class PortfolioPage extends AppPage {
   async expectTotalBalanceToBeZero() {
     await expect(this.portfolioTotalBalance).toBeVisible();
     // DisplayAmount animation pollutes textContent with hidden digits; aria-label keeps the clean amount.
-    await expect(this.portfolioTotalBalance).toHaveAttribute("aria-label", "$ 0.00");
+    await this.softExpect(async soft => {
+      await soft(this.portfolioTotalBalance).toHaveAttribute("aria-label", "$ 0.00");
+    });
   }
 
   @step("Expect balance diff to display the correct counter value $0")
@@ -176,28 +122,12 @@ export class PortfolioPage extends AppPage {
     }
   }
 
-  @step("Expect operation row to be visible")
-  async expectOperationRowToBeVisible() {
-    if (await isOperationsListEnabled(this.page)) {
-      await this.openHistoryPage();
-      await this.checkVisibility(this.historyOperationRows.first());
-    } else {
-      await this.checkVisibility(this.operationRows.first());
-    }
-  }
-
   @step("Expect operation to contain counter value $0")
   async expectOperationCounterValue(counterValue: string) {
-    if (await isOperationsListEnabled(this.page)) {
-      await this.openHistoryPage();
-      const valueCell = this.historyOperationValue.first();
-      await this.checkVisibility(valueCell);
-      await expect(valueCell).toContainText(this.getExpectedCounterValuePattern(counterValue));
-    } else {
-      await this.expectOperationRowToBeVisible();
-      const operationRow = this.operationRows.first();
-      await expect(operationRow).toContainText(counterValue);
-    }
+    await this.openHistoryPage();
+    const valueCell = this.historyOperationValue.first();
+    await this.checkVisibility(valueCell);
+    await expect(valueCell).toContainText(this.getExpectedCounterValuePattern(counterValue));
   }
 
   @step("Wait for balance to be visible")
@@ -209,44 +139,19 @@ export class PortfolioPage extends AppPage {
   async expectAccountsPersistedInAppJson(
     userdataFile: string,
     minCount: number = 1,
-    timeoutMs: number = 5000,
+    timeoutMs: number = TIMEOUT.small,
   ) {
     await waitForAccountsPersisted(userdataFile, minCount, timeoutMs);
   }
 
-  /**
-   * Click an asset row on the portfolio, in either UI variant.
-   * Asset Section ON  → Wallet 4.0 {@link AssetsView} row.
-   * Asset Section OFF → legacy AssetDistribution row.
-   */
   @step("Click asset $0 on portfolio")
   async clickAsset(currency: Currency) {
-    if (await isAssetSectionEnabled(this.page)) {
-      await this.assetsView.clickAsset(currency);
-    } else {
-      await this.legacyAssetRow(currency).click();
-    }
+    await this.assetsView.clickAsset(currency);
   }
 
-  /**
-   * Assert an asset row's counter value, in either UI variant.
-   * Asset Section ON  → dedicated W40 value cell. OFF → legacy row (contains price + counter value).
-   */
   @step("Expect asset $0 counter value to contain $1")
   async expectAssetValueToBe(currency: Currency, counterValue: string) {
-    if (await isAssetSectionEnabled(this.page)) {
-      await this.assetsView.expectAssetValueToBe(currency, counterValue);
-      return;
-    }
-
-    const rowValue = this.legacyAssetRow(currency);
-    await expect(rowValue).toBeVisible();
-    // Countervalue cells can render symbol and/or code (e.g. "€" and/or "EUR").
-    if (counterValue === "€" || counterValue === "$") {
-      await expect(rowValue).toContainText(this.getExpectedCounterValuePattern(counterValue));
-    } else {
-      await expect(rowValue).toContainText(counterValue);
-    }
+    await this.assetsView.expectAssetValueToBe(currency, counterValue);
   }
 
   // Wallet 4.0 methods
@@ -272,32 +177,36 @@ export class PortfolioPage extends AppPage {
   }
 
   /**
-   * Synchronisation gate before add-account: waits until the empty-portfolio shell is ready.
-   * Prefer this over {@link checkNoBalanceTitleVisibility} in specs so Allure shows a readiness step, not a product assertion.
+   * Zero balance / no funds. Auto-retrying, so specs also use it as the synchronisation
+   * point before add-account: it only resolves once the empty-portfolio shell is ready.
    */
-  @step("Wait until portfolio empty state is ready")
-  async waitForPortfolioEmptyState() {
-    await expect(this.noBalanceTitle).toBeVisible();
+  @step("Expect the portfolio empty state")
+  async expectPortfolioEmptyState() {
+    await expect(this.noBalanceTitle).toBeVisible({ timeout: TIMEOUT.xxlarge });
   }
 
   @step("Expect portfolio total balance to not be visible")
   async expectPortfolioTotalBalanceNotVisible() {
-    await expect(this.portfolioTotalBalance).not.toBeVisible();
+    await this.softExpect(async soft => {
+      await soft(this.portfolioTotalBalance).not.toBeVisible();
+    });
   }
 
   @step("Expect one-day performance indicator to not be visible")
   async expectOneDayPerformanceIndicatorNotVisible() {
-    await expect(this.portfolioTrend).not.toBeVisible();
+    await this.softExpect(async soft => {
+      await soft(this.portfolioTrend).not.toBeVisible();
+    });
   }
 
   @step("Check receive button is visible")
   async checkReceiveButtonVisibility() {
-    await this.checkVisibility(this.quickActionButton("receive"));
+    await this.checkQuickAction(soft => soft(this.quickActionButton("receive")).toBeVisible());
   }
 
   @step("Check buy button is visible")
   async checkBuyButtonVisibility() {
-    await this.checkVisibility(this.quickActionButton("buy"));
+    await this.checkQuickAction(soft => soft(this.quickActionButton("buy")).toBeVisible());
   }
 
   @step("Check connect button is visible")
@@ -305,34 +214,80 @@ export class PortfolioPage extends AppPage {
     await this.checkVisibility(this.connectQuickActionButton);
   }
 
+  @step("Start the connect-device flow from the portfolio")
+  async startConnectDeviceFlow() {
+    await this.connectQuickActionButton.click();
+  }
+
   @step("Check buy a ledger button is visible")
   async checkBuyALedgerButtonVisibility() {
-    await this.checkVisibility(this.buyALedgerQuickActionButton);
+    await this.checkQuickAction(soft => soft(this.buyALedgerQuickActionButton).toBeVisible());
   }
 
   @step("Check sell button is disabled")
   async checkSellButtonDisabled() {
-    await expect(this.quickActionButton("sell")).toBeDisabled();
+    await this.checkQuickAction(soft => soft(this.quickActionButton("sell")).toBeDisabled());
   }
 
   @step("Check send button is disabled")
   async checkSendButtonDisabled() {
-    await expect(this.quickActionButton("send")).toBeDisabled();
+    await this.checkQuickAction(soft => soft(this.quickActionButton("send")).toBeDisabled());
   }
 
   @step("Check sell button is enabled")
   async checkSellButtonEnabled() {
-    await expect(this.quickActionButton("sell")).toBeEnabled();
+    await this.checkQuickAction(soft => soft(this.quickActionButton("sell")).toBeEnabled());
   }
 
   @step("Check send button is enabled")
   async checkSendButtonEnabled() {
-    await expect(this.quickActionButton("send")).toBeEnabled();
+    await this.checkQuickAction(soft => soft(this.quickActionButton("send")).toBeEnabled());
   }
 
   @step("Check no device title is visible")
   async checkNoDeviceTitleVisibility() {
-    await this.checkVisibility(this.noDeviceTitle);
+    await this.softExpect(
+      async soft => {
+        await soft(this.noDeviceTitle).toBeVisible();
+      },
+      { timeout: TIMEOUT.large },
+    );
+  }
+
+  @step("Expect the Wallet home without a device")
+  async expectNoDeviceWalletHome() {
+    await expect(this.pageView("dashboard")).toBeVisible();
+    await expect(this.noDeviceTitle).toBeVisible();
+    await expect(this.page).not.toHaveURL(/\/onboarding/);
+  }
+
+  /** The no-device title itself is checked by `expectNoDeviceWalletHome`. */
+  @step("Expect no balance in the no-device header")
+  async expectNoDeviceHeader() {
+    await this.softExpect(async soft => {
+      await Promise.all(
+        [this.portfolioBalance, this.portfolioTotalBalance, this.portfolioTrend].map(locator =>
+          soft(locator).toBeHidden(),
+        ),
+      );
+    });
+  }
+
+  /** Without a device, Receive, Buy, Sell and Send are not rendered at all, and desktop has no Swap action. */
+  @step("Expect Connect and Buy a Ledger to be the only quick actions")
+  async expectNoDeviceQuickActions() {
+    await this.softExpect(async soft => {
+      await Promise.all([
+        soft(this.connectQuickActionButton).toBeVisible(),
+        soft(this.buyALedgerQuickActionButton).toBeVisible(),
+        soft(this.quickActionButtons).toHaveCount(2),
+      ]);
+    });
+  }
+
+  @step("Click receive button")
+  async clickReceiveButton() {
+    await this.quickActionButton("receive").click();
   }
 
   @step("Click send button")
@@ -365,7 +320,9 @@ export class PortfolioPage extends AppPage {
   async expectStocksHoldingsVisible() {
     await this.stocksSection.scrollIntoViewIfNeeded();
     await expect(this.stocksSection).toBeVisible();
-    await expect(this.stocksExploreCta).not.toBeVisible();
+    await this.softExpect(async soft => {
+      await soft(this.stocksExploreCta).not.toBeVisible();
+    });
   }
 
   @step("Click the Stocks category title")
@@ -379,8 +336,25 @@ export class PortfolioPage extends AppPage {
     await expect(this.borrowEntryPoint).toBeVisible();
   }
 
+  @step("Expect the $0 services entry point to be visible")
+  async expectServicesEntryPointVisible(service: ServiceEntryPoint) {
+    const entryPoint = this.servicesEntryPoint(service);
+    await entryPoint.scrollIntoViewIfNeeded();
+    await expect(entryPoint).toBeVisible();
+  }
+
+  @step("Click the $0 services entry point")
+  async clickServicesEntryPoint(service: ServiceEntryPoint) {
+    await this.servicesEntryPoint(service).click();
+  }
+
   @step("Click borrow entry point")
   async clickBorrowEntryPoint() {
     await this.borrowEntryCtaButton.click();
+  }
+
+  @step("Click perps entry point")
+  async clickPerpsEntryPoint() {
+    await this.perpsEntryPoint.click();
   }
 }

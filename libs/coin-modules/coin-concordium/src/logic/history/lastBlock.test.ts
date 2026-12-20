@@ -1,10 +1,13 @@
 import { lastBlock } from "./lastBlock";
+import { createFixtureContext } from "../../test/fixtures";
 
 jest.mock("../../network/proxyClient", () => ({
   getConsensusInfo: jest.fn(),
 }));
 
 const { getConsensusInfo: getConsensusInfoMock } = jest.requireMock("../../network/proxyClient");
+
+const context = createFixtureContext();
 
 describe("lastBlock", () => {
   beforeEach(() => {
@@ -21,10 +24,10 @@ describe("lastBlock", () => {
     });
 
     // WHEN
-    const result = await lastBlock("concordium_testnet");
+    const result = await lastBlock(context);
 
     // THEN
-    expect(getConsensusInfoMock).toHaveBeenCalledWith("concordium_testnet");
+    expect(getConsensusInfoMock).toHaveBeenCalledWith(context);
     expect(result).toEqual({
       height: 12345,
       hash: "abc123hash",

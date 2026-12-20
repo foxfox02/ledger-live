@@ -1,0 +1,7 @@
+{
+  "extends": ["../tsconfig.json", "@support/tsconfig/lib/tests"],
+  "compilerOptions": {
+    "types": ["node", "jest"]
+  },
+  "include": ["."]
+}

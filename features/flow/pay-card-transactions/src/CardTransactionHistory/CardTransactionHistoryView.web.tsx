@@ -1,0 +1,117 @@
+import React from "react";
+import { Skeleton, Spinner, Spot, Table, TableRoot } from "@ledgerhq/lumen-ui-react";
+import { CreditCard, InformationFill } from "@ledgerhq/lumen-ui-react/symbols";
+import { HistoryTableBody } from "./components/HistoryTableBody";
+import { HistoryTableHeader } from "./components/HistoryTableHeader";
+import { StatusMessage, type StatusMessageProps } from "./components/StatusMessage";
+import { useLoadMoreOnScroll } from "./useLoadMoreOnScroll";
+import type { CardTransactionHistoryViewProps } from "./types";
+
+function createPayCta(
+  testId: string,
+  onGoToPay?: () => void,
+): StatusMessageProps["action"] | undefined {
+  return onGoToPay ? { testId, onClick: onGoToPay } : undefined;
+}
+
+export function CardTransactionHistoryView({
+  displayState,
+  formatters,
+  formatDay,
+  onRowClick,
+  onGoToPay,
+  cardVisual,
+  onLoadMore,
+  isLoadingMore,
+}: CardTransactionHistoryViewProps) {
+  const attachSentinel = useLoadMoreOnScroll(onLoadMore);
+
+  switch (displayState.kind) {
+    case "signedOut":
+      return (
+        <StatusMessage
+          spot={cardVisual ?? <Spot icon={CreditCard} size={72} />}
+          state="signedOut"
+          testId="card-history-signed-out-state"
+          action={createPayCta("card-history-signed-out-state-cta", onGoToPay)}
+          hasDisclaimer
+          overlapSpot={Boolean(cardVisual)}
+        />
+      );
+    case "unclaimed":
+      return (
+        <StatusMessage
+          spot={cardVisual ?? <Spot icon={CreditCard} size={72} />}
+          state="unclaimed"
+          testId="card-history-unclaimed-state"
+          action={createPayCta("card-history-unclaimed-state-cta", onGoToPay)}
+          hasDisclaimer
+          overlapSpot={Boolean(cardVisual)}
+        />
+      );
+    case "loading":
+      return (
+        <div className="flex min-h-0 flex-1 flex-col" data-testid="card-history-loading-state">
+          <Skeleton component="table" />
+        </div>
+      );
+    case "error":
+      return (
+        <StatusMessage
+          spot={<Spot appearance="muted" icon={InformationFill} size={72} />}
+          state="error"
+          testId="card-history-error-state"
+        />
+      );
+    case "empty":
+      return (
+        <StatusMessage
+          spot={<Spot icon={CreditCard} size={72} />}
+          state="empty"
+          testId="card-history-empty-state"
+          action={createPayCta("card-history-empty-state-cta", onGoToPay)}
+        />
+      );
+    case "ready":
+      return (
+        <TableRoot
+          appearance="plain"
+          className="mb-32 flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg"
+          data-testid="card-history-table"
+        >
+          <div className="shrink-0 overflow-x-auto overflow-y-hidden">
+            <Table>
+              <HistoryTableHeader />
+            </Table>
+          </div>
+          <div className="min-h-0 scrollbar-custom flex-1 overflow-auto scrollbar-gutter-auto">
+            <Table data-testid="card-history-table-body">
+              <HistoryTableBody
+                groups={displayState.groups}
+                formatters={formatters}
+                formatDay={formatDay}
+                onRowClick={onRowClick}
+              />
+            </Table>
+            {onLoadMore ? (
+              <div
+                ref={attachSentinel}
+                aria-hidden="true"
+                className="pointer-events-none h-px"
+                data-testid="card-history-load-more-sentinel"
+              />
+            ) : null}
+            {isLoadingMore ? (
+              <div
+                aria-live="polite"
+                className="flex justify-center p-16"
+                data-testid="card-history-loading-more"
+              >
+                <Spinner size={20} />
+              </div>
+            ) : null}
+          </div>
+        </TableRoot>
+      );
+  }
+}

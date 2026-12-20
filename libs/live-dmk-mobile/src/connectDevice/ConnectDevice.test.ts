@@ -8,8 +8,9 @@ import { DeviceModelId } from "@ledgerhq/types-devices";
 import { EMPTY } from "rxjs";
 
 import { connectDevice } from "./connectDevice";
-import { RnBleDeviceDiscoverySource } from "./discoveryService/sources/RnBleDeviceDiscoverySource";
-import { RnHidDeviceDiscoverySource } from "./discoveryService/sources/RnHidDeviceDiscoverySource";
+import { MockServerDeviceDiscoverySource } from "../deviceConnectivity/discoveryService/sources/MockServerDeviceDiscoverySource";
+import { RnBleDeviceDiscoverySource } from "../deviceConnectivity/discoveryService/sources/RnBleDeviceDiscoverySource";
+import { RnHidDeviceDiscoverySource } from "../deviceConnectivity/discoveryService/sources/RnHidDeviceDiscoverySource";
 import { buildMobileCompatDeviceId, createConnectionError, filterMatchedDevices } from "./utils";
 
 jest.mock("@ledgerhq/live-dmk-shared", () => {
@@ -21,17 +22,24 @@ jest.mock("@ledgerhq/live-dmk-shared", () => {
   };
 });
 
-jest.mock("./discoveryService/sources/RnBleDeviceDiscoverySource", () => ({
+jest.mock("../deviceConnectivity/discoveryService/sources/RnBleDeviceDiscoverySource", () => ({
   RnBleDeviceDiscoverySource: jest.fn().mockImplementation(() => ({
     listen: jest.fn(),
     transportId: "ble",
   })),
 }));
 
-jest.mock("./discoveryService/sources/RnHidDeviceDiscoverySource", () => ({
+jest.mock("../deviceConnectivity/discoveryService/sources/RnHidDeviceDiscoverySource", () => ({
   RnHidDeviceDiscoverySource: jest.fn().mockImplementation(() => ({
     listen: jest.fn(),
     transportId: "hid",
+  })),
+}));
+
+jest.mock("../deviceConnectivity/discoveryService/sources/MockServerDeviceDiscoverySource", () => ({
+  MockServerDeviceDiscoverySource: jest.fn().mockImplementation(() => ({
+    listen: jest.fn(),
+    transportId: "mockserver",
   })),
 }));
 
@@ -61,6 +69,7 @@ describe("mobile connectDevice", () => {
       dmk,
       knownDevices: [knownDevice],
       onConnected,
+      isMockServerEnabled: false,
     });
 
     // THEN
@@ -72,6 +81,7 @@ describe("mobile connectDevice", () => {
       dmk,
       knownDevices: [knownDevice],
       onConnected,
+      isMockServerEnabled: false,
       deviceDiscoveryService: expect.any(DefaultDeviceDiscoveryService),
       matchDiscoveredDevices: filterMatchedDevices,
       mapConnectionError: createConnectionError,
@@ -80,5 +90,21 @@ describe("mobile connectDevice", () => {
     expect(mockedSharedConnectDeviceUseCase.mock.calls[0][0]).not.toHaveProperty(
       "mapUnexpectedDiscoveryError",
     );
+    expect(MockServerDeviceDiscoverySource).not.toHaveBeenCalled();
+  });
+
+  it("should register the mock server source when that transport is enabled", () => {
+    const dmk = {} as DeviceManagementKit;
+
+    connectDevice({
+      dmk,
+      knownDevices: [knownDevice],
+      onConnected: jest.fn(),
+      isMockServerEnabled: true,
+    });
+
+    expect(MockServerDeviceDiscoverySource).toHaveBeenCalledWith(dmk);
+    expect(RnBleDeviceDiscoverySource).not.toHaveBeenCalled();
+    expect(RnHidDeviceDiscoverySource).not.toHaveBeenCalled();
   });
 });

@@ -1,56 +1,24 @@
 import { useMemo } from "react";
 import { v4 as uuid } from "uuid";
-import { addContact, contact, INVALID_CONTACT_NAME_ERROR_NAME } from "@domain/entity-contact";
-import {
-  type ContactCreationPort,
-  type ContactsAddContactDrawerLabels,
-  type ContactsAddContactDrawerProps,
-  useAddContactDrawerViewModel,
-} from "@features/flow-contacts";
+import type { Contact } from "@domain/entity-contact";
+import { type AddContactAppAdapterResult, useAddContactAppAdapter } from "@features/flow-contacts";
+import { createContactCreationPort } from "@features/flow-contacts-add-contact";
 import { useDispatch } from "~/context/hooks";
-import { useTranslation } from "~/context/Locale";
+import { useContactsAnalytics } from "../../../analytics/useContactsAnalytics";
 
 export function useContactsAddContactDrawerAdapter(
-  onSaveSuccess: () => void,
-): ContactsAddContactDrawerProps {
+  onSaveSuccess: (contact: Contact) => void,
+): AddContactAppAdapterResult {
   const dispatch = useDispatch();
-  const { t } = useTranslation();
-  const contactCreation = useMemo<ContactCreationPort>(
-    () => ({
-      createContact: async ({ name }) => {
-        const createdContact = contact({
-          id: `contact-${uuid()}`,
-          isMe: false,
-          name,
-          addresses: [],
-        });
-
-        dispatch(addContact(createdContact));
-
-        return createdContact;
-      },
-    }),
+  const analytics = useContactsAnalytics();
+  const contactCreation = useMemo(
+    () => createContactCreationPort({ dispatch, generateId: uuid }),
     [dispatch],
   );
-  const drawerViewModel = useAddContactDrawerViewModel({
+
+  return useAddContactAppAdapter({
+    analytics,
     contactCreation,
     onSaveSuccess,
   });
-  const labels = useMemo<ContactsAddContactDrawerLabels>(
-    () => ({
-      title: t("contacts.addContact"),
-      namePlaceholder: t("contacts.addContactDrawer.namePlaceholder"),
-      namingDisclaimer: t("contacts.addContactDrawer.namingDisclaimer"),
-      confirmName: t("contacts.addContactDrawer.confirmName"),
-      nameValidationErrors: {
-        [INVALID_CONTACT_NAME_ERROR_NAME]: t("contacts.addContactDrawer.invalidNameError"),
-      },
-    }),
-    [t],
-  );
-
-  return {
-    ...drawerViewModel,
-    labels,
-  };
 }

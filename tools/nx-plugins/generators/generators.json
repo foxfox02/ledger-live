@@ -1,0 +1,25 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema",
+  "generators": {
+    "devtool": {
+      "factory": "./devtool/generator.ts",
+      "schema": "./devtool/schema.json",
+      "description": "Scaffold a new devtool package under devtools/<name> and wire it into the registry"
+    },
+    "reformat-devtool-registry": {
+      "factory": "./devtool/generator.ts#reformatGenerator",
+      "schema": "./reformat-devtool-registry/schema.json",
+      "description": "Rebuild the registry from existing metadata — removes orphans, rewrites barrel files, no new tool added"
+    },
+    "universal-component": {
+      "factory": "./universal-component/generator.ts",
+      "schema": "./universal-component/schema.json",
+      "description": "Scaffold a universal component (contract, web and native implementations, tests, barrel lines) in a dual-platform package, or a platform component behind ./web or ./native"
+    },
+    "package": {
+      "factory": "./package/generator.ts",
+      "schema": "./package/schema.json",
+      "description": "Scaffold a new package under shared/, domain/entity/, domain/api/, features/platform/ or features/flow/ with the manifest, configs, README and barrel every check requires"
+    }
+  }
+}

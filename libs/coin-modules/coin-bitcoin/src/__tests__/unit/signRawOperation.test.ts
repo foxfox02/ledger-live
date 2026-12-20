@@ -1,4 +1,5 @@
-import { BigNumber } from "bignumber.js";
+import { TEST_LOGGER } from "../fixtures/coinConfig";
+import BigNumber from "bignumber.js";
 import { firstValueFrom, skip, toArray } from "rxjs";
 import buildSignRawOperation from "../../signRawOperation";
 import { extractHashFromScriptPubKey } from "@ledgerhq/psbtv2";
@@ -17,9 +18,7 @@ jest.mock("../../cache", () => ({
 }));
 
 jest.mock("../../buildTransaction", () => ({
-  buildTransaction: jest.fn().mockResolvedValue({
-    /* not used by PSBT path */
-  }),
+  buildTransaction: jest.fn().mockResolvedValue({/* not used by PSBT path */}),
 }));
 
 jest.mock("../../networks", () => ({
@@ -130,7 +129,7 @@ describe("signRawOperation (PSBT path)", () => {
         });
       }),
     };
-    const signRawOperation = buildSignRawOperation(makeSignerContext(signer));
+    const signRawOperation = buildSignRawOperation(makeSignerContext(signer), TEST_LOGGER);
     const account = makeAccount();
 
     const events = await firstValueFrom(
@@ -192,18 +191,22 @@ describe("signRawOperation (PSBT path)", () => {
       0, 0, 0,
     ]);
 
-    // Override wallet account for this test so getNewAddress returns our fixture.
+    // Override wallet account for this test: nothing stored, so every address within the gap
+    // limit is fresh, and crypto.getAddress derives our fixture at chain=1, index=1.
     (jest.requireMock("../../getWalletAccount") as any).getWalletAccount.mockReturnValueOnce({
       params: { path: "m/84'/0'/0'", index: 0 },
       xpub: {
         xpub: "xpub_test",
+        derivationMode: "native_segwit",
+        GAP: 20,
         getAccountAddresses: jest.fn().mockResolvedValue([]),
-        getNewAddress: jest.fn().mockImplementation(async (account: number, gap: number) => ({
-          address: `bc1q_fresh_a${account}_g${gap}`,
-          account,
-          index: gap,
-        })),
         crypto: {
+          getAddress: jest
+            .fn()
+            .mockImplementation(
+              async (_derivationMode: string, _xpub: string, account: number, index: number) =>
+                `bc1q_fresh_a${account}_i${index}`,
+            ),
           getPubkeyAt: jest
             .fn()
             .mockImplementation(async (_xpub: string, account: number, index: number) => {
@@ -211,7 +214,7 @@ describe("signRawOperation (PSBT path)", () => {
               return Buffer.alloc(33, 0x02);
             }),
           toOutputScript: jest.fn().mockImplementation((address: string) => {
-            if (address === "bc1q_fresh_a1_g1") return freshChangeScript;
+            if (address === "bc1q_fresh_a1_i1") return freshChangeScript;
             // Other fresh addresses return a dummy but valid P2WPKH script
             return Buffer.concat([Buffer.from("0014", "hex"), Buffer.alloc(20, 0)]);
           }),
@@ -227,7 +230,10 @@ describe("signRawOperation (PSBT path)", () => {
     };
 
     await firstValueFrom(
-      buildSignRawOperation(makeSignerContext(signer))({
+      buildSignRawOperation(
+        makeSignerContext(signer),
+        TEST_LOGGER,
+      )({
         account: makeAccount(),
         deviceId: "mock",
         transaction: PSBT_V2_B64,
@@ -249,7 +255,7 @@ describe("signRawOperation (PSBT path)", () => {
 
   test("invalid base64 PSBT errors early", async () => {
     const signer: MockSigner = { signPsbtBuffer: jest.fn() };
-    const signRawOperation = buildSignRawOperation(makeSignerContext(signer));
+    const signRawOperation = buildSignRawOperation(makeSignerContext(signer), TEST_LOGGER);
     const account = makeAccount();
 
     await expect(

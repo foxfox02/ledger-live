@@ -1,3 +1,5 @@
+import { track } from "@shared/analytics";
+import { TrackScreen } from "@shared/analytics-react";
 import React, { useMemo, useCallback } from "react";
 import { Text, Flex, IconsLegacy, Box } from "@ledgerhq/native-ui";
 import { useRampCatalog } from "@ledgerhq/live-common/platform/providers/RampCatalogProvider/useRampCatalog";
@@ -9,7 +11,7 @@ import { StyleProp, ViewStyle } from "react-native";
 import CoinsIcon from "./CoinsIcon";
 import TransferButton from "../TransferButton";
 import { NavigatorName, ScreenName } from "~/const";
-import { TrackScreen, useAnalytics, track } from "~/analytics";
+import { usePageNameFromRoute } from "~/analytics";
 import type { NoFundsNavigatorParamList } from "../RootNavigator/types/NoFundsNavigator";
 import { StackNavigatorProps } from "../RootNavigator/types/helpers";
 import { Currency } from "@domain/entity-currency";
@@ -23,6 +25,10 @@ import {
 import { isReceiveDisabledForFamily } from "@ledgerhq/live-common/account/index";
 import { navigateToSwapTab } from "~/screens/Swap/navigation/navigateToSwapTab";
 import { BaseNavigatorStackParamList } from "../RootNavigator/types/BaseNavigator";
+import type { Account, AccountLike } from "@ledgerhq/types-live";
+import { useSelector } from "~/context/hooks";
+import { flattenAccountsSelector } from "~/reducers/accounts";
+import { useReceiveRoute } from "LLM/features/Receive/hooks/useReceiveRoute";
 
 const useText = (
   entryPoint: "noFunds" | "getFunds",
@@ -59,6 +65,17 @@ type ButtonItem = {
   rightArrow: boolean;
 };
 
+function getSwapAccountParams(
+  account: AccountLike,
+  parentAccount: Account | undefined,
+  isAccountInStore: boolean,
+  isParentInStore: boolean,
+) {
+  if (isAccountInStore) return { defaultAccount: account, defaultParentAccount: parentAccount };
+  if (isParentInStore) return { defaultAccount: parentAccount };
+  return {};
+}
+
 /** Entry point is either "stake" button but user has insufficient funds in account, or "Get <ticker>" button on Earn dashboard, so text differs accordingly.  */
 export default function NoFunds({ route }: Readonly<Props>) {
   const { t } = useTranslation();
@@ -80,7 +97,17 @@ export default function NoFunds({ route }: Readonly<Props>) {
     return currency && swapAvailableIds.includes(currency.id);
   }, [currency, swapAvailableIds]);
 
-  const { page, track } = useAnalytics();
+  const accounts = useSelector(flattenAccountsSelector);
+  const isAccountInStore = useMemo(
+    () => accounts.some(a => a.id === account.id),
+    [accounts, account.id],
+  );
+  const isParentInStore = useMemo(
+    () => !!parentAccount && accounts.some(a => a.id === parentAccount.id),
+    [accounts, parentAccount],
+  );
+
+  const page = usePageNameFromRoute();
   const onNavigate = useCallback(
     (name: string, options?: object) => {
       (navigation as NativeStackNavigationProp<{ [key: string]: object | undefined }>).navigate(
@@ -91,6 +118,7 @@ export default function NoFunds({ route }: Readonly<Props>) {
     [navigation],
   );
 
+  const getReceiveRoute = useReceiveRoute();
   const onReceiveFunds = useCallback(() => {
     track("button_clicked", {
       button: "receive",
@@ -101,17 +129,15 @@ export default function NoFunds({ route }: Readonly<Props>) {
       account.type === "TokenAccount" &&
       !parentAccount?.subAccounts?.some(subAccount => subAccount.id === account.id);
 
-    onNavigate(NavigatorName.ReceiveFunds, {
-      screen: ScreenName.ReceiveConfirmation,
-      params: {
-        account,
-        accountId: account.id,
-        parentId: parentAccount?.id,
-        currency,
-        createTokenAccount: shouldCreateTokenAccount,
-      },
+    const [navigator, params] = getReceiveRoute({
+      account,
+      accountId: account.id,
+      parentId: parentAccount?.id,
+      currency,
+      createTokenAccount: shouldCreateTokenAccount,
     });
-  }, [account, currency, onNavigate, page, parentAccount, track]);
+    onNavigate(navigator, params);
+  }, [getReceiveRoute, account, currency, onNavigate, page, parentAccount]);
 
   const onSwap = useCallback(() => {
     track("button_clicked", {
@@ -120,8 +146,13 @@ export default function NoFunds({ route }: Readonly<Props>) {
     });
     navigateToSwapTab({
       navigation: navigation as unknown as NativeStackNavigationProp<BaseNavigatorStackParamList>,
+      params: {
+        defaultCurrency: currency,
+        fromPath: page,
+        ...getSwapAccountParams(account, parentAccount, isAccountInStore, isParentInStore),
+      },
     });
-  }, [navigation, page, track]);
+  }, [account, currency, isAccountInStore, isParentInStore, navigation, page, parentAccount]);
 
   const onBuy = useCallback(() => {
     track("button_clicked", {
@@ -135,7 +166,7 @@ export default function NoFunds({ route }: Readonly<Props>) {
         defaultCurrencyId: currency.id,
       },
     });
-  }, [track, page, onNavigate, account, parentAccount, currency.id]);
+  }, [page, onNavigate, account, parentAccount, currency.id]);
 
   const buttonsList: ButtonItem[] = [
     {

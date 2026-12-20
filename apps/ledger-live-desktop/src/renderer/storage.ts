@@ -1,15 +1,17 @@
 import { useCallback } from "react";
-import { ipcRenderer } from "electron";
+import { db } from "~/renderer/bridge";
+import type { Serializable } from "~/bridge/contract";
 import { getEnv } from "@shared/env";
+import type { ConfigSelectionId } from "@shared/app-config";
 import { useDBRaw } from "@ledgerhq/live-common/hooks/useDBRaw";
 import { DiscoverDB } from "@ledgerhq/live-common/wallet-api/types";
 import accountModel from "~/helpers/accountModel";
-import memoize from "lodash/memoize";
+import { flushInRounds } from "~/helpers/flushInRounds";
 import debounce from "lodash/debounce";
 
 import { Account, AccountRaw, AccountUserData } from "@ledgerhq/types-live";
 import { DataModel } from "@ledgerhq/live-common/DataModel";
-import { CounterValuesStatus, RateMapRaw } from "@ledgerhq/live-countervalues/types";
+import { CounterValuesStatus, RateMapRaw } from "@domain/entity-market-countervalues";
 import { hubStateSelector } from "@ledgerhq/live-common/postOnboarding/reducer";
 import { settingsStoreSelector } from "./reducers/settings";
 import logger from "./logger";
@@ -17,11 +19,18 @@ import { trustchainStoreSelector } from "@ledgerhq/ledger-key-ring-protocol/stor
 import { marketStoreSelector } from "./reducers/market";
 import { marketBannerStoreSelector } from "./reducers/marketBanner";
 import { knownDevicesStoreSelector } from "./reducers/knownDevices";
-import { ExportedWalletState } from "@ledgerhq/live-wallet/store";
+import { ExportedWalletState } from "~/renderer/reducers/wallet";
 import type { PersistedCAL } from "@domain/api-currency-token";
 import type { PersistedIdentities } from "@domain/entity-client-identity";
+import type { PredictionsState } from "@domain/entity-predictions";
 import type { FeatureFlagsState } from "@shared/feature-flags";
-import type { RestorableLargeScreenUpsellModalState } from "@domain/entity-large-screen-upsell-modal";
+import type { RestorableLargeScreenUpsellModalState } from "@features/flow-large-screen-upsell";
+import type { PayCardBalanceState } from "@features/flow-pay-balance/state";
+import type { AccountAnalyticsIntroductionState } from "@features/flow-account-detail-analytics-notice/state";
+import type { PayCardFeatureTourState } from "@features/flow-pay-feature-tour/state";
+import type { ReceiveVerifyHintState } from "@features/flow-receive/state";
+import type { PayCardLoginIntroState } from "@features/flow-pay-card-auth/state";
+import type { PayCardOnboardingWidgetPersistedState } from "@features/flow-pay-card-widget/state";
 
 /*
   This file serve as an interface for the RPC binding to the main thread that now manage the config file.
@@ -42,6 +51,10 @@ export type Settings = ReturnType<typeof settingsStoreSelector>;
 export type Market = ReturnType<typeof marketStoreSelector>;
 export type MarketBanner = ReturnType<typeof marketBannerStoreSelector>;
 export type KnownDevices = ReturnType<typeof knownDevicesStoreSelector>;
+export type PayCard = PayCardFeatureTourState &
+  PayCardBalanceState &
+  PayCardLoginIntroState &
+  PayCardOnboardingWidgetPersistedState;
 
 export type TrustchainStore = ReturnType<typeof trustchainStoreSelector>;
 
@@ -56,20 +69,27 @@ type DatabaseValues = {
   wallet: ExportedWalletState;
   market: Market;
   marketBanner: MarketBanner;
+  predictions: PredictionsState;
   knownDevices: KnownDevices;
   cryptoAssets: PersistedCAL;
   featureFlags: Pick<FeatureFlagsState, "overrides" | "bannerVisible">;
   coinConfigOverrides: { overrides: Record<string, unknown> };
   identities: PersistedIdentities;
+  lldDatadog: { enabled: boolean; sessionSampleRate: number };
   history: { lastSeenOperationDate: string | null };
   PLAYWRIGHT_RUN: {
     localStorage?: Record<string, string>;
+    appConfig?: Record<string, ConfigSelectionId>;
+    appConfigDevValues?: Record<string, string>;
   };
   discover: DiscoverDB;
   ptx: {
     lastScreen: string;
   };
   largeScreenUpsellModal: RestorableLargeScreenUpsellModalState;
+  payCard: PayCard;
+  receiveVerifyHint: ReceiveVerifyHintState;
+  accountAnalyticsIntroduction: AccountAnalyticsIntroductionState;
 };
 
 // Infers the type seen from the user side (non-raw).
@@ -127,79 +147,109 @@ export const getKey = async <
   keyPath: K,
   defaultValue?: DV,
 ): Promise<V> => {
-  let data = await ipcRenderer.invoke("getKey", {
-    ns,
-    keyPath,
-    defaultValue,
-  });
+  let data: unknown = await db.getKey(ns, keyPath, defaultValue);
   // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
   const transform = transforms[keyPath as keyof Transforms];
   if (transform) {
-    data = await transform.get(data);
+    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+    data = await transform.get(data as Parameters<typeof transform.get>[0]);
   }
-  return data;
+  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+  return data as V;
 };
 
-let debounceToUse = debounce;
-if (getEnv("PLAYWRIGHT_RUN")) {
-  debounceToUse =
-    fn =>
-    (...args) =>
-      // @ts-expect-error This is specific to playwright, silence the error
-      setTimeout(() => fn(...args));
-}
+const SET_KEY_DEBOUNCE_MS = getEnv("PLAYWRIGHT_RUN") ? 0 : 1000;
 
-const debouncedSetKey = memoize(
-  <K extends keyof DatabaseValues, V = DatabaseValue<K>>(ns: string, keyPath: K) =>
-    debounceToUse(async (value: V) => {
-      try {
-        // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-        const transform = transforms[keyPath as keyof Transforms];
-        // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-        const transformedValue = transform
-          ? await transform.set(value as Parameters<typeof transform.set>[0])
-          : value;
-        await ipcRenderer.invoke("setKey", {
-          ns,
-          keyPath,
-          value: transformedValue,
-        });
-      } catch (e) {
-        logger.error("debouncedSetKey failed", { ns, keyPath }, e);
-      }
-    }, 1000),
-  (ns: string, keyPath: string) => `${ns}:${keyPath}`,
-);
+type DebouncedSetKey = ReturnType<typeof debounce<(value: unknown) => Promise<void>>>;
+
+const debouncedSetKeys = new Map<string, DebouncedSetKey>();
+
+/** A reset increments it: the writes queued before the reset do not reach main. */
+let writeGeneration = 0;
+
+const debouncedSinceLastFlush = new Set<DebouncedSetKey>();
+
+function getDebouncedSetKey(ns: string, keyPath: keyof DatabaseValues): DebouncedSetKey {
+  const id = `${ns}:${keyPath}`;
+  const existing = debouncedSetKeys.get(id);
+  if (existing) return existing;
+
+  const write = async (value: unknown, generation: number) => {
+    try {
+      // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+      const transform = transforms[keyPath as keyof Transforms];
+      // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+      const transformedValue = transform
+        ? await transform.set(value as Parameters<typeof transform.set>[0])
+        : value;
+      const resetSinceQueued = generation !== writeGeneration;
+      if (resetSinceQueued) return;
+      await db.setKey(ns, keyPath, transformedValue as Serializable);
+    } catch (e) {
+      logger.error("debouncedSetKey failed", { ns, keyPath }, e);
+    }
+  };
+  // An older value that still encodes must not reach main after a newer one.
+  let lastWrite: Promise<void> = Promise.resolve();
+  const debouncedSetKey = debounce((value: unknown) => {
+    const generation = writeGeneration;
+    lastWrite = lastWrite.then(() => write(value, generation));
+    return lastWrite;
+  }, SET_KEY_DEBOUNCE_MS);
+  debouncedSetKeys.set(id, debouncedSetKey);
+  return debouncedSetKey;
+}
 
 export const setKey = <K extends keyof DatabaseValues, V = DatabaseValue<K>, Val extends V = V>(
   ns: string,
   keyPath: K,
   value: Val,
 ) => {
-  debouncedSetKey<K, V>(ns, keyPath)(value);
+  const debouncedSetKey = getDebouncedSetKey(ns, keyPath);
+  debouncedSinceLastFlush.add(debouncedSetKey);
+  debouncedSetKey(value);
 };
 
-export const hasEncryptionKey = (ns: string, keyPath: keyof DatabaseValues) =>
-  ipcRenderer.invoke("hasEncryptionKey", {
-    ns,
-    keyPath,
-  });
+let lastFlush: Promise<void> = Promise.resolve();
 
-export const setEncryptionKey = (encryptionKey: string) =>
-  ipcRenderer.invoke("setEncryptionKey", { encryptionKey });
+/**
+ * Send the debounced `setKey` calls to main now, and wait until main has them.
+ * A flush starts when the previous one ends, so it also waits for the writes of that flush.
+ */
+export const flushPendingWrites = (): Promise<void> => {
+  const flush = lastFlush.then(() => flushInRounds(flushDebouncedSetKeys));
+  lastFlush = flush.catch(() => undefined);
+  return flush;
+};
 
-export const removeEncryptionKey = () => ipcRenderer.invoke("removeEncryptionKey", {});
+async function flushDebouncedSetKeys(): Promise<boolean> {
+  const toFlush = Array.from(debouncedSinceLastFlush);
+  debouncedSinceLastFlush.clear();
+  await Promise.all(toFlush.map(debouncedSetKey => debouncedSetKey.flush()));
+  return debouncedSinceLastFlush.size > 0;
+}
+
+export const setEncryptionKey = (encryptionKey: string, currentEncryptionKey?: string) =>
+  db.setEncryptionKey(encryptionKey, currentEncryptionKey);
+
+export const removeEncryptionKey = (currentEncryptionKey?: string) =>
+  db.removeEncryptionKey(currentEncryptionKey);
 
 export const isEncryptionKeyCorrect = (encryptionKey: string) =>
-  ipcRenderer.invoke("isEncryptionKeyCorrect", { encryptionKey });
+  db.isEncryptionKeyCorrect(encryptionKey);
 
-export const hasBeenDecrypted = () => ipcRenderer.invoke("hasBeenDecrypted", {});
+export const hasBeenDecrypted = () => db.hasBeenDecrypted();
 
-export const resetAll = () => ipcRenderer.invoke("resetAll");
+export const resetAll = () => {
+  writeGeneration++;
+  debouncedSetKeys.forEach(debouncedSetKey => debouncedSetKey.cancel());
+  debouncedSinceLastFlush.clear();
+  return db.resetAll();
+};
 
-export const reload = () => ipcRenderer.invoke("reload");
+export const reload = () => db.reload();
 
-export const cleanCache = () => ipcRenderer.invoke("cleanCache");
+export const cleanCache = () => db.cleanCache();
 
 function identitySelector<V>(state: V): V {
   return state;

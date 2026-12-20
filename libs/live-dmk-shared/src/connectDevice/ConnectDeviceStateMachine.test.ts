@@ -10,20 +10,22 @@ import { Subject, type Observer } from "rxjs";
 
 import { DefaultConnectDeviceStateMachine } from "./ConnectDeviceStateMachine";
 import {
-  BaseConnectionErrorTypes,
-  BaseDiscoveryErrorTypes,
   ConnectDeviceUIStateTypes,
   DisplayedDevice,
   type ConnectDeviceMapConnectionError,
   type ConnectDeviceMatchDiscoveredDevices,
   type ConnectDeviceUIState,
-  type DeviceDiscoveryService,
   type KnownDevice,
   type MatchedDevice,
-  type UnknownConnectionError,
-  type UnknownDiscoveryError,
 } from "./types";
 import { dmkToLedgerDeviceIdMap } from "../config/dmkToLedgerDeviceIdMap";
+import {
+  BaseConnectionErrorTypes,
+  BaseDiscoveryErrorTypes,
+  type UnknownConnectionError,
+  type UnknownDiscoveryError,
+} from "../deviceConnectivity/types";
+import { createFakeDeviceDiscoveryService } from "../deviceConnectivity/discoveryService/__test-utils__/createFakeDeviceDiscoveryService";
 
 // Test helpers
 const testTransport = "RN_BLE" as TransportIdentifier;
@@ -167,6 +169,7 @@ const setupTest = (options: SetupTestOptions = {}) => {
     ({
       connect,
       getConnectedDevice: jest.fn(() => makeConnectedDevice()),
+      listConnectedDevices: jest.fn(() => []),
     } as unknown as DeviceManagementKit);
 
   const states: Array<ConnectDeviceUIState> = [];
@@ -176,12 +179,11 @@ const setupTest = (options: SetupTestOptions = {}) => {
     complete: jest.fn(),
   };
 
-  const deviceDiscoveryService: DeviceDiscoveryService = {
-    start: jest.fn(),
-    stop: jest.fn(),
+  const deviceDiscoveryService = createFakeDeviceDiscoveryService({
+    transportIds: [testTransport],
     discoveredDevices,
     errors,
-  };
+  });
 
   const machine: DefaultConnectDeviceStateMachine = new DefaultConnectDeviceStateMachine({
     knownDevices,
@@ -276,7 +278,7 @@ describe("ConnectDeviceStateMachine", () => {
       expect(
         (
           discoveringState as {
-            type: ConnectDeviceUIStateTypes.Discovering;
+            type: typeof ConnectDeviceUIStateTypes.Discovering;
             devices: Array<DisplayedDevice>;
           }
         ).devices,
@@ -304,7 +306,7 @@ describe("ConnectDeviceStateMachine", () => {
       expect(
         (
           discoveringState as {
-            type: ConnectDeviceUIStateTypes.Discovering;
+            type: typeof ConnectDeviceUIStateTypes.Discovering;
             devices: Array<DisplayedDevice>;
           }
         ).devices,
@@ -335,7 +337,7 @@ describe("ConnectDeviceStateMachine", () => {
       expect(
         (
           discoveringState as {
-            type: ConnectDeviceUIStateTypes.Discovering;
+            type: typeof ConnectDeviceUIStateTypes.Discovering;
             devices: Array<DisplayedDevice>;
           }
         ).devices,
@@ -364,7 +366,7 @@ describe("ConnectDeviceStateMachine", () => {
       expect(
         (
           discoveringState as {
-            type: ConnectDeviceUIStateTypes.Discovering;
+            type: typeof ConnectDeviceUIStateTypes.Discovering;
             devices: Array<DisplayedDevice>;
           }
         ).devices,
@@ -396,7 +398,7 @@ describe("ConnectDeviceStateMachine", () => {
       expect(
         (
           discoveringState as {
-            type: ConnectDeviceUIStateTypes.Discovering;
+            type: typeof ConnectDeviceUIStateTypes.Discovering;
             devices: Array<DisplayedDevice>;
           }
         ).devices,
@@ -424,7 +426,7 @@ describe("ConnectDeviceStateMachine", () => {
       expect(connectingState.type).toBe(ConnectDeviceUIStateTypes.Connecting);
       const connectingStateDevice = (
         connectingState as {
-          type: ConnectDeviceUIStateTypes.Connecting;
+          type: typeof ConnectDeviceUIStateTypes.Connecting;
           device: KnownDevice;
         }
       ).device;
@@ -433,6 +435,36 @@ describe("ConnectDeviceStateMachine", () => {
         device: discoveredDevice,
         sessionRefresherOptions: { isRefresherDisabled: true },
       });
+    });
+
+    it("disconnects a session that connects after the machine stops", async () => {
+      let finishConnect: (sessionId: string) => void = () => undefined;
+      const connect = jest.fn(
+        () =>
+          new Promise<string>(resolve => {
+            finishConnect = resolve;
+          }),
+      );
+      const disconnect = jest.fn().mockResolvedValue(undefined);
+      const dmk = {
+        connect,
+        disconnect,
+        getConnectedDevice: jest.fn(),
+        listConnectedDevices: jest.fn(() => []),
+      } as unknown as DeviceManagementKit;
+      const { discoverDevices, machine, onConnected } = setupTest({ dmk });
+
+      machine.start();
+      discoverDevices([makeDiscoveredDeviceFromKnownDevice(knownDeviceA)]);
+      expect(connect).toHaveBeenCalledTimes(1);
+
+      machine.stop();
+      finishConnect("session-late");
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(disconnect).toHaveBeenCalledWith({ sessionId: "session-late" });
+      expect(onConnected).not.toHaveBeenCalled();
     });
 
     it("emits Connected after a successful connection", async () => {
@@ -458,6 +490,7 @@ describe("ConnectDeviceStateMachine", () => {
       const dmk = {
         connect: jest.fn().mockResolvedValue("session-id"),
         getConnectedDevice: jest.fn(() => connectedDevice),
+        listConnectedDevices: jest.fn(() => []),
       } as unknown as DeviceManagementKit;
       const { discoverDevices, machine, onConnected } = setupTest({ dmk });
 
@@ -477,7 +510,6 @@ describe("ConnectDeviceStateMachine", () => {
         sessionId: "session-id",
         connectedDevice,
         compatDeviceId: connectedDevice.id,
-        compatDeviceModelId: dmkToLedgerDeviceIdMap[connectedDevice.modelId],
         compatDeviceName: connectedDevice.name,
         compatDeviceWired: false,
       });
@@ -490,6 +522,7 @@ describe("ConnectDeviceStateMachine", () => {
       const dmk = {
         connect: jest.fn().mockResolvedValue("session-id"),
         getConnectedDevice: jest.fn(() => connectedDevice),
+        listConnectedDevices: jest.fn(() => []),
       } as unknown as DeviceManagementKit;
       const { discoverDevices, machine, onConnected } = setupTest({ dmk, buildCompatDeviceId });
 
@@ -525,7 +558,7 @@ describe("ConnectDeviceStateMachine", () => {
       const discoveringState = states[states.length - 1];
       const availableDevice = (
         discoveringState as {
-          type: ConnectDeviceUIStateTypes.Discovering;
+          type: typeof ConnectDeviceUIStateTypes.Discovering;
           devices: Array<DisplayedDevice>;
         }
       ).devices[1];
@@ -540,7 +573,7 @@ describe("ConnectDeviceStateMachine", () => {
       expect(connectingState.type).toBe(ConnectDeviceUIStateTypes.Connecting);
       const connectingStateDevice = (
         connectingState as {
-          type: ConnectDeviceUIStateTypes.Connecting;
+          type: typeof ConnectDeviceUIStateTypes.Connecting;
           device: KnownDevice;
         }
       ).device;
@@ -558,7 +591,7 @@ describe("ConnectDeviceStateMachine", () => {
       const discoveringState = states[states.length - 1];
       const unavailableDevice = (
         discoveringState as {
-          type: ConnectDeviceUIStateTypes.Discovering;
+          type: typeof ConnectDeviceUIStateTypes.Discovering;
           devices: Array<DisplayedDevice>;
         }
       ).devices[0];
@@ -569,7 +602,7 @@ describe("ConnectDeviceStateMachine", () => {
       expect(waitingState.type).toBe(ConnectDeviceUIStateTypes.WaitingForSelectedDevice);
       const waitingStateDevice = (
         waitingState as {
-          type: ConnectDeviceUIStateTypes.WaitingForSelectedDevice;
+          type: typeof ConnectDeviceUIStateTypes.WaitingForSelectedDevice;
           device: KnownDevice;
         }
       ).device;
@@ -587,7 +620,7 @@ describe("ConnectDeviceStateMachine", () => {
       const discoveringState = states[states.length - 1];
       const unavailableDevice = (
         discoveringState as {
-          type: ConnectDeviceUIStateTypes.Discovering;
+          type: typeof ConnectDeviceUIStateTypes.Discovering;
           devices: Array<DisplayedDevice>;
         }
       ).devices[0];
@@ -603,7 +636,7 @@ describe("ConnectDeviceStateMachine", () => {
       expect(waitingState.type).toBe(ConnectDeviceUIStateTypes.WaitingForSelectedDevice);
       const waitingStateDevice = (
         waitingState as {
-          type: ConnectDeviceUIStateTypes.WaitingForSelectedDevice;
+          type: typeof ConnectDeviceUIStateTypes.WaitingForSelectedDevice;
           device: KnownDevice;
         }
       ).device;
@@ -624,7 +657,7 @@ describe("ConnectDeviceStateMachine", () => {
       expect(discoveringState.type).toBe(ConnectDeviceUIStateTypes.Discovering);
       const unavailableDevice = (
         discoveringState as {
-          type: ConnectDeviceUIStateTypes.Discovering;
+          type: typeof ConnectDeviceUIStateTypes.Discovering;
           devices: Array<DisplayedDevice>;
         }
       ).devices[0];
@@ -640,7 +673,7 @@ describe("ConnectDeviceStateMachine", () => {
       expect(connectingState.type).toBe(ConnectDeviceUIStateTypes.Connecting);
       const connectingStateDevice = (
         connectingState as {
-          type: ConnectDeviceUIStateTypes.Connecting;
+          type: typeof ConnectDeviceUIStateTypes.Connecting;
           device: KnownDevice;
         }
       ).device;
@@ -658,7 +691,7 @@ describe("ConnectDeviceStateMachine", () => {
       const discoveringState = states[states.length - 1];
       const unavailableDevice = (
         discoveringState as {
-          type: ConnectDeviceUIStateTypes.Discovering;
+          type: typeof ConnectDeviceUIStateTypes.Discovering;
           devices: Array<DisplayedDevice>;
         }
       ).devices[0];
@@ -671,7 +704,7 @@ describe("ConnectDeviceStateMachine", () => {
       expect(waitingState.type).toBe(ConnectDeviceUIStateTypes.WaitingForSelectedDevice);
       const waitingStateDevice = (
         waitingState as {
-          type: ConnectDeviceUIStateTypes.WaitingForSelectedDevice;
+          type: typeof ConnectDeviceUIStateTypes.WaitingForSelectedDevice;
           device: KnownDevice;
         }
       ).device;
@@ -691,7 +724,7 @@ describe("ConnectDeviceStateMachine", () => {
       expect(discoveringState.type).toBe(ConnectDeviceUIStateTypes.Discovering);
       const unavailableDevice = (
         discoveringState as {
-          type: ConnectDeviceUIStateTypes.Discovering;
+          type: typeof ConnectDeviceUIStateTypes.Discovering;
           devices: Array<DisplayedDevice>;
         }
       ).devices[0];
@@ -707,7 +740,7 @@ describe("ConnectDeviceStateMachine", () => {
       expect(connectingState.type).toBe(ConnectDeviceUIStateTypes.Connecting);
       const connectingStateDevice = (
         connectingState as {
-          type: ConnectDeviceUIStateTypes.Connecting;
+          type: typeof ConnectDeviceUIStateTypes.Connecting;
           device: KnownDevice;
         }
       ).device;
@@ -730,7 +763,7 @@ describe("ConnectDeviceStateMachine", () => {
       expect(discoveringState.type).toBe(ConnectDeviceUIStateTypes.Discovering);
       const discoveringStateDevices = (
         discoveringState as {
-          type: ConnectDeviceUIStateTypes.Discovering;
+          type: typeof ConnectDeviceUIStateTypes.Discovering;
           devices: Array<DisplayedDevice>;
         }
       ).devices;
@@ -757,7 +790,7 @@ describe("ConnectDeviceStateMachine", () => {
     expect(waitingState.type).toBe(ConnectDeviceUIStateTypes.WaitingForSelectedDevice);
     const waitingStateDevice = (
       waitingState as {
-        type: ConnectDeviceUIStateTypes.WaitingForSelectedDevice;
+        type: typeof ConnectDeviceUIStateTypes.WaitingForSelectedDevice;
         device: KnownDevice;
       }
     ).device;
@@ -783,7 +816,7 @@ describe("ConnectDeviceStateMachine", () => {
       expect(
         (
           discoveryErrorState as {
-            type: ConnectDeviceUIStateTypes.DiscoveryError;
+            type: typeof ConnectDeviceUIStateTypes.DiscoveryError;
             error: UnknownDiscoveryError;
           }
         ).error,
@@ -810,7 +843,7 @@ describe("ConnectDeviceStateMachine", () => {
       expect(
         (
           retryableState as {
-            type: ConnectDeviceUIStateTypes.DiscoveryError;
+            type: typeof ConnectDeviceUIStateTypes.DiscoveryError;
             error: UnknownDiscoveryError;
           }
         ).error,
@@ -831,8 +864,12 @@ describe("ConnectDeviceStateMachine", () => {
       const nonRetryableState = states[states.length - 1];
       expect(nonRetryableState.type).toBe(ConnectDeviceUIStateTypes.DiscoveryError);
       expect(
-        (nonRetryableState as { type: ConnectDeviceUIStateTypes.DiscoveryError; retry: undefined })
-          .retry,
+        (
+          nonRetryableState as {
+            type: typeof ConnectDeviceUIStateTypes.DiscoveryError;
+            retry: undefined;
+          }
+        ).retry,
       ).toBeUndefined();
     });
 
@@ -848,7 +885,7 @@ describe("ConnectDeviceStateMachine", () => {
       const discoveryErrorState = states[states.length - 1];
       const discoveryErrorIgnore = (
         discoveryErrorState as {
-          type: ConnectDeviceUIStateTypes.DiscoveryError;
+          type: typeof ConnectDeviceUIStateTypes.DiscoveryError;
           ignore: () => void;
         }
       ).ignore;
@@ -862,7 +899,7 @@ describe("ConnectDeviceStateMachine", () => {
       expect(discoveringState.type).toBe(ConnectDeviceUIStateTypes.Discovering);
       const discoveringStateDevices = (
         discoveringState as {
-          type: ConnectDeviceUIStateTypes.Discovering;
+          type: typeof ConnectDeviceUIStateTypes.Discovering;
           devices: Array<DisplayedDevice>;
         }
       ).devices;
@@ -884,7 +921,10 @@ describe("ConnectDeviceStateMachine", () => {
       emitDiscoveryError(makeDiscoveryError({ resolution: { type: "prompt", retry: onRetry } }));
       const discoveryErrorState = states[states.length - 1];
       const discoveryErrorRetry = (
-        discoveryErrorState as { type: ConnectDeviceUIStateTypes.DiscoveryError; retry: () => void }
+        discoveryErrorState as {
+          type: typeof ConnectDeviceUIStateTypes.DiscoveryError;
+          retry: () => void;
+        }
       ).retry;
       discoveryErrorRetry();
 
@@ -901,7 +941,7 @@ describe("ConnectDeviceStateMachine", () => {
       expect(discoveringState.type).toBe(ConnectDeviceUIStateTypes.Discovering);
       const discoveringStateDevices = (
         discoveringState as {
-          type: ConnectDeviceUIStateTypes.Discovering;
+          type: typeof ConnectDeviceUIStateTypes.Discovering;
           devices: Array<DisplayedDevice>;
         }
       ).devices;
@@ -924,7 +964,10 @@ describe("ConnectDeviceStateMachine", () => {
       emitDiscoveryError(makeDiscoveryError({ resolution: { type: "prompt", retry: onRetry } }));
       const discoveryErrorState = states[states.length - 1];
       const discoveryErrorRetry = (
-        discoveryErrorState as { type: ConnectDeviceUIStateTypes.DiscoveryError; retry: () => void }
+        discoveryErrorState as {
+          type: typeof ConnectDeviceUIStateTypes.DiscoveryError;
+          retry: () => void;
+        }
       ).retry;
       discoveryErrorRetry();
 
@@ -939,7 +982,7 @@ describe("ConnectDeviceStateMachine", () => {
       expect(retryState.type).toBe(ConnectDeviceUIStateTypes.DiscoveryError);
       const retryStateError = (
         retryState as {
-          type: ConnectDeviceUIStateTypes.DiscoveryError;
+          type: typeof ConnectDeviceUIStateTypes.DiscoveryError;
           error: UnknownDiscoveryError;
         }
       ).error;
@@ -958,7 +1001,10 @@ describe("ConnectDeviceStateMachine", () => {
       emitDiscoveryError(retryableError);
       const discoveryErrorState = states[states.length - 1];
       const discoveryErrorRetry = (
-        discoveryErrorState as { type: ConnectDeviceUIStateTypes.DiscoveryError; retry: () => void }
+        discoveryErrorState as {
+          type: typeof ConnectDeviceUIStateTypes.DiscoveryError;
+          retry: () => void;
+        }
       ).retry;
       discoveryErrorRetry();
 
@@ -973,7 +1019,7 @@ describe("ConnectDeviceStateMachine", () => {
       expect(unknownErrorState.type).toBe(ConnectDeviceUIStateTypes.DiscoveryError);
       const unknownErrorError = (
         unknownErrorState as {
-          type: ConnectDeviceUIStateTypes.DiscoveryError;
+          type: typeof ConnectDeviceUIStateTypes.DiscoveryError;
           error: UnknownDiscoveryError;
         }
       ).error;
@@ -1012,7 +1058,7 @@ describe("ConnectDeviceStateMachine", () => {
       expect(connectionErrorState.type).toBe(ConnectDeviceUIStateTypes.ConnectionError);
       const connectionErrorError = (
         connectionErrorState as {
-          type: ConnectDeviceUIStateTypes.ConnectionError;
+          type: typeof ConnectDeviceUIStateTypes.ConnectionError;
           error: UnknownConnectionError;
         }
       ).error;
@@ -1047,7 +1093,7 @@ describe("ConnectDeviceStateMachine", () => {
       expect(connectionErrorState.type).toBe(ConnectDeviceUIStateTypes.ConnectionError);
       const connectionErrorError = (
         connectionErrorState as {
-          type: ConnectDeviceUIStateTypes.ConnectionError;
+          type: typeof ConnectDeviceUIStateTypes.ConnectionError;
           error: UnknownConnectionError;
         }
       ).error;
@@ -1079,7 +1125,7 @@ describe("ConnectDeviceStateMachine", () => {
       const connectionErrorState = states[states.length - 1];
       const connectionErrorRetry = (
         connectionErrorState as {
-          type: ConnectDeviceUIStateTypes.ConnectionError;
+          type: typeof ConnectDeviceUIStateTypes.ConnectionError;
           retry: () => void;
         }
       ).retry;
@@ -1116,7 +1162,7 @@ describe("ConnectDeviceStateMachine", () => {
       const connectionErrorState = states[states.length - 1];
       const connectionErrorIgnore = (
         connectionErrorState as {
-          type: ConnectDeviceUIStateTypes.ConnectionError;
+          type: typeof ConnectDeviceUIStateTypes.ConnectionError;
           ignore: () => void;
         }
       ).ignore;
@@ -1126,7 +1172,7 @@ describe("ConnectDeviceStateMachine", () => {
       expect(deviceDiscoveryService.stop).toHaveBeenCalled();
       const connectionErrorStateError = (
         connectionErrorState as {
-          type: ConnectDeviceUIStateTypes.ConnectionError;
+          type: typeof ConnectDeviceUIStateTypes.ConnectionError;
           error: UnknownConnectionError;
         }
       ).error;
