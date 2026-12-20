@@ -19386,6 +19386,9 @@ importers:
       bitcoinjs-lib:
         specifier: 'catalog:'
         version: 7.0.5(@typescript/typescript6@6.0.2)
+      bs58:
+        specifier: 'catalog:'
+        version: 6.0.0
       cashaddrjs:
         specifier: ^0.4.4
         version: 0.4.4

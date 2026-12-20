@@ -61,7 +61,11 @@ export function makeInjectedGetAccountShape(
             observer.next(shape);
             observer.complete();
           })
-          .catch(err => observer.error(err));
+          .catch(err => {
+            console.warn("[relay-injected] createCustomAccountShape failed:", err);
+            if (err instanceof Error && err.stack) console.warn("[relay-injected] stack:", err.stack);
+            observer.error(err);
+          });
       });
     }
 
